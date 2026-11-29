@@ -1264,6 +1264,7 @@ MonoBehaviour:
   historyTitleText: {fileID: 1000000000000019729}
   historyCloseButton: {fileID: 1000000000000020551}
   historyContentRoot: {fileID: 1000000000000022469}
+  loreEntryPrefab: {fileID: 2616658581918026395, guid: 8e0c4297bcf554b4980f048b692c7269, type: 3}
 --- !u!1 &1000000000000006714
 GameObject:
   m_ObjectHideFlags: 0
@@ -2822,6 +2823,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 407fda66324cd7148966bfbdd097e484, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TooltipTrigger
+  anchorRectOverride: {fileID: 0}
+  placementMode: 0
 --- !u!1 &1000000000000015208
 GameObject:
   m_ObjectHideFlags: 0

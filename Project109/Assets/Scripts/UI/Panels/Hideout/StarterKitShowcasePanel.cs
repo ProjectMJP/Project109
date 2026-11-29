@@ -36,7 +36,7 @@ public class StarterKitShowcasePanel : UIPanelBase
         uiLayerType = UILayerType.Popup;
         blockWorldInput = true;
 
-        EnsureHierarchyAndReferences();
+        ValidateRequiredReferences();
 
         if (slotTemplate != null)
         {
@@ -107,8 +107,6 @@ public class StarterKitShowcasePanel : UIPanelBase
     /// </summary>
     public void RefreshShowcase()
     {
-        EnsureHierarchyAndReferences();
-
         Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
         BindPlayerEvents(player);
         UpdateShardBalanceText(player);
@@ -405,193 +403,12 @@ public class StarterKitShowcasePanel : UIPanelBase
         Close();
     }
 
-    private void EnsureHierarchyAndReferences()
+    private void ValidateRequiredReferences()
     {
-        if (titleText == null) titleText = FindComponent<TextMeshProUGUI>("MainContainer/Header/TitleText");
-        if (statusMessageText == null) statusMessageText = FindComponent<TextMeshProUGUI>("MainContainer/Header/StatusMessageText");
-        if (shardBalanceText == null) shardBalanceText = FindComponent<TextMeshProUGUI>("MainContainer/Header/ShardBalanceText");
-        if (closeButton == null) closeButton = FindComponent<Button>("MainContainer/Header/CloseButton");
-        if (showcaseScrollRect == null) showcaseScrollRect = FindComponent<ScrollRect>("MainContainer/ShowcaseScrollView");
-        if (slotContainer == null) slotContainer = FindComponent<RectTransform>("MainContainer/ShowcaseScrollView/Viewport/Content");
-        if (slotTemplate == null) slotTemplate = FindComponent<StarterKitSlotUI>("MainContainer/ShowcaseScrollView/Viewport/Content/StarterKitSlotTemplate");
-
-        if (closeButton != null && showcaseScrollRect != null && slotContainer != null && slotTemplate != null)
+        if (titleText == null || closeButton == null || showcaseScrollRect == null ||
+            slotContainer == null || slotTemplate == null)
         {
-            return;
+            Debug.LogError("[StarterKitShowcasePanel] 필수 직렬화 슬롯 참조가 누락되었습니다. StarterKitShowcasePanel.prefab을 확인하세요.", this);
         }
-
-        BuildFallbackHierarchy();
-    }
-
-    private T FindComponent<T>(string childPath) where T : Component
-    {
-        Transform found = transform.Find(childPath);
-        return found != null ? found.GetComponent<T>() : null;
-    }
-
-    private void BuildFallbackHierarchy()
-    {
-        RectTransform rootRect = transform as RectTransform;
-        StretchFull(rootRect);
-
-        TMP_FontAsset font = TMPFontUtility.ResolveDefaultFont(titleText, shardBalanceText, statusMessageText);
-
-        // 1. 전체화면 반투명 딤 배경
-        GameObject dimObj = CreateChild("DimBackground", transform);
-        StretchFull(dimObj.GetComponent<RectTransform>());
-        Image dimImg = dimObj.AddComponent<Image>();
-        dimImg.color = new Color(0.04f, 0.05f, 0.08f, 0.86f);
-        dimImg.raycastTarget = true;
-
-        // 2. 중앙 메인 컨테이너
-        GameObject containerObj = CreateChild("MainContainer", transform);
-        RectTransform containerRect = containerObj.GetComponent<RectTransform>();
-        containerRect.anchorMin = new Vector2(0.04f, 0.05f);
-        containerRect.anchorMax = new Vector2(0.96f, 0.95f);
-        containerRect.pivot = new Vector2(0.5f, 0.5f);
-        containerRect.anchoredPosition = Vector2.zero;
-        containerRect.sizeDelta = Vector2.zero;
-        Image containerBg = containerObj.AddComponent<Image>();
-        containerBg.color = new Color(0.10f, 0.12f, 0.17f, 0.97f);
-
-        // 2-1. 상단 헤더
-        GameObject headerObj = CreateChild("Header", containerObj.transform);
-        RectTransform headerRect = headerObj.GetComponent<RectTransform>();
-        headerRect.anchorMin = new Vector2(0f, 1f);
-        headerRect.anchorMax = new Vector2(1f, 1f);
-        headerRect.pivot = new Vector2(0.5f, 1f);
-        headerRect.anchoredPosition = Vector2.zero;
-        headerRect.sizeDelta = new Vector2(0f, 92f);
-
-        GameObject titleObj = CreateChild("TitleText", headerObj.transform);
-        RectTransform titleRect = titleObj.GetComponent<RectTransform>();
-        titleRect.anchorMin = new Vector2(0f, 0f);
-        titleRect.anchorMax = new Vector2(0.28f, 1f);
-        titleRect.offsetMin = new Vector2(32f, 0f);
-        titleRect.offsetMax = Vector2.zero;
-        titleText = CreateText(titleObj, "무장 진열대", 34f, FontStyles.Bold, Color.white, TextAlignmentOptions.MidlineLeft, font);
-
-        GameObject statusObj = CreateChild("StatusMessageText", headerObj.transform);
-        RectTransform statusRect = statusObj.GetComponent<RectTransform>();
-        statusRect.anchorMin = new Vector2(0.28f, 0f);
-        statusRect.anchorMax = new Vector2(0.64f, 1f);
-        statusRect.offsetMin = Vector2.zero;
-        statusRect.offsetMax = Vector2.zero;
-        statusMessageText = CreateText(statusObj, string.Empty, 21f, FontStyles.Normal, new Color(0.62f, 0.90f, 1f, 1f), TextAlignmentOptions.Center, font);
-
-        GameObject shardObj = CreateChild("ShardBalanceText", headerObj.transform);
-        RectTransform shardRect = shardObj.GetComponent<RectTransform>();
-        shardRect.anchorMin = new Vector2(0.64f, 0f);
-        shardRect.anchorMax = new Vector2(0.86f, 1f);
-        shardRect.offsetMin = Vector2.zero;
-        shardRect.offsetMax = new Vector2(-16f, 0f);
-        shardBalanceText = CreateText(shardObj, "보유 기억의 조각: 0", 23f, FontStyles.Bold, new Color(0.88f, 0.92f, 0.98f, 1f), TextAlignmentOptions.MidlineRight, font);
-
-        GameObject closeObj = CreateChild("CloseButton", headerObj.transform);
-        RectTransform closeRect = closeObj.GetComponent<RectTransform>();
-        closeRect.anchorMin = new Vector2(1f, 0.5f);
-        closeRect.anchorMax = new Vector2(1f, 0.5f);
-        closeRect.pivot = new Vector2(1f, 0.5f);
-        closeRect.anchoredPosition = new Vector2(-28f, 0f);
-        closeRect.sizeDelta = new Vector2(180f, 52f);
-        Image closeImg = closeObj.AddComponent<Image>();
-        closeImg.color = new Color(0.58f, 0.20f, 0.22f, 1f);
-        closeButton = closeObj.AddComponent<Button>();
-        GameObject closeTextObj = CreateChild("Text (TMP)", closeObj.transform);
-        StretchFull(closeTextObj.GetComponent<RectTransform>());
-        TextMeshProUGUI closeLabel = CreateText(closeTextObj, "진열대 닫기", 22f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center, font);
-        closeLabel.raycastTarget = false;
-
-        // 2-2. 가로 스크롤 영역
-        GameObject scrollObj = CreateChild("ShowcaseScrollView", containerObj.transform);
-        RectTransform scrollRect = scrollObj.GetComponent<RectTransform>();
-        StretchFull(scrollRect);
-        scrollRect.offsetMin = new Vector2(24f, 24f);
-        scrollRect.offsetMax = new Vector2(-24f, -100f);
-
-        showcaseScrollRect = scrollObj.AddComponent<ScrollRect>();
-        showcaseScrollRect.horizontal = true;
-        showcaseScrollRect.vertical = false;
-        showcaseScrollRect.movementType = ScrollRect.MovementType.Elastic;
-        showcaseScrollRect.elasticity = 0.1f;
-        showcaseScrollRect.scrollSensitivity = 35f;
-
-        GameObject viewportObj = CreateChild("Viewport", scrollObj.transform);
-        RectTransform vpRect = viewportObj.GetComponent<RectTransform>();
-        StretchFull(vpRect);
-        Image vpImg = viewportObj.AddComponent<Image>();
-        vpImg.color = Color.white;
-        Mask vpMask = viewportObj.AddComponent<Mask>();
-        vpMask.showMaskGraphic = false;
-        showcaseScrollRect.viewport = vpRect;
-
-        GameObject contentObj = CreateChild("Content", viewportObj.transform);
-        RectTransform contentRect = contentObj.GetComponent<RectTransform>();
-        contentRect.anchorMin = new Vector2(0f, 0f);
-        contentRect.anchorMax = new Vector2(0f, 1f);
-        contentRect.pivot = new Vector2(0f, 0.5f);
-        contentRect.anchoredPosition = Vector2.zero;
-        contentRect.sizeDelta = Vector2.zero;
-
-        HorizontalLayoutGroup contentLayout = contentObj.AddComponent<HorizontalLayoutGroup>();
-        contentLayout.padding = new RectOffset(20, 20, 12, 12);
-        contentLayout.spacing = 26f;
-        contentLayout.childAlignment = TextAnchor.MiddleLeft;
-        contentLayout.childControlWidth = true;
-        contentLayout.childControlHeight = true;
-        contentLayout.childForceExpandWidth = false;
-        contentLayout.childForceExpandHeight = true;
-
-        ContentSizeFitter contentFitter = contentObj.AddComponent<ContentSizeFitter>();
-        contentFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-        contentFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
-
-        slotContainer = contentRect;
-        showcaseScrollRect.content = contentRect;
-
-        // 2-3. 템플릿 슬롯 (프리팹 미연결 시 폴백용)
-        GameObject templateObj = CreateChild("StarterKitSlotTemplate", contentObj.transform);
-        slotTemplate = templateObj.AddComponent<StarterKitSlotUI>();
-        templateObj.SetActive(false);
-    }
-
-    private static GameObject CreateChild(string name, Transform parent)
-    {
-        GameObject obj = new GameObject(name, typeof(RectTransform));
-        obj.transform.SetParent(parent, false);
-        return obj;
-    }
-
-    private static void StretchFull(RectTransform rect)
-    {
-        if (rect == null) return;
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = Vector2.zero;
-        rect.sizeDelta = Vector2.zero;
-    }
-
-    private static TextMeshProUGUI CreateText(
-        GameObject target,
-        string content,
-        float fontSize,
-        FontStyles fontStyle,
-        Color color,
-        TextAlignmentOptions alignment,
-        TMP_FontAsset fontAsset)
-    {
-        TextMeshProUGUI tmp = target.AddComponent<TextMeshProUGUI>();
-        if (fontAsset != null)
-        {
-            tmp.font = fontAsset;
-        }
-        tmp.text = content;
-        tmp.fontSize = fontSize;
-        tmp.fontStyle = fontStyle;
-        tmp.color = color;
-        tmp.alignment = alignment;
-        tmp.textWrappingMode = TextWrappingModes.Normal;
-        return tmp;
     }
 }

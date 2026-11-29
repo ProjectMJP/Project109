@@ -1879,9 +1879,9 @@ MonoBehaviour:
   cardList: []
   relicList: []
   potionList: []
-  upgradeCardButton: {fileID: 0}
   closeUIButton: {fileID: 5005114966813122032}
-  headerCloseButton: {fileID: 0}
   rerollButton: {fileID: 1508643534069377459}
   rerollButtonText: {fileID: 5944551374024222836}
   feedbackText: {fileID: 3067389005352869491}
+  cardSlotOverlayPrefab: {fileID: 3127537791289242791, guid: 46db59e2601fc154687860bcc83b50cf, type: 3}
+  relicSlotOverlayPrefab: {fileID: 3097184094864758658, guid: fcdfefba5e8581046b777b1d516c264c, type: 3}

@@ -113,7 +113,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
         // 인스펙터 미할당 시 자식 오브젝트 자동 탐색 (Graceful Fallback)
         ResolveComponentReferences();
-        EnsureFilterSortBar();
+        ValidateRequiredReferences();
         BindFilterSortListeners();
 
         if (confirmButton != null)
@@ -293,7 +293,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             }
         }
 
-        EnsureFilterSortBar();
+        ValidateRequiredReferences();
         BindFilterSortListeners();
         ResetFilterAndSortState();
         UpdateFilterSortControlBarUI();
@@ -630,82 +630,13 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         RefreshAllCardUIs();
     }
 
-    private void EnsureFilterSortBar()
+    private void ValidateRequiredReferences()
     {
-        if (filterSortBarRoot != null)
+        if (filterSortBarRoot == null || classFilterButton == null || rarityFilterButton == null ||
+            typeFilterButton == null || obtainSourceFilterButton == null ||
+            sortCriteriaButton == null || sortDirectionButton == null)
         {
-            ResolveFilterSortChildReferences(filterSortBarRoot.transform);
-            return;
-        }
-
-        Transform existingBar = transform.Find("FilterSortBar");
-        if (existingBar != null)
-        {
-            filterSortBarRoot = existingBar.gameObject;
-            ResolveFilterSortChildReferences(existingBar);
-            return;
-        }
-
-        TMP_FontAsset fontAsset = TMPFontUtility.ResolveDefaultFont();
-
-        GameObject barObj = CreateUIObject("FilterSortBar", transform);
-        RectTransform barRect = barObj.GetComponent<RectTransform>();
-        barRect.anchorMin = new Vector2(0.05f, 0.86f);
-        barRect.anchorMax = new Vector2(0.95f, 0.935f);
-        barRect.offsetMin = Vector2.zero;
-        barRect.offsetMax = Vector2.zero;
-
-        Image barBg = barObj.AddComponent<Image>();
-        barBg.color = new Color(0.08f, 0.10f, 0.15f, 0.88f);
-
-        HorizontalLayoutGroup layout = barObj.AddComponent<HorizontalLayoutGroup>();
-        layout.padding = new RectOffset(10, 10, 6, 6);
-        layout.spacing = 8f;
-        layout.childAlignment = TextAnchor.MiddleCenter;
-        layout.childControlWidth = true;
-        layout.childControlHeight = true;
-        layout.childForceExpandWidth = true;
-        layout.childForceExpandHeight = true;
-
-        filterSortBarRoot = barObj;
-
-        Color filterBgColor = new Color(0.20f, 0.27f, 0.38f, 1f);
-        Color sortBgColor = new Color(0.22f, 0.33f, 0.28f, 1f);
-
-        classFilterButton = CreateControlButton("ClassFilterButton", barObj.transform, "클래스: 전체", filterBgColor, fontAsset, out classFilterText);
-        rarityFilterButton = CreateControlButton("RarityFilterButton", barObj.transform, "등급: 전체", filterBgColor, fontAsset, out rarityFilterText);
-        typeFilterButton = CreateControlButton("TypeFilterButton", barObj.transform, "타입: 전체", filterBgColor, fontAsset, out typeFilterText);
-        obtainSourceFilterButton = CreateControlButton("ObtainSourceFilterButton", barObj.transform, "획득처: 전체", filterBgColor, fontAsset, out obtainSourceFilterText);
-        sortCriteriaButton = CreateControlButton("SortCriteriaButton", barObj.transform, "정렬: 등급순", sortBgColor, fontAsset, out sortCriteriaText);
-        sortDirectionButton = CreateControlButton("SortDirectionButton", barObj.transform, "▲ 오름차순", sortBgColor, fontAsset, out sortDirectionText);
-    }
-
-    private void ResolveFilterSortChildReferences(Transform barTransform)
-    {
-        if (barTransform == null) return;
-
-        ResolveControlButton(barTransform, "ClassFilterButton", ref classFilterButton, ref classFilterText);
-        ResolveControlButton(barTransform, "RarityFilterButton", ref rarityFilterButton, ref rarityFilterText);
-        ResolveControlButton(barTransform, "TypeFilterButton", ref typeFilterButton, ref typeFilterText);
-        ResolveControlButton(barTransform, "ObtainSourceFilterButton", ref obtainSourceFilterButton, ref obtainSourceFilterText);
-        ResolveControlButton(barTransform, "SortCriteriaButton", ref sortCriteriaButton, ref sortCriteriaText);
-        ResolveControlButton(barTransform, "SortDirectionButton", ref sortDirectionButton, ref sortDirectionText);
-    }
-
-    private static void ResolveControlButton(Transform barTransform, string childName, ref Button button, ref TextMeshProUGUI label)
-    {
-        if (button == null)
-        {
-            Transform child = barTransform.Find(childName);
-            if (child != null)
-            {
-                button = child.GetComponent<Button>();
-            }
-        }
-
-        if (button != null && label == null)
-        {
-            label = button.GetComponentInChildren<TextMeshProUGUI>(true);
+            Debug.LogError("[CardDeckViewPanel] 필수 필터/정렬 바 참조가 누락되었습니다. CardDeckCanvas.prefab을 확인하세요.", this);
         }
     }
 
@@ -813,58 +744,6 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             case SortCriteria.Name: return "정렬: 이름순";
             default: return "정렬: 등급순";
         }
-    }
-
-    private static Button CreateControlButton(
-        string name,
-        Transform parent,
-        string initialText,
-        Color bgColor,
-        TMP_FontAsset fontAsset,
-        out TextMeshProUGUI labelText)
-    {
-        GameObject btnObj = CreateUIObject(name, parent);
-        LayoutElement layoutElem = btnObj.AddComponent<LayoutElement>();
-        layoutElem.minWidth = 100f;
-        layoutElem.flexibleWidth = 1f;
-
-        Image img = btnObj.AddComponent<Image>();
-        img.color = bgColor;
-
-        Button btn = btnObj.AddComponent<Button>();
-        btn.targetGraphic = img;
-
-        GameObject textObj = CreateUIObject("Label", btnObj.transform);
-        RectTransform textRect = textObj.GetComponent<RectTransform>();
-        textRect.anchorMin = Vector2.zero;
-        textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = new Vector2(6f, 2f);
-        textRect.offsetMax = new Vector2(-6f, -2f);
-
-        labelText = textObj.AddComponent<TextMeshProUGUI>();
-        labelText.text = initialText;
-        labelText.fontSize = 16;
-        labelText.enableAutoSizing = true;
-        labelText.fontSizeMin = 11;
-        labelText.fontSizeMax = 17;
-        labelText.fontStyle = FontStyles.Bold;
-        labelText.alignment = TextAlignmentOptions.Center;
-        labelText.color = Color.white;
-        labelText.raycastTarget = false;
-        if (fontAsset != null)
-        {
-            labelText.font = fontAsset;
-        }
-
-        return btn;
-    }
-
-    private static GameObject CreateUIObject(string name, Transform parent)
-    {
-        GameObject go = new GameObject(name, typeof(RectTransform));
-        go.layer = 5;
-        go.transform.SetParent(parent, false);
-        return go;
     }
 
     private static void DestroyOrImmediate(GameObject target)

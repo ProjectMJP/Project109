@@ -129,6 +129,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 46db59e2601fc154687860bcc83b50cf
+    m_Address: ShopCardSlotOverlay
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 4728af4ecc2a6a9458788ab9a49f1ad7
     m_Address: Potion
     m_ReadOnly: 0
@@ -165,6 +171,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 8e0c4297bcf554b4980f048b692c7269
+    m_Address: StarterKitLoreEntry
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 910a7bf8eee14884aa7a3429f57c4bf6
     m_Address: CardExtraDescription
     m_ReadOnly: 0
@@ -197,6 +209,12 @@ MonoBehaviour:
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: adce66c79a8f630429861b26bbb25ac5
     m_Address: ShopItemTrigger
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: b027ca646faf2f546bfdfde66cfe6dc0
+    m_Address: RelicCompendiumItem
     m_ReadOnly: 0
     m_SerializedLabels:
     - UI
@@ -275,6 +293,18 @@ MonoBehaviour:
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: fa9bbb29f3360294fa1c2e4d054c35f0
     m_Address: DamageIndicator
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: fcdfefba5e8581046b777b1d516c264c
+    m_Address: ShopRelicSlotOverlay
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: fd39fcb1f80a50b46bd37a2d9dd07135
+    m_Address: CharacterEffectDotUI
     m_ReadOnly: 0
     m_SerializedLabels:
     - UI
