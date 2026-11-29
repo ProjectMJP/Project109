@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using CardTypes;
 using UnityEngine;
 using EventStructs;
 
@@ -46,6 +47,10 @@ public class CardPlayAction : BattleAction
 
         // 2. 캐릭터 공격/스킬 애니메이션 트리거 및 상태 전이
         caster.currentState = CharacterState.Skill;
+        if (TryResolveActionFocusPosition(out Vector3 focusPos))
+        {
+            RequestActionCameraFocus(focusPos);
+        }
 
         // 3. 연출을 위한 인게임 대기 (예: 투사체 날아가는 시간, 이펙트 시작 등)
         yield return _playDelays[Mathf.Clamp(BattleManager.CurrentSpeedIndex, 0, _playDelays.Length - 1)];
@@ -210,6 +215,226 @@ public class CardPlayAction : BattleAction
 
         BattleState state = RunManager.instance.battleManager.battleState;
         return state == BattleState.BattleEnd || state == BattleState.None;
+    }
+
+    /// <summary>
+    /// 카드/스킬 시전 시 카메라가 포커싱할 월드 목표 좌표(단일 타깃, AoE 중심, 다중 타깃 무게중심, 또는 시전자)를 계산합니다.
+    /// </summary>
+    public bool TryResolveActionFocusPosition(out Vector3 focusWorldPos)
+    {
+        if (caster == null)
+        {
+            focusWorldPos = default;
+            return false;
+        }
+
+        TargetType targetType = (card != null && card.cardData != null)
+            ? card.cardData.parsedTargetType
+            : TargetType.SingleEnemy;
+        bool hasAdditionalAoE = card != null &&
+                                card.cardData != null &&
+                                card.cardData.additionalEffectAreaList != null &&
+                                card.cardData.additionalEffectAreaList.Count > 0;
+
+        if (targetType == TargetType.Self || targetType == TargetType.AreaSelf)
+        {
+            focusWorldPos = caster.transform.position;
+            return true;
+        }
+
+        if (targetType == TargetType.AreaGround ||
+            ((targetType == TargetType.SingleEnemy || targetType == TargetType.SingleAlly) && hasAdditionalAoE))
+        {
+            if (TryGetAoECenterWorldPosition(out focusWorldPos))
+            {
+                return true;
+            }
+
+            if (TryGetTargetTileWorldPosition(out focusWorldPos))
+            {
+                return true;
+            }
+
+            if (TryGetLivingTargetsCentroid(out focusWorldPos))
+            {
+                return true;
+            }
+
+            focusWorldPos = caster.transform.position;
+            return true;
+        }
+
+        if (targetType == TargetType.SingleEnemy || targetType == TargetType.SingleAlly)
+        {
+            if (TryGetFirstLivingTargetWorldPosition(out focusWorldPos))
+            {
+                return true;
+            }
+
+            if (TryGetTargetTileWorldPosition(out focusWorldPos))
+            {
+                return true;
+            }
+
+            focusWorldPos = caster.transform.position;
+            return true;
+        }
+
+        if (targetType == TargetType.MultiEnemy ||
+            targetType == TargetType.AllEnemies ||
+            targetType == TargetType.AllAllies ||
+            targetType == TargetType.RandomEnemy)
+        {
+            if (TryGetLivingTargetsCentroid(out focusWorldPos))
+            {
+                return true;
+            }
+
+            if (TryGetTargetTileWorldPosition(out focusWorldPos))
+            {
+                return true;
+            }
+
+            focusWorldPos = caster.transform.position;
+            return true;
+        }
+
+        if (targetType == TargetType.Directional)
+        {
+            if (TryGetLivingTargetsCentroid(out focusWorldPos))
+            {
+                return true;
+            }
+
+            if (TryGetAoECenterWorldPosition(out focusWorldPos))
+            {
+                return true;
+            }
+
+            focusWorldPos = caster.transform.position;
+            return true;
+        }
+
+        if (TryGetLivingTargetsCentroid(out focusWorldPos))
+        {
+            return true;
+        }
+
+        if (TryGetTargetTileWorldPosition(out focusWorldPos))
+        {
+            return true;
+        }
+
+        focusWorldPos = caster.transform.position;
+        return true;
+    }
+
+    private static void RequestActionCameraFocus(Vector3 focusWorldPos)
+    {
+        bool focusedViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFocus(focusWorldPos);
+        if (!focusedViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.FocusOnPosition(focusWorldPos);
+        }
+    }
+
+    private bool TryGetFirstLivingTargetWorldPosition(out Vector3 worldPos)
+    {
+        if (targets != null)
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                Character target = targets[i];
+                if (target != null && !target.isDead)
+                {
+                    worldPos = target.transform.position;
+                    return true;
+                }
+            }
+        }
+
+        worldPos = default;
+        return false;
+    }
+
+    private bool TryGetLivingTargetsCentroid(out Vector3 worldPos)
+    {
+        if (targets != null)
+        {
+            Vector3 sum = Vector3.zero;
+            int count = 0;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                Character target = targets[i];
+                if (target != null && !target.isDead)
+                {
+                    sum += target.transform.position;
+                    count++;
+                }
+            }
+
+            if (count > 0)
+            {
+                worldPos = sum / count;
+                return true;
+            }
+        }
+
+        worldPos = default;
+        return false;
+    }
+
+    private bool TryGetTargetTileWorldPosition(out Vector3 worldPos)
+    {
+        if (GameMap.current != null)
+        {
+            Tile targetTile = GameMap.current.GetTile(targetPosition);
+            if (targetTile != null)
+            {
+                worldPos = targetTile.transform.position;
+                return true;
+            }
+        }
+
+        worldPos = default;
+        return false;
+    }
+
+    private bool TryGetAoECenterWorldPosition(out Vector3 worldPos)
+    {
+        if (GameMap.current != null && card != null && card.cardData != null && caster != null)
+        {
+            Vector2Int originCoord = caster.GetGridPosition();
+            LookDirection facing = caster.characterMove != null
+                ? caster.characterMove.facingDirection
+                : LookDirection.East;
+
+            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, targetPosition, card.cardData, facing);
+            if (aoeCoords != null && aoeCoords.Count > 0)
+            {
+                Vector3 sum = Vector3.zero;
+                int count = 0;
+                for (int i = 0; i < aoeCoords.Count; i++)
+                {
+                    Tile tile = GameMap.current.GetTile(aoeCoords[i]);
+                    if (tile != null)
+                    {
+                        sum += tile.transform.position;
+                        count++;
+                    }
+                }
+
+                if (count > 0)
+                {
+                    worldPos = sum / count;
+                    return true;
+                }
+            }
+        }
+
+        worldPos = default;
+        return false;
     }
 
     private void RestoreCasterState()

@@ -39,8 +39,76 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     /// </summary>
     public event System.Action<Card> OnKeyboardSelectedCardChanged;
 
+    public const int TargetingZoomMinSingleRange = 2;
+    public const float TargetingZoomMultiplierMidSingle = 1.16f;
+    public const float TargetingZoomMultiplierDefaultArea = 1.18f;
+    public const float TargetingZoomMultiplierLongSingle = 1.25f;
+    public const float TargetingZoomMultiplierWideOrLongArea = 1.28f;
+
     private Card _lastNotifiedTargetingCard;
     private Card _keyboardSelectedCard;
+    private bool _isTargetingZoomActive;
+
+    /// <summary>
+    /// 카드 타깃팅 유형과 사거리/광역 범위에 따라 시야 확보용 자동 줌아웃 필요 여부와 배율을 계산합니다.
+    /// </summary>
+    public static bool ShouldZoomOutForTargeting(Card card, out float zoomMultiplier)
+    {
+        if (card == null || card.cardData == null)
+        {
+            zoomMultiplier = 1f;
+            return false;
+        }
+
+        TargetType targetType = card.cardData.parsedTargetType;
+        int maxRange = card.cardData.targetMaxDistance;
+        bool hasAoE = card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0;
+
+        switch (targetType)
+        {
+            case TargetType.AreaGround:
+            case TargetType.MultiEnemy:
+                zoomMultiplier = (hasAoE || maxRange >= 4)
+                    ? TargetingZoomMultiplierWideOrLongArea
+                    : TargetingZoomMultiplierDefaultArea;
+                return true;
+
+            case TargetType.SingleEnemy:
+            case TargetType.SingleAlly:
+                if (hasAoE)
+                {
+                    zoomMultiplier = maxRange >= 4
+                        ? TargetingZoomMultiplierWideOrLongArea
+                        : TargetingZoomMultiplierDefaultArea;
+                    return true;
+                }
+
+                if (maxRange >= 4)
+                {
+                    zoomMultiplier = TargetingZoomMultiplierLongSingle;
+                    return true;
+                }
+
+                if (maxRange >= TargetingZoomMinSingleRange)
+                {
+                    zoomMultiplier = TargetingZoomMultiplierMidSingle;
+                    return true;
+                }
+
+                zoomMultiplier = 1f;
+                return false;
+
+            default:
+                if (hasAoE || maxRange >= TargetingZoomMinSingleRange)
+                {
+                    zoomMultiplier = TargetingZoomMultiplierDefaultArea;
+                    return true;
+                }
+
+                zoomMultiplier = 1f;
+                return false;
+        }
+    }
 
     /// <summary>
     /// 현재 타깃팅 선택 중인 카드 인스턴스를 반환합니다. 타깃팅 중이 아니면 null입니다.
@@ -73,6 +141,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     private void NotifyTargetingStateChanged(Card targetingCard)
     {
+        UpdateTargetingCameraZoom(targetingCard);
+
         if (ReferenceEquals(_lastNotifiedTargetingCard, targetingCard))
         {
             return;
@@ -80,6 +150,50 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         _lastNotifiedTargetingCard = targetingCard;
         OnTargetingStateChanged?.Invoke(targetingCard);
+    }
+
+    private void UpdateTargetingCameraZoom(Card targetingCard)
+    {
+        if (targetingCard != null && ShouldZoomOutForTargeting(targetingCard, out float zoomMultiplier))
+        {
+            _isTargetingZoomActive = true;
+            bool handledViaInput = PlayerInputController.HasInstance &&
+                                   PlayerInputController.instance.RequestCameraZoomMultiplier(zoomMultiplier);
+            if (!handledViaInput && CameraController.instance != null)
+            {
+                CameraController.instance.SetZoomMultiplier(zoomMultiplier);
+            }
+        }
+        else
+        {
+            ResetTargetingCameraZoomIfActive();
+        }
+    }
+
+    private void ResetTargetingCameraZoomIfActive()
+    {
+        if (!_isTargetingZoomActive)
+        {
+            return;
+        }
+
+        _isTargetingZoomActive = false;
+        bool handledViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraZoomReset();
+        if (!handledViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.ResetZoom();
+        }
+    }
+
+    private static void RequestBattleCameraFocus(Vector3 worldPos)
+    {
+        bool focusedViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFocus(worldPos);
+        if (!focusedViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.FocusOnPosition(worldPos);
+        }
     }
 
     /// <summary>
@@ -232,6 +346,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         bonusDrawThisTurn = 0;
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
+        ResetTargetingCameraZoomIfActive();
 
         UnsubscribeInputEvents();
         ActionQueueManager.OnGlobalBusyStateChanged -= HandleActionQueueBusyChanged;
@@ -440,6 +555,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         ClearTargetingHighlights();
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
+        ResetTargetingCameraZoomIfActive();
 
         if (_battleUI != null)
         {
@@ -2030,9 +2146,13 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         if (controlState == PlayerControlState.Normal)
         {
             Character clickedChar = TryGetCharacterFromScreenPosition(pos, targetTile);
-            if (clickedChar != null && !ReferenceEquals(clickedChar, controlledCharacter))
+            if (clickedChar != null)
             {
-                TryRotatePlayerTowardCharacter(clickedChar);
+                if (!ReferenceEquals(clickedChar, controlledCharacter))
+                {
+                    TryRotatePlayerTowardCharacter(clickedChar);
+                }
+                RequestBattleCameraFocus(clickedChar.transform.position);
                 return;
             }
 

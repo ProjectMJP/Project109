@@ -244,7 +244,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     }
 
     /// <summary>
-    /// 사이드 유닛 카드 좌클릭 시 클릭 이벤트를 발행하고 일반 전투 모드에서는 플레이어를 해당 유닛 방향으로 회전시킵니다.
+    /// 사이드 유닛 카드 좌클릭 시 클릭 이벤트를 발행하고 일반 전투 모드 회전 및 카메라 포커싱을 수행합니다.
     /// </summary>
     public void NotifyCardClicked(BattleSideUnitCardUI card)
     {
@@ -256,6 +256,24 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         if (RunManager.instance != null && RunManager.instance.playerBattleController != null)
         {
             RunManager.instance.playerBattleController.TryRotatePlayerTowardCharacter(clickedChar);
+        }
+
+        RequestUnitCameraFocus(clickedChar);
+    }
+
+    private static void RequestUnitCameraFocus(Character target)
+    {
+        if (target == null || target.isDead)
+        {
+            return;
+        }
+
+        Vector3 targetPos = target.transform.position;
+        bool focusedViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFocus(targetPos);
+        if (!focusedViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.FocusOnPosition(targetPos);
         }
     }
 

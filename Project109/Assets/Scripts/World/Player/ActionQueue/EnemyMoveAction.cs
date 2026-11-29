@@ -56,7 +56,7 @@ public class EnemyMoveAction : BattleAction
                 caster.characterMove.MoveAlongPath(movePath, TargetTile, onComplete: () =>
                 {
                     isMoveCompleted = true;
-                });
+                }, trackCamera: true);
                 
                 // 3. 이동 완료 콜백 대기 (소프트락 방지 최대 3초 타임아웃 가드 포함)
                 float elapsed = 0f;
@@ -64,6 +64,11 @@ public class EnemyMoveAction : BattleAction
                 {
                     elapsed += Time.deltaTime;
                     yield return null;
+                }
+
+                if (!isMoveCompleted && caster != null && caster.characterMove != null)
+                {
+                    caster.characterMove.StopMoving();
                 }
             }
         }

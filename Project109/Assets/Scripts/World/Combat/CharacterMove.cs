@@ -119,6 +119,43 @@ public class CharacterMove
     /// 계산된 경로(movePath)를 기반으로 실제 이동을 수행합니다.
     /// </summary>
     private Coroutine activeMoveCoroutine;
+    private bool _isTrackingCameraFollow;
+
+    private void RequestCameraFollowStart()
+    {
+        if (this.character == null)
+        {
+            return;
+        }
+
+        bool handledViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFollow(this.character.transform);
+        if (!handledViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.StartFollow(this.character.transform);
+        }
+    }
+
+    private void ReleaseCameraFollowIfOwned()
+    {
+        if (!_isTrackingCameraFollow)
+        {
+            return;
+        }
+
+        _isTrackingCameraFollow = false;
+        if (this.character == null)
+        {
+            return;
+        }
+
+        bool handledViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraStopFollow(this.character.transform);
+        if (!handledViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.StopFollow(this.character.transform);
+        }
+    }
 
     /// <summary>
     /// 현재 진행 중인 이동 코루틴을 강제 정지하고 캐릭터 상태를 복구합니다.
@@ -131,6 +168,8 @@ public class CharacterMove
             this.character.StopCoroutine(activeMoveCoroutine);
             activeMoveCoroutine = null;
         }
+
+        ReleaseCameraFollowIfOwned();
 
         if (this.character != null && !this.character.isDead)
         {
@@ -149,13 +188,14 @@ public class CharacterMove
         }
     }
 
-    public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null)
+    public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false)
     {
         if (activeMoveCoroutine != null && this.character != null)
         {
             this.character.StopCoroutine(activeMoveCoroutine);
             activeMoveCoroutine = null;
         }
+        ReleaseCameraFollowIfOwned();
 
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
         Vector2Int toCoord = destinationTile != null ? destinationTile.GetCoord() : fromCoord;
@@ -174,7 +214,7 @@ public class CharacterMove
             return;
         }
 
-        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway));
+        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera));
     }
 
     /// <summary>
@@ -264,7 +304,7 @@ public class CharacterMove
         onComplete?.Invoke();
     }
 
-    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null)
+    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false)
     {
         // 1. 이동 직전 이벤트 (IOnBeforeMove / IOnBeforeForcedMove)
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
@@ -297,6 +337,12 @@ public class CharacterMove
             yield break;
         }
 
+        if (trackCamera && this.character != null && !moveFlags.HasFlag(MoveFlag.Forced))
+        {
+            _isTrackingCameraFollow = true;
+            RequestCameraFollowStart();
+        }
+
         if (this.character != null && this.character.currentState != CharacterState.Die)
         {
             this.character.currentState = CharacterState.Move;
@@ -319,6 +365,7 @@ public class CharacterMove
             if (this.character == null || this.character.isDead)
             {
                 activeMoveCoroutine = null;
+                ReleaseCameraFollowIfOwned();
                 onComplete?.Invoke();
                 yield break;
             }
@@ -363,6 +410,7 @@ public class CharacterMove
                     if (this.character == null || this.character.isDead)
                     {
                         activeMoveCoroutine = null;
+                        ReleaseCameraFollowIfOwned();
                         onComplete?.Invoke();
                         yield break;
                     }
@@ -381,6 +429,7 @@ public class CharacterMove
                 if (this.character == null || this.character.isDead)
                 {
                     activeMoveCoroutine = null;
+                    ReleaseCameraFollowIfOwned();
                     onComplete?.Invoke();
                     yield break;
                 }
@@ -399,6 +448,7 @@ public class CharacterMove
         if (this.character == null || this.character.isDead)
         {
             activeMoveCoroutine = null;
+            ReleaseCameraFollowIfOwned();
             onComplete?.Invoke();
             yield break;
         }
@@ -415,6 +465,7 @@ public class CharacterMove
         if (this.character == null || this.character.isDead)
         {
             activeMoveCoroutine = null;
+            ReleaseCameraFollowIfOwned();
             onComplete?.Invoke();
             yield break;
         }
@@ -442,6 +493,7 @@ public class CharacterMove
         }
 
         activeMoveCoroutine = null;
+        ReleaseCameraFollowIfOwned();
 
         // 콜백 호출
         onComplete?.Invoke();

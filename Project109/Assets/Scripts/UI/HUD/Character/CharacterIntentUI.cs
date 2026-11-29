@@ -172,7 +172,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
     }
 
     /// <summary>
-    /// 일반 전투 모드에서 적 행동 예고 배지 좌클릭 시 플레이어가 해당 적 방향을 바라보도록 회전합니다.
+    /// 일반 전투 모드에서 적 행동 예고 배지 좌클릭 시 플레이어가 해당 적 방향을 바라보도록 회전하고 카메라를 포커싱합니다.
     /// </summary>
     public void OnPointerClick(PointerEventData eventData)
     {
@@ -181,9 +181,21 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
             return;
         }
 
+        Character target = ResolveTargetCharacter();
         if (RunManager.instance != null && RunManager.instance.playerBattleController != null)
         {
-            RunManager.instance.playerBattleController.TryRotatePlayerTowardCharacter(ResolveTargetCharacter());
+            RunManager.instance.playerBattleController.TryRotatePlayerTowardCharacter(target);
+        }
+
+        if (target != null && !target.isDead)
+        {
+            Vector3 targetPos = target.transform.position;
+            bool focusedViaInput = PlayerInputController.HasInstance &&
+                                   PlayerInputController.instance.RequestCameraFocus(targetPos);
+            if (!focusedViaInput && CameraController.instance != null)
+            {
+                CameraController.instance.FocusOnPosition(targetPos);
+            }
         }
     }
 

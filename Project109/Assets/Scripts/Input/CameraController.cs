@@ -151,6 +151,12 @@ public class CameraController : MonoBehaviour
 
             PlayerInputController.instance.OnCameraStopFollowRequested -= HandleStopFollowRequested;
             PlayerInputController.instance.OnCameraStopFollowRequested += HandleStopFollowRequested;
+
+            PlayerInputController.instance.OnCameraZoomMultiplierRequested -= HandleZoomMultiplierRequested;
+            PlayerInputController.instance.OnCameraZoomMultiplierRequested += HandleZoomMultiplierRequested;
+
+            PlayerInputController.instance.OnCameraZoomResetRequested -= HandleZoomResetRequested;
+            PlayerInputController.instance.OnCameraZoomResetRequested += HandleZoomResetRequested;
         }
     }
 
@@ -165,6 +171,8 @@ public class CameraController : MonoBehaviour
             PlayerInputController.instance.OnCameraFocusRequested -= HandleFocusRequested;
             PlayerInputController.instance.OnCameraFollowRequested -= HandleFollowRequested;
             PlayerInputController.instance.OnCameraStopFollowRequested -= HandleStopFollowRequested;
+            PlayerInputController.instance.OnCameraZoomMultiplierRequested -= HandleZoomMultiplierRequested;
+            PlayerInputController.instance.OnCameraZoomResetRequested -= HandleZoomResetRequested;
         }
     }
 
@@ -212,6 +220,16 @@ public class CameraController : MonoBehaviour
     private void HandleStopFollowRequested(Transform target)
     {
         StopFollow(target);
+    }
+
+    private void HandleZoomMultiplierRequested(float multiplier)
+    {
+        SetZoomMultiplier(multiplier);
+    }
+
+    private void HandleZoomResetRequested()
+    {
+        ResetZoom();
     }
 
     /// <summary>
@@ -337,6 +355,19 @@ public class CameraController : MonoBehaviour
         {
             ApplyZoomToCameras(_zoomOverrideSize);
         }
+    }
+
+    /// <summary>
+    /// 기본 줌 크기에 배율을 적용한 임시 줌 오버라이드를 설정합니다.
+    /// </summary>
+    public void SetZoomMultiplier(float multiplier, bool immediate = false)
+    {
+        if (!EnsureCameraBound())
+        {
+            return;
+        }
+
+        SetZoomOverride(_baseZoomSize * Mathf.Max(0.1f, multiplier), immediate);
     }
 
     /// <summary>

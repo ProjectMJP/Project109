@@ -56,6 +56,8 @@ public class PlayerInputController : MonoBehaviour
     public event Action<Vector3> OnCameraFocusRequested; // 월드 목표 지점 카메라 포커스 요청 이벤트
     public event Action<Transform> OnCameraFollowRequested; // 카메라 대상 추적 시작 요청 이벤트
     public event Action<Transform> OnCameraStopFollowRequested; // 카메라 대상 추적 해제 요청 이벤트
+    public event Action<float> OnCameraZoomMultiplierRequested; // 카메라 줌 배율 오버라이드 요청 이벤트
+    public event Action OnCameraZoomResetRequested; // 카메라 줌 원복 요청 이벤트
 
     private Func<Ray, bool> _cameraPanRayValidator;
 
@@ -428,6 +430,36 @@ public class PlayerInputController : MonoBehaviour
     }
 
     /// <summary>
+    /// 기본 줌 기준 배율 오버라이드 요청을 Input 이벤트 버스로 발행합니다.
+    /// </summary>
+    public bool RequestCameraZoomMultiplier(float multiplier)
+    {
+        Action<float> handler = OnCameraZoomMultiplierRequested;
+        if (handler == null)
+        {
+            return false;
+        }
+
+        handler.Invoke(multiplier);
+        return true;
+    }
+
+    /// <summary>
+    /// 카메라 줌을 기본 상태로 원복하는 요청을 Input 이벤트 버스로 발행합니다.
+    /// </summary>
+    public bool RequestCameraZoomReset()
+    {
+        Action handler = OnCameraZoomResetRequested;
+        if (handler == null)
+        {
+            return false;
+        }
+
+        handler.Invoke();
+        return true;
+    }
+
+    /// <summary>
     /// 현재 활성 스테이지/맵의 카메라 팬 허용 경계 검증기를 등록합니다.
     /// </summary>
     public void SetCameraPanRayValidator(Func<Ray, bool> validator)
@@ -517,6 +549,8 @@ public class PlayerInputController : MonoBehaviour
             OnCameraFocusRequested = null;
             OnCameraFollowRequested = null;
             OnCameraStopFollowRequested = null;
+            OnCameraZoomMultiplierRequested = null;
+            OnCameraZoomResetRequested = null;
             OnCameraPanStartEvent = null;
             OnCameraPanDragEvent = null;
             OnCameraPanEndEvent = null;

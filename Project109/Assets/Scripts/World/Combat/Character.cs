@@ -1152,7 +1152,7 @@ public class Character : MonoBehaviour, IDamageable
             path = new List<Tile> { targetTile };
         }
 
-        characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway);
+        characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
         return true;
     }
 

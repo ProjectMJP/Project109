@@ -126,7 +126,7 @@ public class PlayerBattleMove
                     {
                         characterMove.character.curMoveRange = Mathf.Max(0, characterMove.character.curMoveRange - movePath.Count);
                     }
-                    characterMove.MoveAlongPath(movePath, targetTile, onComplete: onMoveCompleted);
+                    characterMove.MoveAlongPath(movePath, targetTile, onComplete: onMoveCompleted, trackCamera: true);
                     return true;
                 }
             }

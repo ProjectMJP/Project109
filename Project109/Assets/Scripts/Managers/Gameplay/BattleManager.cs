@@ -94,6 +94,10 @@ public class BattleManager : IInitializable, IDisposable
     private void HandleBattleSpeedChanged(float speed)
     {
         battleTimeScale = speed;
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.SetTimeScale(speed);
+        }
     }
 
     public void Dispose()
@@ -103,6 +107,7 @@ public class BattleManager : IInitializable, IDisposable
         OnBattleWon = null;
         OnBattleLost = null;
         OnBattleEnded = null;
+        OnTurnStarted = null;
         OnTimelineDirty = null;
         OnBattlefieldStateChanged = null;
 
@@ -137,6 +142,9 @@ public class BattleManager : IInitializable, IDisposable
 
     /// <summary>전투 종료 시 결과 타입과 함께 발행되는 이벤트</summary>
     public event Action<BattleResultType> OnBattleEnded;
+
+    /// <summary>유닛(아군/적군)의 턴이 시작될 때 해당 컨트롤러와 함께 발행되는 이벤트</summary>
+    public event Action<ICharacterController> OnTurnStarted;
 
     /// <summary>턴 시작/종료·전투원 합류/사망 등으로 타임라인 순서 재계산이 필요할 때 발행됩니다.</summary>
     public event Action OnTimelineDirty;
@@ -188,6 +196,10 @@ public class BattleManager : IInitializable, IDisposable
         // 이전 전투 잔여 데이터 강제 정리
         ClearBattle();
         battleTimeScale = GlobalBattleSpeed;
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.SetTimeScale(battleTimeScale);
+        }
 
         playerTeam = new List<ICharacterController>();
         if (players != null)
@@ -414,6 +426,17 @@ public class BattleManager : IInitializable, IDisposable
             controller.controlledCharacter.ResetMoveStat();
         }
 
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.SetTimeScale(battleTimeScale);
+        }
+
+        if (controller.controlledCharacter != null)
+        {
+            RequestBattleCameraFocus(controller.controlledCharacter.transform.position);
+        }
+
+        OnTurnStarted?.Invoke(controller);
         controller.OnTurnStart();
         OnTimelineDirty?.Invoke();
         OnBattlefieldStateChanged?.Invoke();
@@ -658,6 +681,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         CleanupCombatants();
+        ResetBattleCameraState();
 
         // 상위 시스템에 전투 승리 알림 (RunManager가 맵 상태 복귀 및 보상 상자 스폰 처리)
         OnBattleWon?.Invoke();
@@ -675,6 +699,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         CleanupCombatants();
+        ResetBattleCameraState();
 
         // 상위 시스템에 전투 패배 알림
         OnBattleLost?.Invoke();
@@ -783,6 +808,7 @@ public class BattleManager : IInitializable, IDisposable
     public void ClearBattle()
     {
         CleanupCombatants();
+        ResetBattleCameraState();
         battleState = BattleState.None;
         accumulativeGoldReward = 0;
 
@@ -790,6 +816,33 @@ public class BattleManager : IInitializable, IDisposable
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
             GameSceneManager.instance.player.DisposeBattleDeck();
+        }
+    }
+
+    private static void RequestBattleCameraFocus(Vector3 worldPos)
+    {
+        bool focusedViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFocus(worldPos);
+        if (!focusedViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.FocusOnPosition(worldPos);
+        }
+    }
+
+    private static void ResetBattleCameraState()
+    {
+        bool stopHandled = PlayerInputController.HasInstance &&
+                           PlayerInputController.instance.RequestCameraStopFollow(null);
+        if (!stopHandled && CameraController.instance != null)
+        {
+            CameraController.instance.StopFollow(null);
+        }
+
+        bool zoomHandled = PlayerInputController.HasInstance &&
+                           PlayerInputController.instance.RequestCameraZoomReset();
+        if (!zoomHandled && CameraController.instance != null)
+        {
+            CameraController.instance.ResetZoom();
         }
     }
 
