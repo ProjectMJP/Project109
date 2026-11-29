@@ -224,14 +224,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     private Card activeCardForTargeting;
     private readonly List<Character> _multiSelectedTargets = new List<Character>();
     public List<Character> MultiSelectedTargets => _multiSelectedTargets;
-    private Vector2Int _lastHoveredCoord = new Vector2Int(-999, -999);
-    private Character _lastHoveredTargetingChar;
-    private readonly List<Character> _targetingPreviewBuffer = new List<Character>(8);
-    private readonly HashSet<Vector2Int> _targetingAoeCoordBuffer = new HashSet<Vector2Int>();
-    private readonly List<Character> _appliedWorldTargetingHighlights = new List<Character>(8);
-    private readonly List<Character> _appliedDamagePreviewTargets = new List<Character>(8);
-    private readonly List<Character> _immediateHoverPreviewBuffer = new List<Character>(8);
-    private readonly RaycastHit[] _characterRaycastHits = new RaycastHit[16];
     private int _moveRequestToken = 0;
 
     #region Targeting Strategies
@@ -261,6 +253,14 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     private readonly PlayerBattleMove playerMove;
 
+    private readonly BattleTargetQuery _targetQuery;
+    private readonly BattleWorldPicker _worldPicker;
+    private readonly BattleTargetingPreviewer _targetingPreviewer;
+
+    public BattleTargetQuery TargetQuery => _targetQuery;
+    public BattleWorldPicker WorldPicker => _worldPicker;
+    public BattleTargetingPreviewer TargetingPreviewer => _targetingPreviewer;
+
     #endregion
 
     #region Battle Deck (전투 중 카드 덱 관리)
@@ -273,6 +273,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     {
         this.player = player;
         this._controlledCharacter = player != null ? player.character : null;
+        this._targetQuery = new BattleTargetQuery(this._controlledCharacter);
+        this._worldPicker = new BattleWorldPicker(this._targetQuery);
+        this._targetingPreviewer = new BattleTargetingPreviewer(this._controlledCharacter, this._targetQuery, this._multiSelectedTargets);
 
         // PlayerBattleMove 초기화
         if (this._controlledCharacter != null)
@@ -335,14 +338,14 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     public void OnBattleEnd()
     {
         CancelCurrentState();
-        ClearTargetingHighlights();
+        _targetingPreviewer.ClearTargetingHighlights();
         _moveRequestToken++;
         if (playerMove != null)
         {
             playerMove.ClearCanMoveTiles();
         }
         controlState = PlayerControlState.Normal;
-        _lastHoveredCoord = new Vector2Int(-999, -999);
+        _targetingPreviewer.ResetHoverCache();
         bonusDrawThisTurn = 0;
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
@@ -452,7 +455,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             playerMove.ClearCanMoveTiles();
         }
         controlState = PlayerControlState.Normal;
-        _lastHoveredCoord = new Vector2Int(-999, -999);
+        _targetingPreviewer.ResetHoverCache();
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
         if (_battleUI != null)
@@ -549,10 +552,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             }
         }
         controlState = PlayerControlState.Normal;
-        _lastHoveredCoord = new Vector2Int(-999, -999);
+        _targetingPreviewer.ResetHoverCache();
         bonusDrawThisTurn = 0;
 
-        ClearTargetingHighlights();
+        _targetingPreviewer.ClearTargetingHighlights();
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
         ResetTargetingCameraZoomIfActive();
@@ -588,7 +591,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             {
                 GameMap.current.ClearCardRange();
             }
-            ClearTargetingHighlights();
+            _targetingPreviewer.ClearTargetingHighlights();
             NotifyTargetingStateChanged(null);
         }
 
@@ -618,7 +621,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     /// </summary>
     public void UseCard(Card card, List<Character> targets, Vector2Int targetPosition)
     {
-        ClearDamagePreviews();
+        _targetingPreviewer.ClearDamagePreviews();
         SetKeyboardSelectedCard(null);
         // 즉시 실행하지 않고 액션 큐에 위임
         CardPlayAction playAction = new CardPlayAction(controlledCharacter, card, targets, targetPosition);
@@ -698,7 +701,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         if (strategy.IsManualSelectionRequired)
         {
             // 수동 지정형: 타겟팅 모드로 진입
-            ClearTargetingHighlights();
+            _targetingPreviewer.ClearTargetingHighlights();
             _multiSelectedTargets.Clear();
             controlState = PlayerControlState.TargetSelection;
             activeCardForTargeting = card;
@@ -708,7 +711,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                 UIManager.instance.UpdateEffectAreaUI(casterPos, card);
             }
 
-            ApplyTargetingHighlights(_targetingPreviewBuffer, activeCardForTargeting);
+            _targetingPreviewer.ApplyTargetingHighlights(_targetingPreviewer.TargetingPreviewBuffer, activeCardForTargeting);
             NotifyTargetingStateChanged(activeCardForTargeting);
 
             Debug.Log($"[TargetSelection] {card.cardData?.cardName} 카드의 대상을 지정해 주세요. (TargetType: {parsedTargetType})");
@@ -737,66 +740,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     {
         if (card == null || card.cardData == null) return false;
         return GetTargetingStrategy(targetType).HasValidTargets(this, card);
-    }
-
-    /// <summary>
-    /// 플레이어 기준 맨해튼 사거리 내에 살아있는 적 캐릭터가 1명 이상 존재하는지 GC 할당 없이 검사합니다.
-    /// </summary>
-    public bool HasEnemiesInRange(int minDistance, int maxDistance)
-    {
-        Tile playerTile = (controlledCharacter != null && controlledCharacter.characterMove != null)
-            ? controlledCharacter.characterMove.GetCurrentTile()
-            : null;
-
-        if (playerTile == null || RunManager.instance == null || RunManager.instance.battleManager == null)
-        {
-            return false;
-        }
-
-        IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
-        {
-            ICharacterController combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (controlledCharacter != null && !controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            CharacterMove enemyMove = combatant.controlledCharacter.characterMove;
-            if (enemyMove != null && enemyMove.GetCurrentTile() != null)
-            {
-                int dist = Tile.GetDistance(playerTile, enemyMove.GetCurrentTile());
-                if (dist >= minDistance && dist <= maxDistance)
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// 전장에 살아있는 적 캐릭터가 1명 이상 존재하는지 GC 할당 없이 검사합니다.
-    /// </summary>
-    public bool HasAnyLivingEnemy()
-    {
-        if (RunManager.instance == null || RunManager.instance.battleManager == null)
-        {
-            return false;
-        }
-
-        IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
-        {
-            ICharacterController combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (controlledCharacter != null && !controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            return true;
-        }
-        return false;
     }
 
     /// <summary>
@@ -840,124 +783,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
 
         return CardPlayabilityVisualState.Playable;
-    }
-
-    /// <summary>
-    /// 플레이어 기준 맨해튼 사거리 내에 위치한 살아있는 모든 적 캐릭터 목록을 가져옵니다.
-    /// </summary>
-    public List<Character> GetEnemiesInRange(int minDistance, int maxDistance)
-    {
-        List<Character> enemies = new List<Character>();
-        Tile playerTile = (controlledCharacter != null && controlledCharacter.characterMove != null)
-            ? controlledCharacter.characterMove.GetCurrentTile()
-            : null;
-
-        if (playerTile == null || RunManager.instance == null || RunManager.instance.battleManager == null)
-        {
-            return enemies;
-        }
-
-        var combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
-        {
-            var combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (controlledCharacter != null && !controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            var enemyMove = combatant.controlledCharacter.characterMove;
-            if (enemyMove != null && enemyMove.GetCurrentTile() != null)
-            {
-                int dist = Tile.GetDistance(playerTile, enemyMove.GetCurrentTile());
-                if (dist >= minDistance && dist <= maxDistance)
-                {
-                    enemies.Add(combatant.controlledCharacter);
-                }
-            }
-        }
-        return enemies;
-    }
-
-    /// <summary>
-    /// 플레이어 기준 맨해튼 사거리 내에 위치한 파괴 가능한 오브젝트(DestructibleObject)가 존재하는지 확인합니다.
-    /// </summary>
-    public bool HasDestructiblesInRange(int minDistance, int maxDistance)
-    {
-        Tile playerTile = (controlledCharacter != null && controlledCharacter.characterMove != null)
-            ? controlledCharacter.characterMove.GetCurrentTile()
-            : null;
-        if (playerTile == null || GameMap.current == null) return false;
-
-        GameMap map = GameMap.current;
-        for (int c = 0; c < map.mapColumn; c++)
-        {
-            for (int r = 0; r < map.mapRow; r++)
-            {
-                Tile tile = map.GetTile(c, r);
-                if (tile != null && tile.occupyingDestructible != null && !tile.occupyingDestructible.isDead)
-                {
-                    int dist = Tile.GetDistance(playerTile, tile);
-                    if (dist >= minDistance && dist <= maxDistance)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// 전장에 살아있는 모든 적 캐릭터 목록을 반환합니다.
-    /// </summary>
-    public List<Character> GetAllLivingEnemies()
-    {
-        List<Character> enemies = new List<Character>();
-        if (RunManager.instance == null || RunManager.instance.battleManager == null) return enemies;
-
-        var combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
-        {
-            var combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (controlledCharacter != null && !controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            enemies.Add(combatant.controlledCharacter);
-        }
-        return enemies;
-    }
-
-    /// <summary>
-    /// 후보 리스트 중 지정된 수량만큼 대상을 무작위 추첨합니다. (중복 허용 여부 옵션 반영)
-    /// </summary>
-    public List<Character> PickRandomTargets(List<Character> candidates, int count, bool allowDuplicate)
-    {
-        List<Character> result = new List<Character>();
-        if (candidates == null || candidates.Count == 0 || count <= 0) return result;
-
-        if (allowDuplicate)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                int idx = UnityEngine.Random.Range(0, candidates.Count);
-                result.Add(candidates[idx]);
-            }
-        }
-        else
-        {
-            List<Character> pool = new List<Character>(candidates);
-            int pickCount = Mathf.Min(count, pool.Count);
-            for (int i = 0; i < pickCount; i++)
-            {
-                int idx = UnityEngine.Random.Range(0, pool.Count);
-                result.Add(pool[idx]);
-                pool.RemoveAt(idx);
-            }
-        }
-        return result;
     }
 
     private int _lastBattleCancelFrame = -1;
@@ -1157,7 +982,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                 GameMap.current.ClearCardRange();
             }
 
-            ClearTargetingHighlights();
+            _targetingPreviewer.ClearTargetingHighlights();
         }
         else if (controlState == PlayerControlState.Move)
         {
@@ -1282,147 +1107,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
-    /// 화면 스크린 좌표로부터 해당 위치의 인게임 타일을 감지합니다.
-    /// </summary>
-    private Tile GetTileFromScreenPosition(Vector2 pos)
-    {
-        if (Camera.main == null) return null;
-
-        Ray ray = Camera.main.ScreenPointToRay(pos);
-        Tile targetTile = null;
-
-        // 1. Tile 레이어 우선 레이캐스트 (히트 지점 기준 육각 Voronoi 피킹 우선)
-        int tileMask = LayerMask.GetMask("Tile");
-        if (tileMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000.0f, tileMask))
-        {
-            if (GameMap.current != null)
-            {
-                targetTile = GameMap.current.GetTileAtWorldPosition(tileHit.point);
-            }
-            if (targetTile == null)
-            {
-                targetTile = tileHit.collider.GetComponentInParent<Tile>();
-            }
-        }
-
-        // 2. Tile 레이어 히트 실패 시 일반 레이캐스트 (장애물 레이어 제외)
-        int obstacleLayerMask = LayerMask.GetMask("Obstacle");
-        int generalMask = Physics.DefaultRaycastLayers & ~obstacleLayerMask;
-        if (targetTile == null && Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, generalMask))
-        {
-            targetTile = generalHit.collider.GetComponentInParent<Tile>();
-            if (targetTile == null && GameMap.current != null)
-            {
-                targetTile = GameMap.current.GetTileAtWorldPosition(generalHit.point);
-            }
-        }
-
-        // 3. 지면 평면(Y=0)과의 교차점 탐색
-        if (targetTile == null)
-        {
-            Plane groundPlane = new Plane(Vector3.up, Vector3.zero);
-            if (groundPlane.Raycast(ray, out float enter))
-            {
-                if (GameMap.current != null)
-                {
-                    targetTile = GameMap.current.GetTileAtWorldPosition(ray.GetPoint(enter));
-                }
-            }
-        }
-
-        return targetTile;
-    }
-
-    /// <summary>
-    /// 지정된 타깃팅 타입 기준으로 캐릭터가 레이캐스트/스냅 후보에 부합하는지 판정합니다.
-    /// </summary>
-    private bool IsCharacterEligibleForScreenSnap(Character candidate, TargetType? filterTargetType)
-    {
-        if (candidate == null || candidate.isDead)
-        {
-            return false;
-        }
-
-        if (!filterTargetType.HasValue)
-        {
-            return true;
-        }
-
-        switch (filterTargetType.Value)
-        {
-            case TargetType.SingleEnemy:
-            case TargetType.MultiEnemy:
-                return IsCharacterMatchingTargetType(candidate, isFriendlyTarget: false);
-
-            case TargetType.SingleAlly:
-                return IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true);
-
-            default:
-                return true;
-        }
-    }
-
-    /// <summary>
-    /// 화면 스크린 좌표로부터 캐릭터(플레이어/적) 콜라이더를 우선 레이캐스트하고, 미스 시 타일 점유 캐릭터로 폴백 감지합니다.
-    /// 적 지정형 타깃팅 중 카메라 앞쪽의 플레이어/아군 콜라이더가 뒤편 적을 가리는 경우를 방지하기 위해 RaycastNonAlloc으로 유효 대상만 필터링합니다.
-    /// </summary>
-    private Character TryGetCharacterFromScreenPosition(Vector2 pos, Tile fallbackTile, TargetType? filterTargetType = null)
-    {
-        if (Camera.main != null)
-        {
-            Ray ray = Camera.main.ScreenPointToRay(pos);
-            int charMask;
-            if (filterTargetType == TargetType.SingleEnemy || filterTargetType == TargetType.MultiEnemy)
-            {
-                charMask = LayerMask.GetMask("Enemy");
-                if (charMask == 0)
-                {
-                    charMask = LayerMask.GetMask("Player", "Enemy");
-                }
-            }
-            else
-            {
-                charMask = LayerMask.GetMask("Player", "Enemy");
-            }
-
-            if (charMask != 0)
-            {
-                int hitCount = Physics.RaycastNonAlloc(ray, _characterRaycastHits, 10000f, charMask, QueryTriggerInteraction.Collide);
-                Character closestChar = null;
-                float closestDistance = float.MaxValue;
-
-                for (int i = 0; i < hitCount; i++)
-                {
-                    Collider hitCollider = _characterRaycastHits[i].collider;
-                    if (hitCollider == null) continue;
-
-                    Character hitChar = hitCollider.GetComponentInParent<Character>();
-                    if (!IsCharacterEligibleForScreenSnap(hitChar, filterTargetType)) continue;
-
-                    float dist = _characterRaycastHits[i].distance;
-                    if (dist < closestDistance)
-                    {
-                        closestDistance = dist;
-                        closestChar = hitChar;
-                    }
-                }
-
-                if (closestChar != null)
-                {
-                    return closestChar;
-                }
-            }
-        }
-
-        if (fallbackTile != null && IsCharacterEligibleForScreenSnap(fallbackTile.occupyingCharacter, filterTargetType))
-        {
-            return fallbackTile.occupyingCharacter;
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// 일반 전투 모드(Normal)에서 스태미나나 턴 행동을 소모하지 않고 플레이어 캐릭터를 지정된 대상 방향으로 회전시킵니다.
     /// </summary>
     public bool TryRotatePlayerTowardCharacter(Character target)
@@ -1472,29 +1156,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
-    /// 타깃팅 모드 중 35도 경사 카메라에서 3D 캐릭터 콜라이더를 우선 감지하고, 단일/아군 지정형 카드의 경우 해당 캐릭터 타일로 좌표를 보정합니다.
-    /// </summary>
-    private Tile ResolveTargetingTileWithCharacterSnap(Vector2 screenPos, Tile rayTile, TargetType targetType, out Character directChar)
-    {
-        bool shouldFilterSnap = targetType == TargetType.SingleEnemy
-            || targetType == TargetType.MultiEnemy
-            || targetType == TargetType.SingleAlly;
-        directChar = TryGetCharacterFromScreenPosition(screenPos, rayTile, shouldFilterSnap ? targetType : (TargetType?)null);
-        if (shouldFilterSnap
-            && directChar != null
-            && !directChar.isDead
-            && directChar.characterMove != null)
-        {
-            Tile charTile = directChar.characterMove.GetCurrentTile();
-            if (charTile != null)
-            {
-                return charTile;
-            }
-        }
-        return rayTile;
-    }
-
-    /// <summary>
     /// 타깃팅 모드 중 마우스 커서 이동에 따라 실시간으로 폭발 범위(AoE) 타일과 피격 예정 유닛 하이라이트를 갱신합니다.
     /// </summary>
     private void HandlePointerHover(Vector2 screenPos)
@@ -1510,20 +1171,18 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        Tile rayTile = GetTileFromScreenPosition(screenPos);
+        Tile rayTile = _worldPicker.GetTileFromScreenPosition(screenPos);
         TargetType targetType = activeCardForTargeting.cardData != null
             ? activeCardForTargeting.cardData.parsedTargetType
             : TargetType.SingleEnemy;
-        Tile hoveredTile = ResolveTargetingTileWithCharacterSnap(screenPos, rayTile, targetType, out Character directHoveredChar);
+        Tile hoveredTile = _worldPicker.ResolveTargetingTileWithCharacterSnap(screenPos, rayTile, targetType, out Character directHoveredChar);
         Vector2Int hoveredCoord = hoveredTile != null ? hoveredTile.GetCoord() : new Vector2Int(-999, -999);
 
         // 타일 좌표와 직접 호버 캐릭터가 모두 동일할 때만 중복 갱신 스킵
-        if (hoveredCoord == _lastHoveredCoord && ReferenceEquals(directHoveredChar, _lastHoveredTargetingChar))
+        if (!_targetingPreviewer.TryUpdateHoverCache(hoveredCoord, directHoveredChar))
         {
             return;
         }
-        _lastHoveredCoord = hoveredCoord;
-        _lastHoveredTargetingChar = directHoveredChar;
 
         Tile playerTile = controlledCharacter != null && controlledCharacter.characterMove != null
             ? controlledCharacter.characterMove.GetCurrentTile()
@@ -1553,336 +1212,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             GameMap.current.ShowCardRange(playerCoord, activeCardForTargeting.cardData);
         }
 
-        CollectTargetingPreviewTargets(
+        _targetingPreviewer.UpdateHoverPreview(
             activeCardForTargeting,
             hoveredTile,
             hoveredCoord,
             isInRange,
-            directHoveredChar,
-            _targetingPreviewBuffer);
-        ApplyTargetingHighlights(_targetingPreviewBuffer, activeCardForTargeting);
-        UpdateDamagePreviews(activeCardForTargeting, _targetingPreviewBuffer, hoveredCoord);
-    }
-
-    /// <summary>
-    /// 지정된 타일 좌표 집합에 위치한 유효 대상 캐릭터들을 GC 할당 없이 results 리스트에 중복 없이 추가합니다.
-    /// </summary>
-    public void CollectCharactersInCoordsNonAlloc(HashSet<Vector2Int> targetCoords, TargetType targetType, List<Character> results)
-    {
-        if (targetCoords == null || targetCoords.Count == 0 || results == null) return;
-
-        bool isFriendlyTarget = targetType == TargetType.SingleAlly
-            || targetType == TargetType.AllAllies
-            || targetType == TargetType.Self;
-
-        if (RunManager.instance != null && RunManager.instance.battleManager != null)
-        {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-            for (int i = 0; i < combatants.Count; i++)
-            {
-                ICharacterController combatant = combatants[i];
-                if (combatant == null || combatant.controlledCharacter == null) continue;
-
-                Character candidate = combatant.controlledCharacter;
-                if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget)) continue;
-
-                CharacterMove cMove = candidate.characterMove;
-                Tile currentTile = cMove != null ? cMove.GetCurrentTile() : null;
-                if (currentTile != null && targetCoords.Contains(currentTile.GetCoord()) && !ContainsCharacter(results, candidate))
-                {
-                    results.Add(candidate);
-                }
-            }
-            return;
-        }
-
-        if (GameMap.current != null)
-        {
-            foreach (Vector2Int coord in targetCoords)
-            {
-                Tile tile = GameMap.current.GetTile(coord);
-                if (tile == null || tile.occupyingCharacter == null) continue;
-
-                Character candidate = tile.occupyingCharacter;
-                if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget)) continue;
-
-                if (!ContainsCharacter(results, candidate))
-                {
-                    results.Add(candidate);
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// 현재 호버 상태와 다중 선택 확정 목록(_multiSelectedTargets)을 종합해 피격·적용 예정 캐릭터 목록을 GC 없이 수집합니다.
-    /// </summary>
-    public void CollectTargetingPreviewTargets(
-        Card card,
-        Tile hoveredTile,
-        Vector2Int hoveredCoord,
-        bool isInRange,
-        Character directHoveredChar,
-        List<Character> results)
-    {
-        if (results == null) return;
-        results.Clear();
-
-        for (int i = 0; i < _multiSelectedTargets.Count; i++)
-        {
-            Character selected = _multiSelectedTargets[i];
-            if (selected != null && !selected.isDead && !ContainsCharacter(results, selected))
-            {
-                results.Add(selected);
-            }
-        }
-
-        if (!isInRange || hoveredTile == null || card == null || card.cardData == null)
-        {
-            return;
-        }
-
-        TargetType targetType = card.cardData.parsedTargetType;
-        switch (targetType)
-        {
-            case TargetType.AllEnemies:
-                CollectAllMatchingCombatants(isFriendlyTarget: false, results);
-                break;
-
-            case TargetType.AllAllies:
-                CollectAllMatchingCombatants(isFriendlyTarget: true, results);
-                break;
-
-            case TargetType.Self:
-                if (controlledCharacter != null && !controlledCharacter.isDead && !ContainsCharacter(results, controlledCharacter))
-                {
-                    results.Add(controlledCharacter);
-                }
-                break;
-
-            case TargetType.MultiEnemy:
-                {
-                    Character candidate = directHoveredChar != null ? directHoveredChar : hoveredTile.occupyingCharacter;
-                    if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget: false) && !ContainsCharacter(results, candidate))
-                    {
-                        results.Add(candidate);
-                    }
-                    break;
-                }
-
-            case TargetType.SingleAlly:
-                {
-                    Character candidate = directHoveredChar != null ? directHoveredChar : hoveredTile.occupyingCharacter;
-                    if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true) && !ContainsCharacter(results, candidate))
-                    {
-                        results.Add(candidate);
-                    }
-                    break;
-                }
-
-            default:
-                {
-                    _targetingAoeCoordBuffer.Clear();
-                    Tile playerTile = (controlledCharacter != null && controlledCharacter.characterMove != null)
-                        ? controlledCharacter.characterMove.GetCurrentTile()
-                        : null;
-                    Vector2Int playerCoord = playerTile != null ? playerTile.GetCoord() : Vector2Int.zero;
-                    LookDirection facing = (controlledCharacter != null && controlledCharacter.characterMove != null)
-                        ? controlledCharacter.characterMove.facingDirection
-                        : LookDirection.East;
-
-                    if (GameMap.current != null)
-                    {
-                        List<Vector2Int> aoeList = GameMap.current.CalculateCardAoECoords(playerCoord, hoveredCoord, card.cardData, facing);
-                        if (aoeList != null && aoeList.Count > 0)
-                        {
-                            for (int i = 0; i < aoeList.Count; i++)
-                            {
-                                _targetingAoeCoordBuffer.Add(aoeList[i]);
-                            }
-                        }
-                        else
-                        {
-                            _targetingAoeCoordBuffer.Add(hoveredCoord);
-                        }
-                    }
-                    else
-                    {
-                        _targetingAoeCoordBuffer.Add(hoveredCoord);
-                    }
-
-                    CollectCharactersInCoordsNonAlloc(_targetingAoeCoordBuffer, targetType, results);
-
-                    if (hoveredTile.occupyingCharacter != null && _targetingAoeCoordBuffer.Contains(hoveredCoord))
-                    {
-                        Character tileChar = hoveredTile.occupyingCharacter;
-                        if (IsCharacterMatchingTargetType(tileChar, isFriendlyTarget: false) && !ContainsCharacter(results, tileChar))
-                        {
-                            results.Add(tileChar);
-                        }
-                    }
-
-                    if (targetType == TargetType.SingleEnemy &&
-                        IsCharacterMatchingTargetType(directHoveredChar, isFriendlyTarget: false) &&
-                        !ContainsCharacter(results, directHoveredChar))
-                    {
-                        Tile directTile = directHoveredChar.characterMove != null ? directHoveredChar.characterMove.GetCurrentTile() : null;
-                        bool matchesAoe = directTile == null
-                            ? _targetingAoeCoordBuffer.Contains(hoveredCoord)
-                            : _targetingAoeCoordBuffer.Contains(directTile.GetCoord());
-
-                        if (matchesAoe)
-                        {
-                            bool withinRange = true;
-                            if (playerTile != null && directTile != null)
-                            {
-                                int dist = Tile.GetDistance(playerTile, directTile);
-                                withinRange = dist >= card.cardData.targetMinDistance && dist <= card.cardData.targetMaxDistance;
-                            }
-                            if (withinRange)
-                            {
-                                results.Add(directHoveredChar);
-                            }
-                        }
-                    }
-                    break;
-                }
-        }
-    }
-
-    /// <summary>
-    /// 수집된 피격·적용 예정 대상 목록을 타임라인, 사이드 HUD 및 월드 캐릭터 하이라이트에 동기화합니다.
-    /// </summary>
-    public void ApplyTargetingHighlights(IReadOnlyList<Character> targets, Card card)
-    {
-        if (BattleTimelinePanel.Instance != null)
-        {
-            ClearFallbackWorldTargetingHighlights();
-            BattleTimelinePanel.Instance.SetTargetingHoverCharacters(targets, card);
-            return;
-        }
-
-        if (BattleSideUnitHUDPanel.Instance != null)
-        {
-            BattleSideUnitHUDPanel.Instance.SetExternalTargetingCharacters(targets);
-        }
-
-        for (int i = _appliedWorldTargetingHighlights.Count - 1; i >= 0; i--)
-        {
-            Character prev = _appliedWorldTargetingHighlights[i];
-            if (prev == null || !ContainsCharacter(targets, prev))
-            {
-                if (prev != null)
-                {
-                    CharacterUIController.SetTargetingHighlightFor(prev, false);
-                }
-                _appliedWorldTargetingHighlights.RemoveAt(i);
-            }
-        }
-
-        if (targets != null)
-        {
-            for (int i = 0; i < targets.Count; i++)
-            {
-                Character next = targets[i];
-                if (next != null && !next.isDead && !ContainsCharacter(_appliedWorldTargetingHighlights, next))
-                {
-                    CharacterUIController.SetTargetingHighlightFor(next, true);
-                    _appliedWorldTargetingHighlights.Add(next);
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// 모든 타깃팅 피격 예정 하이라이트(타임라인, 사이드 HUD, 3D 월드/WorldUI)와 호버 캐시를 초기화합니다.
-    /// </summary>
-    public void ClearTargetingHighlights()
-    {
-        _targetingPreviewBuffer.Clear();
-        _targetingAoeCoordBuffer.Clear();
-        _lastHoveredCoord = new Vector2Int(-999, -999);
-        _lastHoveredTargetingChar = null;
-
-        ClearDamagePreviews();
-        ClearFallbackWorldTargetingHighlights();
-
-        if (BattleTimelinePanel.Instance != null)
-        {
-            BattleTimelinePanel.Instance.ClearTargetingHoverPreview();
-        }
-
-        if (BattleSideUnitHUDPanel.Instance != null)
-        {
-            BattleSideUnitHUDPanel.Instance.SetExternalTargetingCharacters(null);
-        }
-
-        CharacterUIController.ClearAllTargetingHighlights();
-    }
-
-    /// <summary>
-    /// 지정된 대상 목록에 대해 방향 보정 및 버프/디버프가 반영된 예상 피해 미리보기를 갱신합니다.
-    /// </summary>
-    public void UpdateDamagePreviews(Card card, IReadOnlyList<Character> targets, Vector2Int targetPosition)
-    {
-        for (int i = _appliedDamagePreviewTargets.Count - 1; i >= 0; i--)
-        {
-            Character prev = _appliedDamagePreviewTargets[i];
-            if (prev == null || !ContainsCharacter(targets, prev))
-            {
-                if (prev != null)
-                {
-                    prev.ClearDamagePreview();
-                }
-                _appliedDamagePreviewTargets.RemoveAt(i);
-            }
-        }
-
-        if (card == null || card.cardData == null || controlledCharacter == null || controlledCharacter.isDead || targets == null)
-        {
-            return;
-        }
-
-        for (int i = 0; i < targets.Count; i++)
-        {
-            Character target = targets[i];
-            if (target == null || target.isDead)
-            {
-                continue;
-            }
-
-            if (CombatFacing.TrySimulateCardDamagePreview(controlledCharacter, target, card, targetPosition, out DamagePreviewInfo preview))
-            {
-                target.UpdateDamagePreview(in preview);
-                if (!ContainsCharacter(_appliedDamagePreviewTargets, target))
-                {
-                    _appliedDamagePreviewTargets.Add(target);
-                }
-            }
-            else
-            {
-                target.ClearDamagePreview();
-                _appliedDamagePreviewTargets.Remove(target);
-            }
-        }
-    }
-
-    /// <summary>
-    /// 현재 표시 중인 모든 대상의 예상 피해 미리보기를 초기화합니다.
-    /// </summary>
-    public void ClearDamagePreviews()
-    {
-        _immediateHoverPreviewBuffer.Clear();
-
-        for (int i = _appliedDamagePreviewTargets.Count - 1; i >= 0; i--)
-        {
-            Character c = _appliedDamagePreviewTargets[i];
-            if (c != null)
-            {
-                c.ClearDamagePreview();
-            }
-        }
-        _appliedDamagePreviewTargets.Clear();
+            directHoveredChar);
     }
 
     /// <summary>
@@ -1897,69 +1232,18 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         if (card == null || card.cardData == null || controlledCharacter == null || controlledCharacter.isDead)
         {
-            ClearDamagePreviews();
+            _targetingPreviewer.ClearDamagePreviews();
             return;
         }
 
         TargetType targetType = card.cardData.parsedTargetType;
-        if (GetTargetingStrategy(targetType).IsManualSelectionRequired || targetType == TargetType.Self || targetType == TargetType.SingleAlly || targetType == TargetType.AllAllies)
+        if (GetTargetingStrategy(targetType).IsManualSelectionRequired)
         {
-            ClearDamagePreviews();
+            _targetingPreviewer.ClearDamagePreviews();
             return;
         }
 
-        _immediateHoverPreviewBuffer.Clear();
-        Tile casterTile = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.GetCurrentTile() : null;
-        Vector2Int casterCoord = casterTile != null ? casterTile.GetCoord() : controlledCharacter.GetGridPosition();
-        LookDirection casterFacing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-
-        if (targetType == TargetType.AllEnemies)
-        {
-            CollectAllMatchingCombatants(isFriendlyTarget: false, _immediateHoverPreviewBuffer);
-        }
-        else if (targetType == TargetType.RandomEnemy)
-        {
-            CollectEnemiesInRangeNonAlloc(casterTile, card.cardData.targetMinDistance, card.cardData.targetMaxDistance, _immediateHoverPreviewBuffer);
-        }
-        else if (targetType == TargetType.AreaSelf)
-        {
-            if (GameMap.current != null && card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0)
-            {
-                _targetingAoeCoordBuffer.Clear();
-                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card.cardData, casterFacing);
-                if (aoeCoords != null)
-                {
-                    for (int i = 0; i < aoeCoords.Count; i++)
-                    {
-                        _targetingAoeCoordBuffer.Add(aoeCoords[i]);
-                    }
-                }
-                _targetingAoeCoordBuffer.Add(casterCoord);
-                CollectCharactersInCoordsNonAlloc(_targetingAoeCoordBuffer, TargetType.SingleEnemy, _immediateHoverPreviewBuffer);
-            }
-            else
-            {
-                CollectEnemiesInRangeNonAlloc(casterTile, card.cardData.targetMinDistance, card.cardData.targetMaxDistance, _immediateHoverPreviewBuffer);
-            }
-        }
-        else if (targetType == TargetType.Directional)
-        {
-            if (GameMap.current != null)
-            {
-                _targetingAoeCoordBuffer.Clear();
-                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card.cardData, casterFacing);
-                if (aoeCoords != null && aoeCoords.Count > 0)
-                {
-                    for (int i = 0; i < aoeCoords.Count; i++)
-                    {
-                        _targetingAoeCoordBuffer.Add(aoeCoords[i]);
-                    }
-                    CollectCharactersInCoordsNonAlloc(_targetingAoeCoordBuffer, TargetType.SingleEnemy, _immediateHoverPreviewBuffer);
-                }
-            }
-        }
-
-        UpdateDamagePreviews(card, _immediateHoverPreviewBuffer, casterCoord);
+        _targetingPreviewer.PreviewImmediateCardHover(card);
     }
 
     /// <summary>
@@ -1972,7 +1256,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        ClearDamagePreviews();
+        _targetingPreviewer.ClearDamagePreviews();
     }
 
     private void RefreshKeyboardSelectedImmediatePreview()
@@ -1981,133 +1265,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             PreviewImmediateCardHover(_keyboardSelectedCard);
         }
-    }
-
-    private void CollectEnemiesInRangeNonAlloc(Tile originTile, int minDistance, int maxDistance, List<Character> results)
-    {
-        if (originTile == null || results == null) return;
-
-        if (RunManager.instance != null && RunManager.instance.battleManager != null)
-        {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-            for (int i = 0; i < combatants.Count; i++)
-            {
-                Character candidate = combatants[i]?.controlledCharacter;
-                if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: false)) continue;
-
-                Tile candidateTile = candidate.characterMove != null ? candidate.characterMove.GetCurrentTile() : null;
-                if (candidateTile == null) continue;
-
-                int dist = Tile.GetDistance(originTile, candidateTile);
-                if (dist >= minDistance && dist <= maxDistance && !ContainsCharacter(results, candidate))
-                {
-                    results.Add(candidate);
-                }
-            }
-            return;
-        }
-
-        if (GameMap.current != null)
-        {
-            for (int c = 0; c < GameMap.current.mapColumn; c++)
-            {
-                for (int r = 0; r < GameMap.current.mapRow; r++)
-                {
-                    Tile tile = GameMap.current.GetTile(c, r);
-                    Character candidate = tile != null ? tile.occupyingCharacter : null;
-                    if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: false)) continue;
-
-                    int dist = Tile.GetDistance(originTile, tile);
-                    if (dist >= minDistance && dist <= maxDistance && !ContainsCharacter(results, candidate))
-                    {
-                        results.Add(candidate);
-                    }
-                }
-            }
-        }
-    }
-
-    private void ClearFallbackWorldTargetingHighlights()
-    {
-        for (int i = 0; i < _appliedWorldTargetingHighlights.Count; i++)
-        {
-            Character c = _appliedWorldTargetingHighlights[i];
-            if (c != null)
-            {
-                CharacterUIController.SetTargetingHighlightFor(c, false);
-            }
-        }
-        _appliedWorldTargetingHighlights.Clear();
-    }
-
-    private void CollectAllMatchingCombatants(bool isFriendlyTarget, List<Character> results)
-    {
-        if (RunManager.instance != null && RunManager.instance.battleManager != null)
-        {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-            for (int i = 0; i < combatants.Count; i++)
-            {
-                ICharacterController combatant = combatants[i];
-                Character candidate = combatant != null ? combatant.controlledCharacter : null;
-                if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget) && !ContainsCharacter(results, candidate))
-                {
-                    results.Add(candidate);
-                }
-            }
-            return;
-        }
-
-        if (GameMap.current != null)
-        {
-            for (int c = 0; c < GameMap.current.mapColumn; c++)
-            {
-                for (int r = 0; r < GameMap.current.mapRow; r++)
-                {
-                    Tile tile = GameMap.current.GetTile(c, r);
-                    Character candidate = tile != null ? tile.occupyingCharacter : null;
-                    if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget) && !ContainsCharacter(results, candidate))
-                    {
-                        results.Add(candidate);
-                    }
-                }
-            }
-        }
-    }
-
-    private bool IsCharacterMatchingTargetType(Character candidate, bool isFriendlyTarget)
-    {
-        if (candidate == null || candidate.isDead) return false;
-
-        if (isFriendlyTarget)
-        {
-            return controlledCharacter == null || controlledCharacter.IsFriendlyTo(candidate);
-        }
-
-        if (ReferenceEquals(candidate, controlledCharacter)) return false;
-        return controlledCharacter == null || controlledCharacter.IsHostileTo(candidate);
-    }
-
-    private static bool ContainsCharacter(IReadOnlyList<Character> list, Character target)
-    {
-        if (list == null) return false;
-        for (int i = 0; i < list.Count; i++)
-        {
-            if (ReferenceEquals(list[i], target))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// 지정된 타일 좌표 목록에 위치한 모든 적 캐릭터를 수집합니다.
-    /// </summary>
-    public List<Character> CollectCharactersInCoords(HashSet<Vector2Int> targetCoords)
-    {
-        List<Character> foundCharacters = new List<Character>();
-        CollectCharactersInCoordsNonAlloc(targetCoords, TargetType.SingleEnemy, foundCharacters);
-        return foundCharacters;
     }
 
     private void HandleGlobalClick(Vector2 pos)
@@ -2123,7 +1280,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        Tile targetTile = GetTileFromScreenPosition(pos);
+        Tile targetTile = _worldPicker.GetTileFromScreenPosition(pos);
         string hitObjectName = targetTile != null ? targetTile.name : "None";
         Vector3 hitPoint = targetTile != null ? targetTile.transform.position : Vector3.zero;
 
@@ -2145,7 +1302,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         if (controlState == PlayerControlState.Normal)
         {
-            Character clickedChar = TryGetCharacterFromScreenPosition(pos, targetTile);
+            Character clickedChar = _worldPicker.TryGetCharacterFromScreenPosition(pos, targetTile);
             if (clickedChar != null)
             {
                 if (!ReferenceEquals(clickedChar, controlledCharacter))
@@ -2176,7 +1333,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             TargetType snapTargetType = activeCardForTargeting.cardData != null
                 ? activeCardForTargeting.cardData.parsedTargetType
                 : TargetType.SingleEnemy;
-            targetTile = ResolveTargetingTileWithCharacterSnap(pos, targetTile, snapTargetType, out _);
+            targetTile = _worldPicker.ResolveTargetingTileWithCharacterSnap(pos, targetTile, snapTargetType, out _);
         }
 
         if (targetTile != null)
@@ -2255,13 +1412,13 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                                         GameMap.current.ClearCardRange();
                                     }
                                     controlState = PlayerControlState.Normal;
-                                    ClearTargetingHighlights();
+                                    _targetingPreviewer.ClearTargetingHighlights();
                                     NotifyTargetingStateChanged(null);
                                 }
                                 else if (targetType == TargetType.MultiEnemy && _multiSelectedTargets.Count > 0)
                                 {
-                                    ApplyTargetingHighlights(_multiSelectedTargets, activeCardForTargeting);
-                                    UpdateDamagePreviews(activeCardForTargeting, _multiSelectedTargets, targetTile.GetCoord());
+                                    _targetingPreviewer.ApplyTargetingHighlights(_multiSelectedTargets, activeCardForTargeting);
+                                    _targetingPreviewer.UpdateDamagePreviews(activeCardForTargeting, _multiSelectedTargets, targetTile.GetCoord());
                                 }
                             }
                             else

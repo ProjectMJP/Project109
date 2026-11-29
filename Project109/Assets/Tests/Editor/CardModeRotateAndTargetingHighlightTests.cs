@@ -475,7 +475,7 @@ public class CardModeRotateAndTargetingHighlightTests
         Vector2 clickScreenPos = cam.WorldToScreenPoint(enemyHeadWorld);
 
         // 뒤쪽 타일이 실제로 적 타일과 다른지 검증
-        Tile rayTile = InvokePrivateMethodWithReturn<Tile>(controller, "GetTileFromScreenPosition", clickScreenPos);
+        Tile rayTile = controller.WorldPicker.GetTileFromScreenPosition(clickScreenPos);
         if (rayTile != null)
         {
             Assert.AreNotSame(map.GetTile(4, 1), rayTile, "경사 카메라에서 적 상단 클릭 시 뒤쪽 타일이 맞도록 구성되어야 합니다.");
@@ -666,11 +666,11 @@ public class CardModeRotateAndTargetingHighlightTests
             maxDistance: 4,
             additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
 
-        controller.CollectTargetingPreviewTargets(aoeGroundCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: null, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(aoeGroundCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: null, results);
         CollectionAssert.AreEquivalent(new[] { enemyA, enemyB }, results);
 
         // 사거리 밖일 때는 비어 있어야 함
-        controller.CollectTargetingPreviewTargets(aoeGroundCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: false, directHoveredChar: null, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(aoeGroundCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: false, directHoveredChar: null, results);
         Assert.AreEqual(0, results.Count);
 
         // 2. SingleEnemy + AoE(CircleFill r=1) + directHoveredChar 중복 없이 포함
@@ -681,7 +681,7 @@ public class CardModeRotateAndTargetingHighlightTests
             maxDistance: 4,
             additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
 
-        controller.CollectTargetingPreviewTargets(aoeSingleEnemyCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(aoeSingleEnemyCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
         CollectionAssert.AreEquivalent(new[] { enemyA, enemyB }, results);
 
         // 3. MultiEnemy: 이미 확정된 _multiSelectedTargets + 현재 호버 대상 병합 (중복 방지 + 사거리 밖에도 확정 대상 유지)
@@ -689,31 +689,31 @@ public class CardModeRotateAndTargetingHighlightTests
         controller.MultiSelectedTargets.Clear();
         controller.MultiSelectedTargets.Add(enemyA);
 
-        controller.CollectTargetingPreviewTargets(multiCard, map.GetTile(3, 2), new Vector2Int(3, 2), isInRange: true, directHoveredChar: enemyB, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(multiCard, map.GetTile(3, 2), new Vector2Int(3, 2), isInRange: true, directHoveredChar: enemyB, results);
         CollectionAssert.AreEquivalent(new[] { enemyA, enemyB }, results);
 
         // 이미 선택된 enemyA를 다시 호버해도 중복 추가되지 않아야 함
-        controller.CollectTargetingPreviewTargets(multiCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(multiCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
         Assert.AreEqual(1, results.Count);
         Assert.AreSame(enemyA, results[0]);
 
         // 사거리 밖 호버 시에도 확정된 enemyA는 유지되어야 함
-        controller.CollectTargetingPreviewTargets(multiCard, map.GetTile(5, 5), new Vector2Int(5, 5), isInRange: false, directHoveredChar: null, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(multiCard, map.GetTile(5, 5), new Vector2Int(5, 5), isInRange: false, directHoveredChar: null, results);
         Assert.AreEqual(1, results.Count);
         Assert.AreSame(enemyA, results[0]);
         controller.MultiSelectedTargets.Clear();
 
         // 4. AllEnemies: 살아있는 모든 적대 유닛만 수집
         Card allEnemiesCard = CreateTestCard("Whirlwind", "AllEnemies", minDistance: 0, maxDistance: 0);
-        controller.CollectTargetingPreviewTargets(allEnemiesCard, map.GetTile(2, 0), new Vector2Int(2, 0), isInRange: true, directHoveredChar: null, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(allEnemiesCard, map.GetTile(2, 0), new Vector2Int(2, 0), isInRange: true, directHoveredChar: null, results);
         CollectionAssert.AreEquivalent(new[] { enemyA, enemyB }, results);
 
         // 5. SingleAlly: 아군만 수집하고 적은 제외
         Card singleAllyCard = CreateTestCard("HealAlly", "SingleAlly", minDistance: 0, maxDistance: 4);
-        controller.CollectTargetingPreviewTargets(singleAllyCard, map.GetTile(1, 2), new Vector2Int(1, 2), isInRange: true, directHoveredChar: allyChar, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(singleAllyCard, map.GetTile(1, 2), new Vector2Int(1, 2), isInRange: true, directHoveredChar: allyChar, results);
         CollectionAssert.AreEquivalent(new[] { allyChar }, results);
 
-        controller.CollectTargetingPreviewTargets(singleAllyCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
+        controller.TargetingPreviewer.CollectTargetingPreviewTargets(singleAllyCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
         Assert.AreEqual(0, results.Count);
     }
 
@@ -800,7 +800,7 @@ public class CardModeRotateAndTargetingHighlightTests
 
         // 적 A, B 동시 피격 하이라이트 적용
         var targets = new List<Character> { enemyA, enemyB };
-        controller.ApplyTargetingHighlights(targets, aoeCard);
+        controller.TargetingPreviewer.ApplyTargetingHighlights(targets, aoeCard);
 
         BattleTimelineSlotUI slotA = FindTimelineSlotForCharacter(timelinePanel, enemyA);
         BattleTimelineSlotUI slotB = FindTimelineSlotForCharacter(timelinePanel, enemyB);
@@ -864,7 +864,7 @@ public class CardModeRotateAndTargetingHighlightTests
         // OnTurnEnd 및 OnBattleEnd 시에도 완전 정리되는지 검증
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.TargetSelection);
         SetPrivateField(controller, "activeCardForTargeting", aoeCard);
-        controller.ApplyTargetingHighlights(targets, aoeCard);
+        controller.TargetingPreviewer.ApplyTargetingHighlights(targets, aoeCard);
         Assert.IsTrue(ctrlA.IsTargetingHighlighted);
 
         controller.OnTurnEnd();
@@ -874,7 +874,7 @@ public class CardModeRotateAndTargetingHighlightTests
 
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.TargetSelection);
         SetPrivateField(controller, "activeCardForTargeting", aoeCard);
-        controller.ApplyTargetingHighlights(targets, aoeCard);
+        controller.TargetingPreviewer.ApplyTargetingHighlights(targets, aoeCard);
         Assert.IsTrue(ctrlB.IsTargetingHighlighted);
 
         controller.OnBattleEnd();
