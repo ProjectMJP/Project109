@@ -123,8 +123,10 @@ public class LuaEnvShutdownLifecycleTests
     public void Scenario2_HideoutCompendiumAndDummyInstances_ReverseDestroyOrder_ZeroExceptions()
     {
         LuaManager luaManager = CreateIsolatedLuaManager();
-        GameObject pauseGo = Track(new GameObject("TestPauseMenuPanel"));
-        PauseMenuPanel pausePanel = pauseGo.AddComponent<PauseMenuPanel>();
+        GameObject pausePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
+        Assert.IsNotNull(pausePrefab, "PauseMenuPanel.prefab을 찾을 수 없습니다.");
+        GameObject pauseGo = Track(UnityEngine.Object.Instantiate(pausePrefab));
+        PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
         InvokePrivateMethod(pausePanel, "Awake");
 
         GameObject facilityGo = Track(new GameObject("TestHideoutFacility"));
@@ -132,8 +134,10 @@ public class LuaEnvShutdownLifecycleTests
         HideoutFacilityObject facility = facilityGo.AddComponent<HideoutFacilityObject>();
         InvokePrivateMethod(facility, "Awake");
 
-        GameObject showcaseGo = Track(new GameObject("TestStarterKitShowcase"));
-        StarterKitShowcasePanel showcase = showcaseGo.AddComponent<StarterKitShowcasePanel>();
+        GameObject showcasePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/StarterKitShowcasePanel.prefab");
+        Assert.IsNotNull(showcasePrefab, "StarterKitShowcasePanel.prefab을 찾을 수 없습니다.");
+        GameObject showcaseGo = Track(UnityEngine.Object.Instantiate(showcasePrefab));
+        StarterKitShowcasePanel showcase = showcaseGo.GetComponent<StarterKitShowcasePanel>();
         InvokePrivateMethod(showcase, "Awake");
 
         RunScenario2PopulateCompendium(pausePanel, facility, showcase);

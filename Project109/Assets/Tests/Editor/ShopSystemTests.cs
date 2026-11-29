@@ -1167,7 +1167,8 @@ public class ShopSystemTests
         Assert.AreEqual("50G", cardPriceText.text);
         StringAssert.DoesNotContain("<s>", cardPriceText.text);
         Assert.AreEqual(Color.white, cardPriceText.color);
-        Assert.IsNull(FindTransformByName(panel.cardList[0].transform, "SaleBadge"));
+        Transform noSaleBadge0 = FindTransformByName(panel.cardList[0].transform, "SaleBadge");
+        Assert.IsTrue(noSaleBadge0 == null || !noSaleBadge0.gameObject.activeSelf);
 
         // 2. 미할인 + 골드 부족 (붉은 부족 색상 적용, 취소선 없음)
         player.playerStat.InGameCurrencyGold = 10;
@@ -1279,7 +1280,8 @@ public class ShopSystemTests
         Transform saleBadgeOnSaleCard = FindTransformByName(panel.cardList[saleCardIndex].transform, "SaleBadge");
         Assert.IsNotNull(saleBadgeOnSaleCard);
         Assert.IsTrue(saleBadgeOnSaleCard.gameObject.activeSelf);
-        Assert.IsNull(FindTransformByName(panel.cardList[nonSaleCardIndex].transform, "SaleBadge"));
+        Transform saleBadgeOnNonSaleCard = FindTransformByName(panel.cardList[nonSaleCardIndex].transform, "SaleBadge");
+        Assert.IsTrue(saleBadgeOnNonSaleCard == null || !saleBadgeOnNonSaleCard.gameObject.activeSelf);
 
         panel.Close();
         panel.OnOpen();

@@ -384,12 +384,11 @@ public class CompendiumAndObtainSourceTests
     [Test]
     public void CardDeckViewPanel_CompendiumVsDeckMode_BranchesControlsAndResetsState()
     {
-        GameObject panelGo = Track(new GameObject("CardDeckViewPanelTest", typeof(RectTransform)));
-        GameObject contentGo = Track(new GameObject("Content", typeof(RectTransform)));
-        contentGo.transform.SetParent(panelGo.transform, false);
-
-        CardDeckViewPanel panel = panelGo.AddComponent<CardDeckViewPanel>();
-        panel.contentTransform = contentGo.transform;
+        GameObject deckPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/CardDeckCanvas.prefab");
+        Assert.IsNotNull(deckPrefab, "CardDeckCanvas.prefab을 찾을 수 없습니다.");
+        GameObject panelGo = Track(UnityEngine.Object.Instantiate(deckPrefab));
+        CardDeckViewPanel panel = panelGo.GetComponentInChildren<CardDeckViewPanel>(true);
+        Assert.IsNotNull(panel);
 
         Card c1 = CreateTestCard("c1", "가", CardRarity.Common, 40, "Attack", ItemObtainSource.Starter, "Warrior");
         Card c2 = CreateTestCard("c2", "나", CardRarity.Rare, 20, "Skill", ItemObtainSource.Standard, "All");
@@ -486,9 +485,12 @@ public class CompendiumAndObtainSourceTests
             false);
         CollectionAssert.AreEqual(new[] { rBoss, rRareEvt, rCommonStd }, allWithoutTest);
 
-        // 실제 PauseMenuPanel 폴백 계층 및 버튼 동작 검증
-        GameObject pauseGo = Track(new GameObject("PauseMenuPanelTest"));
-        PauseMenuPanel pausePanel = pauseGo.AddComponent<PauseMenuPanel>();
+        // 실제 PauseMenuPanel 정적 프리팹 계층 및 버튼 동작 검증
+        GameObject pausePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
+        Assert.IsNotNull(pausePrefab, "PauseMenuPanel.prefab을 찾을 수 없습니다.");
+        GameObject pauseGo = Track(UnityEngine.Object.Instantiate(pausePrefab));
+        PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
+        Assert.IsNotNull(pausePanel);
         pausePanel.OnOpen();
 
         pausePanel.EnsureCompendiumCardsBuilt();

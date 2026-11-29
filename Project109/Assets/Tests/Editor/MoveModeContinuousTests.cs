@@ -256,7 +256,7 @@ public class MoveModeContinuousTests
         maxTilesGo.transform.SetParent(moveGo.transform, false);
         SetPrivateField(movePanel, "maxTilesText", maxTilesGo.GetComponent<TextMeshProUGUI>());
 
-        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button)));
+        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
         Button endTurnButton = endTurnGo.GetComponent<Button>();
 

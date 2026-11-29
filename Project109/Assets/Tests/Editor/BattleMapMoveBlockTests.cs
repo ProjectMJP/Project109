@@ -353,7 +353,7 @@ public class BattleMapMoveBlockTests
         moveGo.transform.SetParent(battleUIGo.transform, false);
         BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
 
-        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button)));
+        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);

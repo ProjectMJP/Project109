@@ -223,20 +223,13 @@ public class CardPlayabilityAndBattleHotkeysTests
 
     private CardUI CreateTestCardUI(Transform parent, string name)
     {
-        GameObject cardGo = Track(new GameObject(name, typeof(RectTransform), typeof(CanvasGroup), typeof(Image)));
-        cardGo.transform.SetParent(parent, false);
+        GameObject cardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/ActionCard.prefab");
+        Assert.IsNotNull(cardPrefab, "ActionCard.prefab을 찾을 수 없습니다.");
+        GameObject cardGo = Track(UnityEngine.Object.Instantiate(cardPrefab, parent, false));
+        cardGo.name = name;
 
-        GameObject highlightGo = Track(new GameObject("SelectHighlight", typeof(RectTransform), typeof(Image)));
-        highlightGo.transform.SetParent(cardGo.transform, false);
-
-        GameObject staminaGo = Track(new GameObject("UseStamina", typeof(RectTransform), typeof(TextMeshProUGUI)));
-        staminaGo.transform.SetParent(cardGo.transform, false);
-        TextMeshProUGUI staminaText = staminaGo.GetComponent<TextMeshProUGUI>();
-        staminaText.color = Color.white;
-
-        CardUI cardUI = cardGo.AddComponent<CardUI>();
-        cardUI.selectHighlightObject = highlightGo;
-        cardUI.useStamina = staminaText;
+        CardUI cardUI = cardGo.GetComponent<CardUI>();
+        Assert.IsNotNull(cardUI);
         InvokePrivateMethod(cardUI, "Awake");
         return cardUI;
     }
@@ -437,11 +430,15 @@ public class CardPlayabilityAndBattleHotkeysTests
         moveGo.transform.SetParent(battleUIGo.transform, false);
         BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
 
-        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button)));
+        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
         GameObject endTurnTextGo = Track(new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI)));
         endTurnTextGo.transform.SetParent(endTurnGo.transform, false);
         endTurnTextGo.GetComponent<TextMeshProUGUI>().text = "턴 종료";
+        GameObject endTurnBadgeGo = Track(new GameObject("HotkeyHintBadge", typeof(RectTransform), typeof(Image)));
+        endTurnBadgeGo.transform.SetParent(endTurnGo.transform, false);
+        GameObject endTurnBadgeTextGo = Track(new GameObject("HotkeyHintText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        endTurnBadgeTextGo.transform.SetParent(endTurnBadgeGo.transform, false);
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
         SetPrivateField(battleUI, "battleMovePanel", movePanel);
@@ -612,6 +609,14 @@ public class CardPlayabilityAndBattleHotkeysTests
         modeSwitchTextGo.transform.SetParent(modeSwitchBtnGo.transform, false);
         TextMeshProUGUI modeSwitchText = modeSwitchTextGo.GetComponent<TextMeshProUGUI>();
         modeSwitchText.text = "이동 모드";
+        GameObject modeBadgeGo = Track(new GameObject("HotkeyHintBadge", typeof(RectTransform), typeof(Image)));
+        modeBadgeGo.transform.SetParent(modeSwitchBtnGo.transform, false);
+        RectTransform modeBadgeRect = modeBadgeGo.GetComponent<RectTransform>();
+        modeBadgeRect.anchorMin = new Vector2(0f, 1f);
+        modeBadgeRect.anchorMax = new Vector2(0f, 1f);
+        modeBadgeRect.pivot = new Vector2(0f, 1f);
+        GameObject modeBadgeTextGo = Track(new GameObject("HotkeyHintText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        modeBadgeTextGo.transform.SetParent(modeBadgeGo.transform, false);
 
         SetPrivateField(handPanel, "switchToMoveModeButton", modeSwitchBtnGo.GetComponent<Button>());
         SetPrivateField(handPanel, "modeSwitchButtonText", modeSwitchText);
@@ -620,12 +625,20 @@ public class CardPlayabilityAndBattleHotkeysTests
         moveGo.transform.SetParent(battleUIGo.transform, false);
         BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
 
-        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button)));
+        GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
         GameObject endTurnTextGo = Track(new GameObject("Text (TMP)", typeof(RectTransform), typeof(TextMeshProUGUI)));
         endTurnTextGo.transform.SetParent(endTurnGo.transform, false);
         TextMeshProUGUI endTurnText = endTurnTextGo.GetComponent<TextMeshProUGUI>();
         endTurnText.text = "턴 종료";
+        GameObject endBadgeGo = Track(new GameObject("HotkeyHintBadge", typeof(RectTransform), typeof(Image)));
+        endBadgeGo.transform.SetParent(endTurnGo.transform, false);
+        RectTransform endBadgeRect = endBadgeGo.GetComponent<RectTransform>();
+        endBadgeRect.anchorMin = new Vector2(0f, 1f);
+        endBadgeRect.anchorMax = new Vector2(0f, 1f);
+        endBadgeRect.pivot = new Vector2(0f, 1f);
+        GameObject endBadgeTextGo = Track(new GameObject("HotkeyHintText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        endBadgeTextGo.transform.SetParent(endBadgeGo.transform, false);
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
         SetPrivateField(battleUI, "battleMovePanel", movePanel);

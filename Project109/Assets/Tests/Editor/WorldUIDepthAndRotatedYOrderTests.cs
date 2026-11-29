@@ -82,6 +82,12 @@ public class WorldUIDepthAndRotatedYOrderTests
         worldCanvas.renderMode = RenderMode.WorldSpace;
         uiManager.worldUILayer = worldCanvas;
 
+        GameObject depthLayerGo = Track(new GameObject("WorldDepthUILayer", typeof(RectTransform), typeof(Canvas)));
+        depthLayerGo.transform.SetParent(uiManagerGo.transform, false);
+        Canvas depthCanvas = depthLayerGo.GetComponent<Canvas>();
+        depthCanvas.renderMode = RenderMode.WorldSpace;
+        uiManager.worldDepthUILayer = depthCanvas;
+
         // 3개의 타깃 (카메라 회전 yaw=30° 기준: +X, +Z 방향이 멀리/화면 위쪽)
         Transform farTarget = Track(new GameObject("FarTarget")).transform;
         farTarget.position = new Vector3(5f, 0f, 5f);

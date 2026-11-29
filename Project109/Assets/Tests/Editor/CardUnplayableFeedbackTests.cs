@@ -178,7 +178,23 @@ public class CardUnplayableFeedbackTests
         rect.anchorMax = Vector2.one;
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
-        return panelGo.AddComponent<BattleHandPanel>();
+
+        GameObject fbGo = Track(new GameObject("UnplayableFeedback", typeof(RectTransform), typeof(Image), typeof(CanvasGroup)));
+        fbGo.transform.SetParent(panelGo.transform, false);
+        fbGo.GetComponent<Image>().raycastTarget = false;
+        CanvasGroup fbGroup = fbGo.GetComponent<CanvasGroup>();
+        fbGroup.interactable = false;
+        fbGroup.blocksRaycasts = false;
+        fbGo.SetActive(false);
+        GameObject fbTextGo = Track(new GameObject("FeedbackText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        fbTextGo.transform.SetParent(fbGo.transform, false);
+        fbTextGo.GetComponent<TextMeshProUGUI>().raycastTarget = false;
+
+        BattleHandPanel handPanel = panelGo.AddComponent<BattleHandPanel>();
+        SetPrivateField(handPanel, "unplayableFeedbackRect", fbGo.GetComponent<RectTransform>());
+        SetPrivateField(handPanel, "unplayableFeedbackCanvasGroup", fbGo.GetComponent<CanvasGroup>());
+        SetPrivateField(handPanel, "unplayableFeedbackText", fbTextGo.GetComponent<TextMeshProUGUI>());
+        return handPanel;
     }
 
     private static void InvokePrivateMethod(object target, string methodName)
@@ -500,7 +516,7 @@ public class CardUnplayableFeedbackTests
         moveGo.transform.SetParent(battleUIGo.transform, false);
         BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
 
-        GameObject btnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button)));
+        GameObject btnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         btnGo.transform.SetParent(battleUIGo.transform, false);
         Button endTurnButton = btnGo.GetComponent<Button>();
 
