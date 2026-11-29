@@ -437,47 +437,54 @@ public class BattleCameraFocusAndUIIntegrationTests
 
         GameMap map = CreateHexGameMap();
         Character playerChar = CreateCharacter("Player", CharacterFaction.Player, map.GetTile(1, 1));
-        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, map.GetTile(6, 6));
+        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, map.GetTile(5, 6));
+        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, map.GetTile(7, 4));
 
         var (_, playerCtrl) = CreatePlayerBattleController(playerChar);
-        var enemyCtrl = new StubEnemyController(enemyChar);
-        var (_, battleManager) = CreateRunAndBattleManager(playerCtrl, new ICharacterController[] { enemyCtrl });
+        var enemyCtrlA = new StubEnemyController(enemyA);
+        var enemyCtrlB = new StubEnemyController(enemyB);
+        var (_, battleManager) = CreateRunAndBattleManager(playerCtrl, new ICharacterController[] { enemyCtrlA, enemyCtrlB });
 
         List<ICharacterController> startedTurns = new List<ICharacterController>();
         battleManager.OnTurnStarted += startedTurns.Add;
 
-        // 1. 플레이어 턴 시작 시 플레이어 정중앙 포커싱
+        // 1. 플레이어 턴 시작 시 (생존 적 무게중심 + 플레이어 위치) / 2 포커싱
+        Vector3 enemiesCentroid = (enemyA.transform.position + enemyB.transform.position) * 0.5f;
+        Vector3 expectedPlayerTurnFocus = (playerChar.transform.position + enemiesCentroid) * 0.5f;
+        Assert.Less(Vector3.Distance(expectedPlayerTurnFocus, battleManager.ResolveTurnStartFocusPosition(playerCtrl)), 0.001f);
+
         battleManager.RequestTurnStart(playerChar);
         Assert.AreEqual(1, startedTurns.Count);
         Assert.AreSame(playerCtrl, startedTurns[0]);
         Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
         camCtrl.StepCamera(1f);
-        AssertViewportCentered(mainCam, playerChar.transform.position);
+        AssertViewportCentered(mainCam, expectedPlayerTurnFocus);
         battleManager.EndTurn(playerCtrl);
 
         // 2. 적 턴 시작 시 적 정중앙 포커싱 + 2배속 연동 확인
         BattleManager.SetGlobalBattleSpeedIndex(2, savePrefs: false); // 2.0x
         Assert.AreEqual(2.0f, camCtrl.TimeScale, 0.001f);
 
-        battleManager.RequestTurnStart(enemyChar);
+        battleManager.RequestTurnStart(enemyA);
         Assert.AreEqual(2, startedTurns.Count);
-        Assert.AreSame(enemyCtrl, startedTurns[1]);
+        Assert.AreSame(enemyCtrlA, startedTurns[1]);
         Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
 
         // defaultFocusDuration(0.4s)가 2배속에서는 0.2s 만에 완료됨
         camCtrl.StepCamera(0.21f);
         Assert.AreEqual(CameraControlMode.Free, camCtrl.CurrentMode);
-        AssertViewportCentered(mainCam, enemyChar.transform.position);
+        AssertViewportCentered(mainCam, enemyA.transform.position);
 
-        // 3. 전투 종료 시 카메라 추적 및 줌 오버라이드 정리 확인
+        // 3. 전투 종료 시 카메라 추적 및 줌 오버라이드 정리 확인 (생존 적 0명이면 플레이어 위치 폴백)
         camCtrl.SetZoomMultiplier(1.28f);
-        camCtrl.StartFollow(enemyChar.transform);
+        camCtrl.StartFollow(enemyA.transform);
         Assert.IsTrue(camCtrl.IsZoomOverridden);
         Assert.AreEqual(CameraControlMode.Following, camCtrl.CurrentMode);
 
         battleManager.WinBattle();
         Assert.IsFalse(camCtrl.IsZoomOverridden);
         Assert.AreEqual(CameraControlMode.Free, camCtrl.CurrentMode);
+        Assert.AreEqual(playerChar.transform.position, battleManager.ResolveTurnStartFocusPosition(playerCtrl));
     }
 
     [Test]

@@ -433,7 +433,7 @@ public class BattleManager : IInitializable, IDisposable
 
         if (controller.controlledCharacter != null)
         {
-            RequestBattleCameraFocus(controller.controlledCharacter.transform.position);
+            RequestBattleCameraFocus(ResolveTurnStartFocusPosition(controller));
         }
 
         OnTurnStarted?.Invoke(controller);
@@ -817,6 +817,61 @@ public class BattleManager : IInitializable, IDisposable
         {
             GameSceneManager.instance.player.DisposeBattleDeck();
         }
+    }
+
+    /// <summary>
+    /// 턴 시작 시 카메라가 포커싱할 월드 목표 좌표를 계산합니다.
+    /// 플레이어 턴에는 (플레이어 위치 + 생존 적들의 위치 평균)의 중간 지점을 반환하고,
+    /// 생존 적이 없거나 적 턴인 경우에는 해당 턴 유닛의 위치를 반환합니다.
+    /// </summary>
+    public Vector3 ResolveTurnStartFocusPosition(ICharacterController controller)
+    {
+        if (controller == null || controller.controlledCharacter == null)
+        {
+            return Vector3.zero;
+        }
+
+        Vector3 unitPos = controller.controlledCharacter.transform.position;
+        if (!IsPlayerTeamController(controller))
+        {
+            return unitPos;
+        }
+
+        Vector3 enemySum = Vector3.zero;
+        int livingEnemyCount = 0;
+        for (int i = 0; i < enemyTeam.Count; i++)
+        {
+            ICharacterController enemy = enemyTeam[i];
+            if (enemy == null || enemy.controlledCharacter == null || enemy.controlledCharacter.isDead)
+            {
+                continue;
+            }
+
+            enemySum += enemy.controlledCharacter.transform.position;
+            livingEnemyCount++;
+        }
+
+        if (livingEnemyCount == 0)
+        {
+            return unitPos;
+        }
+
+        Vector3 enemiesCentroid = enemySum / livingEnemyCount;
+        return (unitPos + enemiesCentroid) * 0.5f;
+    }
+
+    private bool IsPlayerTeamController(ICharacterController controller)
+    {
+        for (int i = 0; i < playerTeam.Count; i++)
+        {
+            if (ReferenceEquals(playerTeam[i], controller))
+            {
+                return true;
+            }
+        }
+
+        return controller.controlledCharacter != null &&
+               controller.controlledCharacter.faction == CharacterFaction.Player;
     }
 
     private static void RequestBattleCameraFocus(Vector3 worldPos)
