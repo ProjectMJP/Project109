@@ -938,7 +938,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
-    /// 턴 종료 단축키(E / Space) 입력 처리입니다.
+    /// 턴 종료 단축키(E) 입력 처리입니다.
     /// </summary>
     public void HandleEndTurnHotkey()
     {
@@ -997,6 +997,11 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             (UIManager.instance.IsWorldInputBlocked || UIManager.instance.HasActivePopup || UIManager.instance.IsCancelConsumedThisFrame))
         {
             return;
+        }
+
+        if (HasActiveBattleCancelTarget && PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.ConsumeCancel();
         }
 
         CancelCurrentState();

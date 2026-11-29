@@ -1427,6 +1427,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     /// </summary>
     public void CancelDrag()
     {
+        UIDragInputGuard.NotifyDragCanceled();
         SetDraggingState(false);
         _dragCanceled = true;
         isZoomed = false;

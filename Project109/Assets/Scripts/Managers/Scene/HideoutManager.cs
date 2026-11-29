@@ -84,6 +84,10 @@ public class HideoutManager : MonoBehaviour
         {
             PlayerInputController.instance.SetCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);
         }
+        if (CameraController.instance != null && currentGameMap.TryGetWorldBounds(out Bounds hideoutBounds))
+        {
+            CameraController.instance.SetBounds(hideoutBounds);
+        }
 
         // 3. 셀 데이터 순회하며 지형/오브젝트 스폰 및 이벤트 셀 탐색
         _spawnedObjects.Clear();
@@ -200,7 +204,7 @@ public class HideoutManager : MonoBehaviour
         {
             if (CameraController.instance != null)
             {
-                CameraController.instance.CameraFocusToTarget(spawnWorldPos);
+                CameraController.instance.FocusOnPosition(spawnWorldPos);
             }
             else if (Camera.main != null)
             {
@@ -218,6 +222,11 @@ public class HideoutManager : MonoBehaviour
     /// </summary>
     private void ClearHideoutStage()
     {
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.StopFollow();
+            CameraController.instance.ClearBounds();
+        }
         playerExploreController?.Dispose();
         playerExploreController = null;
         foreach (var obj in _spawnedObjects)

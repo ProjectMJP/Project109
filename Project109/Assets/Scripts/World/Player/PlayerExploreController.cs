@@ -44,6 +44,7 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
     /// </summary>
     public void Deactivate()
     {
+        RequestExploreFollowStop();
         if (PlayerInputController.HasInstance)
         {
             PlayerInputController.instance.OnTouchClickEvent -= HandleExploreClick;
@@ -135,7 +136,74 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
         List<Tile> movePath = gameMap.FindPath(startTile, targetTile, caps);
         if (movePath != null && movePath.Count > 0)
         {
-            characterMove.MoveAlongPath(movePath, targetTile);
+            RequestExploreFollowStart();
+            characterMove.MoveAlongPath(movePath, targetTile, HandleExploreMoveCompleted);
+        }
+    }
+
+    private void RequestExploreFollowStart()
+    {
+        if (controlledCharacter == null)
+        {
+            return;
+        }
+
+        bool handledViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFollow(controlledCharacter.transform);
+        if (!handledViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.StartFollow(controlledCharacter.transform);
+        }
+    }
+
+    private void RequestExploreFollowStop()
+    {
+        if (controlledCharacter == null)
+        {
+            return;
+        }
+
+        bool handledViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraStopFollow(controlledCharacter.transform);
+        if (!handledViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.StopFollow(controlledCharacter.transform);
+        }
+    }
+
+    private void HandleExploreMoveCompleted()
+    {
+        if (controlledCharacter == null)
+        {
+            return;
+        }
+
+        // 이동 중 우클릭 드래그로 추적이 이미 해제된 경우에는 자유 시점을 유지합니다.
+        if (CameraController.instance != null)
+        {
+            if (CameraController.instance.IsFollowingTarget(controlledCharacter.transform))
+            {
+                CameraController.instance.FocusOnPosition(controlledCharacter.transform.position, 0.25f);
+            }
+        }
+        else if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.RequestCameraStopFollow(controlledCharacter.transform);
+        }
+    }
+
+    private void RequestInteractableCameraFocus(IInteractable interactable, Vector3 worldPos)
+    {
+        if (interactable == null || !interactable.RequiresCameraFocus)
+        {
+            return;
+        }
+
+        bool focusedViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFocus(worldPos);
+        if (!focusedViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.FocusOnPosition(worldPos);
         }
     }
 
@@ -167,14 +235,16 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
         Tile npcTile = gameMap.GetTileAtWorldPosition(npcComp.transform.position);
         if (npcTile == null)
         {
+            RequestInteractableCameraFocus(interactable, npcComp.transform.position);
             interactable.OnInteract();
             return;
         }
 
-        // 이미 플레이어가 NPC에 인접해 있다면 제자리 회전 후 즉시 상호작용
+        // 이미 플레이어가 NPC에 인접해 있다면 제자리 회전 후 포커싱 및 즉시 상호작용
         if (IsAdjacent(startTile, npcTile))
         {
             characterMove.LookAtTile(npcTile);
+            RequestInteractableCameraFocus(interactable, npcComp.transform.position);
             interactable.OnInteract();
             return;
         }
@@ -207,7 +277,9 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
 
         if (shortestPath != null && bestTargetTile != null)
         {
-            // 이동 완료 후 NPC를 바라보고 상호작용 트리거
+            RequestExploreFollowStart();
+
+            // 이동 완료 후 NPC를 바라보고 포커싱 및 상호작용 트리거
             characterMove.MoveAlongPath(shortestPath, bestTargetTile, () =>
             {
                 if (characterMove != null)
@@ -215,10 +287,15 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
                     characterMove.LookAtTile(npcTile);
                 }
 
-                if (interactable.RequiresCameraFocus && PlayerInputController.HasInstance)
+                if (interactable.RequiresCameraFocus)
                 {
-                    PlayerInputController.instance.RequestCameraFocus(npcComp.transform.position);
+                    RequestInteractableCameraFocus(interactable, npcComp.transform.position);
                 }
+                else
+                {
+                    HandleExploreMoveCompleted();
+                }
+
                 interactable.OnInteract();
             });
         }
@@ -226,10 +303,7 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
         {
             // 경로가 완전히 막힌(Unreachable) 경우, 멀리서 대화가 가능하도록 원거리 즉시 상호작용 폴백 실행
             characterMove.LookAtTile(npcTile);
-            if (interactable.RequiresCameraFocus && PlayerInputController.HasInstance)
-            {
-                PlayerInputController.instance.RequestCameraFocus(npcComp.transform.position);
-            }
+            RequestInteractableCameraFocus(interactable, npcComp.transform.position);
             interactable.OnInteract();
         }
     }

@@ -60,11 +60,129 @@ public class GameSceneManager : MonoBehaviour
             _pendingSessionSaveData = null;
             LuaManager.OnBeforeLuaEnvDispose -= DisposePlayerSession;
             LuaManager.OnBeforeLuaEnvDispose += DisposePlayerSession;
+            SyncCameraTimeScale(BattleManager.GlobalBattleSpeed);
+            SubscribeCameraEvents();
         }
         else
         {
             Destroy(gameObject);
         }
+    }
+
+    private void OnEnable()
+    {
+        if (instance == this)
+        {
+            SubscribeCameraEvents();
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (instance == this)
+        {
+            UnsubscribeCameraEvents();
+        }
+    }
+
+    private void SubscribeCameraEvents()
+    {
+        BattleManager.OnBattleSpeedChanged -= SyncCameraTimeScale;
+        BattleManager.OnBattleSpeedChanged += SyncCameraTimeScale;
+
+        if (PlayerInputController.instance != null)
+        {
+            PlayerInputController.instance.OnCameraRecenterHotkeyEvent -= HandleCameraRecenterHotkeyEvent;
+            PlayerInputController.instance.OnCameraRecenterHotkeyEvent += HandleCameraRecenterHotkeyEvent;
+        }
+    }
+
+    private void UnsubscribeCameraEvents()
+    {
+        BattleManager.OnBattleSpeedChanged -= SyncCameraTimeScale;
+
+        if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.OnCameraRecenterHotkeyEvent -= HandleCameraRecenterHotkeyEvent;
+        }
+    }
+
+    private void SyncCameraTimeScale(float speed)
+    {
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.SetTimeScale(speed);
+        }
+    }
+
+    private void HandleCameraRecenterHotkeyEvent()
+    {
+        HandleCameraRecenterHotkey();
+    }
+
+    /// <summary>
+    /// Space 단축키 입력 시 현재 대상(비전투=플레이어, 전투=현재 턴 유닛)으로 카메라를 즉시 포커싱하거나 이동 중이면 추적을 재결합합니다.
+    /// </summary>
+    public bool HandleCameraRecenterHotkey()
+    {
+        if (UIManager.instance != null && (UIManager.instance.IsWorldInputBlocked || UIManager.instance.HasActivePopup))
+        {
+            return false;
+        }
+
+        if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+        {
+            return false;
+        }
+
+        Character target = ResolveCameraRecenterTarget();
+        if (target == null)
+        {
+            return false;
+        }
+
+        if (target.currentState == CharacterState.Move)
+        {
+            bool handledViaInput = PlayerInputController.HasInstance &&
+                                   PlayerInputController.instance.RequestCameraFollow(target.transform);
+            if (!handledViaInput && CameraController.instance != null)
+            {
+                CameraController.instance.StartFollow(target.transform);
+            }
+        }
+        else
+        {
+            bool focusedViaInput = PlayerInputController.HasInstance &&
+                                   PlayerInputController.instance.RequestCameraFocus(target.transform.position);
+            if (!focusedViaInput && CameraController.instance != null)
+            {
+                CameraController.instance.FocusOnPosition(target.transform.position);
+            }
+        }
+
+        return true;
+    }
+
+    private Character ResolveCameraRecenterTarget()
+    {
+        if (RunManager.instance != null &&
+            RunManager.instance.battleManager != null &&
+            RunManager.instance.battleManager.battleState != BattleState.None &&
+            RunManager.instance.battleManager.battleState != BattleState.BattleEnd)
+        {
+            ICharacterController turnCtrl = RunManager.instance.battleManager.currentTurnController;
+            if (turnCtrl != null && turnCtrl.controlledCharacter != null)
+            {
+                return turnCtrl.controlledCharacter;
+            }
+        }
+
+        if (player != null)
+        {
+            return player.character;
+        }
+
+        return null;
     }
 
     private void DisposePlayerSession()
@@ -78,6 +196,7 @@ public class GameSceneManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        UnsubscribeCameraEvents();
         LuaManager.OnBeforeLuaEnvDispose -= DisposePlayerSession;
         DisposePlayerSession();
 
@@ -96,6 +215,8 @@ public class GameSceneManager : MonoBehaviour
 
     private IEnumerator Start()
     {
+        SyncCameraTimeScale(BattleManager.GlobalBattleSpeed);
+
         if (GameItemRewardManager.instance != null && ModLoader.Instance != null)
         {
             GameItemRewardManager.instance.InitializeDatabases(

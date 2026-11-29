@@ -142,6 +142,25 @@ public class InteractableObject : MonoBehaviour, IInteractable
     }
 
     /// <summary>
+    /// 상호작용 대상이 카메라 포커스를 요구하는 경우 카메라를 대상으로 이동시킵니다.
+    /// </summary>
+    protected void RequestInteractionCameraFocus()
+    {
+        if (!RequiresCameraFocus)
+        {
+            return;
+        }
+
+        Vector3 targetPos = transform.position;
+        bool focusedViaInput = PlayerInputController.HasInstance &&
+                               PlayerInputController.instance.RequestCameraFocus(targetPos);
+        if (!focusedViaInput && CameraController.instance != null)
+        {
+            CameraController.instance.FocusOnPosition(targetPos);
+        }
+    }
+
+    /// <summary>
     /// 오브젝트에 연결된 기본 다이얼로그를 시작합니다.
     /// </summary>
     protected void TriggerDialogue()
@@ -151,6 +170,8 @@ public class InteractableObject : MonoBehaviour, IInteractable
             Debug.LogWarning("[InteractableObject] 상호작용 데이터가 존재하지 않습니다.");
             return;
         }
+
+        RequestInteractionCameraFocus();
 
         if (!string.IsNullOrEmpty(interactableData.targetDialogueID))
         {

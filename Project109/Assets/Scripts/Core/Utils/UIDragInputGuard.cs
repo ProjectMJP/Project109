@@ -10,6 +10,13 @@ public static class UIDragInputGuard
 {
     private static readonly HashSet<object> _activeDragOwners = new HashSet<object>();
     private static readonly Predicate<object> _isDeadOwnerPredicate = IsDeadOwner;
+    private static int _lastCancelFrame = -1;
+
+    /// <summary>
+    /// 현재 프레임에서 UI 드래그 취소가 발생했는지 여부입니다.
+    /// 동일 프레임 내 우클릭 취소와 카메라 팬 시작이 경합할 때 카메라 팬 진입을 차단합니다.
+    /// </summary>
+    public static bool WasDragCanceledThisFrame => _lastCancelFrame == Time.frameCount;
 
     /// <summary>
     /// 현재 활성화된 UI 드래그 소유자가 하나 이상 존재하는지 여부입니다.
@@ -27,6 +34,14 @@ public static class UIDragInputGuard
             PruneDeadOwners();
             return _activeDragOwners.Count > 0;
         }
+    }
+
+    /// <summary>
+    /// 현재 프레임에서 UI 드래그 취소가 소비되었음을 기록합니다.
+    /// </summary>
+    public static void NotifyDragCanceled()
+    {
+        _lastCancelFrame = Time.frameCount;
     }
 
     /// <summary>
@@ -67,6 +82,7 @@ public static class UIDragInputGuard
     public static void ClearAll()
     {
         _activeDragOwners.Clear();
+        _lastCancelFrame = -1;
     }
 
     private static void PruneDeadOwners()

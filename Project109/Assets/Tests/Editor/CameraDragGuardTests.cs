@@ -330,9 +330,8 @@ public class CameraDragGuardTests
         Assert.AreEqual(0, dragCount);
         Assert.AreEqual(1, endCount);
 
-        // 2. 순수 월드에서 새 터치 시작 -> 유효 지면 평면(Y=0) 교차 범위 내 카메라 팬 정상 동작
+        // 2. 순수 월드 좌클릭 드래그는 Touch 이벤트는 발행하되 카메라를 이동시키지 않아야 함
         Vector2 panTargetScreen = cam.WorldToScreenPoint(initialCamPos + cam.transform.right * 3f + cam.transform.up * 2f);
-        Vector3 expectedDiff = cam.ScreenToWorldPoint(screenOrigin) - cam.ScreenToWorldPoint(panTargetScreen);
 
         input.ProcessTouchStart(screenOrigin);
         Assert.IsFalse(input.IsPointerDragBlockedByUI);
@@ -340,23 +339,38 @@ public class CameraDragGuardTests
 
         input.ProcessTouchDrag(panTargetScreen);
         Assert.AreEqual(1, dragCount);
-        Vector3 pannedPos = cam.transform.position;
-        Assert.Greater(Vector3.Distance(initialCamPos, pannedPos), 0.1f, "순수 월드 드래그 시 카메라가 이동해야 합니다.");
-        Assert.AreEqual((initialCamPos + expectedDiff).x, pannedPos.x, 0.01f);
-        Assert.AreEqual((initialCamPos + expectedDiff).y, pannedPos.y, 0.01f);
-        Assert.AreEqual((initialCamPos + expectedDiff).z, pannedPos.z, 0.01f);
-
-        // 3. CameraMoveInClampArea 경계 밖(Y < 0, 지면 평면/콜라이더 미교차 영역) 드래그 시 클램핑 유지 확인
-        Vector2 outOfBoundsScreen = cam.WorldToScreenPoint(pannedPos + cam.transform.up * 40f);
-        input.ProcessTouchDrag(outOfBoundsScreen);
-        Assert.AreEqual(pannedPos.x, cam.transform.position.x, 0.001f);
-        Assert.AreEqual(pannedPos.y, cam.transform.position.y, 0.001f);
-        Assert.AreEqual(pannedPos.z, cam.transform.position.z, 0.001f);
+        Assert.AreEqual(initialCamPos, cam.transform.position, "좌클릭 월드 드래그는 카메라를 팬하지 않아야 합니다.");
 
         input.ProcessTouchEnd();
         Assert.AreEqual(2, endCount);
 
-        // 4. 순수 월드 짧은 클릭은 정상적으로 OnTouchClickEvent 발행
+        // 3. UI 위에서 시작된 우클릭 카메라 팬은 차단되어야 함
+        pointerOverUI = true;
+        Assert.IsFalse(input.ProcessCameraPanStart(screenOrigin));
+        input.ProcessCameraPanDrag(panTargetScreen);
+        input.ProcessCameraPanEnd();
+        Assert.AreEqual(initialCamPos, cam.transform.position);
+
+        // 4. 순수 월드 우클릭 드래그 시 지면 평면(XZ) 기준 카메라 팬 동작 및 Y축 고정 검증
+        pointerOverUI = false;
+        Assert.IsTrue(input.ProcessCameraPanStart(screenOrigin));
+        input.ProcessCameraPanDrag(panTargetScreen);
+        Vector3 pannedPos = cam.transform.position;
+        Assert.Greater(Vector3.Distance(initialCamPos, pannedPos), 0.1f, "순수 월드 우클릭 드래그 시 카메라가 이동해야 합니다.");
+        Assert.AreEqual(initialCamPos.y, pannedPos.y, 0.001f, "지면 평면 팬 중 카메라 Y 높이는 유지되어야 합니다.");
+
+        // 5. 경계 검증기가 false를 반환하는 영역으로 팬 시도 시 기존 위치로 클램핑 유지 확인
+        input.SetCameraPanRayValidator(_ => false);
+        Vector2 outOfBoundsScreen = cam.WorldToScreenPoint(pannedPos + cam.transform.right * 20f);
+        input.ProcessCameraPanDrag(outOfBoundsScreen);
+        Assert.AreEqual(pannedPos.x, cam.transform.position.x, 0.001f);
+        Assert.AreEqual(pannedPos.y, cam.transform.position.y, 0.001f);
+        Assert.AreEqual(pannedPos.z, cam.transform.position.z, 0.001f);
+
+        input.ClearCameraPanRayValidator();
+        input.ProcessCameraPanEnd();
+
+        // 6. 순수 월드 짧은 클릭은 정상적으로 OnTouchClickEvent 발행
         input.ProcessTouchStart(screenOrigin);
         input.ProcessTouchEnd();
         InvokePrivateMethod(input, "Update");
@@ -400,28 +414,30 @@ public class CameraDragGuardTests
         input.ProcessTouchDrag(screenDrag);
         Assert.AreEqual(0, startCount);
         Assert.AreEqual(0, dragCount);
+        Assert.IsFalse(input.ProcessCameraPanStart(screenStart));
+        input.ProcessCameraPanDrag(screenDrag);
         Assert.AreEqual(initialCamPos, cam.transform.position);
         input.ProcessTouchEnd();
 
-        // 이미 월드 드래그가 시작된 직후 카드 드래그가 발동하더라도 즉시 _isDraggingWorld가 해제되어야 함
+        // 이미 우클릭 팬이 시작된 직후 카드 드래그가 발동하더라도 즉시 팬 세션이 종료되어야 함
         cardUI.OnEndDrag(beginData);
         Assert.IsFalse(CardUI.IsAnyCardDragging);
         Assert.IsFalse(UIDragInputGuard.IsAnyUIDragging);
 
-        input.ProcessTouchStart(screenStart);
-        Assert.AreEqual(1, startCount);
+        Assert.IsTrue(input.ProcessCameraPanStart(screenStart));
+        Assert.IsTrue(input.IsCameraPanActive);
 
         cardUI.OnBeginDrag(beginData);
-        input.ProcessTouchDrag(screenDrag);
-        Assert.AreEqual(0, dragCount);
+        input.ProcessCameraPanDrag(screenDrag);
+        Assert.IsFalse(input.IsCameraPanActive);
         Assert.AreEqual(initialCamPos, cam.transform.position);
 
-        // 같은 터치 세션 내에서는 카드 드래그가 끝나도 새 TouchStart 전까지 카메라가 갑자기 튀지 않아야 함
+        // 같은 팬 세션 내에서는 카드 드래그가 끝나도 새 PanStart 전까지 카메라가 갑자기 튀지 않아야 함
         cardUI.OnEndDrag(beginData);
-        input.ProcessTouchDrag(screenDrag);
+        input.ProcessCameraPanDrag(screenDrag);
         Assert.AreEqual(initialCamPos, cam.transform.position);
 
-        input.ProcessTouchEnd();
+        input.ProcessCameraPanEnd();
     }
 
     [Test]

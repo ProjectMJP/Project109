@@ -47,9 +47,15 @@ public class PlayerInputController : MonoBehaviour
     public event Action<Vector2> OnPointerHoverEvent; // 마우스/포인터 실시간 이동(호버) 이벤트
     public event Action OnCancelEvent; // 우클릭 및 ESC 취소 이벤트
     public event Action<int> OnCardHotkeyEvent; // 숫자 단축키(0-based 손패 인덱스)
-    public event Action OnEndTurnHotkeyEvent; // 턴 종료 단축키(E / Space)
+    public event Action OnEndTurnHotkeyEvent; // 턴 종료 단축키(E)
     public event Action OnToggleMoveModeHotkeyEvent; // 이동 모드 토글 단축키(Tab / Q / M)
+    public event Action OnCameraRecenterHotkeyEvent; // 카메라 즉시 복귀 단축키(Space)
+    public event Action<Vector2> OnCameraPanStartEvent; // 우클릭 드래그 카메라 팬 시작
+    public event Action<Vector2> OnCameraPanDragEvent; // 우클릭 드래그 카메라 팬 이동
+    public event Action OnCameraPanEndEvent; // 우클릭 드래그 카메라 팬 종료
     public event Action<Vector3> OnCameraFocusRequested; // 월드 목표 지점 카메라 포커스 요청 이벤트
+    public event Action<Transform> OnCameraFollowRequested; // 카메라 대상 추적 시작 요청 이벤트
+    public event Action<Transform> OnCameraStopFollowRequested; // 카메라 대상 추적 해제 요청 이벤트
 
     private Func<Ray, bool> _cameraPanRayValidator;
 
@@ -81,6 +87,17 @@ public class PlayerInputController : MonoBehaviour
     /// </summary>
     public bool IsEscapeCancel { get; private set; } = false;
 
+    /// <summary>
+    /// 현재 발행 중인 OnCancelEvent가 구독자(전투 타깃팅/이동 취소 등)에 의해 소비되었는지 여부입니다.
+    /// 소비된 경우 동일 우클릭으로 카메라 팬을 시작하지 않습니다.
+    /// </summary>
+    public bool WasCancelConsumed { get; private set; } = false;
+
+    /// <summary>
+    /// 현재 마우스 우클릭 드래그 카메라 팬 세션이 활성화되어 있는지 여부입니다.
+    /// </summary>
+    public bool IsCameraPanActive => _isCameraPanActive;
+
     private Vector2 startTouchPos;
     private Vector2 lastTouchPos;
     private Vector2 lastHoverPos;
@@ -88,7 +105,16 @@ public class PlayerInputController : MonoBehaviour
     private Vector2 pendingClickPos;
     private bool _startedOverUI = false;
     private bool _isWorldTouchActive = false;
+    private bool _isCameraPanActive = false;
     private bool _isInitialized = false;
+
+    /// <summary>
+    /// OnCancelEvent 구독자가 취소 입력을 실제로 소비했음을 알립니다.
+    /// </summary>
+    public void ConsumeCancel()
+    {
+        WasCancelConsumed = true;
+    }
 
     private void Update()
     {
@@ -101,17 +127,40 @@ public class PlayerInputController : MonoBehaviour
             }
         }
 
-        // ESC(전역 취소) 또는 마우스 우클릭(월드 비차단 시 조작 취소) 입력 감지
+        // ESC(전역 취소) 또는 마우스 우클릭(조작 취소 우선 → 미소비 시 우클릭 카메라 팬) 입력 감지
         bool isEscapePressed = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
-        bool isRightClickPressed = !IsWorldInputBlocked && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
+        Mouse mouse = Mouse.current;
+        bool isRightPressedThisFrame = !IsWorldInputBlocked && mouse != null && mouse.rightButton.wasPressedThisFrame;
+        bool isRightHeld = mouse != null && mouse.rightButton.isPressed;
+        bool isRightReleasedThisFrame = mouse != null && mouse.rightButton.wasReleasedThisFrame;
 
-        if (isEscapePressed || isRightClickPressed)
+        if (isEscapePressed)
         {
             WasWorldInputBlockedOnCancel = IsWorldInputBlocked;
-            IsEscapeCancel = isEscapePressed;
+            IsEscapeCancel = true;
+            WasCancelConsumed = false;
             OnCancelEvent?.Invoke();
             WasWorldInputBlockedOnCancel = false;
             IsEscapeCancel = false;
+            WasCancelConsumed = false;
+        }
+        else if (isRightPressedThisFrame)
+        {
+            ProcessRightClickPress(GetCurrentPointerPosition());
+        }
+        else if (isRightHeld && _isCameraPanActive)
+        {
+            ProcessCameraPanDrag(GetCurrentPointerPosition());
+        }
+
+        if (isRightReleasedThisFrame && _isCameraPanActive)
+        {
+            ProcessCameraPanEnd();
+        }
+
+        if (IsWorldInputBlocked && _isCameraPanActive)
+        {
+            ProcessCameraPanEnd();
         }
 
         if (!IsWorldInputBlocked)
@@ -124,7 +173,7 @@ public class PlayerInputController : MonoBehaviour
                 OnPointerHoverEvent?.Invoke(currentPointerPos);
             }
 
-            // 전투 단축키 입력 감지 (텍스트 입력 필드 포커스 및 드래그 가드 중 차단)
+            // 전투·카메라 단축키 입력 감지 (텍스트 입력 필드 포커스 및 드래그 가드 중 차단)
             PollBattleHotkeys();
         }
     }
@@ -164,9 +213,14 @@ public class PlayerInputController : MonoBehaviour
             ProcessCardHotkey(pressedCardIndex);
         }
 
-        if (kb.eKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)
+        if (kb.eKey.wasPressedThisFrame)
         {
             ProcessEndTurnHotkey();
+        }
+
+        if (kb.spaceKey.wasPressedThisFrame)
+        {
+            ProcessCameraRecenterHotkey();
         }
 
         if (kb.tabKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame || kb.mKey.wasPressedThisFrame)
@@ -204,7 +258,7 @@ public class PlayerInputController : MonoBehaviour
     }
 
     /// <summary>
-    /// 턴 종료 단축키(E / Space) 입력을 검증 후 이벤트로 발행합니다.
+    /// 턴 종료 단축키(E) 입력을 검증 후 이벤트로 발행합니다.
     /// </summary>
     public bool ProcessEndTurnHotkey()
     {
@@ -214,6 +268,20 @@ public class PlayerInputController : MonoBehaviour
         }
 
         OnEndTurnHotkeyEvent?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// 카메라 즉시 복귀 단축키(Space) 입력을 검증 후 이벤트로 발행합니다.
+    /// </summary>
+    public bool ProcessCameraRecenterHotkey()
+    {
+        if (IsBattleHotkeyInputBlocked())
+        {
+            return false;
+        }
+
+        OnCameraRecenterHotkeyEvent?.Invoke();
         return true;
     }
 
@@ -232,6 +300,88 @@ public class PlayerInputController : MonoBehaviour
     }
 
     /// <summary>
+    /// 마우스 우클릭 눌림을 처리합니다.
+    /// 타깃팅/이동 취소 등 활성 취소 대상이 먼저 소비하면 카메라 팬을 시작하지 않고 false를 반환합니다.
+    /// </summary>
+    public bool ProcessRightClickPress(Vector2 pos)
+    {
+        if (IsWorldInputBlocked)
+        {
+            return false;
+        }
+
+        WasWorldInputBlockedOnCancel = false;
+        IsEscapeCancel = false;
+        WasCancelConsumed = false;
+        OnCancelEvent?.Invoke();
+        bool consumed = WasCancelConsumed;
+        WasWorldInputBlockedOnCancel = false;
+        IsEscapeCancel = false;
+        WasCancelConsumed = false;
+
+        if (consumed)
+        {
+            _isCameraPanActive = false;
+            return false;
+        }
+
+        return ProcessCameraPanStart(pos);
+    }
+
+    /// <summary>
+    /// 우클릭 드래그 카메라 팬 세션을 시작합니다. UI 위, 드래그 가드, 동일 프레임 취소 시 차단됩니다.
+    /// </summary>
+    public bool ProcessCameraPanStart(Vector2 pos)
+    {
+        if (IsWorldInputBlocked ||
+            UIDragInputGuard.IsAnyUIDragging ||
+            UIDragInputGuard.WasDragCanceledThisFrame ||
+            IsPointerCurrentlyOverUI())
+        {
+            _isCameraPanActive = false;
+            return false;
+        }
+
+        _isCameraPanActive = true;
+        OnCameraPanStartEvent?.Invoke(pos);
+        return true;
+    }
+
+    /// <summary>
+    /// 활성화된 우클릭 카메라 팬 세션 중 포인터 좌표를 전달합니다.
+    /// 도중 UI 드래그 가드나 월드 입력 차단이 개입되면 즉시 팬을 종료합니다.
+    /// </summary>
+    public void ProcessCameraPanDrag(Vector2 pos)
+    {
+        if (!_isCameraPanActive)
+        {
+            return;
+        }
+
+        if (IsWorldInputBlocked || UIDragInputGuard.IsAnyUIDragging)
+        {
+            ProcessCameraPanEnd();
+            return;
+        }
+
+        OnCameraPanDragEvent?.Invoke(pos);
+    }
+
+    /// <summary>
+    /// 활성화된 우클릭 카메라 팬 세션을 종료합니다.
+    /// </summary>
+    public void ProcessCameraPanEnd()
+    {
+        if (!_isCameraPanActive)
+        {
+            return;
+        }
+
+        _isCameraPanActive = false;
+        OnCameraPanEndEvent?.Invoke();
+    }
+
+    /// <summary>
     /// 카메라 포커스 이동 요청을 Input 이벤트 버스로 발행합니다.
     /// 활성 구독자(CameraController 등)가 존재하면 true를 반환합니다.
     /// </summary>
@@ -244,6 +394,36 @@ public class PlayerInputController : MonoBehaviour
         }
 
         handler.Invoke(targetWorldPos);
+        return true;
+    }
+
+    /// <summary>
+    /// 대상 트랜스폼 추적 시작 요청을 Input 이벤트 버스로 발행합니다.
+    /// </summary>
+    public bool RequestCameraFollow(Transform target)
+    {
+        Action<Transform> handler = OnCameraFollowRequested;
+        if (handler == null)
+        {
+            return false;
+        }
+
+        handler.Invoke(target);
+        return true;
+    }
+
+    /// <summary>
+    /// 대상 트랜스폼 추적 해제 요청을 Input 이벤트 버스로 발행합니다.
+    /// </summary>
+    public bool RequestCameraStopFollow(Transform target = null)
+    {
+        Action<Transform> handler = OnCameraStopFollowRequested;
+        if (handler == null)
+        {
+            return false;
+        }
+
+        handler.Invoke(target);
         return true;
     }
 
@@ -332,7 +512,15 @@ public class PlayerInputController : MonoBehaviour
         if (_instance == this)
         {
             _cameraPanRayValidator = null;
+            _isCameraPanActive = false;
+            WasCancelConsumed = false;
             OnCameraFocusRequested = null;
+            OnCameraFollowRequested = null;
+            OnCameraStopFollowRequested = null;
+            OnCameraPanStartEvent = null;
+            OnCameraPanDragEvent = null;
+            OnCameraPanEndEvent = null;
+            OnCameraRecenterHotkeyEvent = null;
             if (playerInputAction != null)
             {
                 playerInputAction.Player.Touch.started -= OnTouchStart;
@@ -362,6 +550,8 @@ public class PlayerInputController : MonoBehaviour
     {
         _startedOverUI = false;
         _isWorldTouchActive = false;
+        _isCameraPanActive = false;
+        WasCancelConsumed = false;
         playerInputAction?.Disable();
     }
 

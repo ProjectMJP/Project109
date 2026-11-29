@@ -193,6 +193,10 @@ public class StageManager : IInitializable, System.IDisposable
         {
             PlayerInputController.instance.SetCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);
         }
+        if (CameraController.instance != null && currentGameMap.TryGetWorldBounds(out Bounds mapBounds))
+        {
+            CameraController.instance.SetBounds(mapBounds);
+        }
 
         spawnEnemyCells.Clear();
         spawnPlayerCells.Clear();
@@ -552,7 +556,7 @@ public class StageManager : IInitializable, System.IDisposable
         {
             if (CameraController.instance != null)
             {
-                CameraController.instance.CameraFocusToTarget(worldPos);
+                CameraController.instance.FocusOnPosition(worldPos);
             }
             else if (Camera.main != null)
             {
@@ -844,6 +848,11 @@ public class StageManager : IInitializable, System.IDisposable
         _currentSpawnEtcList.Clear();
 
         // GameMap 게임오브젝트를 파괴하지 않고 타일들만 정리하여 인스턴스를 재사용합니다.
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.StopFollow();
+            CameraController.instance.ClearBounds();
+        }
         if (currentGameMap != null)
         {
             if (PlayerInputController.HasInstance)

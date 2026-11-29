@@ -45,12 +45,23 @@ public class RunManager : MonoBehaviour
             }
 
             EnsurePlayerInstancesInitialized();
+            HandleCameraBattleSpeedChanged(BattleManager.GlobalBattleSpeed);
+            BattleManager.OnBattleSpeedChanged -= HandleCameraBattleSpeedChanged;
+            BattleManager.OnBattleSpeedChanged += HandleCameraBattleSpeedChanged;
             LuaManager.OnBeforeLuaEnvDispose -= CleanupRunManagers;
             LuaManager.OnBeforeLuaEnvDispose += CleanupRunManagers;
         }
         else
         {
             Destroy(this.gameObject);
+        }
+    }
+
+    private void HandleCameraBattleSpeedChanged(float speed)
+    {
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.SetTimeScale(speed);
         }
     }
 
@@ -820,6 +831,7 @@ public class RunManager : MonoBehaviour
 
     private void CleanupRunManagers()
     {
+        BattleManager.OnBattleSpeedChanged -= HandleCameraBattleSpeedChanged;
         if (ActionQueueManager.HasInstance)
         {
             ActionQueueManager actionQueue = ActionQueueManager.Instance;

@@ -136,6 +136,36 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
+    /// 현재 생성된 맵 타일 그리드의 월드 공간 경계(Bounds)를 계산합니다.
+    /// </summary>
+    public bool TryGetWorldBounds(out Bounds worldBounds)
+    {
+        if (mapColumn <= 0 || mapRow <= 0 || _cellSize <= 0f)
+        {
+            worldBounds = default;
+            return false;
+        }
+
+        float extraX = mapRow > 1 ? 0.5f : 0f;
+        float minX = _gridOffset.x - (_cellSize * 0.5f);
+        float maxX = _gridOffset.x + ((mapColumn - 0.5f + extraX) * _cellSize);
+        float minZ = _gridOffset.z - HexMath.OuterRadius(_cellSize);
+        float maxZ = _gridOffset.z + ((mapRow - 1) * HexMath.RowSpacing(_cellSize) + HexMath.OuterRadius(_cellSize));
+        float y = _gridOffset.y;
+
+        Vector3 c0 = transform.TransformPoint(new Vector3(minX, y, minZ));
+        Vector3 c1 = transform.TransformPoint(new Vector3(maxX, y, minZ));
+        Vector3 c2 = transform.TransformPoint(new Vector3(minX, y, maxZ));
+        Vector3 c3 = transform.TransformPoint(new Vector3(maxX, y, maxZ));
+
+        worldBounds = new Bounds(c0, Vector3.zero);
+        worldBounds.Encapsulate(c1);
+        worldBounds.Encapsulate(c2);
+        worldBounds.Encapsulate(c3);
+        return true;
+    }
+
+    /// <summary>
     /// 지정된 격자 좌표 타일의 상태(Empty, Obstacle 등)를 안전하게 변경합니다.
     /// </summary>
     public bool SetTileState(Vector2Int coord, TileState state)

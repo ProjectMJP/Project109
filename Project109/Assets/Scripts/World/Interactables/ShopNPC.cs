@@ -743,6 +743,7 @@ public class ShopNPC : InteractableObject
 
     public void OpenShopDirectly()
     {
+        RequestInteractionCameraFocus();
         InitializeShop();
 
         if (shopUI == null && UIManager.instance != null)
