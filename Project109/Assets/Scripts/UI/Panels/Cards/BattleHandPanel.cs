@@ -232,39 +232,36 @@ public class BattleHandPanel : UIPanelBase
     private void RefreshModeSwitchHotkeyBadge()
     {
         bool showHints = HotkeyHintSettings.ShowHotkeyHints;
-        if (switchToMoveModeButton == null)
+
+        if (modeSwitchHotkeyBadgeObject == null && switchToMoveModeButton != null)
         {
-            if (modeSwitchHotkeyBadgeObject != null)
+            Transform existing = switchToMoveModeButton.transform.Find("HotkeyHintBadge");
+            if (existing != null)
             {
-                if (showHints && modeSwitchHotkeyBadgeText != null)
-                {
-                    modeSwitchHotkeyBadgeText.text = "Q";
-                }
-                modeSwitchHotkeyBadgeObject.SetActive(showHints);
+                modeSwitchHotkeyBadgeObject = existing.gameObject;
             }
+        }
+
+        if (modeSwitchHotkeyBadgeText == null && modeSwitchHotkeyBadgeObject != null)
+        {
+            modeSwitchHotkeyBadgeText = modeSwitchHotkeyBadgeObject.GetComponentInChildren<TextMeshProUGUI>(true);
+        }
+
+        if (modeSwitchHotkeyBadgeObject == null)
+        {
             return;
         }
 
         if (showHints)
         {
-            HotkeyHintSettings.EnsureButtonHotkeyBadge(
-                switchToMoveModeButton.transform,
-                ref modeSwitchHotkeyBadgeObject,
-                ref modeSwitchHotkeyBadgeText,
-                modeSwitchButtonText,
-                drawCountText);
-
             if (modeSwitchHotkeyBadgeText != null)
             {
                 modeSwitchHotkeyBadgeText.text = "Q";
             }
-            if (modeSwitchHotkeyBadgeObject != null)
-            {
-                modeSwitchHotkeyBadgeObject.SetActive(true);
-                modeSwitchHotkeyBadgeObject.transform.SetAsLastSibling();
-            }
+            modeSwitchHotkeyBadgeObject.SetActive(true);
+            modeSwitchHotkeyBadgeObject.transform.SetAsLastSibling();
         }
-        else if (modeSwitchHotkeyBadgeObject != null)
+        else
         {
             modeSwitchHotkeyBadgeObject.SetActive(false);
         }
@@ -689,105 +686,38 @@ public class BattleHandPanel : UIPanelBase
             return;
         }
 
-        if (unplayableFeedbackRect == null && unplayableFeedbackText != null)
-        {
-            unplayableFeedbackRect = unplayableFeedbackText.rectTransform;
-        }
-
-        if (unplayableFeedbackRect == null && unplayableFeedbackCanvasGroup != null)
-        {
-            unplayableFeedbackRect = unplayableFeedbackCanvasGroup.transform as RectTransform;
-        }
-
         if (unplayableFeedbackRect == null)
         {
             Transform existing = transform.Find("UnplayableFeedback");
             if (existing != null)
             {
                 unplayableFeedbackRect = existing as RectTransform;
-                if (unplayableFeedbackRect == null)
-                {
-                    unplayableFeedbackRect = existing.gameObject.AddComponent<RectTransform>();
-                }
             }
         }
 
         if (unplayableFeedbackRect == null)
         {
-            GameObject rootObj = new GameObject("UnplayableFeedback", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
-            rootObj.layer = gameObject.layer != 0 ? gameObject.layer : 5;
-            rootObj.transform.SetParent(transform, false);
-
-            unplayableFeedbackRect = rootObj.GetComponent<RectTransform>();
-            unplayableFeedbackRect.anchorMin = new Vector2(0.5f, 0f);
-            unplayableFeedbackRect.anchorMax = new Vector2(0.5f, 0f);
-            unplayableFeedbackRect.pivot = new Vector2(0.5f, 0.5f);
-            unplayableFeedbackRect.anchoredPosition = new Vector2(0f, FeedbackDefaultY);
-            unplayableFeedbackRect.sizeDelta = new Vector2(540f, 52f);
-
-            Image badgeImage = rootObj.GetComponent<Image>();
-            badgeImage.color = new Color(0.08f, 0.08f, 0.12f, 0.86f);
-            badgeImage.raycastTarget = false;
-
-            unplayableFeedbackCanvasGroup = rootObj.GetComponent<CanvasGroup>();
-            unplayableFeedbackCanvasGroup.interactable = false;
-            unplayableFeedbackCanvasGroup.blocksRaycasts = false;
-            unplayableFeedbackCanvasGroup.alpha = 0f;
-
-            unplayableFeedbackText = CreateFeedbackTextChild(unplayableFeedbackRect);
-            rootObj.SetActive(false);
             return;
         }
 
         if (unplayableFeedbackCanvasGroup == null)
         {
             unplayableFeedbackCanvasGroup = unplayableFeedbackRect.GetComponent<CanvasGroup>();
-            if (unplayableFeedbackCanvasGroup == null)
-            {
-                unplayableFeedbackCanvasGroup = unplayableFeedbackRect.gameObject.AddComponent<CanvasGroup>();
-            }
         }
-        unplayableFeedbackCanvasGroup.interactable = false;
-        unplayableFeedbackCanvasGroup.blocksRaycasts = false;
+        if (unplayableFeedbackCanvasGroup != null)
+        {
+            unplayableFeedbackCanvasGroup.interactable = false;
+            unplayableFeedbackCanvasGroup.blocksRaycasts = false;
+        }
 
         if (unplayableFeedbackText == null)
         {
             unplayableFeedbackText = unplayableFeedbackRect.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (unplayableFeedbackText == null)
-            {
-                unplayableFeedbackText = CreateFeedbackTextChild(unplayableFeedbackRect);
-            }
         }
-        unplayableFeedbackText.raycastTarget = false;
-    }
-
-    private TextMeshProUGUI CreateFeedbackTextChild(RectTransform parentRect)
-    {
-        GameObject textObj = new GameObject("FeedbackText", typeof(RectTransform), typeof(TextMeshProUGUI));
-        textObj.layer = parentRect.gameObject.layer;
-        textObj.transform.SetParent(parentRect, false);
-
-        RectTransform textRect = textObj.GetComponent<RectTransform>();
-        textRect.anchorMin = Vector2.zero;
-        textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = new Vector2(18f, 6f);
-        textRect.offsetMax = new Vector2(-18f, -6f);
-
-        TextMeshProUGUI textComp = textObj.GetComponent<TextMeshProUGUI>();
-        TMP_FontAsset fontAsset = TMPFontUtility.ResolveDefaultFont(modeSwitchButtonText, drawCountText);
-        if (fontAsset != null)
+        if (unplayableFeedbackText != null)
         {
-            textComp.font = fontAsset;
+            unplayableFeedbackText.raycastTarget = false;
         }
-        textComp.fontSize = 22f;
-        textComp.enableAutoSizing = true;
-        textComp.fontSizeMin = 16f;
-        textComp.fontSizeMax = 24f;
-        textComp.fontStyle = FontStyles.Bold;
-        textComp.alignment = TextAlignmentOptions.Center;
-        textComp.color = new Color(1f, 0.42f, 0.36f, 1f);
-        textComp.raycastTarget = false;
-        return textComp;
     }
 
     private static string GetDefaultFeedbackMessage(CardPlayFailReason reason)

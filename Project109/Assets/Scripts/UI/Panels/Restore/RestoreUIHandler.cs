@@ -64,11 +64,11 @@ public class RestoreUIHandler : UIPanelBase
     /// </summary>
     void AddPointerEvent(GameObject buttonGameObject, RestoreUICategory uiCategory)
     {
-        // EventTrigger 컴포넌트 가져오기 또는 추가하기
         EventTrigger eventTrigger = buttonGameObject.GetComponent<EventTrigger>();
         if (eventTrigger == null)
         {
-            eventTrigger = buttonGameObject.AddComponent<EventTrigger>();
+            Debug.LogError($"[RestoreUIHandler] {buttonGameObject.name}에 필수 EventTrigger 컴포넌트가 누락되었습니다. RestoreNPCUI.prefab을 확인하세요.", buttonGameObject);
+            return;
         }
 
         // PointerEnter 이벤트 트리거 엔트리 생성

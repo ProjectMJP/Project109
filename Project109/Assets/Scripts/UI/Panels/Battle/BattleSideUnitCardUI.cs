@@ -605,7 +605,9 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
             item = go.GetComponent<CharacterEffectItemUI>();
             if (item == null)
             {
-                item = go.AddComponent<CharacterEffectItemUI>();
+                Debug.LogError($"[BattleSideUnitCardUI] 프리팹({prefabObj.name})에 필수 CharacterEffectItemUI 컴포넌트가 누락되었습니다.", go);
+                if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
+                return null;
             }
         }
 

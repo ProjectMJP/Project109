@@ -59,6 +59,7 @@ MonoBehaviour:
   buffDotColor: {r: 0.24, g: 0.78, b: 1, a: 1}
   debuffDotColor: {r: 0.95, g: 0.28, b: 0.3, a: 1}
   dotSprite: {fileID: 0}
+  effectDotPrefab: {fileID: 4879810615185624017, guid: fd39fcb1f80a50b46bd37a2d9dd07135, type: 3}
 --- !u!114 &1958439750202262461
 MonoBehaviour:
   m_ObjectHideFlags: 0

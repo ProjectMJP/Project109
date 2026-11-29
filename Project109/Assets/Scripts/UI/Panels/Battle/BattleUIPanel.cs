@@ -68,48 +68,6 @@ public class BattleUIPanel : UIPanelBase
     /// <summary>
     /// 턴 종료 버튼의 포인터 진입/이탈을 감지하여 타임라인 패널 및 스태미나 미리보기에 호버 상태를 전달하는 경량 포워더입니다.
     /// </summary>
-    private sealed class BattlePointerHoverForwarder : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
-    {
-        private UnityEngine.UI.Button _button;
-        private System.Action<bool> _onHoverChanged;
-
-        public void Bind(UnityEngine.UI.Button button, System.Action<bool> onHoverChanged)
-        {
-            _button = button;
-            _onHoverChanged = onHoverChanged;
-        }
-
-        public void OnPointerEnter(PointerEventData eventData)
-        {
-            if (_button != null && _button.interactable)
-            {
-                if (BattleTimelinePanel.Instance != null)
-                {
-                    BattleTimelinePanel.Instance.SetEndTurnHoverPreview(true);
-                }
-                _onHoverChanged?.Invoke(true);
-            }
-        }
-
-        public void OnPointerExit(PointerEventData eventData)
-        {
-            if (BattleTimelinePanel.Instance != null)
-            {
-                BattleTimelinePanel.Instance.SetEndTurnHoverPreview(false);
-            }
-            _onHoverChanged?.Invoke(false);
-        }
-
-        private void OnDisable()
-        {
-            if (BattleTimelinePanel.Instance != null)
-            {
-                BattleTimelinePanel.Instance.SetEndTurnHoverPreview(false);
-            }
-            _onHoverChanged?.Invoke(false);
-        }
-    }
-
     private void Awake()
     {
         uiLayerType = UILayerType.Top;
@@ -186,12 +144,15 @@ public class BattleUIPanel : UIPanelBase
             if (_endTurnHoverForwarder == null)
             {
                 _endTurnHoverForwarder = endTurnButton.GetComponent<BattlePointerHoverForwarder>();
-                if (_endTurnHoverForwarder == null)
-                {
-                    _endTurnHoverForwarder = endTurnButton.gameObject.AddComponent<BattlePointerHoverForwarder>();
-                }
             }
-            _endTurnHoverForwarder.Bind(endTurnButton, HandleEndTurnHoverChanged);
+            if (_endTurnHoverForwarder != null)
+            {
+                _endTurnHoverForwarder.Bind(endTurnButton, HandleEndTurnHoverChanged);
+            }
+            else
+            {
+                Debug.LogError("[BattleUIPanel] endTurnButton에 필수 BattlePointerHoverForwarder 컴포넌트가 누락되었습니다. BattleUIPanel.prefab을 확인하세요.", endTurnButton);
+            }
         }
 
         if (cancelTargetingButton != null)
@@ -549,26 +510,35 @@ public class BattleUIPanel : UIPanelBase
             _endTurnButtonText.text = _baseEndTurnButtonLabel;
         }
 
+        if (endTurnHotkeyBadgeObject == null && endTurnButton != null)
+        {
+            Transform existing = endTurnButton.transform.Find("HotkeyHintBadge");
+            if (existing != null)
+            {
+                endTurnHotkeyBadgeObject = existing.gameObject;
+            }
+        }
+
+        if (endTurnHotkeyBadgeText == null && endTurnHotkeyBadgeObject != null)
+        {
+            endTurnHotkeyBadgeText = endTurnHotkeyBadgeObject.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);
+        }
+
+        if (endTurnHotkeyBadgeObject == null)
+        {
+            return;
+        }
+
         if (HotkeyHintSettings.ShowHotkeyHints)
         {
-            HotkeyHintSettings.EnsureButtonHotkeyBadge(
-                endTurnButton.transform,
-                ref endTurnHotkeyBadgeObject,
-                ref endTurnHotkeyBadgeText,
-                _endTurnButtonText,
-                staminaValueText);
-
             if (endTurnHotkeyBadgeText != null)
             {
                 endTurnHotkeyBadgeText.text = "E";
             }
-            if (endTurnHotkeyBadgeObject != null)
-            {
-                endTurnHotkeyBadgeObject.SetActive(true);
-                endTurnHotkeyBadgeObject.transform.SetAsLastSibling();
-            }
+            endTurnHotkeyBadgeObject.SetActive(true);
+            endTurnHotkeyBadgeObject.transform.SetAsLastSibling();
         }
-        else if (endTurnHotkeyBadgeObject != null)
+        else
         {
             endTurnHotkeyBadgeObject.SetActive(false);
         }

@@ -41,6 +41,7 @@ public class UIManager : MonoBehaviour
     // UI 부모 레이어 관리 (UIManager 프리팹에서 사전에 바인딩됨)
     [Header("UI Parent Layers (Pre-bound in Prefab)")]
     public Canvas worldUILayer;
+    public Canvas worldDepthUILayer;
     public Canvas normalUILayer;
     public Canvas topUILayer;
     public Canvas popupUILayer;
@@ -716,15 +717,15 @@ public class UIManager : MonoBehaviour
             return _worldDepthUILayer;
         }
 
-        if (worldUILayer == null)
+        if (worldDepthUILayer != null)
         {
-            return null;
+            _worldDepthUILayer = worldDepthUILayer;
+            return _worldDepthUILayer;
         }
 
-        Transform parent = worldUILayer.transform.parent;
-        if (parent != null)
+        if (worldUILayer != null && worldUILayer.transform.parent != null)
         {
-            Transform existing = parent.Find("WorldDepthUILayer");
+            Transform existing = worldUILayer.transform.parent.Find("WorldDepthUILayer");
             if (existing != null)
             {
                 _worldDepthUILayer = existing.GetComponent<Canvas>();
@@ -735,30 +736,8 @@ public class UIManager : MonoBehaviour
             }
         }
 
-        GameObject depthLayerObj = new GameObject("WorldDepthUILayer", typeof(RectTransform), typeof(Canvas));
-        depthLayerObj.layer = GetWorldUIDepthLayer();
-        depthLayerObj.transform.SetParent(parent, false);
-
-        RectTransform srcRect = worldUILayer.transform as RectTransform;
-        RectTransform dstRect = depthLayerObj.GetComponent<RectTransform>();
-        if (srcRect != null && dstRect != null)
-        {
-            dstRect.anchorMin = srcRect.anchorMin;
-            dstRect.anchorMax = srcRect.anchorMax;
-            dstRect.pivot = srcRect.pivot;
-            dstRect.anchoredPosition3D = srcRect.anchoredPosition3D;
-            dstRect.sizeDelta = srcRect.sizeDelta;
-            dstRect.localRotation = srcRect.localRotation;
-            dstRect.localScale = srcRect.localScale;
-        }
-
-        Canvas depthCanvas = depthLayerObj.GetComponent<Canvas>();
-        depthCanvas.renderMode = RenderMode.WorldSpace;
-        depthCanvas.worldCamera = null;
-        depthCanvas.overrideSorting = false;
-
-        _worldDepthUILayer = depthCanvas;
-        return _worldDepthUILayer;
+        Debug.LogError("[UIManager] worldDepthUILayer가 바인딩되지 않았습니다! UIManager.prefab 설정을 확인하세요.", this);
+        return null;
     }
 
     /// <summary>

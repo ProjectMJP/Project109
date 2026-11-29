@@ -33,6 +33,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     [SerializeField] private Color buffDotColor = new Color(0.24f, 0.78f, 1f, 1f);
     [SerializeField] private Color debuffDotColor = new Color(0.95f, 0.28f, 0.30f, 1f);
     [SerializeField] private Sprite dotSprite;
+    [SerializeField] private Image effectDotPrefab;
 
     private readonly List<CharacterEffectItemUI> activeEffectItems = new List<CharacterEffectItemUI>();
     private readonly List<DotEntry> activeDotEntries = new List<DotEntry>();
@@ -109,6 +110,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             }
 
             DotEntry entry = AcquireDotEntry();
+            if (entry == null) return;
             entry.effect = effect;
             if (entry.image != null)
             {
@@ -144,7 +146,9 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             itemUI = uiGo.GetComponent<CharacterEffectItemUI>();
             if (itemUI == null)
             {
-                itemUI = uiGo.AddComponent<CharacterEffectItemUI>();
+                Debug.LogError($"[CharacterEffectListUI] 프리팹({prefabToInstantiate.name})에 필수 CharacterEffectItemUI 컴포넌트가 누락되었습니다.", uiGo);
+                if (Application.isPlaying) Destroy(uiGo); else DestroyImmediate(uiGo);
+                return;
             }
         }
         else
@@ -311,17 +315,19 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             }
         }
 
-        GameObject go = new GameObject("EffectDot", typeof(RectTransform), typeof(Image));
+        if (effectDotPrefab == null)
+        {
+            Debug.LogError("[CharacterEffectListUI] effectDotPrefab이 할당되지 않았습니다. CharacterEffectListUI.prefab을 확인하세요.", this);
+            return null;
+        }
+
+        Image img = Instantiate(effectDotPrefab, effectContainer, false);
+        GameObject go = img.gameObject;
         go.layer = gameObject.layer;
 
-        RectTransform rect = go.GetComponent<RectTransform>();
-        rect.SetParent(effectContainer, false);
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
+        RectTransform rect = img.rectTransform;
         rect.sizeDelta = new Vector2(dotSize, dotSize);
 
-        Image img = go.GetComponent<Image>();
         img.sprite = dotSprite != null ? dotSprite : GetOrCreateFallbackDotSprite();
         img.preserveAspect = true;
         img.raycastTarget = false;

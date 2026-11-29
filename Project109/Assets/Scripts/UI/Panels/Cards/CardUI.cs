@@ -1040,27 +1040,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (existing != null)
         {
             playableGlowObject = existing.gameObject;
-            return;
         }
-
-        GameObject glowObj = new GameObject("PlayableGlow", typeof(RectTransform), typeof(Image));
-        glowObj.layer = gameObject.layer != 0 ? gameObject.layer : 5;
-        glowObj.transform.SetParent(transform, false);
-        glowObj.transform.SetSiblingIndex(0);
-
-        RectTransform rect = glowObj.GetComponent<RectTransform>();
-        float thickness = Mathf.Max(1f, playableGlowThickness);
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(-thickness, -thickness);
-        rect.offsetMax = new Vector2(thickness, thickness);
-
-        Image glowImage = glowObj.GetComponent<Image>();
-        glowImage.color = playableGlowColor;
-        glowImage.raycastTarget = false;
-
-        playableGlowObject = glowObj;
-        playableGlowObject.SetActive(false);
     }
 
     private void EnsureDimOverlayImage()
@@ -1074,45 +1054,11 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (existing != null)
         {
             dimOverlayImage = existing.GetComponent<Image>();
-            if (dimOverlayImage == null)
+            if (dimOverlayImage != null)
             {
-                dimOverlayImage = existing.gameObject.AddComponent<Image>();
+                dimOverlayImage.raycastTarget = false;
             }
-            dimOverlayImage.raycastTarget = false;
-            return;
         }
-
-        GameObject dimObj = new GameObject("DimOverlay", typeof(RectTransform), typeof(Image));
-        dimObj.layer = gameObject.layer != 0 ? gameObject.layer : 5;
-        dimObj.transform.SetParent(transform, false);
-
-        RectTransform rect = dimObj.GetComponent<RectTransform>();
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = Vector2.zero;
-        rect.offsetMax = Vector2.zero;
-
-        dimOverlayImage = dimObj.GetComponent<Image>();
-        dimOverlayImage.color = unplayableDimColor;
-        dimOverlayImage.raycastTarget = false;
-
-        // 스태미나 코스트 텍스트가 딤 위로 선명하게 읽히도록 StaminaBackground/UseStamina 직전에 배치
-        Transform staminaRef = transform.Find("StaminaBackground");
-        if (staminaRef == null && useStamina != null)
-        {
-            staminaRef = useStamina.transform;
-        }
-
-        if (staminaRef != null && staminaRef.parent == transform)
-        {
-            dimObj.transform.SetSiblingIndex(staminaRef.GetSiblingIndex());
-        }
-        else
-        {
-            dimObj.transform.SetAsLastSibling();
-        }
-
-        dimObj.SetActive(false);
     }
 
     private void EnsureHotkeyHintUI()
@@ -1126,20 +1072,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             }
         }
 
-        bool createdBadge = false;
         if (hotkeyHintBadgeObject == null)
         {
-            GameObject badgeObj = new GameObject("HotkeyHintBadge", typeof(RectTransform), typeof(Image));
-            badgeObj.layer = gameObject.layer != 0 ? gameObject.layer : 5;
-            badgeObj.transform.SetParent(transform, false);
-
-            Image badgeBg = badgeObj.GetComponent<Image>();
-            badgeBg.color = HotkeyHintSettings.BadgeBackgroundColor;
-            badgeBg.raycastTarget = false;
-
-            hotkeyHintBadgeObject = badgeObj;
-            createdBadge = true;
-            _hasAppliedHotkeyBadgeLayout = false;
+            return;
         }
 
         if (!_hasAppliedHotkeyBadgeLayout)
@@ -1153,36 +1088,6 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (hotkeyHintText == null)
         {
             hotkeyHintText = hotkeyHintBadgeObject.GetComponentInChildren<TextMeshProUGUI>(true);
-        }
-
-        if (hotkeyHintText == null)
-        {
-            GameObject textObj = new GameObject("HotkeyHintText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            textObj.layer = hotkeyHintBadgeObject.layer;
-            textObj.transform.SetParent(hotkeyHintBadgeObject.transform, false);
-
-            RectTransform textRect = textObj.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-
-            hotkeyHintText = textObj.GetComponent<TextMeshProUGUI>();
-            TMP_FontAsset fontAsset = TMPFontUtility.ResolveDefaultFont(useStamina, cardName);
-            if (fontAsset != null)
-            {
-                hotkeyHintText.font = fontAsset;
-            }
-            hotkeyHintText.fontSize = HotkeyHintSettings.BadgeFontSize;
-            hotkeyHintText.fontStyle = FontStyles.Bold;
-            hotkeyHintText.alignment = TextAlignmentOptions.Center;
-            hotkeyHintText.color = HotkeyHintSettings.BadgeTextColor;
-            hotkeyHintText.raycastTarget = false;
-        }
-
-        if (createdBadge)
-        {
-            hotkeyHintBadgeObject.SetActive(false);
         }
     }
 

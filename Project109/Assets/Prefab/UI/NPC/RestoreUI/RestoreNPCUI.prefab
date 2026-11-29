@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 9105844594163686502}
   - component: {fileID: 665187924872643957}
   - component: {fileID: 4580472518303308356}
+  - component: {fileID: 8000006304988902220}
   m_Layer: 5
   m_Name: UpgradeButton
   m_TagString: Untagged
@@ -121,6 +122,19 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &8000006304988902220
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 907933658666545364}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0b148fe25e99eb48b9724523833bab1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.EventSystems.EventTrigger
+  m_Delegates: []
 --- !u!1 &1286512460977992000
 GameObject:
   m_ObjectHideFlags: 0
@@ -234,7 +248,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   uiLayerType: 1
-  eraseCardUIPrefab: {fileID: 7885794208291660814, guid: c2a60781ac1aa88438250bb61a874ecd, type: 3}
+  blockWorldInput: 1
   description: {fileID: 2114739771766554036}
   restoreButton: {fileID: 7465220781513184517}
   upgradeButton: {fileID: 4580472518303308356}
@@ -524,6 +538,7 @@ GameObject:
   - component: {fileID: 2254751054665370514}
   - component: {fileID: 8374940384010043527}
   - component: {fileID: 7465220781513184517}
+  - component: {fileID: 7792390872132773425}
   m_Layer: 5
   m_Name: RestoreButton
   m_TagString: Untagged
@@ -633,6 +648,19 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &7792390872132773425
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3348537773460700091}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0b148fe25e99eb48b9724523833bab1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.EventSystems.EventTrigger
+  m_Delegates: []
 --- !u!1 &8990498933704362917
 GameObject:
   m_ObjectHideFlags: 0
