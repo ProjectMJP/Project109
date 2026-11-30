@@ -11,6 +11,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     private int gridColumns;
     private int gridRows;
     private Vector2Int _hoveredCoord = InvalidCoord;
+    private readonly List<Vector2Int> _previewPathCoords = new List<Vector2Int>(16);
 
     /// <summary>현재 커서 호버 강조가 적용된 타일 좌표입니다. 없으면 InvalidCoord(-1, -1)입니다.</summary>
     public Vector2Int CurrentHoveredCoord => _hoveredCoord;
@@ -19,6 +20,12 @@ public class MapMoveRangeIndicator : MonoBehaviour
     public bool HasHoveredTile =>
         _hoveredCoord.x >= 0 && _hoveredCoord.x < gridColumns &&
         _hoveredCoord.y >= 0 && _hoveredCoord.y < gridRows;
+
+    /// <summary>현재 이동 루트 미리보기가 활성화되어 있는지 여부입니다.</summary>
+    public bool HasMovePathPreview => _previewPathCoords.Count > 0;
+
+    /// <summary>현재 이동 루트 미리보기가 표시 중인 타일 좌표 목록입니다.</summary>
+    public IReadOnlyList<Vector2Int> CurrentMovePathCoords => _previewPathCoords;
 
     private void OnDestroy()
     {
@@ -58,6 +65,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
         gridColumns = columns;
         gridRows = rows;
         _hoveredCoord = InvalidCoord;
+        _previewPathCoords.Clear();
 
         if (texture != null)
         {
@@ -102,6 +110,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     public void RefreshBaseMap(List<List<Tile>> tileMap)
     {
         if (texture == null || tileMap == null) return;
+        _previewPathCoords.Clear();
 
         // 호버 중인 타일이 지형 변경으로 차단(Wall/Obstacle)되었다면 호버도 함께 해제
         if (HasHoveredTile)
@@ -212,6 +221,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     public void ShowWalkableTiles(List<Tile> walkableTiles, List<List<Tile>> tileMap, bool useTargetStyle = true)
     {
         if (texture == null || tileMap == null) return;
+        _previewPathCoords.Clear();
 
         // R, G 하이라이트 리셋 및 B(기본바닥), A(호버) 채널 유지
         for (int col = 0; col < gridColumns; col++)
@@ -248,9 +258,91 @@ public class MapMoveRangeIndicator : MonoBehaviour
         texture.Apply();
     }
 
+    /// <summary>
+    /// 이동 모드에서 호버 중인 이동 가능 타일까지의 실제 이동 경로(G 채널)를 O(경로 길이)로 증분 표시합니다.
+    /// 기존 R(이동 가능 범위), B(기본바닥), A(커서 호버) 채널은 그대로 보존됩니다.
+    /// </summary>
+    public void ShowMovePathPreview(IReadOnlyList<Tile> pathTiles)
+    {
+        if (texture == null)
+        {
+            _previewPathCoords.Clear();
+            return;
+        }
+
+        if (pathTiles == null || pathTiles.Count == 0)
+        {
+            ClearMovePathPreview();
+            return;
+        }
+
+        if (!gameObject.activeSelf)
+        {
+            gameObject.SetActive(true);
+        }
+
+        // 이전 경로 타일들의 G 채널만 0으로 복원
+        for (int i = 0; i < _previewPathCoords.Count; i++)
+        {
+            Vector2Int prevCoord = _previewPathCoords[i];
+            if (prevCoord.x >= 0 && prevCoord.x < gridColumns && prevCoord.y >= 0 && prevCoord.y < gridRows)
+            {
+                Color prev = texture.GetPixel(prevCoord.x, prevCoord.y);
+                texture.SetPixel(prevCoord.x, prevCoord.y, new Color(prev.r, 0f, prev.b, prev.a));
+            }
+        }
+        _previewPathCoords.Clear();
+
+        // 신규 경로 타일들의 G 채널 활성화
+        for (int i = 0; i < pathTiles.Count; i++)
+        {
+            Tile tile = pathTiles[i];
+            if (tile == null) continue;
+
+            Vector2Int coord = tile.GetCoord();
+            if (coord.x >= 0 && coord.x < gridColumns && coord.y >= 0 && coord.y < gridRows)
+            {
+                Color current = texture.GetPixel(coord.x, coord.y);
+                texture.SetPixel(coord.x, coord.y, new Color(current.r, 1f, current.b, current.a));
+                _previewPathCoords.Add(coord);
+            }
+        }
+
+        texture.Apply();
+    }
+
+    /// <summary>
+    /// 현재 표시 중인 이동 루트 미리보기(G 채널)를 즉시 해제합니다.
+    /// 기존 R, B, A 채널 상태는 유지됩니다.
+    /// </summary>
+    public void ClearMovePathPreview()
+    {
+        if (_previewPathCoords.Count == 0)
+        {
+            return;
+        }
+
+        if (texture != null)
+        {
+            for (int i = 0; i < _previewPathCoords.Count; i++)
+            {
+                Vector2Int prevCoord = _previewPathCoords[i];
+                if (prevCoord.x >= 0 && prevCoord.x < gridColumns && prevCoord.y >= 0 && prevCoord.y < gridRows)
+                {
+                    Color prev = texture.GetPixel(prevCoord.x, prevCoord.y);
+                    texture.SetPixel(prevCoord.x, prevCoord.y, new Color(prev.r, 0f, prev.b, prev.a));
+                }
+            }
+            texture.Apply();
+        }
+
+        _previewPathCoords.Clear();
+    }
+
     public void SetCharacterSelectedTile(Tile selectedTile, List<List<Tile>> tileMap)
     {
         if (texture == null) return;
+        _previewPathCoords.Clear();
 
         // 모든 칸에서 캐릭터 선택 채널(G)만 리셋 (R, B, A 유지)
         for (int col = 0; col < gridColumns; col++)
@@ -290,6 +382,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     public void ShowCardRangeTiles(List<Vector2Int> rangeCoords, List<List<Tile>> tileMap)
     {
         if (texture == null || tileMap == null) return;
+        _previewPathCoords.Clear();
 
         if (!gameObject.activeSelf)
         {
@@ -332,6 +425,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     public void ShowCardAoETiles(List<Vector2Int> rangeCoords, List<Vector2Int> aoeCoords, List<List<Tile>> tileMap)
     {
         if (texture == null || tileMap == null) return;
+        _previewPathCoords.Clear();
 
         if (!gameObject.activeSelf)
         {

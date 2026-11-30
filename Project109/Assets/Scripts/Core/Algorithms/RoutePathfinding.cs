@@ -54,9 +54,25 @@ public class RoutePathfinding
 
     public List<Tile> TilePathfinding(Tile start, Tile target, List<List<Tile>> map, MoverCapability capabilities = MoverCapability.None)
     {
+        List<Tile> resultPath = new List<Tile>();
+        TilePathfindingNonAlloc(start, target, map, resultPath, capabilities);
+        return resultPath;
+    }
+
+    /// <summary>
+    /// 지정된 시작 타일에서 목표 타일까지의 최단 경로를 A* 알고리즘으로 탐색하여 전달받은 리스트에 힙 할당 없이 채웁니다.
+    /// </summary>
+    public void TilePathfindingNonAlloc(Tile start, Tile target, List<List<Tile>> map, List<Tile> results, MoverCapability capabilities = MoverCapability.None)
+    {
+        if (results == null)
+        {
+            return;
+        }
+        results.Clear();
+
         if (start == null || target == null || map == null || map.Count == 0 || map[0].Count == 0)
         {
-            return new List<Tile>();
+            return;
         }
 
         _tileQueue.Clear();
@@ -72,13 +88,11 @@ public class RoutePathfinding
         if (startCoord.x < 0 || startCoord.x >= map.Count || startCoord.y < 0 || startCoord.y >= map[0].Count ||
             targetCoord.x < 0 || targetCoord.x >= map.Count || targetCoord.y < 0 || targetCoord.y >= map[0].Count)
         {
-            return new List<Tile>();
+            return;
         }
 
         TileNode startNode = _tileNodeMap[startCoord.x, startCoord.y];
         TileNode targetNode = _tileNodeMap[targetCoord.x, targetCoord.y];
-
-        List<Tile> resultPath = new List<Tile>();
 
         _tileQueue.Enqueue(startNode);
         _openList.Add(startNode);
@@ -92,8 +106,8 @@ public class RoutePathfinding
             if (currentTile == targetNode)
             {
                 // 현재까지 탐색한 방향 반대로 트래킹 시작
-                resultPath = RetracePath(startNode, targetNode, map);
-                return resultPath;
+                RetracePathNonAlloc(startNode, targetNode, map, results);
+                return;
             }
 
             // 현재 타일의 6방향 육각 이웃 탐색
@@ -125,22 +139,18 @@ public class RoutePathfinding
                 }
             }
         }
-        return resultPath;
     }
 
-    private List<Tile> RetracePath(TileNode startNode, TileNode endNode, List<List<Tile>> map)
+    private void RetracePathNonAlloc(TileNode startNode, TileNode endNode, List<List<Tile>> map, List<Tile> results)
     {
-        List<Tile> path = new List<Tile>();
         TileNode currentTileNode = endNode;
 
         while (currentTileNode != null && currentTileNode != startNode)
         {
-            path.Add(map[currentTileNode.gridX][currentTileNode.gridY]);
+            results.Add(map[currentTileNode.gridX][currentTileNode.gridY]);
             currentTileNode = currentTileNode.parentNode;
         }
-        path.Reverse();
-
-        return path;
+        results.Reverse();
     }
 
     private static int GetDistanceToTileNode(TileNode startNode, TileNode endNode)

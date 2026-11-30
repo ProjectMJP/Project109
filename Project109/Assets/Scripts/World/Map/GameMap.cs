@@ -712,6 +712,17 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
+    /// 지정된 시작 타일에서 목표 타일까지의 최단 경로를 힙 할당 없이 전달받은 리스트에 채웁니다.
+    /// </summary>
+    public void FindPathNonAlloc(Tile start, Tile target, List<Tile> results, MoverCapability capabilities = MoverCapability.None)
+    {
+        if (results == null) return;
+        results.Clear();
+        if (start == null || target == null || tileMap == null) return;
+        routePathfinding.TilePathfindingNonAlloc(start, target, tileMap, results, capabilities);
+    }
+
+    /// <summary>
     /// 특정 타일에서 이동 능력치(거리, 이동 특성)에 따라 도달 가능한 모든 타일 목록을 BFS로 탐색합니다.
     /// </summary>
     public List<Tile> GetReachableTiles(Tile moveStart, int canMoveDistance, CharacterMove mover)

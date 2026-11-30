@@ -205,6 +205,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             PlayerInputController.instance.OnTouchClickEvent -= HandleGlobalClick;
             PlayerInputController.instance.OnPointerHoverEvent -= HandlePointerHover;
+            PlayerInputController.instance.OnPointerHoverExitEvent -= HandlePointerHoverExit;
             PlayerInputController.instance.OnCancelEvent -= HandleCancelInput;
             PlayerInputController.instance.OnCardHotkeyEvent -= HandleCardHotkey;
             PlayerInputController.instance.OnEndTurnHotkeyEvent -= HandleEndTurnHotkey;
@@ -260,6 +261,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     public BattleTargetQuery TargetQuery => _targetQuery;
     public BattleWorldPicker WorldPicker => _worldPicker;
     public BattleTargetingPreviewer TargetingPreviewer => _targetingPreviewer;
+    public PlayerBattleMove PlayerMove => playerMove;
 
     #endregion
 
@@ -445,6 +447,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             PlayerInputController.instance.OnTouchClickEvent += HandleGlobalClick;
             PlayerInputController.instance.OnPointerHoverEvent -= HandlePointerHover;
             PlayerInputController.instance.OnPointerHoverEvent += HandlePointerHover;
+            PlayerInputController.instance.OnPointerHoverExitEvent -= HandlePointerHoverExit;
+            PlayerInputController.instance.OnPointerHoverExitEvent += HandlePointerHoverExit;
             PlayerInputController.instance.OnCancelEvent -= HandleCancelInput;
             PlayerInputController.instance.OnCancelEvent += HandleCancelInput;
             PlayerInputController.instance.OnCardHotkeyEvent -= HandleCardHotkey;
@@ -1062,6 +1066,11 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             _battleUI.SwitchToMoveMode();
         }
+
+        if (PlayerInputController.HasInstance && !PlayerInputController.instance.IsPointerHoverBlocked)
+        {
+            HandleMoveModePointerHover(PlayerInputController.instance.GetCurrentPointerPosition());
+        }
         return true;
     }
 
@@ -1176,10 +1185,16 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
-    /// 타깃팅 모드 중 마우스 커서 이동에 따라 실시간으로 폭발 범위(AoE) 타일과 피격 예정 유닛 하이라이트를 갱신합니다.
+    /// 이동 모드 및 타깃팅 모드 중 마우스 커서 이동에 따라 이동 루트 미리보기 또는 폭발 범위(AoE) 타일·피격 예정 유닛 하이라이트를 갱신합니다.
     /// </summary>
     private void HandlePointerHover(Vector2 screenPos)
     {
+        if (controlState == PlayerControlState.Move)
+        {
+            HandleMoveModePointerHover(screenPos);
+            return;
+        }
+
         if (controlState != PlayerControlState.TargetSelection || activeCardForTargeting == null)
         {
             return;
@@ -1247,6 +1262,63 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             hoveredCoord,
             isInRange,
             directHoveredChar);
+    }
+
+    private void HandleMoveModePointerHover(Vector2 screenPos)
+    {
+        if (controlState != PlayerControlState.Move || playerMove == null)
+        {
+            return;
+        }
+
+        if (controlledCharacter == null ||
+            controlledCharacter.isDead ||
+            controlledCharacter.currentState != CharacterState.Idle ||
+            (ActionQueueManager.HasInstance && ActionQueueManager.Instance.IsBusy))
+        {
+            playerMove.ClearMoveRoutePreview();
+            return;
+        }
+
+        if ((PlayerInputController.HasInstance && PlayerInputController.instance.IsPointerHoverBlocked) ||
+            (UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()))
+        {
+            playerMove.ClearMoveRoutePreview();
+            return;
+        }
+
+        Tile hoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
+        HandleMoveModeHoverTile(hoveredTile);
+    }
+
+    /// <summary>
+    /// 이동 모드 중 지정된 호버 타일에 대한 이동 루트 미리보기를 갱신합니다.
+    /// </summary>
+    public void HandleMoveModeHoverTile(Tile hoveredTile)
+    {
+        if (controlState != PlayerControlState.Move || playerMove == null)
+        {
+            return;
+        }
+
+        if (controlledCharacter == null ||
+            controlledCharacter.isDead ||
+            controlledCharacter.currentState != CharacterState.Idle ||
+            (ActionQueueManager.HasInstance && ActionQueueManager.Instance.IsBusy))
+        {
+            playerMove.ClearMoveRoutePreview();
+            return;
+        }
+
+        playerMove.UpdateMoveRoutePreview(hoveredTile);
+    }
+
+    private void HandlePointerHoverExit()
+    {
+        if (controlState == PlayerControlState.Move && playerMove != null)
+        {
+            playerMove.ClearMoveRoutePreview();
+        }
     }
 
     /// <summary>

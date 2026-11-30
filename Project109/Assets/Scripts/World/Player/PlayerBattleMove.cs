@@ -9,7 +9,16 @@ using UnityEngine;
 public class PlayerBattleMove
 {
     private readonly CharacterMove characterMove;
+    private readonly List<Tile> _previewPathBuffer = new List<Tile>(16);
+    private Tile _lastPreviewTargetTile;
+
     public List<Tile> canMoveTiles { get; private set; }
+
+    /// <summary>현재 이동 모드 호버 미리보기로 계산된 실제 이동 경로입니다.</summary>
+    public IReadOnlyList<Tile> CurrentPreviewPath => _previewPathBuffer;
+
+    /// <summary>현재 이동 루트 미리보기가 표시 중인 호버 목표 타일입니다.</summary>
+    public Tile CurrentPreviewTargetTile => _lastPreviewTargetTile;
 
     public PlayerBattleMove(CharacterMove characterMove)
     {
@@ -17,17 +26,27 @@ public class PlayerBattleMove
         this.canMoveTiles = new List<Tile>();
     }
 
+    private GameMap ResolveGameMap(Tile targetTile, Tile startTile)
+    {
+        if (targetTile != null && targetTile.ownerMap != null) return targetTile.ownerMap;
+        if (startTile != null && startTile.ownerMap != null) return startTile.ownerMap;
+        return GameMap.current;
+    }
+
     /// <summary>
     /// 현재 타일 기준으로 캐릭터의 이동 가능 범위 타일들을 계산하고 인디케이터를 활성화합니다.
     /// </summary>
     public void CheckCanMoveTiles()
     {
+        _lastPreviewTargetTile = null;
+        _previewPathBuffer.Clear();
+
         if (characterMove == null) return;
 
         Tile currentTile = characterMove.GetCurrentTile();
         if (currentTile == null) return;
 
-        GameMap gameMap = currentTile.ownerMap != null ? currentTile.ownerMap : GameMap.current;
+        GameMap gameMap = ResolveGameMap(null, currentTile);
         if (gameMap == null) return;
 
         int maxDistance = (characterMove.character != null)
@@ -45,10 +64,92 @@ public class PlayerBattleMove
     }
 
     /// <summary>
+    /// 이동 모드에서 호버된 타일이 이동 가능한 타일이면 실제 클릭 시 따라갈 최단 경로를 계산해 미리보기로 표시합니다.
+    /// 동일 타일 재호버 시 재계산을 스킵하며, 이동 불가 타일이나 null이면 미리보기를 즉시 정리합니다.
+    /// </summary>
+    public void UpdateMoveRoutePreview(Tile hoveredTile)
+    {
+        if (hoveredTile == _lastPreviewTargetTile)
+        {
+            return;
+        }
+
+        _lastPreviewTargetTile = hoveredTile;
+
+        if (hoveredTile == null || characterMove == null || canMoveTiles == null || !canMoveTiles.Contains(hoveredTile))
+        {
+            ClearMoveRoutePreviewVisualOnly();
+            return;
+        }
+
+        if (characterMove.character != null &&
+            (characterMove.character.isDead ||
+             characterMove.character.currentState != CharacterState.Idle ||
+             characterMove.character.curMoveRange <= 0))
+        {
+            ClearMoveRoutePreviewVisualOnly();
+            return;
+        }
+
+        if (!hoveredTile.CanEnter(characterMove))
+        {
+            ClearMoveRoutePreviewVisualOnly();
+            return;
+        }
+
+        Tile startTile = characterMove.GetCurrentTile();
+        GameMap gameMap = ResolveGameMap(hoveredTile, startTile);
+        if (startTile == null || gameMap == null)
+        {
+            ClearMoveRoutePreviewVisualOnly();
+            return;
+        }
+
+        gameMap.FindPathNonAlloc(startTile, hoveredTile, _previewPathBuffer, characterMove.capabilities);
+        if (_previewPathBuffer.Count == 0 ||
+            (characterMove.character != null && _previewPathBuffer.Count > characterMove.character.curMoveRange))
+        {
+            ClearMoveRoutePreviewVisualOnly();
+            return;
+        }
+
+        MapMoveRangeIndicator indicator = gameMap.GetMoveRangeIndicator();
+        if (indicator != null)
+        {
+            indicator.ShowMovePathPreview(_previewPathBuffer);
+        }
+    }
+
+    /// <summary>
+    /// 현재 표시 중인 이동 루트 미리보기와 호버 타일 캐시를 즉시 정리합니다.
+    /// </summary>
+    public void ClearMoveRoutePreview()
+    {
+        _lastPreviewTargetTile = null;
+        ClearMoveRoutePreviewVisualOnly();
+    }
+
+    private void ClearMoveRoutePreviewVisualOnly()
+    {
+        _previewPathBuffer.Clear();
+
+        Tile currentTile = (characterMove != null) ? characterMove.GetCurrentTile() : null;
+        GameMap gameMap = ResolveGameMap(null, currentTile);
+        MapMoveRangeIndicator indicator = (gameMap != null) ? gameMap.GetMoveRangeIndicator() : null;
+        if (indicator != null)
+        {
+            indicator.ClearMovePathPreview();
+        }
+    }
+
+    /// <summary>
     /// 이전에 검색하여 얻은 플레이어가 움직일 수 있는 타일 정보들을 초기화합니다.
     /// </summary>
     public void ClearCanMoveTiles()
     {
+        _lastPreviewTargetTile = null;
+        _previewPathBuffer.Clear();
+
         for (int index = 0; index < canMoveTiles.Count; index++)
         {
             if (canMoveTiles[index] != null)
@@ -59,15 +160,12 @@ public class PlayerBattleMove
         canMoveTiles.Clear();
 
         Tile currentTile = (characterMove != null) ? characterMove.GetCurrentTile() : null;
-        GameMap gameMap = (currentTile != null) ? currentTile.ownerMap : null;
-        if (gameMap == null)
-        {
-            gameMap = GameMap.current;
-        }
+        GameMap gameMap = ResolveGameMap(null, currentTile);
 
         var indicator = (gameMap != null) ? gameMap.GetMoveRangeIndicator() : null;
         if (indicator != null)
         {
+            indicator.ClearMovePathPreview();
             indicator.ClearAllTiles(gameMap.GetTileMap());
             indicator.gameObject.SetActive(false);
         }
