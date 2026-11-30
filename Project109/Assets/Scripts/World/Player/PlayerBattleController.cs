@@ -338,6 +338,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     public void OnBattleEnd()
     {
         CancelCurrentState();
+        if (GameMap.current != null)
+        {
+            GameMap.current.IsHoverExternallyControlled = false;
+        }
         _targetingPreviewer.ClearTargetingHighlights();
         _moveRequestToken++;
         if (playerMove != null)
@@ -542,6 +546,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             _multiSelectedTargets.Clear();
             activeCardForTargeting = null;
+            if (GameMap.current != null)
+            {
+                GameMap.current.IsHoverExternallyControlled = false;
+            }
             if (UIManager.instance != null)
             {
                 UIManager.instance.ClearEffectAreaTiles();
@@ -583,6 +591,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             _multiSelectedTargets.Clear();
             activeCardForTargeting = null;
+            if (GameMap.current != null)
+            {
+                GameMap.current.IsHoverExternallyControlled = false;
+            }
             if (UIManager.instance != null)
             {
                 UIManager.instance.ClearEffectAreaTiles();
@@ -705,6 +717,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             _multiSelectedTargets.Clear();
             controlState = PlayerControlState.TargetSelection;
             activeCardForTargeting = card;
+            if (GameMap.current != null)
+            {
+                GameMap.current.IsHoverExternallyControlled = true;
+            }
 
             if (UIManager.instance != null)
             {
@@ -973,6 +989,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             _multiSelectedTargets.Clear();
             activeCardForTargeting = null;
+            if (GameMap.current != null)
+            {
+                GameMap.current.IsHoverExternallyControlled = false;
+            }
             if (UIManager.instance != null)
             {
                 UIManager.instance.ClearEffectAreaTiles();
@@ -1165,9 +1185,13 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        // UI 위를 가리키고 있을 경우 월드 호버 갱신 무시
+        // UI 위를 가리키고 있을 경우 월드 호버 갱신 무시 및 커서 타일 강조 해제
         if (UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject())
         {
+            if (GameMap.current != null)
+            {
+                GameMap.current.ClearHoveredTile();
+            }
             return;
         }
 
@@ -1177,6 +1201,11 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             : TargetType.SingleEnemy;
         Tile hoveredTile = _worldPicker.ResolveTargetingTileWithCharacterSnap(screenPos, rayTile, targetType, out Character directHoveredChar);
         Vector2Int hoveredCoord = hoveredTile != null ? hoveredTile.GetCoord() : new Vector2Int(-999, -999);
+
+        if (GameMap.current != null)
+        {
+            GameMap.current.SetHoveredTile(hoveredTile);
+        }
 
         // 타일 좌표와 직접 호버 캐릭터가 모두 동일할 때만 중복 갱신 스킵
         if (!_targetingPreviewer.TryUpdateHoverCache(hoveredCoord, directHoveredChar))
@@ -1402,6 +1431,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                                     UseCard(activeCardForTargeting, targets, targetPos);
 
                                     activeCardForTargeting = null;
+                                    if (GameMap.current != null)
+                                    {
+                                        GameMap.current.IsHoverExternallyControlled = false;
+                                    }
 
                                     if (UIManager.instance != null)
                                     {

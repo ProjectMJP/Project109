@@ -37,6 +37,17 @@ public class GameMap : MonoBehaviour
     public GameObject prefabTile;
     public GameObject moveRangeIndicatorPrefab;
     private MapMoveRangeIndicator moveRangeIndicator;
+    private Tile _hoveredTile;
+    private bool _isHoverInputSubscribed;
+
+    /// <summary>현재 커서가 호버 중인 유효 타일입니다.</summary>
+    public Tile HoveredTile => _hoveredTile;
+
+    /// <summary>
+    /// 외부 컨트롤러(예: 타깃팅 모드의 캐릭터 스냅 피킹)가 호버 타일 갱신을 직접 제어하는지 여부입니다.
+    /// true인 동안 GameMap의 기본 자동 호버 갱신을 생략합니다.
+    /// </summary>
+    public bool IsHoverExternallyControlled { get; set; }
 
     public int mapColumn;
     public int mapRow;
@@ -67,8 +78,25 @@ public class GameMap : MonoBehaviour
         current = this;
     }
 
+    private void OnEnable()
+    {
+        if (Application.isPlaying || PlayerInputController.HasInstance)
+        {
+            SubscribeCursorHoverEvents();
+        }
+    }
+
+    private void OnDisable()
+    {
+        UnsubscribeCursorHoverEvents();
+        ClearHoveredTile();
+    }
+
     private void OnDestroy()
     {
+        UnsubscribeCursorHoverEvents();
+        ClearHoveredTile();
+
         if (PlayerInputController.HasInstance)
         {
             PlayerInputController.instance.ClearCameraPanRayValidator(ValidateCameraPanRay);
@@ -78,6 +106,149 @@ public class GameMap : MonoBehaviour
         {
             current = null;
         }
+    }
+
+    private void SubscribeCursorHoverEvents()
+    {
+        if (_isHoverInputSubscribed) return;
+        if (!Application.isPlaying && !PlayerInputController.HasInstance) return;
+
+        PlayerInputController input = PlayerInputController.instance;
+        if (input == null) return;
+
+        input.OnWorldPointerHoverEvent -= HandleCursorPointerHover;
+        input.OnWorldPointerHoverEvent += HandleCursorPointerHover;
+        input.OnPointerHoverExitEvent -= HandleCursorPointerHoverExit;
+        input.OnPointerHoverExitEvent += HandleCursorPointerHoverExit;
+        _isHoverInputSubscribed = true;
+    }
+
+    private void UnsubscribeCursorHoverEvents()
+    {
+        if (!_isHoverInputSubscribed) return;
+        _isHoverInputSubscribed = false;
+
+        if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.OnWorldPointerHoverEvent -= HandleCursorPointerHover;
+            PlayerInputController.instance.OnPointerHoverExitEvent -= HandleCursorPointerHoverExit;
+        }
+    }
+
+    /// <summary>
+    /// 커서가 올라간 타일에 호버 강조를 적용합니다. null이거나 벽/장애물 타일이면 강조를 해제합니다.
+    /// </summary>
+    public void SetHoveredTile(Tile tile)
+    {
+        if (tile == null || tile.isBlocked)
+        {
+            ClearHoveredTile();
+            return;
+        }
+
+        _hoveredTile = tile;
+        if (moveRangeIndicator != null)
+        {
+            moveRangeIndicator.SetHoveredTile(tile);
+        }
+    }
+
+    /// <summary>
+    /// 현재 표시 중인 커서 호버 타일 강조를 즉시 해제합니다.
+    /// </summary>
+    public void ClearHoveredTile()
+    {
+        _hoveredTile = null;
+        if (moveRangeIndicator != null)
+        {
+            moveRangeIndicator.ClearHoveredTile();
+        }
+    }
+
+    /// <summary>
+    /// 화면 스크린 좌표로부터 이 맵에 속한 타일을 레이캐스트 및 지면 평면 투영으로 감지합니다.
+    /// </summary>
+    public Tile PickTileFromScreenPosition(Vector2 screenPos)
+    {
+        if (Camera.main == null || tileMap == null || tileMap.Count == 0) return null;
+
+        Ray ray = Camera.main.ScreenPointToRay(screenPos);
+        Tile targetTile = null;
+
+        // 1. Tile 레이어 우선 레이캐스트 (히트 지점 기준 육각 Voronoi 피킹 우선)
+        int tileMask = LayerMask.GetMask("Tile");
+        if (tileMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000.0f, tileMask))
+        {
+            targetTile = GetTileAtWorldPosition(tileHit.point);
+            if (targetTile == null)
+            {
+                Tile colliderTile = tileHit.collider.GetComponentInParent<Tile>();
+                if (colliderTile != null && colliderTile.ownerMap == this)
+                {
+                    targetTile = colliderTile;
+                }
+            }
+        }
+
+        // 2. Tile 레이어 히트 실패 시 일반 레이캐스트 (장애물 레이어 제외)
+        if (targetTile == null)
+        {
+            int obstacleLayerMask = LayerMask.GetMask("Obstacle");
+            int generalMask = Physics.DefaultRaycastLayers & ~obstacleLayerMask;
+            if (Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, generalMask))
+            {
+                Tile colliderTile = generalHit.collider.GetComponentInParent<Tile>();
+                if (colliderTile != null && colliderTile.ownerMap == this)
+                {
+                    targetTile = colliderTile;
+                }
+                else
+                {
+                    targetTile = GetTileAtWorldPosition(generalHit.point);
+                }
+            }
+        }
+
+        // 3. 지면 평면 교차점 폴백 탐색
+        if (targetTile == null)
+        {
+            Plane groundPlane = new Plane(Vector3.up, transform.position);
+            if (groundPlane.Raycast(ray, out float enter) && enter >= 0f)
+            {
+                targetTile = GetTileAtWorldPosition(ray.GetPoint(enter));
+            }
+        }
+
+        return targetTile;
+    }
+
+    private void HandleCursorPointerHover(Vector2 screenPos)
+    {
+        if (current != this || IsHoverExternallyControlled || moveRangeIndicator == null)
+        {
+            return;
+        }
+
+        if (PlayerInputController.HasInstance && PlayerInputController.instance.IsPointerHoverBlocked)
+        {
+            ClearHoveredTile();
+            return;
+        }
+
+        if (UnityEngine.EventSystems.EventSystem.current != null &&
+            UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject())
+        {
+            ClearHoveredTile();
+            return;
+        }
+
+        Tile pickedTile = PickTileFromScreenPosition(screenPos);
+        SetHoveredTile(pickedTile);
+    }
+
+    private void HandleCursorPointerHoverExit()
+    {
+        ClearHoveredTile();
     }
 
     public List<List<Tile>> GetTileMap()
@@ -406,7 +577,8 @@ public class GameMap : MonoBehaviour
             tileMap = null;
         }
 
-        // 2. 이동 인디케이터 오브젝트 파괴
+        // 2. 이동 인디케이터 오브젝트 파괴 및 호버 상태 초기화
+        _hoveredTile = null;
         if (moveRangeIndicator != null)
         {
             DestroyMapChildObject(moveRangeIndicator.gameObject);
@@ -495,6 +667,11 @@ public class GameMap : MonoBehaviour
             {
                 moveRangeIndicator.Initialize(mapData.width, mapData.height, mapData.cellSize, mapData.gridOffset, tileMap);
             }
+        }
+
+        if (Application.isPlaying || PlayerInputController.HasInstance)
+        {
+            SubscribeCursorHoverEvents();
         }
         //맵의 외각선 생성
         //SetMapOutsideLine();

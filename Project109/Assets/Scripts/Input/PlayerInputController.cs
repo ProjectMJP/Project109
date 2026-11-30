@@ -44,7 +44,9 @@ public class PlayerInputController : MonoBehaviour
     public event Action<Vector2> OnTouchDragEvent;
     public event Action OnTouchEndEvent;
     public event Action<Vector2> OnTouchClickEvent;
-    public event Action<Vector2> OnPointerHoverEvent; // 마우스/포인터 실시간 이동(호버) 이벤트
+    public event Action<Vector2> OnPointerHoverEvent; // 마우스/포인터 실시간 이동(전투 타깃팅 호버) 이벤트
+    public event Action<Vector2> OnWorldPointerHoverEvent; // 맵 그리드 커서 호버 타일 강조용 전역 월드 포인터 이동 이벤트
+    public event Action OnPointerHoverExitEvent; // 포인터가 UI 위로 진입하거나 월드 입력이 차단되어 호버를 해제해야 할 때 발행
     public event Action OnCancelEvent; // 우클릭 및 ESC 취소 이벤트
     public event Action<int> OnCardHotkeyEvent; // 숫자 단축키(0-based 손패 인덱스)
     public event Action OnEndTurnHotkeyEvent; // 턴 종료 단축키(E)
@@ -103,6 +105,8 @@ public class PlayerInputController : MonoBehaviour
     private Vector2 startTouchPos;
     private Vector2 lastTouchPos;
     private Vector2 lastHoverPos;
+    private bool _hasPublishedHover = false;
+    private bool _wasHoverBlocked = false;
     private bool isClickPending;
     private Vector2 pendingClickPos;
     private bool _startedOverUI = false;
@@ -165,16 +169,18 @@ public class PlayerInputController : MonoBehaviour
             ProcessCameraPanEnd();
         }
 
+        if (IsPointerHoverBlocked)
+        {
+            ProcessPointerHoverExit();
+        }
+        else
+        {
+            // 실시간 포인터 이동 감지 (호버 타일 강조 및 타깃팅용)
+            ProcessPointerHover(GetCurrentPointerPosition());
+        }
+
         if (!IsWorldInputBlocked)
         {
-            // 실시간 포인터 이동 감지 (호버 타깃팅용)
-            Vector2 currentPointerPos = GetCurrentPointerPosition();
-            if (currentPointerPos != lastHoverPos)
-            {
-                lastHoverPos = currentPointerPos;
-                OnPointerHoverEvent?.Invoke(currentPointerPos);
-            }
-
             // 전투·카메라 단축키 입력 감지 (텍스트 입력 필드 포커스 및 드래그 가드 중 차단)
             PollBattleHotkeys();
         }
@@ -555,6 +561,10 @@ public class PlayerInputController : MonoBehaviour
             OnCameraPanDragEvent = null;
             OnCameraPanEndEvent = null;
             OnCameraRecenterHotkeyEvent = null;
+            OnWorldPointerHoverEvent = null;
+            OnPointerHoverExitEvent = null;
+            _hasPublishedHover = false;
+            _wasHoverBlocked = false;
             if (playerInputAction != null)
             {
                 playerInputAction.Player.Touch.started -= OnTouchStart;
@@ -585,8 +595,56 @@ public class PlayerInputController : MonoBehaviour
         _startedOverUI = false;
         _isWorldTouchActive = false;
         _isCameraPanActive = false;
+        _hasPublishedHover = false;
+        _wasHoverBlocked = false;
         WasCancelConsumed = false;
         playerInputAction?.Disable();
+    }
+
+    /// <summary>
+    /// 현재 월드 호버(커서 타일 강조·타깃팅 호버)가 UI 포인터, 모달 차단, 드래그 가드 또는 카메라 팬에 의해 차단되어야 하는지 반환합니다.
+    /// </summary>
+    public bool IsPointerHoverBlocked =>
+        IsWorldInputBlocked ||
+        UIDragInputGuard.IsAnyUIDragging ||
+        _isCameraPanActive ||
+        IsPointerCurrentlyOverUI();
+
+    /// <summary>
+    /// 현재 포인터 스크린 좌표에 대한 호버 상태를 갱신합니다.
+    /// UI 위 진입 또는 월드 입력 차단 중이면 즉시 호버 해제 이벤트를 발행합니다.
+    /// </summary>
+    public void ProcessPointerHover(Vector2 pos)
+    {
+        if (IsPointerHoverBlocked)
+        {
+            ProcessPointerHoverExit();
+            return;
+        }
+
+        bool shouldEmit = !_hasPublishedHover || _wasHoverBlocked || pos != lastHoverPos;
+        lastHoverPos = pos;
+        _wasHoverBlocked = false;
+
+        if (shouldEmit)
+        {
+            _hasPublishedHover = true;
+            OnPointerHoverEvent?.Invoke(pos);
+            OnWorldPointerHoverEvent?.Invoke(pos);
+        }
+    }
+
+    /// <summary>
+    /// 활성화된 월드 호버 상태를 즉시 해제하고 OnPointerHoverExitEvent를 발행합니다.
+    /// </summary>
+    public void ProcessPointerHoverExit()
+    {
+        _wasHoverBlocked = true;
+        if (_hasPublishedHover)
+        {
+            _hasPublishedHover = false;
+            OnPointerHoverExitEvent?.Invoke();
+        }
     }
 
     private bool IsPointerCurrentlyOverUI()

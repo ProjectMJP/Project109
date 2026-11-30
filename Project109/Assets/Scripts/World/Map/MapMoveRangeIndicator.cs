@@ -3,16 +3,74 @@ using System.Collections.Generic;
 
 public class MapMoveRangeIndicator : MonoBehaviour
 {
+    public static readonly Vector2Int InvalidCoord = new Vector2Int(-1, -1);
+
     public Renderer tileRenderer;
     private Texture2D texture;
-    
+
     private int gridColumns;
     private int gridRows;
+    private Vector2Int _hoveredCoord = InvalidCoord;
+
+    /// <summary>현재 커서 호버 강조가 적용된 타일 좌표입니다. 없으면 InvalidCoord(-1, -1)입니다.</summary>
+    public Vector2Int CurrentHoveredCoord => _hoveredCoord;
+
+    /// <summary>현재 커서 호버 강조가 활성화되어 있는지 여부입니다.</summary>
+    public bool HasHoveredTile =>
+        _hoveredCoord.x >= 0 && _hoveredCoord.x < gridColumns &&
+        _hoveredCoord.y >= 0 && _hoveredCoord.y < gridRows;
+
+    private void OnDestroy()
+    {
+        if (texture != null)
+        {
+            if (Application.isPlaying)
+            {
+                Destroy(texture);
+            }
+            else
+            {
+                DestroyImmediate(texture);
+            }
+            texture = null;
+        }
+    }
+
+    private float GetHoverAlpha(int col, int row)
+    {
+        return (_hoveredCoord.x == col && _hoveredCoord.y == row) ? 1f : 0f;
+    }
+
+    /// <summary>
+    /// 지정 좌표의 마스크 텍스처 픽셀(R:이동/사거리, G:선택/AoE, B:기본바닥, A:호버)을 반환합니다.
+    /// </summary>
+    public Color GetMaskPixel(int col, int row)
+    {
+        if (texture == null || col < 0 || col >= gridColumns || row < 0 || row >= gridRows)
+        {
+            return Color.clear;
+        }
+        return texture.GetPixel(col, row);
+    }
 
     public void Initialize(int columns, int rows, float cellSize, Vector3 gridOffset, List<List<Tile>> tileMap)
     {
         gridColumns = columns;
         gridRows = rows;
+        _hoveredCoord = InvalidCoord;
+
+        if (texture != null)
+        {
+            if (Application.isPlaying)
+            {
+                Destroy(texture);
+            }
+            else
+            {
+                DestroyImmediate(texture);
+            }
+            texture = null;
+        }
 
         // 1. dynamic Texture2D 생성
         texture = new Texture2D(gridColumns, gridRows);
@@ -43,26 +101,119 @@ public class MapMoveRangeIndicator : MonoBehaviour
 
     public void RefreshBaseMap(List<List<Tile>> tileMap)
     {
-        if (texture == null) return;
+        if (texture == null || tileMap == null) return;
+
+        // 호버 중인 타일이 지형 변경으로 차단(Wall/Obstacle)되었다면 호버도 함께 해제
+        if (HasHoveredTile)
+        {
+            Tile hoveredTile = (_hoveredCoord.x < tileMap.Count &&
+                                tileMap[_hoveredCoord.x] != null &&
+                                _hoveredCoord.y < tileMap[_hoveredCoord.x].Count)
+                ? tileMap[_hoveredCoord.x][_hoveredCoord.y]
+                : null;
+            if (hoveredTile == null || hoveredTile.isBlocked)
+            {
+                _hoveredCoord = InvalidCoord;
+            }
+        }
 
         for (int col = 0; col < gridColumns; col++)
         {
+            if (col >= tileMap.Count || tileMap[col] == null) continue;
             for (int row = 0; row < gridRows; row++)
             {
+                if (row >= tileMap[col].Count) continue;
                 Tile tile = tileMap[col][row];
                 // 갈 수 없는 장애물/벽(Wall, Obstacle)은 B채널 = 0 (투명), 이동 가능 타일은 1 (기본 텍스처 표시)
                 float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
-                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
+                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, GetHoverAlpha(col, row)));
             }
         }
         texture.Apply();
+    }
+
+    /// <summary>
+    /// 커서가 올라간 타일에 호버 강조(A채널)를 O(1)로 적용합니다.
+    /// null이거나 벽/장애물 타일이면 기존 호버 강조를 즉시 해제합니다.
+    /// </summary>
+    public void SetHoveredTile(Tile hoveredTile)
+    {
+        if (hoveredTile == null || hoveredTile.isBlocked)
+        {
+            ClearHoveredTile();
+            return;
+        }
+
+        SetHoveredCoord(hoveredTile.GetCoord());
+    }
+
+    /// <summary>
+    /// 지정된 그리드 좌표에 커서 호버 강조(A채널)를 O(1)로 적용합니다.
+    /// 기존 R(이동/사거리), G(선택/AoE), B(기본바닥) 채널은 그대로 보존됩니다.
+    /// </summary>
+    public void SetHoveredCoord(Vector2Int coord)
+    {
+        if (texture == null) return;
+
+        if (coord.x < 0 || coord.x >= gridColumns || coord.y < 0 || coord.y >= gridRows)
+        {
+            ClearHoveredTile();
+            return;
+        }
+
+        if (_hoveredCoord == coord)
+        {
+            if (!gameObject.activeSelf)
+            {
+                gameObject.SetActive(true);
+            }
+            return;
+        }
+
+        if (!gameObject.activeSelf)
+        {
+            gameObject.SetActive(true);
+        }
+
+        if (HasHoveredTile)
+        {
+            Color prev = texture.GetPixel(_hoveredCoord.x, _hoveredCoord.y);
+            texture.SetPixel(_hoveredCoord.x, _hoveredCoord.y, new Color(prev.r, prev.g, prev.b, 0f));
+        }
+
+        _hoveredCoord = coord;
+        Color next = texture.GetPixel(coord.x, coord.y);
+        texture.SetPixel(coord.x, coord.y, new Color(next.r, next.g, next.b, 1f));
+        texture.Apply();
+    }
+
+    /// <summary>
+    /// 현재 적용된 커서 호버 강조(A채널)를 즉시 해제합니다.
+    /// 기존 R, G, B 채널 상태는 유지됩니다.
+    /// </summary>
+    public void ClearHoveredTile()
+    {
+        if (!HasHoveredTile)
+        {
+            _hoveredCoord = InvalidCoord;
+            return;
+        }
+
+        if (texture != null)
+        {
+            Color prev = texture.GetPixel(_hoveredCoord.x, _hoveredCoord.y);
+            texture.SetPixel(_hoveredCoord.x, _hoveredCoord.y, new Color(prev.r, prev.g, prev.b, 0f));
+            texture.Apply();
+        }
+
+        _hoveredCoord = InvalidCoord;
     }
 
     public void ShowWalkableTiles(List<Tile> walkableTiles, List<List<Tile>> tileMap, bool useTargetStyle = true)
     {
         if (texture == null || tileMap == null) return;
 
-        // R, G 하이라이트 리셋 및 B 채널 유지
+        // R, G 하이라이트 리셋 및 B(기본바닥), A(호버) 채널 유지
         for (int col = 0; col < gridColumns; col++)
         {
             if (col >= tileMap.Count || tileMap[col] == null) continue;
@@ -71,8 +222,8 @@ public class MapMoveRangeIndicator : MonoBehaviour
                 if (row >= tileMap[col].Count) continue;
                 Tile tile = tileMap[col][row];
                 float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
-                // 기존의 R, G 상태를 제거한 상태로 리셋
-                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
+                // 기존의 R, G 상태를 제거한 상태로 리셋 (A 채널 호버 유지)
+                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, GetHoverAlpha(col, row)));
             }
         }
 
@@ -89,8 +240,8 @@ public class MapMoveRangeIndicator : MonoBehaviour
             if (col >= 0 && col < gridColumns && row >= 0 && row < gridRows)
             {
                 Color current = texture.GetPixel(col, row);
-                // B채널 유지하며 R채널 활성화
-                texture.SetPixel(col, row, new Color(1f, 0f, current.b, 0f));
+                // B, A 채널 유지하며 R채널 활성화
+                texture.SetPixel(col, row, new Color(1f, 0f, current.b, current.a));
             }
         }
 
@@ -101,13 +252,13 @@ public class MapMoveRangeIndicator : MonoBehaviour
     {
         if (texture == null) return;
 
-        // 모든 칸에서 캐릭터 선택 채널(G)만 리셋
+        // 모든 칸에서 캐릭터 선택 채널(G)만 리셋 (R, B, A 유지)
         for (int col = 0; col < gridColumns; col++)
         {
             for (int row = 0; row < gridRows; row++)
             {
                 Color current = texture.GetPixel(col, row);
-                texture.SetPixel(col, row, new Color(current.r, 0f, current.b, 0f));
+                texture.SetPixel(col, row, new Color(current.r, 0f, current.b, current.a));
             }
         }
 
@@ -120,7 +271,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
             if (col >= 0 && col < gridColumns && row >= 0 && row < gridRows)
             {
                 Color current = texture.GetPixel(col, row);
-                texture.SetPixel(col, row, new Color(current.r, 1f, current.b, 0f));
+                texture.SetPixel(col, row, new Color(current.r, 1f, current.b, current.a));
             }
         }
 
@@ -134,7 +285,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     }
 
     /// <summary>
-    /// 카드 시전 가능 사거리 타일들을 R 채널로 하이라이트합니다 (G 채널 초기화, B 채널 유지).
+    /// 카드 시전 가능 사거리 타일들을 R 채널로 하이라이트합니다 (G 채널 초기화, B/A 채널 유지).
     /// </summary>
     public void ShowCardRangeTiles(List<Vector2Int> rangeCoords, List<List<Tile>> tileMap)
     {
@@ -145,14 +296,16 @@ public class MapMoveRangeIndicator : MonoBehaviour
             gameObject.SetActive(true);
         }
 
-        // 1. R, G 하이라이트 리셋 및 B 채널 유지
+        // 1. R, G 하이라이트 리셋 및 B, A 채널 유지
         for (int col = 0; col < gridColumns; col++)
         {
+            if (col >= tileMap.Count || tileMap[col] == null) continue;
             for (int row = 0; row < gridRows; row++)
             {
+                if (row >= tileMap[col].Count) continue;
                 Tile tile = tileMap[col][row];
                 float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
-                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
+                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, GetHoverAlpha(col, row)));
             }
         }
 
@@ -165,7 +318,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
                 if (coord.x >= 0 && coord.x < gridColumns && coord.y >= 0 && coord.y < gridRows)
                 {
                     Color current = texture.GetPixel(coord.x, coord.y);
-                    texture.SetPixel(coord.x, coord.y, new Color(1f, 0f, current.b, 0f));
+                    texture.SetPixel(coord.x, coord.y, new Color(1f, 0f, current.b, current.a));
                 }
             }
         }
@@ -174,7 +327,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
     }
 
     /// <summary>
-    /// 카드 사거리(R 채널)를 유지하면서, 마우스가 위치한 타일 중심의 추가 효과 범위(AoE)를 G 채널로 하이라이트합니다.
+    /// 카드 사거리(R 채널)를 유지하면서, 마우스가 위치한 타일 중심의 추가 효과 범위(AoE)를 G 채널로 하이라이트합니다 (A 채널 유지).
     /// </summary>
     public void ShowCardAoETiles(List<Vector2Int> rangeCoords, List<Vector2Int> aoeCoords, List<List<Tile>> tileMap)
     {
@@ -185,14 +338,16 @@ public class MapMoveRangeIndicator : MonoBehaviour
             gameObject.SetActive(true);
         }
 
-        // 1. 전체 리셋 후 B 채널 유지
+        // 1. 전체 리셋 후 B, A 채널 유지
         for (int col = 0; col < gridColumns; col++)
         {
+            if (col >= tileMap.Count || tileMap[col] == null) continue;
             for (int row = 0; row < gridRows; row++)
             {
+                if (row >= tileMap[col].Count) continue;
                 Tile tile = tileMap[col][row];
                 float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
-                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
+                texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, GetHoverAlpha(col, row)));
             }
         }
 
@@ -205,7 +360,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
                 if (coord.x >= 0 && coord.x < gridColumns && coord.y >= 0 && coord.y < gridRows)
                 {
                     Color current = texture.GetPixel(coord.x, coord.y);
-                    texture.SetPixel(coord.x, coord.y, new Color(1f, 0f, current.b, 0f));
+                    texture.SetPixel(coord.x, coord.y, new Color(1f, 0f, current.b, current.a));
                 }
             }
         }
@@ -219,8 +374,8 @@ public class MapMoveRangeIndicator : MonoBehaviour
                 if (coord.x >= 0 && coord.x < gridColumns && coord.y >= 0 && coord.y < gridRows)
                 {
                     Color current = texture.GetPixel(coord.x, coord.y);
-                    // R 채널 유지하면서 G 채널 1.0f 적용 (사거리와 겹치는 폭발 지점은 R=1, G=1로 혼합됨)
-                    texture.SetPixel(coord.x, coord.y, new Color(current.r, 1f, current.b, 0f));
+                    // R, A 채널 유지하면서 G 채널 1.0f 적용 (사거리와 겹치는 폭발 지점은 R=1, G=1로 혼합됨)
+                    texture.SetPixel(coord.x, coord.y, new Color(current.r, 1f, current.b, current.a));
                 }
             }
         }

@@ -5,8 +5,11 @@ Shader "Custom/MapGridShader"
         [MainColor] _BaseColor("Base Color (Ground Tile Tint)", Color) = (1,1,1,1)
         _WalkableColor("Walkable Color Tint", Color) = (0.2, 0.6, 1.0, 1.0)
         _SelectedColor("Selected Color Tint", Color) = (1.0, 0.8, 0.2, 1.0)
+        _HoverColor("Hover Fill Color", Color) = (1.0, 1.0, 1.0, 0.22)
+        _HoverBorderColor("Hover Border Color", Color) = (1.0, 0.95, 0.65, 0.95)
+        _HoverBorderThickness("Hover Border Thickness", Range(0.0, 0.2)) = 0.06
         
-        [NoScaleOffset] _MaskTex("Mask Texture (R:Walk, G:Select, B:Base)", 2D) = "black" {}
+        [NoScaleOffset] _MaskTex("Mask Texture (R:Walk, G:Select, B:Base, A:Hover)", 2D) = "black" {}
         [NoScaleOffset] _BaseTex("Base Tile Texture", 2D) = "white" {}
         [NoScaleOffset] _WalkableTex("Walkable Indicator Texture", 2D) = "white" {}
         [NoScaleOffset] _SelectedTex("Selected Indicator Texture", 2D) = "white" {}
@@ -67,6 +70,9 @@ Shader "Custom/MapGridShader"
                 float4 _BaseColor;
                 float4 _WalkableColor;
                 float4 _SelectedColor;
+                float4 _HoverColor;
+                float4 _HoverBorderColor;
+                float _HoverBorderThickness;
                 float _GridColumns;
                 float _GridRows;
                 float _QueueOffset;
@@ -150,6 +156,19 @@ Shader "Custom/MapGridShader"
                 float gridLine = (1.0 - smoothstep(max(0.0, _LineThickness - aa), _LineThickness + aa, distToEdge)) * hasLine;
 
                 finalColor = lerp(finalColor, _LineColor, gridLine * mask.b * _LineColor.a);
+
+                // 8. 커서 호버 강조 오버레이 (A채널: 기존 이동/AoE 하이라이트 위에서도 구분되는 은은한 면 틴트 + 육각 외곽선 링)
+                float hoverMask = mask.a;
+                float hoverFillAlpha = _HoverColor.a * hoverMask;
+                finalColor.rgb = lerp(finalColor.rgb, _HoverColor.rgb, hoverFillAlpha);
+                finalColor.a = saturate(finalColor.a + hoverFillAlpha * (1.0 - finalColor.a));
+
+                float hasHoverBorder = step(0.0001, _HoverBorderThickness);
+                float hoverBorder = (1.0 - smoothstep(max(0.0, _HoverBorderThickness - aa), _HoverBorderThickness + aa, distToEdge)) * hasHoverBorder * hoverMask;
+                float hoverBorderAlpha = hoverBorder * _HoverBorderColor.a;
+                finalColor.rgb = lerp(finalColor.rgb, _HoverBorderColor.rgb, hoverBorderAlpha);
+                finalColor.a = saturate(finalColor.a + hoverBorderAlpha * (1.0 - finalColor.a));
+
                 finalColor *= inBounds;
 
                 return finalColor;
