@@ -941,8 +941,23 @@ public class BattleManager : IInitializable, IDisposable
             {
                 CombatEventDispatcher.DispatchBattleEnd(combatant.controlledCharacter.eventBus);
             }
-            combatant.controlledCharacter.ResetCharacterForBattle();
-            combatant.controlledCharacter.NotifyLeftBattle();
+            if (combatant.controlledCharacter.isDead)
+            {
+                if (combatant.controlledCharacter.characterMove != null)
+                {
+                    combatant.controlledCharacter.characterMove.StopMoving();
+                }
+                if (combatant.controlledCharacter.effectManager != null)
+                {
+                    combatant.controlledCharacter.effectManager.ClearAllEffects(true);
+                }
+                combatant.controlledCharacter.NotifyLeftBattle();
+            }
+            else
+            {
+                combatant.controlledCharacter.ResetCharacterForBattle();
+                combatant.controlledCharacter.NotifyLeftBattle();
+            }
         }
         foreach (var combatant in enemyTeam)
         {
