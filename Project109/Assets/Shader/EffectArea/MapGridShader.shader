@@ -3,7 +3,7 @@ Shader "Custom/MapGridShader"
     Properties
     {
         [MainColor] _BaseColor("Base Color (Ground Tile Tint)", Color) = (1,1,1,1)
-        _WalkableColor("Walkable Color Tint", Color) = (0.2, 0.6, 1.0, 1.0)
+        _WalkableColor("Walkable Color Tint", Color) = (0.18, 0.82, 0.56, 0.6)
         _SelectedColor("Selected Color Tint", Color) = (1.0, 0.8, 0.2, 1.0)
         _HoverColor("Hover Fill Color", Color) = (1.0, 1.0, 1.0, 0.22)
         _HoverBorderColor("Hover Border Color", Color) = (1.0, 0.95, 0.65, 0.95)
@@ -88,6 +88,18 @@ Shader "Custom/MapGridShader"
                 return output;
             }
 
+            // Porter-Duff SrcOver 알파 합성: 반투명 하이라이트 레이어가 바닥 틴트에 희석되지 않고
+            // 직관적인 Alpha 투명도와 선명한 색상을 유지하도록 합성합니다.
+            float4 BlendOver(float4 dst, float3 srcRgb, float srcAlpha)
+            {
+                float a = saturate(srcAlpha);
+                float outAlpha = saturate(a + dst.a * (1.0 - a));
+                float3 outRgb = outAlpha > 1e-5
+                    ? (srcRgb * a + dst.rgb * dst.a * (1.0 - a)) / outAlpha
+                    : dst.rgb;
+                return float4(outRgb, outAlpha);
+            }
+
             float4 frag(Varyings input) : SV_Target
             {
                 const float HALF_SQRT3 = 0.866025404;
@@ -145,29 +157,25 @@ Shader "Custom/MapGridShader"
                 float4 walkableColor = SAMPLE_TEXTURE2D(_WalkableTex, sampler_WalkableTex, cellUV) * _WalkableColor;
                 float4 selectedColor = SAMPLE_TEXTURE2D(_SelectedTex, sampler_SelectedTex, cellUV) * _SelectedColor;
 
-                // 6. 레이어별 순차적 합성 (배경 바닥 -> 이동 범위 -> 선택 효과)
+                // 6. 레이어별 순차적 SrcOver 합성 (배경 바닥 -> 이동 범위 -> 선택 효과)
                 float4 finalColor = baseColor * mask.b;
-                finalColor = lerp(finalColor, walkableColor, walkableColor.a * mask.r);
-                finalColor = lerp(finalColor, selectedColor, selectedColor.a * mask.g);
+                finalColor = BlendOver(finalColor, walkableColor.rgb, walkableColor.a * mask.r);
+                finalColor = BlendOver(finalColor, selectedColor.rgb, selectedColor.a * mask.g);
 
                 // 7. 안티앨리어싱 적용 Pointy-Top 육각 경계선 (B채널이 1인 유효 타일에만 출력)
                 float aa = max(fwidth(distToEdge), 0.001);
                 float hasLine = step(0.0001, _LineThickness);
                 float gridLine = (1.0 - smoothstep(max(0.0, _LineThickness - aa), _LineThickness + aa, distToEdge)) * hasLine;
 
-                finalColor = lerp(finalColor, _LineColor, gridLine * mask.b * _LineColor.a);
+                finalColor = BlendOver(finalColor, _LineColor.rgb, gridLine * mask.b * _LineColor.a);
 
                 // 8. 커서 호버 강조 오버레이 (A채널: 기존 이동/AoE 하이라이트 위에서도 구분되는 은은한 면 틴트 + 육각 외곽선 링)
                 float hoverMask = mask.a;
-                float hoverFillAlpha = _HoverColor.a * hoverMask;
-                finalColor.rgb = lerp(finalColor.rgb, _HoverColor.rgb, hoverFillAlpha);
-                finalColor.a = saturate(finalColor.a + hoverFillAlpha * (1.0 - finalColor.a));
+                finalColor = BlendOver(finalColor, _HoverColor.rgb, _HoverColor.a * hoverMask);
 
                 float hasHoverBorder = step(0.0001, _HoverBorderThickness);
                 float hoverBorder = (1.0 - smoothstep(max(0.0, _HoverBorderThickness - aa), _HoverBorderThickness + aa, distToEdge)) * hasHoverBorder * hoverMask;
-                float hoverBorderAlpha = hoverBorder * _HoverBorderColor.a;
-                finalColor.rgb = lerp(finalColor.rgb, _HoverBorderColor.rgb, hoverBorderAlpha);
-                finalColor.a = saturate(finalColor.a + hoverBorderAlpha * (1.0 - finalColor.a));
+                finalColor = BlendOver(finalColor, _HoverBorderColor.rgb, hoverBorder * _HoverBorderColor.a);
 
                 finalColor *= inBounds;
 
