@@ -17,7 +17,7 @@ baseValues:
   extraHits: 1
   damage: 8
 additionalEffectAreaList:
-  - areaType: "Cross"
+  - areaType: "HexCross"
     distance: 1
 masteryUpgrades:
   Initiative_ReadyStance:

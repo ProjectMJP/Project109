@@ -16,7 +16,7 @@ baseValues:
   frenzyBonus: 2
   damage: 6
 additionalEffectAreaList:
-  - areaType: "XShape"
+  - areaType: "HexCross"
     distance: 1
 masteryUpgrades:
   SwiftSlash_DamageAmp:

@@ -254,17 +254,22 @@ public class HexGridSystemTests
         Vector2Int mapSize = new Vector2Int(15, 15);
         Vector2Int center = new Vector2Int(7, 7);
 
-        // CircleFill: r=0 -> 1, r=1 -> 7, r=2 -> 19
-        Assert.AreEqual(1, EffectAreaShapeGenerator.GetShapePositions("CircleFill", mapSize, 0, center.x, center.y, 0).Count);
-        Assert.AreEqual(7, EffectAreaShapeGenerator.GetShapePositions("CircleFill", mapSize, 0, center.x, center.y, 1).Count);
-        Assert.AreEqual(19, EffectAreaShapeGenerator.GetShapePositions("CircleFill", mapSize, 0, center.x, center.y, 2).Count);
+        // Single: 중심 1칸만 반환
+        List<Vector2Int> single = EffectAreaShapeGenerator.GetShapePositions("Single", mapSize, 0, center.x, center.y, 2);
+        Assert.AreEqual(1, single.Count);
+        Assert.AreEqual(center, single[0]);
 
-        // CircleLine: r=1 -> 6, r=2 -> 12
-        Assert.AreEqual(6, EffectAreaShapeGenerator.GetShapePositions("CircleLine", mapSize, 0, center.x, center.y, 1).Count);
-        Assert.AreEqual(12, EffectAreaShapeGenerator.GetShapePositions("CircleLine", mapSize, 0, center.x, center.y, 2).Count);
+        // HexFill: r=0 -> 1, r=1 -> 7, r=2 -> 19
+        Assert.AreEqual(1, EffectAreaShapeGenerator.GetShapePositions("HexFill", mapSize, 0, center.x, center.y, 0).Count);
+        Assert.AreEqual(7, EffectAreaShapeGenerator.GetShapePositions("HexFill", mapSize, 0, center.x, center.y, 1).Count);
+        Assert.AreEqual(19, EffectAreaShapeGenerator.GetShapePositions("HexFill", mapSize, 0, center.x, center.y, 2).Count);
 
-        // Cross / XShape: 중심 + 4대각(±60°, ±120°) 각 r칸 (East 기준 East/West 제외)
-        List<Vector2Int> cross = EffectAreaShapeGenerator.GetShapePositions("Cross", mapSize, 0, center.x, center.y, 1, LookDirection.East);
+        // HexRing: r=1 -> 6, r=2 -> 12
+        Assert.AreEqual(6, EffectAreaShapeGenerator.GetShapePositions("HexRing", mapSize, 0, center.x, center.y, 1).Count);
+        Assert.AreEqual(12, EffectAreaShapeGenerator.GetShapePositions("HexRing", mapSize, 0, center.x, center.y, 2).Count);
+
+        // HexCross: 중심 + 4대각(±60°, ±120°) 각 r칸 (East 기준 East/West 제외)
+        List<Vector2Int> cross = EffectAreaShapeGenerator.GetShapePositions("HexCross", mapSize, 0, center.x, center.y, 1, LookDirection.East);
         Assert.AreEqual(5, cross.Count);
         Assert.IsTrue(cross.Contains(center));
         Assert.IsFalse(cross.Contains(HexMath.GetOddRNeighbor(center, LookDirection.East)));
@@ -287,9 +292,13 @@ public class HexGridSystemTests
             Assert.AreEqual(8, EffectAreaShapeGenerator.GetShapePositions("HexCone", mapSize, 0, center.x, center.y, 2, dir).Count, $"dir={dir}, r=2");
         }
 
-        // DirectionalLine width=3, distance=4 -> 12칸
+        // DirectionalLine width=3, distance=4 -> 12칸, GetShapePositions 경유 width=1 distance=3 -> 3칸
         List<Vector2Int> wideLine = EffectAreaShapeGenerator.GetDirectionalLine(mapSize, center, LookDirection.NorthWest, 1, 4, width: 3);
         Assert.AreEqual(12, wideLine.Count);
+        Assert.AreEqual(3, EffectAreaShapeGenerator.GetShapePositions("DirectionalLine", mapSize, 3, center.x, center.y, 3, LookDirection.East).Count);
+
+        // WholeMap: 맵 전체 타일 수 일치
+        Assert.AreEqual(mapSize.x * mapSize.y, EffectAreaShapeGenerator.GetShapePositions("WholeMap", mapSize, 0, center.x, center.y, 0).Count);
 
         // Axial Pattern 6방향 회전 각도별 유일성 확인
         List<string> pattern = new List<string> { "1, 0", "2, 0", "1, 1" };
@@ -298,6 +307,35 @@ public class HexGridSystemTests
         Assert.AreEqual(3, eastPattern.Count);
         Assert.AreEqual(3, nePattern.Count);
         CollectionAssert.AreNotEquivalent(eastPattern, nePattern);
+    }
+
+    [Test]
+    public void EffectAreaShapeGenerator_LegacyAliasesAndAsciiPatterns_AreRejectedAfterCleanCut()
+    {
+        Vector2Int mapSize = new Vector2Int(15, 15);
+        Vector2Int center = new Vector2Int(7, 7);
+
+        string[] legacyAliases =
+        {
+            "SquareLine", "SquareFill", "CircleLine", "CircleFill",
+            "Cross", "XShape", "TargetLine", "Line", "All", "None", "PatternWithRotation"
+        };
+
+        foreach (string alias in legacyAliases)
+        {
+            List<Vector2Int> result = EffectAreaShapeGenerator.GetShapePositions(alias, mapSize, 3, center.x, center.y, 2, LookDirection.East);
+            Assert.AreEqual(0, result.Count, $"Legacy alias '{alias}' must be rejected after Clean Cut.");
+        }
+
+        // 레거시 ASCII 격자 패턴은 폐기되어 빈 결과를 반환해야 함
+        List<string> legacyAsciiPattern = new List<string>
+        {
+            " X ",
+            "XOX",
+            " X "
+        };
+        List<Vector2Int> asciiResult = EffectAreaShapeGenerator.GetPatternWithRotation(mapSize, center, legacyAsciiPattern, LookDirection.East);
+        Assert.AreEqual(0, asciiResult.Count, "Legacy ASCII pattern must be rejected.");
     }
 
     [Test]

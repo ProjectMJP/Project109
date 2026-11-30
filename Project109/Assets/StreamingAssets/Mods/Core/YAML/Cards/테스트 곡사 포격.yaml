@@ -18,5 +18,5 @@ description: "[임시 테스트]\n지정한 타일 육각 대각 4방향 1칸에
 baseValues:
   damage: 5
 additionalEffectAreaList:
-  - areaType: "Cross"
+  - areaType: "HexCross"
     distance: 1

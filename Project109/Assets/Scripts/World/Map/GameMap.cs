@@ -577,11 +577,11 @@ public class GameMap : MonoBehaviour
                 bool ignoreObstacles = cardData.ignoreObstacles || area.ignoreObstacles;
                 string areaType = area.areaType ?? string.Empty;
 
-                if (areaType == "WholeMap" || areaType == "All")
+                if (areaType == "WholeMap")
                 {
                     aoeCoords.AddRange(EffectAreaShapeGenerator.GetWholeMap(mapSize));
                 }
-                else if (areaType == "DirectionalLine" || areaType == "TargetLine" || areaType == "Line")
+                else if (areaType == "DirectionalLine")
                 {
                     int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
                     int maxDist = cardData.targetMaxDistance > 0 ? Mathf.Max(cardData.targetMaxDistance, area.distance) : Mathf.Max(1, area.distance);
@@ -616,7 +616,7 @@ public class GameMap : MonoBehaviour
                         }
                     }
                 }
-                else if (areaType == "Pattern" || areaType == "PatternWithRotation")
+                else if (areaType == "Pattern")
                 {
                     Vector2Int anchor = (cardData.parsedTargetType == TargetType.AreaGround) ? targetCoord : originCoord;
                     var patternPositions = EffectAreaShapeGenerator.GetPatternWithRotation(mapSize, anchor, area.pattern, effectiveFacing);
@@ -777,8 +777,7 @@ public class GameMap : MonoBehaviour
             foreach (EffectArea additionalEffectArea in newCardData.additionalEffectAreaList)
             {
                 if (additionalEffectArea == null ||
-                    additionalEffectArea.areaType == "Pattern" ||
-                    additionalEffectArea.areaType == "PatternWithRotation")
+                    additionalEffectArea.areaType == "Pattern")
                 {
                     continue;
                 }

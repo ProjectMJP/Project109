@@ -429,7 +429,7 @@ public static class CombatFacing
                 continue;
             }
 
-            if (area.areaType == "DirectionalLine" || area.areaType == "TargetLine" || area.areaType == "Line")
+            if (area.areaType == "DirectionalLine")
             {
                 return true;
             }

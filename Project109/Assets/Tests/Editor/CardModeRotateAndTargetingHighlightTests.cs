@@ -664,7 +664,7 @@ public class CardModeRotateAndTargetingHighlightTests
             "AreaGround",
             minDistance: 1,
             maxDistance: 4,
-            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
+            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } });
 
         controller.TargetingPreviewer.CollectTargetingPreviewTargets(aoeGroundCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: null, results);
         CollectionAssert.AreEquivalent(new[] { enemyA, enemyB }, results);
@@ -679,7 +679,7 @@ public class CardModeRotateAndTargetingHighlightTests
             "SingleEnemy",
             minDistance: 1,
             maxDistance: 4,
-            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
+            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } });
 
         controller.TargetingPreviewer.CollectTargetingPreviewTargets(aoeSingleEnemyCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: true, directHoveredChar: enemyA, results);
         CollectionAssert.AreEquivalent(new[] { enemyA, enemyB }, results);
@@ -793,7 +793,7 @@ public class CardModeRotateAndTargetingHighlightTests
             "AreaGround",
             minDistance: 1,
             maxDistance: 4,
-            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
+            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } });
 
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.TargetSelection);
         SetPrivateField(controller, "activeCardForTargeting", aoeCard);

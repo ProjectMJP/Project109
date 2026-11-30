@@ -16,7 +16,7 @@ baseValues:
   damage: 6
   staminaLoss: 20
 additionalEffectAreaList:
-  - areaType: "CircleFill"
+  - areaType: "HexFill"
     distance: 3
 masteryUpgrades:
   WeaknessPierce_CrumblingPosture:

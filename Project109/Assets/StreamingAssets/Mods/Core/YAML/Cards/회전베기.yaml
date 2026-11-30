@@ -16,7 +16,7 @@ description: "[cardtag.Finale]\n피해를 {damage} 줍니다."
 baseValues:
   damage: 6
 additionalEffectAreaList:
-  - areaType: "CircleFill"
+  - areaType: "HexFill"
     distance: 2
 masteryUpgrades:
   SpinningSlash_DamageAmp:

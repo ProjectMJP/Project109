@@ -12,20 +12,14 @@ public static class EffectAreaShapeGenerator
     private static readonly Dictionary<string, Func<Vector2Int, int, int, int, int, LookDirection, List<Vector2Int>>> shapeAlgorithms =
         new Dictionary<string, Func<Vector2Int, int, int, int, int, LookDirection, List<Vector2Int>>>()
         {
-            { "None",            GetDefaultShape },     // 기본값 (중심점만)
-            { "SquareLine",      GetHexRing },          // 육각 링 테두리
-            { "SquareFill",      GetHexFill },          // 육각 반경 채우기
-            { "CircleLine",      GetHexRing },          // 육각 링 테두리
-            { "CircleFill",      GetHexFill },          // 육각 반경 채우기
-            { "Cross",           GetHexDiagonalCross }, // 시선 기준 4대각 방향 (±60°, ±120°)
-            { "XShape",          GetHexDiagonalCross }, // 시선 기준 4대각 방향 (±60°, ±120°)
-            { "HexTri",          GetHexTri },           // 시선 기준 3방향 Y자 (0°, ±120°)
+            { "Single",          GetSingle },           // 단일 타일 (중심점만)
+            { "HexFill",         GetHexFill },          // 육각 반경 채우기
+            { "HexRing",         GetHexRing },          // 육각 링 테두리
             { "HexCone",         GetHexCone },          // 시선 기준 전방 부채꼴 (0°, ±60°)
-            { "TargetLine",      GetTargetLine },       // 타겟 지정 6방향 직선
-            { "DirectionalLine", GetTargetLine },       // 방향성 6방향 직선
-            { "Line",            GetTargetLine },       // 직선 라인
-            { "WholeMap",        GetWholeMapShape },    // 맵 전체
-            { "All",             GetWholeMapShape }     // 맵 전체 (별칭)
+            { "DirectionalLine", GetDirectionalLineShape }, // 방향성 6방향 직선
+            { "HexCross",        GetHexCross },         // 시선 기준 4대각 방향 (±60°, ±120°)
+            { "HexTri",          GetHexTri },           // 시선 기준 3방향 Y자 (0°, ±120°)
+            { "WholeMap",        GetWholeMapShape }     // 맵 전체
         };
 
     public static List<Vector2Int> GetShapePositions(
@@ -51,7 +45,7 @@ public static class EffectAreaShapeGenerator
         return col >= 0 && col < mapSize.x && row >= 0 && row < mapSize.y;
     }
 
-    private static List<Vector2Int> GetDefaultShape(Vector2Int mapSize, int targetX, int targetY, int shapeLength, int radius, LookDirection facing)
+    private static List<Vector2Int> GetSingle(Vector2Int mapSize, int targetX, int targetY, int shapeLength, int radius, LookDirection facing)
     {
         List<Vector2Int> results = new List<Vector2Int>();
         if (IsInsideMap(targetX, targetY, mapSize))
@@ -126,7 +120,7 @@ public static class EffectAreaShapeGenerator
     /// <summary>
     /// 시선(facing) 기준 전면(0°)과 후면(180°)을 제외한 4개 대각 방향(±60°, ±120°)으로 radius칸만큼 뻗는 X자 범위입니다.
     /// </summary>
-    private static List<Vector2Int> GetHexDiagonalCross(Vector2Int mapSize, int targetX, int targetY, int shapeLength, int radius, LookDirection facing)
+    private static List<Vector2Int> GetHexCross(Vector2Int mapSize, int targetX, int targetY, int shapeLength, int radius, LookDirection facing)
     {
         List<Vector2Int> results = new List<Vector2Int>();
         Vector2Int origin = new Vector2Int(targetX, targetY);
@@ -223,7 +217,7 @@ public static class EffectAreaShapeGenerator
         return results;
     }
 
-    private static List<Vector2Int> GetTargetLine(Vector2Int mapSize, int targetX, int targetY, int shapeLength, int radius, LookDirection facing)
+    private static List<Vector2Int> GetDirectionalLineShape(Vector2Int mapSize, int targetX, int targetY, int shapeLength, int radius, LookDirection facing)
     {
         int maxDist = Mathf.Max(1, Mathf.Max(shapeLength, radius));
         return GetDirectionalLine(mapSize, new Vector2Int(targetX, targetY), facing, 1, maxDist, 1);
@@ -387,77 +381,21 @@ public static class EffectAreaShapeGenerator
         List<Vector2Int> offsets = new List<Vector2Int>();
         if (pattern == null || pattern.Count == 0) return offsets;
 
-        bool isCoordList = false;
         for (int i = 0; i < pattern.Count; i++)
         {
-            if (!string.IsNullOrEmpty(pattern[i]) && pattern[i].Contains(","))
+            string entry = pattern[i];
+            if (string.IsNullOrWhiteSpace(entry)) continue;
+
+            string[] parts = entry.Split(',');
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0].Trim(), out int dq) &&
+                int.TryParse(parts[1].Trim(), out int dr))
             {
-                isCoordList = true;
-                break;
+                offsets.Add(new Vector2Int(dq, dr));
             }
-        }
-
-        if (isCoordList)
-        {
-            for (int i = 0; i < pattern.Count; i++)
+            else
             {
-                string entry = pattern[i];
-                if (string.IsNullOrWhiteSpace(entry)) continue;
-                string[] parts = entry.Split(',');
-                if (parts.Length >= 2 &&
-                    int.TryParse(parts[0].Trim(), out int dq) &&
-                    int.TryParse(parts[1].Trim(), out int dr))
-                {
-                    offsets.Add(new Vector2Int(dq, dr));
-                }
-            }
-            return offsets;
-        }
-
-        int rows = pattern.Count;
-        int maxCols = 0;
-        for (int r = 0; r < rows; r++)
-        {
-            if (pattern[r] != null && pattern[r].Length > maxCols)
-            {
-                maxCols = pattern[r].Length;
-            }
-        }
-
-        int originCol = maxCols / 2;
-        int originRow = rows / 2;
-        bool foundOrigin = false;
-
-        for (int r = 0; r < rows && !foundOrigin; r++)
-        {
-            string rowStr = pattern[r];
-            if (string.IsNullOrEmpty(rowStr)) continue;
-            for (int c = 0; c < rowStr.Length; c++)
-            {
-                char ch = rowStr[c];
-                if (ch == 'C' || ch == 'c' || ch == 'O' || ch == 'o' || ch == '@')
-                {
-                    originCol = c;
-                    originRow = r;
-                    foundOrigin = true;
-                    break;
-                }
-            }
-        }
-
-        for (int r = 0; r < rows; r++)
-        {
-            string rowStr = pattern[r];
-            if (string.IsNullOrEmpty(rowStr)) continue;
-            for (int c = 0; c < rowStr.Length; c++)
-            {
-                char ch = rowStr[c];
-                if (ch == 'X' || ch == 'x' || ch == '1' || ch == '#' || ch == '*' || ch == '@')
-                {
-                    int dq = c - originCol;
-                    int dr = originRow - r;
-                    offsets.Add(new Vector2Int(dq, dr));
-                }
+                Debug.LogWarning($"[EffectAreaShapeGenerator] Invalid Axial pattern offset '{entry}'. Expected 'dq, dr' integer pair.");
             }
         }
 

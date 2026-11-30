@@ -17,5 +17,5 @@ baseValues:
   weak: 2
   vulnerable: 2
 additionalEffectAreaList:
-  - areaType: "CircleFill"
+  - areaType: "HexFill"
     distance: 3

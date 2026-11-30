@@ -589,7 +589,7 @@ public class BattleCameraFocusAndUIIntegrationTests
             "AreaGround",
             1,
             5,
-            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
+            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } });
         Vector2Int aoeTargetCoord = new Vector2Int(5, 3);
         CardPlayAction aoeAction = new CardPlayAction(playerChar, aoeCard, new List<Character> { enemyA, enemyB }, aoeTargetCoord);
         Assert.IsTrue(aoeAction.TryResolveActionFocusPosition(out Vector3 aoeFocus));
@@ -774,7 +774,7 @@ public class BattleCameraFocusAndUIIntegrationTests
             "AreaGround",
             minDistance: 1,
             maxDistance: 5,
-            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
+            additionalAreas: new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } });
         playerCtrl.TryUseCard(longAoeCard);
         Assert.IsTrue(camCtrl.IsZoomOverridden);
         Assert.AreEqual(5f * PlayerBattleController.TargetingZoomMultiplierWideOrLongArea, camCtrl.TargetZoomSize, 0.001f);

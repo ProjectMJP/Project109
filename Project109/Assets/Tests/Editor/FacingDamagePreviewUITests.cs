@@ -513,7 +513,7 @@ public class FacingDamagePreviewUITests
             damage: 10f,
             minDist: 1,
             maxDist: 4,
-            areas: new List<EffectArea> { new EffectArea { areaType = "CircleFill", distance = 1 } });
+            areas: new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } });
 
         controller.TryUseCard(aoeCard);
 
