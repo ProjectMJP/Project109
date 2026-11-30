@@ -29,6 +29,28 @@ public class EffectManager : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// 지정한 effectName을 가진 활성 효과 중 가장 긴 잔여 지속시간(초)을 무할당으로 반환합니다.
+    /// 해당 효과가 없으면 0f를 반환합니다.
+    /// </summary>
+    public float GetMaxRemainingDuration(string effectName)
+    {
+        if (string.IsNullOrEmpty(effectName)) return 0f;
+        float maxDuration = 0f;
+        for (int i = 0; i < effects.Count; i++)
+        {
+            Effect effect = effects[i];
+            if (effect != null && effect.Data != null && effect.Data.effectName == effectName)
+            {
+                if (effect.currentDuration > maxDuration)
+                {
+                    maxDuration = effect.currentDuration;
+                }
+            }
+        }
+        return maxDuration;
+    }
+
     public EffectManager(Character character)
     {
         target = character;

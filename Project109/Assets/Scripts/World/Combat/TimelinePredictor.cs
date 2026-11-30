@@ -33,6 +33,7 @@ public struct TimelinePreviewRequest
     public float targetRegenPercentDelta;
     public float targetRegenDuration;
     public bool targetGrantsStun;
+    public float targetStunDuration;
 
     public static readonly TimelinePreviewRequest None = default;
 }
@@ -142,6 +143,7 @@ public class TimelinePredictor
                 regenDuration = preview.targetRegenDuration;
             }
 
+            float stunFreezeDuration = GetEffectiveStunDuration(c, in preview);
             float timeUntilTurn = StatModifierEvaluator.CalculateTimeUntilTurn(
                 baseStat,
                 c.StatModifiers,
@@ -153,7 +155,8 @@ public class TimelinePredictor
                 out _,
                 previewRegenFlat: regenFlat,
                 previewRegenPercent: regenPercent,
-                previewRegenDuration: regenDuration);
+                previewRegenDuration: regenDuration,
+                stunFreezeDuration: stunFreezeDuration);
 
             results.Add(new TimelineEntry
             {
@@ -190,6 +193,7 @@ public class TimelinePredictor
         float regenPercent = (preview.hasPreview && preview.targetCharacter == playerChar) ? preview.targetRegenPercentDelta : 0f;
         float regenDuration = (preview.hasPreview && preview.targetCharacter == playerChar) ? preview.targetRegenDuration : 0f;
 
+        float stunFreezeDuration = GetEffectiveStunDuration(playerChar, in preview);
         float timeUntilNextTurn = StatModifierEvaluator.CalculateTimeUntilTurn(
             baseStat,
             playerChar.StatModifiers,
@@ -201,7 +205,8 @@ public class TimelinePredictor
             out _,
             previewRegenFlat: regenFlat,
             previewRegenPercent: regenPercent,
-            previewRegenDuration: regenDuration);
+            previewRegenDuration: regenDuration,
+            stunFreezeDuration: stunFreezeDuration);
 
         return new TimelineEntry
         {
@@ -215,6 +220,17 @@ public class TimelinePredictor
             overflowStamina = effectiveOverflow,
             predictedStartStamina = nextTurnStartStamina,
         };
+    }
+
+    private static float GetEffectiveStunDuration(Character c, in TimelinePreviewRequest preview)
+    {
+        if (c == null) return 0f;
+        float currentStun = c.GetRemainingStunDuration();
+        if (preview.hasPreview && preview.targetGrantsStun && preview.targetCharacter == c && preview.targetStunDuration > 0f)
+        {
+            return Mathf.Max(currentStun, preview.targetStunDuration);
+        }
+        return currentStun;
     }
 
     private static bool IsUnitStunned(Character c, in TimelinePreviewRequest preview)

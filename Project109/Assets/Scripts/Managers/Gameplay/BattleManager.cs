@@ -159,16 +159,25 @@ public class BattleManager : IInitializable, IDisposable
 
     public BattleState battleState { get; private set; } = BattleState.None;
 
+    private struct TurnReadyEntry
+    {
+        public ICharacterController controller;
+        public bool isConsecutivePriority;
+    }
+
     private List<ICharacterController> playerTeam = new();
     private List<ICharacterController> enemyTeam = new();
     private readonly List<ICharacterController> allCombatantsCache = new();
+    private readonly List<TurnReadyEntry> _turnReadyQueue = new();
     private readonly List<Character> _pendingDeadCharacters = new();
     private readonly List<Character> _flushDeadCharactersBuffer = new();
     private readonly Queue<Action> _postResolutionHooks = new();
     private readonly TimelinePredictor _timelinePredictor = new TimelinePredictor();
+    private ICharacterController _pendingStunTurnInterruption;
     public IReadOnlyList<ICharacterController> PlayerTeam => playerTeam;
     public IReadOnlyList<ICharacterController> EnemyTeam => enemyTeam;
     public ICharacterController currentTurnController { get; private set; }
+    public int TurnReadyQueueCount => _turnReadyQueue.Count;
     public float battleTimeScale = 1f;
     public int accumulativeGoldReward { get; set; }
 
@@ -386,18 +395,21 @@ public class BattleManager : IInitializable, IDisposable
         float scaledDt = dt * battleTimeScale;
         if (scaledDt <= 0f) return;
 
+        // 턴 대기 큐 선검사: 이미 임계에 도달한 대기 유닛이 있으면 추가 월드 틱 없이 비재귀 StartTurn 승계
+        if (TryDequeueNextReadyCombatant(out ICharacterController queuedCombatant))
+        {
+            StartTurn(queuedCombatant);
+            return;
+        }
+
         // 모든 전투원에 대해 공정하게 스태미나 틱을 먼저 진행 (프레임 dt 누수 방지)
         // 1프레임 BattleTick 전체를 정산 배리어로 래핑하여 DoT 동시 사망 시 순회 왜곡·조기 Dispose를 차단한다.
-        ICharacterController highestOverflowCombatant = null;
-        float maxOverflow = float.MinValue;
-        bool isPlayerOverflow = false;
-
         BeginResolutionScope();
         try
         {
             // 플레이어 팀 및 적 팀 틱 순차 진행 (단일 헬퍼 호출로 코드 중복 및 Fake Null 위험 제거)
-            TickTeamCombatants(playerTeam, scaledDt, isPlayerTeam: true, ref highestOverflowCombatant, ref maxOverflow, ref isPlayerOverflow);
-            TickTeamCombatants(enemyTeam, scaledDt, isPlayerTeam: false, ref highestOverflowCombatant, ref maxOverflow, ref isPlayerOverflow);
+            TickTeamCombatants(playerTeam, scaledDt);
+            TickTeamCombatants(enemyTeam, scaledDt);
         }
         finally
         {
@@ -406,17 +418,14 @@ public class BattleManager : IInitializable, IDisposable
 
         if (battleState != BattleState.Combat) return;
 
-        // 턴 획득 조건을 만족한 전투원 중 최대 초과자에게 턴 부여 (배리어 정산 후 생존 확인)
-        if (highestOverflowCombatant != null &&
-            highestOverflowCombatant.controlledCharacter != null &&
-            !highestOverflowCombatant.controlledCharacter.isDead)
+        // 턴 획득 조건을 만족한 전투원 중 최대 초과자(동률 플레이어 우선)에게 턴 부여 (배리어 정산 후 생존/비기절 확인)
+        if (TryDequeueNextReadyCombatant(out ICharacterController nextCombatant))
         {
-            RequestTurnStart(highestOverflowCombatant.controlledCharacter);
+            StartTurn(nextCombatant);
         }
     }
 
-    private void TickTeamCombatants(List<ICharacterController> team, float scaledDt, bool isPlayerTeam,
-        ref ICharacterController highestOverflowCombatant, ref float maxOverflow, ref bool isPlayerOverflow)
+    private void TickTeamCombatants(List<ICharacterController> team, float scaledDt)
     {
         for (int i = 0; i < team.Count; i++)
         {
@@ -424,32 +433,166 @@ public class BattleManager : IInitializable, IDisposable
             if (combatant == null || combatant.controlledCharacter == null || combatant.controlledCharacter.isDead) continue;
 
             combatant.controlledCharacter.BattleTick(scaledDt);
-            if (combatant.controlledCharacter.curCharacterStat == null) continue;
+            if (combatant.controlledCharacter.isDead || combatant.controlledCharacter.curCharacterStat == null) continue;
+            if (combatant.controlledCharacter.IsIncapacitated()) continue;
 
             if (combatant.controlledCharacter.curStamina >= combatant.controlledCharacter.curCharacterStat.maxStamina)
             {
-                float overflow = combatant.controlledCharacter.overflowStamina;
-                bool shouldReplace;
-                if (isPlayerTeam)
-                {
-                    shouldReplace = (highestOverflowCombatant == null || overflow > maxOverflow);
-                }
-                else
-                {
-                    // 동률일 경우 플레이어 우선권 유지 (isPlayerOverflow && overflow <= maxOverflow 인 경우 교체 안 함)
-                    shouldReplace = (highestOverflowCombatant == null ||
-                                    (!isPlayerOverflow && overflow > maxOverflow) ||
-                                    (isPlayerOverflow && overflow > maxOverflow + 0.0001f));
-                }
-
-                if (shouldReplace)
-                {
-                    maxOverflow = overflow;
-                    highestOverflowCombatant = combatant;
-                    isPlayerOverflow = isPlayerTeam;
-                }
+                EnqueueTurnReady(combatant, isConsecutivePriority: false);
             }
         }
+    }
+
+    private void EnqueueTurnReady(ICharacterController controller, bool isConsecutivePriority)
+    {
+        if (controller == null || controller.controlledCharacter == null) return;
+        Character c = controller.controlledCharacter;
+        if (c.isDead || c.IsIncapacitated()) return;
+
+        for (int i = 0; i < _turnReadyQueue.Count; i++)
+        {
+            if (ReferenceEquals(_turnReadyQueue[i].controller, controller))
+            {
+                if (isConsecutivePriority)
+                {
+                    _turnReadyQueue.RemoveAt(i);
+                    _turnReadyQueue.Insert(0, new TurnReadyEntry
+                    {
+                        controller = controller,
+                        isConsecutivePriority = true,
+                    });
+                }
+                return;
+            }
+        }
+
+        var entry = new TurnReadyEntry
+        {
+            controller = controller,
+            isConsecutivePriority = isConsecutivePriority,
+        };
+
+        if (isConsecutivePriority)
+        {
+            _turnReadyQueue.Insert(0, entry);
+        }
+        else
+        {
+            _turnReadyQueue.Add(entry);
+        }
+    }
+
+    private void RemoveFromTurnReadyQueue(ICharacterController controller)
+    {
+        if (controller == null) return;
+        for (int i = _turnReadyQueue.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(_turnReadyQueue[i].controller, controller))
+            {
+                _turnReadyQueue.RemoveAt(i);
+            }
+        }
+    }
+
+    private void RemoveFromTurnReadyQueue(Character character)
+    {
+        if (character == null) return;
+        for (int i = _turnReadyQueue.Count - 1; i >= 0; i--)
+        {
+            if (_turnReadyQueue[i].controller == null || _turnReadyQueue[i].controller.controlledCharacter == character)
+            {
+                _turnReadyQueue.RemoveAt(i);
+            }
+        }
+    }
+
+    private bool IsActiveCombatant(ICharacterController controller)
+    {
+        if (controller == null) return false;
+        for (int i = 0; i < playerTeam.Count; i++)
+        {
+            if (ReferenceEquals(playerTeam[i], controller)) return true;
+        }
+        for (int i = 0; i < enemyTeam.Count; i++)
+        {
+            if (ReferenceEquals(enemyTeam[i], controller)) return true;
+        }
+        return false;
+    }
+
+    private bool TryDequeueNextReadyCombatant(out ICharacterController selected)
+    {
+        selected = null;
+
+        // 무효화된 대기 항목(사망, 기절, 스태미나 삭감으로 임계 미달, 이탈) 선제 정리
+        for (int i = _turnReadyQueue.Count - 1; i >= 0; i--)
+        {
+            ICharacterController ctrl = _turnReadyQueue[i].controller;
+            Character c = ctrl != null ? ctrl.controlledCharacter : null;
+            if (ctrl == null || c == null || c.isDead || c.IsIncapacitated() ||
+                c.curCharacterStat == null || c.curStamina < c.curCharacterStat.maxStamina ||
+                !IsActiveCombatant(ctrl))
+            {
+                _turnReadyQueue.RemoveAt(i);
+            }
+        }
+
+        if (_turnReadyQueue.Count == 0) return false;
+
+        // 1순위: 이월 정산으로 연속 턴 우선권을 얻어 최상단에 삽입된 유닛 (무제한 우선권)
+        for (int i = 0; i < _turnReadyQueue.Count; i++)
+        {
+            if (_turnReadyQueue[i].isConsecutivePriority)
+            {
+                selected = _turnReadyQueue[i].controller;
+                _turnReadyQueue.RemoveAt(i);
+                return true;
+            }
+        }
+
+        // 2순위: 최대 overflowStamina, 동률 시 플레이어 팀 우선
+        int bestIndex = -1;
+        float maxOverflow = float.MinValue;
+        bool bestIsPlayer = false;
+
+        for (int i = 0; i < _turnReadyQueue.Count; i++)
+        {
+            ICharacterController candidate = _turnReadyQueue[i].controller;
+            float overflow = candidate.controlledCharacter.overflowStamina;
+            bool isPlayerTeam = IsPlayerTeamController(candidate);
+
+            bool shouldReplace;
+            if (bestIndex < 0)
+            {
+                shouldReplace = true;
+            }
+            else if (isPlayerTeam)
+            {
+                shouldReplace = (!bestIsPlayer && overflow >= maxOverflow - 0.0001f) ||
+                                (bestIsPlayer && overflow > maxOverflow);
+            }
+            else
+            {
+                shouldReplace = (!bestIsPlayer && overflow > maxOverflow) ||
+                                (bestIsPlayer && overflow > maxOverflow + 0.0001f);
+            }
+
+            if (shouldReplace)
+            {
+                bestIndex = i;
+                maxOverflow = overflow;
+                bestIsPlayer = isPlayerTeam;
+            }
+        }
+
+        if (bestIndex >= 0)
+        {
+            selected = _turnReadyQueue[bestIndex].controller;
+            _turnReadyQueue.RemoveAt(bestIndex);
+            return true;
+        }
+
+        return false;
     }
 
     public void RequestTurnStart(Character character)
@@ -464,6 +607,7 @@ public class BattleManager : IInitializable, IDisposable
 
     private void StartTurn(ICharacterController controller)
     {
+        RemoveFromTurnReadyQueue(controller);
         battleState = BattleState.TurnInProgress;
         currentTurnController = controller;
         controller.controlledCharacter.currentTurn++;
@@ -515,14 +659,15 @@ public class BattleManager : IInitializable, IDisposable
             return;
         }
 
-        Character endingCharacter = currentTurnController.controlledCharacter;
+        ICharacterController endingController = currentTurnController;
+        Character endingCharacter = endingController.controlledCharacter;
         // 1. 턴 종료 스태미나 변동량 선계산 (OnTurnEnd에서 버프/유물이 제거·초기화되기 전에 실행)
         EventStructs.TurnEndStaminaInfo turnEndInfo = endingCharacter != null
             ? endingCharacter.CalculateTurnEndStamina()
             : default;
 
         // 2. 턴 종료 이벤트 실행 (버프 스택 감소/제거, 덱 버리기 등)
-        currentTurnController.OnTurnEnd();
+        endingController.OnTurnEnd();
 
         if (battleState == BattleState.BattleEnd)
         {
@@ -541,6 +686,17 @@ public class BattleManager : IInitializable, IDisposable
 
         currentTurnController = null;
         battleState = BattleState.Combat;
+
+        // 4. 이월 정산으로 즉시 curStamina >= maxStamina 달성 시 동기 재귀 호출 없이 대기 큐 최상단 삽입 (연속 턴 우선권 무제한)
+        if (endingCharacter != null &&
+            !endingCharacter.isDead &&
+            !endingCharacter.IsIncapacitated() &&
+            endingCharacter.curCharacterStat != null &&
+            endingCharacter.curStamina >= endingCharacter.curCharacterStat.maxStamina)
+        {
+            EnqueueTurnReady(endingController, isConsecutivePriority: true);
+        }
+
         RefreshAllEnemyIntents();
         OnTimelineDirty?.Invoke();
         OnBattlefieldStateChanged?.Invoke();
@@ -596,8 +752,56 @@ public class BattleManager : IInitializable, IDisposable
 
     private void HandleCombatantEffectChanged(Effect effect)
     {
+        bool isActiveTurnStunned =
+            battleState == BattleState.TurnInProgress &&
+            currentTurnController != null &&
+            currentTurnController.controlledCharacter != null &&
+            !currentTurnController.controlledCharacter.isDead &&
+            effect != null &&
+            effect.Data != null &&
+            effect.Data.effectName == "Stun" &&
+            ReferenceEquals(effect.target, currentTurnController.controlledCharacter) &&
+            currentTurnController.controlledCharacter.IsIncapacitated();
+
+        if (isActiveTurnStunned)
+        {
+            if (CombatResolutionBarrier.IsInScope)
+            {
+                _pendingStunTurnInterruption = currentTurnController;
+            }
+            else
+            {
+                InterruptCurrentTurnByStun(currentTurnController);
+                return;
+            }
+        }
+
         RefreshAllEnemyIntents();
+        OnTimelineDirty?.Invoke();
         OnBattlefieldStateChanged?.Invoke();
+    }
+
+    private void InterruptCurrentTurnByStun(ICharacterController stunnedController)
+    {
+        if (battleState != BattleState.TurnInProgress ||
+            stunnedController == null ||
+            !ReferenceEquals(currentTurnController, stunnedController))
+        {
+            return;
+        }
+
+        Character stunnedChar = stunnedController.controlledCharacter;
+        if (stunnedChar != null && stunnedChar.characterMove != null)
+        {
+            stunnedChar.characterMove.StopMoving();
+        }
+
+        if (ActionQueueManager.HasInstance && ActionQueueManager.Instance.IsBusy)
+        {
+            ActionQueueManager.Instance.ClearQueue(invokeCanceled: true);
+        }
+
+        EndTurn(stunnedController);
     }
 
     private void HandleMapTileTerrainChanged(GameMap map, Tile tile, TerrainType previousTerrain, TerrainType newTerrain)
@@ -723,10 +927,11 @@ public class BattleManager : IInitializable, IDisposable
         {
             _pendingDeadCharacters.Clear();
             _postResolutionHooks.Clear();
+            _pendingStunTurnInterruption = null;
             return;
         }
 
-        if (_pendingDeadCharacters.Count == 0 && _postResolutionHooks.Count == 0)
+        if (_pendingDeadCharacters.Count == 0 && _postResolutionHooks.Count == 0 && _pendingStunTurnInterruption == null)
         {
             return;
         }
@@ -749,6 +954,7 @@ public class BattleManager : IInitializable, IDisposable
         {
             _pendingDeadCharacters.Clear();
             _postResolutionHooks.Clear();
+            _pendingStunTurnInterruption = null;
             CombatFacing.ClearActiveCastSession();
             LoseBattle();
             return;
@@ -758,6 +964,7 @@ public class BattleManager : IInitializable, IDisposable
         {
             _pendingDeadCharacters.Clear();
             _postResolutionHooks.Clear();
+            _pendingStunTurnInterruption = null;
             CombatFacing.ClearActiveCastSession();
             WinBattle();
             return;
@@ -778,11 +985,18 @@ public class BattleManager : IInitializable, IDisposable
             _flushDeadCharactersBuffer.Clear();
         }
 
-        // 사망한 캐릭터가 현재 턴 소유자일 경우 소프트락 방지를 위해 턴 강제 종료
+        // 사망 또는 턴 도중 기절한 캐릭터가 현재 턴 소유자일 경우 진행 중 액션 중단 후 턴 강제 종료
+        ICharacterController pendingStunController = _pendingStunTurnInterruption;
+        _pendingStunTurnInterruption = null;
+
         if (currentTurnController != null &&
             (currentTurnController.controlledCharacter == null || currentTurnController.controlledCharacter.isDead))
         {
             EndTurn();
+        }
+        else if (pendingStunController != null && ReferenceEquals(currentTurnController, pendingStunController))
+        {
+            InterruptCurrentTurnByStun(pendingStunController);
         }
 
         // 보스 페이즈 전환 등 전투 속행 시점 후속 훅 삽입 실행
@@ -869,6 +1083,7 @@ public class BattleManager : IInitializable, IDisposable
         if (deadCharacter == null) return;
 
         ICharacterController enemyController = FindControllerInList(enemyTeam, deadCharacter);
+        RemoveFromTurnReadyQueue(deadCharacter);
         RemoveCombatantByCharacter(playerTeam, deadCharacter);
         RemoveCombatantByCharacter(enemyTeam, deadCharacter);
 
@@ -1012,9 +1227,11 @@ public class BattleManager : IInitializable, IDisposable
         playerTeam.Clear();
         enemyTeam.Clear();
         allCombatantsCache.Clear();
+        _turnReadyQueue.Clear();
         _pendingDeadCharacters.Clear();
         _flushDeadCharactersBuffer.Clear();
         _postResolutionHooks.Clear();
+        _pendingStunTurnInterruption = null;
         if (UIManager.instance != null)
         {
             UIManager.instance.ClearWorldUILayer();
@@ -1056,9 +1273,11 @@ public class BattleManager : IInitializable, IDisposable
         playerTeam.Clear();
         enemyTeam.Clear();
         allCombatantsCache.Clear();
+        _turnReadyQueue.Clear();
         _pendingDeadCharacters.Clear();
         _flushDeadCharactersBuffer.Clear();
         _postResolutionHooks.Clear();
+        _pendingStunTurnInterruption = null;
         CharacterMove.StopAllActiveForcedMoveVisuals();
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);

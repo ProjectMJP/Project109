@@ -53,6 +53,17 @@ function effect:OnAfterForcedMove(info)
     applyMoveBleedDamage(self, info)
 end
 
+function effect:OnAfterUseCard(info)
+    local target = self.base.target
+    if target == nil or target.isDead then return end
+
+    local stack = self.base.currentStack
+    if stack <= 0 then return end
+
+    local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, stack, EventStructs.DamageFlag.HPLoss)
+    target:TakeDamage(dmgInfo)
+end
+
 function effect:OnTimeOut()
     self.base.currentStack = self.base.currentStack - 1
     if self.base.currentStack > 0 then

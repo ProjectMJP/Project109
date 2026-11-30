@@ -117,7 +117,7 @@ public static class StatModifierEvaluator
     }
 
     /// <summary>
-    /// 시간 제한 버프/디버프의 만료 시점을 경계로 구간을 나누어 다음 턴 도달 예상 시간(초)을 계산합니다.
+    /// 시간 제한 버프/디버프 및 기절(Stun) 충전 정지 구간의 만료 시점을 경계로 구간을 나누어 다음 턴 도달 예상 시간(초)을 계산합니다.
     /// 호출자가 전달한 breakpointBuffer를 재사용하여 GC 할당을 방지합니다.
     /// </summary>
     public static float CalculateTimeUntilTurn(
@@ -131,33 +131,41 @@ public static class StatModifierEvaluator
         out float arrivalMaxStamina,
         float previewRegenFlat = 0f,
         float previewRegenPercent = 0f,
-        float previewRegenDuration = 0f)
+        float previewRegenDuration = 0f,
+        float stunFreezeDuration = 0f)
     {
         if (baseStat == null || breakpointBuffer == null)
         {
             effectiveOverflow = 0f;
-            arrivalMaxStamina = 1f;
+            arrivalMaxStamina = Character.MinMaxStamina;
             return float.PositiveInfinity;
         }
 
-        // 1. t = 0 기준 즉시 턴 획득 여부 점검
+        float freezeDuration = Mathf.Max(0f, stunFreezeDuration);
+
+        // 1. t = 0 기준 즉시 턴 획득 여부 점검 (기절 중이면 즉시 턴 획득 불가)
         float maxAtZero = EvaluateStat(
             baseStat.maxStamina,
             StatModifierTarget.MaxStamina,
             modifiers,
             atFutureTime: 0f,
             excludeUntilTurnEnd: excludeUntilTurnEnd,
-            minClamp: 1f);
+            minClamp: Character.MinMaxStamina);
 
-        if (currentStamina >= maxAtZero)
+        if (freezeDuration <= TimeEpsilon && currentStamina >= maxAtZero)
         {
             effectiveOverflow = currentOverflow + Mathf.Max(0f, currentStamina - maxAtZero);
             arrivalMaxStamina = maxAtZero;
             return 0f;
         }
 
-        // 2. 시간 제한 모디파이어(MaxStamina, StaminaRegen) 및 프리뷰 버프 만료 경계 수집
+        // 2. 시간 제한 모디파이어(MaxStamina, StaminaRegen), 기절 해제 시점 및 프리뷰 버프 만료 경계 수집
         breakpointBuffer.Clear();
+        if (freezeDuration > TimeEpsilon)
+        {
+            AddUniqueBreakpoint(breakpointBuffer, freezeDuration);
+        }
+
         if (modifiers != null)
         {
             for (int i = 0; i < modifiers.Count; i++)
@@ -184,7 +192,7 @@ public static class StatModifierEvaluator
 
         SortBreakpoints(breakpointBuffer);
 
-        // 3. 각 시간 구간 [tStart, tEnd]에서 선형 충전 적분
+        // 3. 각 시간 구간 [tStart, tEnd]에서 선형 충전 적분 (기절 구간 [0, freezeDuration)은 충전 정지)
         float tStart = 0f;
         float staminaAcc = currentStamina;
         int bpCount = breakpointBuffer.Count;
@@ -193,17 +201,24 @@ public static class StatModifierEvaluator
         {
             float tEnd = (idx < bpCount) ? breakpointBuffer[idx] : float.PositiveInfinity;
 
+            // 기절 정지 구간: 스태미나 충전 및 턴 획득 없이 시간 경계만 진행 (수명형 모디파이어 시간은 정상 경과)
+            if (tStart < freezeDuration - TimeEpsilon)
+            {
+                tStart = tEnd;
+                continue;
+            }
+
             float maxInInterval = EvaluateStat(
                 baseStat.maxStamina,
                 StatModifierTarget.MaxStamina,
                 modifiers,
                 atFutureTime: tStart,
                 excludeUntilTurnEnd: excludeUntilTurnEnd,
-                minClamp: 1f);
+                minClamp: Character.MinMaxStamina);
 
             if (staminaAcc >= maxInInterval)
             {
-                effectiveOverflow = staminaAcc - maxInInterval;
+                effectiveOverflow = currentOverflow + Mathf.Max(0f, staminaAcc - maxInInterval);
                 arrivalMaxStamina = maxInInterval;
                 return tStart;
             }
@@ -217,7 +232,7 @@ public static class StatModifierEvaluator
                 excludeUntilTurnEnd: excludeUntilTurnEnd,
                 extraFlat: applyPreview ? previewRegenFlat : 0f,
                 extraPercent: applyPreview ? previewRegenPercent : 0f,
-                minClamp: 0f);
+                minClamp: Character.MinStaminaRegenPerSecond);
 
             float needed = maxInInterval - staminaAcc;
             if (regenInInterval > TimeEpsilon)
@@ -245,7 +260,7 @@ public static class StatModifierEvaluator
             modifiers,
             atFutureTime: tStart,
             excludeUntilTurnEnd: excludeUntilTurnEnd,
-            minClamp: 1f);
+            minClamp: Character.MinMaxStamina);
         return float.PositiveInfinity;
     }
 

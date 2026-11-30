@@ -60,6 +60,12 @@ public class Character : MonoBehaviour, IDamageable
 
     #region CharacterStat
 
+    /// <summary>전투 중 MaxStamina의 전역 최소 하한 (상한 없음).</summary>
+    public const float MinMaxStamina = 40f;
+
+    /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (상한 없음).</summary>
+    public const float MinStaminaRegenPerSecond = 5f;
+
     [SerializeField]
     private CharacterStat _characterStat;
 
@@ -333,8 +339,15 @@ public class Character : MonoBehaviour, IDamageable
             case StatModifierTarget.MaxStamina:
                 float prevMaxStam = _characterStat.maxStamina;
                 _characterStat.maxStamina = StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.maxStamina, StatModifierTarget.MaxStamina, _statModifiers, minClamp: 1f);
-                if (notifyListeners && !Mathf.Approximately(prevMaxStam, _characterStat.maxStamina))
+                    _baseCharacterStat.maxStamina, StatModifierTarget.MaxStamina, _statModifiers, minClamp: MinMaxStamina);
+                // Combat 중 디버프 등으로 MaxStamina가 감소한 경우 curStamina = newMaxStamina 클램프(공짜 overflowStamina 미생성)
+                bool clampedCurStamina = false;
+                if (_characterStat.maxStamina < prevMaxStam && _curStamina > _characterStat.maxStamina)
+                {
+                    _curStamina = _characterStat.maxStamina;
+                    clampedCurStamina = true;
+                }
+                if (notifyListeners && (!Mathf.Approximately(prevMaxStam, _characterStat.maxStamina) || clampedCurStamina))
                 {
                     OnCharacterStaminaChanged?.Invoke(this);
                 }
@@ -342,7 +355,7 @@ public class Character : MonoBehaviour, IDamageable
 
             case StatModifierTarget.StaminaRegen:
                 _characterStat.staminaRegenPerSecond = StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.staminaRegenPerSecond, StatModifierTarget.StaminaRegen, _statModifiers, minClamp: 0f);
+                    _baseCharacterStat.staminaRegenPerSecond, StatModifierTarget.StaminaRegen, _statModifiers, minClamp: MinStaminaRegenPerSecond);
                 break;
 
             case StatModifierTarget.MaxHealth:
@@ -514,16 +527,22 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public bool BattleTick(float dt)
     {
-        float regen = (curCharacterStat != null ? curCharacterStat.staminaRegenPerSecond : 0f) * dt;
+        float regenPerSec = curCharacterStat != null ? curCharacterStat.staminaRegenPerSecond : 0f;
+        float stunRemainingBeforeTick = GetRemainingStunDuration();
 
-        // 이펙트 및 수명형 스탯 모디파이어 틱
+        // 이펙트 및 수명형 스탯 모디파이어 틱 (기절 중에도 정상 진행)
         if (effectManager != null)
         {
             effectManager.Tick(dt);
         }
         TickStatModifiers(dt);
 
-        if (curCharacterStat == null) return false;
+        if (isDead || curCharacterStat == null) return false;
+        if (IsIncapacitated()) return false;
+
+        // 기절 잔여 시간 동안은 ATB 스태미나 충전을 완전 정지하고, 기절 해제 이후 잔여 dt만 충전한다.
+        float chargeDt = Mathf.Max(0f, dt - stunRemainingBeforeTick);
+        float regen = regenPerSec * chargeDt;
 
         if (curStamina >= curCharacterStat.maxStamina)
         {
@@ -576,11 +595,12 @@ public class Character : MonoBehaviour, IDamageable
 
     /// <summary>
     /// 선계산 결과(TurnEndStaminaInfo)로부터 다음 턴 시작 스태미나를 계산하는 단일 공식 헬퍼입니다.
+    /// NextStamina = Max(0, RemainingStamina + OverflowStamina + PreResetBonus) * carryOverRatio + PostResetBonus
     /// </summary>
     public static float ComputeCarriedStamina(float currentRemainingStamina, float currentOverflow, in TurnEndStaminaInfo info)
     {
-        float preCarry = Mathf.Max(0f, currentRemainingStamina + info.preResetBonusStamina);
-        float carried = (preCarry * Mathf.Max(0f, info.carryOverRatio)) + currentOverflow + info.postResetBonusStamina;
+        float preCarry = Mathf.Max(0f, currentRemainingStamina + currentOverflow + info.preResetBonusStamina);
+        float carried = (preCarry * Mathf.Max(0f, info.carryOverRatio)) + info.postResetBonusStamina;
         return Mathf.Max(0f, carried);
     }
 
@@ -589,10 +609,13 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public void CommitTurnEndStamina(in TurnEndStaminaInfo info)
     {
+        float remainingBeforeExpire = curStamina;
+        float overflowBeforeExpire = overflowStamina;
+
         ExpireTurnEndModifiers();
 
-        float preCarry = Mathf.Max(0f, curStamina + info.preResetBonusStamina);
-        float baseCarry = (preCarry * Mathf.Max(0f, info.carryOverRatio)) + overflowStamina;
+        float preCarry = Mathf.Max(0f, remainingBeforeExpire + overflowBeforeExpire + info.preResetBonusStamina);
+        float baseCarry = preCarry * Mathf.Max(0f, info.carryOverRatio);
         overflowStamina = 0f;
         curStamina = Mathf.Max(0f, baseCarry);
 
@@ -1112,11 +1135,19 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 기절 등 행동 불가 상태인지 확인합니다. (피격 시 시선 회전 예외 판정용)
+    /// 기절 등 행동 불가 상태인지 확인합니다. (피격 시 시선 회전 예외 판정 및 ATB 충전 정지 판정용)
     /// </summary>
     public bool IsIncapacitated()
     {
         return effectManager != null && effectManager.HasEffect("Stun");
+    }
+
+    /// <summary>
+    /// 현재 활성 기절(Stun)의 잔여 지속시간(초)을 반환합니다. 기절 중이 아니면 0f를 반환합니다.
+    /// </summary>
+    public float GetRemainingStunDuration()
+    {
+        return effectManager != null ? effectManager.GetMaxRemainingDuration("Stun") : 0f;
     }
 
     /// <summary>

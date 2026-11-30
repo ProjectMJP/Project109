@@ -186,7 +186,7 @@ public class TwoClockEffectsTests
             { "Frenzy", (EffectClockType.Turn, false) },
             { "Juggernaut", (EffectClockType.Turn, false) },
             { "Vigor", (EffectClockType.Turn, false) },
-            { "Stun", (EffectClockType.Turn, false) },
+            { "Stun", (EffectClockType.Time, false) },
             { "Disarm", (EffectClockType.Turn, false) },
             { "Fatigue", (EffectClockType.Turn, false) },
             { "Fortress", (EffectClockType.Turn, false) },
@@ -309,6 +309,13 @@ public class TwoClockEffectsTests
         _target.effectManager.Tick(3.0f);
         Assert.AreEqual(1, bleeding.currentStack);
         Assert.AreEqual(3.0f, bleeding.currentDuration, 0.0001f);
+
+        // [P0-04] 카드 시전 직후(OnAfterUseCard) 현재 스택만큼 실드 무시 HPLoss 피해
+        _target.TakeShield(new ShieldInfo(_target, _target, 20f, 1));
+        var cardInfo = new CardInfo(_target, null, Vector2Int.zero, null, CardFlag.Normal);
+        CombatEventDispatcher.DispatchAfterUseCard(_target.eventBus, cardInfo);
+        Assert.AreEqual(93f, _target.curHealth, 0.001f); // stack 1 HPLoss
+        Assert.AreEqual(20f, _target.shield, 0.001f);    // 실드 유지
     }
 
     [Test]
@@ -360,14 +367,16 @@ public class TwoClockEffectsTests
         Assert.AreEqual(70f, _target.curStamina, 0.001f);
         Assert.AreEqual(0, _target.effectManager.GetEffects().Count);
 
-        // Stun: sets stamina & moveRange to 0, consumes stack
+        // [P0-04] Stun은 Time 시계로 전환되어 OnTurnStart에서 스태미나/이동력 강제 0 처리하지 않고, 재부여 시 최댓값(Max) 갱신만 허용
         _target.curStamina = 80f;
         _target.curMoveRange = 3;
-        Effect stun = CreateAndAttachEffect(_target, _caster, "Stun", 2, 1f);
-        CombatEventDispatcher.DispatchTurnStart(_target.eventBus);
-        Assert.AreEqual(0f, _target.curStamina, 0.001f);
-        Assert.AreEqual(0, _target.curMoveRange);
+        Effect stun = CreateAndAttachEffect(_target, _caster, "Stun", 2, 2.0f);
         Assert.AreEqual(1, stun.currentStack);
+        Assert.AreEqual(2.0f, stun.currentDuration, 0.001f);
+        CombatEventDispatcher.DispatchTurnStart(_target.eventBus);
+        Assert.AreEqual(80f, _target.curStamina, 0.001f);
+        Assert.AreEqual(3, _target.curMoveRange);
+        _target.effectManager.RemoveEffect(stun);
 
         // Fortress: preserves shield across turn start UpdateShieldDuration
         _target.TakeShield(new ShieldInfo(_target, _target, 25f, 1));

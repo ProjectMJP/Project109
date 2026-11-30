@@ -1,6 +1,6 @@
 effectName: "Bleeding"
 displayName: "출혈"
-description: "이동할 때마다 이동 거리 1칸당 {stacks}의 피해를 입습니다. 일정 시간마다 중첩이 1 감소합니다."
+description: "이동할 때마다 이동 거리 1칸당, 그리고 카드를 시전할 때마다 {stacks}의 체력을 잃습니다. 일정 시간마다 중첩이 1 감소합니다."
 effectType: "Debuff"
 clockType: "Time"
 isPermanent: false

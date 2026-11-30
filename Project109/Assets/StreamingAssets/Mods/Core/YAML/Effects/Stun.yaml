@@ -1,7 +1,7 @@
 effectName: "Stun"
 displayName: "기절"
-description: "행동할 수 없으며, 다음 턴을 즉시 종료합니다. ({stacks}턴 지속)"
+description: "행동할 수 없으며 스태미나 충전이 정지됩니다. ({duration}초 남음)"
 effectType: "Debuff"
-clockType: "Turn"
+clockType: "Time"
 isPermanent: false
 isIndependent: false
