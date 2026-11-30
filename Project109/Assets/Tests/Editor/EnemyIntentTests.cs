@@ -295,6 +295,7 @@ public class EnemyIntentTests
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -363,6 +364,7 @@ public class EnemyIntentTests
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -413,6 +415,7 @@ public class EnemyIntentTests
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -456,6 +459,7 @@ public class EnemyIntentTests
         }, tileMap[1][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -523,6 +527,7 @@ public class EnemyIntentTests
         }, tileMap[1][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -572,6 +577,7 @@ public class EnemyIntentTests
         }, tileMap[3][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -625,6 +631,7 @@ public class EnemyIntentTests
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -672,6 +679,7 @@ public class EnemyIntentTests
         }, tileMap[4][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -729,6 +737,7 @@ public class EnemyIntentTests
         }, tileMap[3][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);
@@ -805,6 +814,7 @@ public class EnemyIntentTests
         }, tileMap[4][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
 
         var playerCtrl = new StubPlayerController(player);
         var guardCtrl = new NPCUnitController(guard, guardData, LookupCard);

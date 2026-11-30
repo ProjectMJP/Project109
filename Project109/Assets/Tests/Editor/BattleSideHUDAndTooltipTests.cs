@@ -623,7 +623,7 @@ public class BattleSideHUDAndTooltipTests
             Assert.AreEqual(TooltipPlacementMode.HorizontalInward, GetPrivateField<TooltipPlacementMode>(itemTrigger, "placementMode"));
 
             // enemyA 사망 시 OnTimelineDirty -> LateUpdate를 거쳐 우측 카드에서 제거 확인
-            enemyA.TakeDamage(new DamageInfo { baseDamageAmount = 999f, damageMultiplier = 1f });
+            enemyA.TakeDamage(new DamageInfo(null, enemyA, 999f, DamageFlag.Normal));
             InvokePrivateMethod(sidePanel, "LateUpdate");
 
             Assert.AreEqual(1, sidePanel.ActiveRightCards.Count);

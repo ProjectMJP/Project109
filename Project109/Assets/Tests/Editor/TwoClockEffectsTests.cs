@@ -259,7 +259,7 @@ public class TwoClockEffectsTests
     }
 
     [Test]
-    public void PoisonAndBurn_TimeClock_DealHpLossIgnoringShield_AndDecayPerSecond()
+    public void PoisonAndBurn_TimeClock_ApplyExpectedShieldRules_AndDecayPerSecond()
     {
         _target.TakeShield(new ShieldInfo(_target, _target, 50f, 1));
         Effect poison = CreateAndAttachEffect(_target, _caster, "Poison", 3, 0f);
@@ -279,10 +279,12 @@ public class TwoClockEffectsTests
         Assert.AreEqual(94f, _target.curHealth, 0.001f);
         Assert.AreEqual(0, _target.effectManager.GetEffects().Count);
 
+        // [P0-03] Burn(점화)은 실드 상쇄 (실드 50 -> 48, HP 94 유지)
         Effect burn = CreateAndAttachEffect(_target, _caster, "Burn", 2, 999f);
         Assert.AreEqual(1.0f, burn.duration, 0.0001f);
         _target.effectManager.Tick(1.0f);
-        Assert.AreEqual(92f, _target.curHealth, 0.001f);
+        Assert.AreEqual(94f, _target.curHealth, 0.001f);
+        Assert.AreEqual(48f, _target.shield, 0.001f);
         Assert.AreEqual(1, burn.currentStack);
     }
 
