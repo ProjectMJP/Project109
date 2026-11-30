@@ -203,7 +203,10 @@ public static class CombatFacing
             return false;
         }
 
-        if (info.damageFlags.HasFlag(DamageFlag.HPLoss) || info.damageFlags.HasFlag(DamageFlag.Reflected))
+        if (info.damageFlags.HasFlag(DamageFlag.HPLoss)
+            || info.damageFlags.HasFlag(DamageFlag.Reflected)
+            || info.damageFlags.HasFlag(DamageFlag.Collision)
+            || info.damageFlags.HasFlag(DamageFlag.NoEvents))
         {
             return false;
         }

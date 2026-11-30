@@ -297,7 +297,7 @@ public class GameMap : MonoBehaviour
     /// <summary>
     /// 여러 대상에 대한 동일 방향 강제 이동을 끝단 우선 정렬 후 단일 정산 배리어 내에서 동기 스텝 시뮬레이션으로 일괄 확정합니다.
     /// </summary>
-    public List<ForcedMoveResult> ExecuteForcedMoveBatch(IList<Character> targets, LookDirection direction, int distance, float moveSpeedMultiplier = 2.5f)
+    public List<ForcedMoveResult> ExecuteForcedMoveBatch(IList<Character> targets, LookDirection direction, int distance, float collisionBaseDamage = 0f, Character collisionCaster = null, float moveSpeedMultiplier = 2.5f)
     {
         List<ForcedMoveResult> results = new List<ForcedMoveResult>();
         if (targets == null || targets.Count == 0) return results;
@@ -323,7 +323,7 @@ public class GameMap : MonoBehaviour
                 if (target == null || target.isDead) continue;
 
                 Vector2Int startCoord = target.GetGridPosition();
-                bool isCollided = target.ForcedMoveInDirection(direction, distance, moveSpeedMultiplier, out Character collidedUnit);
+                bool isCollided = target.ForcedMoveInDirection(direction, distance, collisionBaseDamage, collisionCaster, moveSpeedMultiplier, out Character collidedUnit);
                 Vector2Int finalCoord = target.GetGridPosition();
                 results.Add(new ForcedMoveResult(target, startCoord, finalCoord, isCollided, collidedUnit));
             }

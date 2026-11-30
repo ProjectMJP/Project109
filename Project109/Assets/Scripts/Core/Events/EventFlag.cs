@@ -7,14 +7,15 @@ namespace EventStructs
     public enum DamageFlag
     {
         Normal = 0,
-        IgnoreArmor = 1 << 0,     // 장갑/방어력 무시
-        IgnoreShield = 1 << 1,    // 쉴드 블록 무시 (ex. 관통)
-        NoCasterEvents = 1 << 2,  // 공격자의 콜백 이벤트 (흡혈 등) 무발생
-        NoTargetEvents = 1 << 3,  // 피격자의 콜백 이벤트 (가시 공격효과) 무발생
+        IgnoreShield = 1 << 0,    // 실드 블록 무시 (ex. 관통/체력 상실)
+        NoCasterEvents = 1 << 1,  // 공격자의 콜백 이벤트 (힘/약화/흡혈 등) 무발생
+        NoTargetEvents = 1 << 2,  // 피격자의 콜백 이벤트 (취약/가시 반사 등) 무발생
+        Reflected = 1 << 3,       // 가시/반사 데미지 (독립 비트 — 재반사·방향 보정·피격 회전 차단)
+        Collision = 1 << 4,       // 넉백 벽/유닛 충돌 데미지 (독립 비트 — 실드 상쇄, 힘·취약·정후면·가시·피격 회전 제외)
 
-        // --- 임의의 조합 프리셋(Presets) ---
-        Reflected = NoCasterEvents | NoTargetEvents,                      // 가시/반사 데미지
-        HPLoss = IgnoreShield | NoCasterEvents | NoTargetEvents,          // 순수 체력 상실 (직접)
+        // --- 조합 프리셋(Presets) ---
+        NoEvents = NoCasterEvents | NoTargetEvents,                       // 비공격성 지속피해 등 (실드 상쇄, 공격/피격 이벤트 제외)
+        HPLoss = IgnoreShield | NoCasterEvents | NoTargetEvents,          // 순수 체력 상실 (직접, 실드 관통)
     }
 
     [Flags]

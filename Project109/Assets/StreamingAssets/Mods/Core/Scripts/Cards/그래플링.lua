@@ -18,17 +18,12 @@ function card:Execute(cardInfo)
 
         -- 1. 기본 타격
         local dmgInfo = EventStructs.DamageInfo(caster, target, baseDamage, EventStructs.DamageFlag.Normal)
-        target:TakeDamage(dmgInfo)
+        dmgInfo = target:TakeDamage(dmgInfo)
 
-        -- 2. 넉백 및 충돌 판정
+        -- 2. 넉백 및 C# 중앙 충돌 정산
         if not target.isDead then
-            local isCollided = target:KnockbackFrom(caster, 1)
-            if isCollided then
-                -- 충돌 추가 피해
-                local colDmg = math.floor(baseDamage * 0.5)
-                local colInfo = EventStructs.DamageInfo(caster, target, colDmg, EventStructs.DamageFlag.Normal)
-                target:TakeDamage(colInfo)
-
+            local isCollided = target:KnockbackFrom(caster, 1, dmgInfo.finalDamageAmount)
+            if isCollided and not target.isDead then
                 -- 방어도 완전 파괴
                 target.shield = 0
             end

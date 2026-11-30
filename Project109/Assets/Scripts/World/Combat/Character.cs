@@ -673,43 +673,53 @@ public class Character : MonoBehaviour, IDamageable
 
     #region Damage and Heal Pipeline
 
-    public void TakeDamage(DamageInfo info)
+    public const float WallCollisionDamageRatio = 0.5f;
+    public const float UnitCollisionDamageRatio = 0.25f;
+
+    void IDamageable.TakeDamage(DamageInfo info)
     {
-        if (isDead) return;
+        TakeDamage(info);
+    }
+
+    public DamageInfo TakeDamage(DamageInfo info)
+    {
+        if (isDead) return info;
 
         // 이미 다른 피해 정산이 실행 중이라면 동기 재귀 대신 배리어 FIFO 반응 큐에 적재한다.
         if (CombatResolutionBarrier.IsExecutingDamage)
         {
             CombatResolutionBarrier.EnqueueDamageReaction(this, info);
-            return;
+            return info;
         }
 
-        ExecuteDamageImmediate(info, isReaction: CombatResolutionBarrier.IsExecutingReaction);
+        info = ExecuteDamageImmediate(info, isReaction: CombatResolutionBarrier.IsExecutingReaction);
 
         // 현재 타격에서 발생한 반사·사망 폭발 등 연쇄 반응을 FIFO 순서(상한 64회)로 평탄화 정산한다.
         CombatResolutionBarrier.DrainReactions();
+        return info;
     }
 
     /// <summary>
     /// 실제 피해 파이프라인을 1회 실행합니다. (CombatResolutionBarrier FIFO 반응 큐 드레인에서도 호출)
     /// </summary>
-    internal void ExecuteDamageImmediate(DamageInfo info, bool isReaction)
+    internal DamageInfo ExecuteDamageImmediate(DamageInfo info, bool isReaction)
     {
-        if (isDead) return;
+        if (isDead) return info;
 
         bool isReflected = info.damageFlags.HasFlag(DamageFlag.Reflected);
+        bool isCollision = info.damageFlags.HasFlag(DamageFlag.Collision);
         bool isHpLoss = info.damageFlags.HasFlag(DamageFlag.HPLoss);
-        bool suppressCasterEvents = info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) || isReflected;
-        bool suppressTargetEvents = info.damageFlags.HasFlag(DamageFlag.NoTargetEvents) || isReflected;
+        bool suppressCasterEvents = info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) || isReflected || isCollision;
+        bool suppressTargetEvents = info.damageFlags.HasFlag(DamageFlag.NoTargetEvents) || isReflected || isCollision;
 
         // 시전자 본인이 시전 도중 사망하거나 행동 불가(Stun)가 된 경우 잔여 다단히트·후속 타격을 자동 차단한다.
-        // (반사·OnDeath 폭발·DoT/자해 등 반응/비공격성 피해는 정상 적용)
-        if (!isReaction && !isReflected && !isHpLoss && !suppressCasterEvents &&
+        // (반사·충돌·OnDeath 폭발·DoT/자해 등 반응/비공격성 피해는 정상 적용)
+        if (!isReaction && !isReflected && !isCollision && !isHpLoss && !suppressCasterEvents &&
             info.caster != null && !ReferenceEquals(info.caster, this))
         {
             if (info.caster.isDead || info.caster.IsIncapacitated())
             {
-                return;
+                return info;
             }
         }
 
@@ -728,44 +738,79 @@ public class Character : MonoBehaviour, IDamageable
                 CombatEventDispatcher.DispatchBeforeTakeDamage(this.eventBus, ref info);
 
             // 회피되었는지 체크 (도입 미정으로 주석 처리)
-            // if (info.isDodged) return;
+            // if (info.isDodged) return info;
 
             float initialShield = shield;
             float initialHealth = curHealth;
 
-            float finalDamage = info.baseDamageAmount * info.damageMultiplier;
-            info.finalDamageAmount = finalDamage;
+            // 3. 최종 피해 정수 확정 및 실드 관통/실드 배율/체력 배율 분배 적용
+            int totalDamage = Mathf.Max(0, Mathf.RoundToInt(info.baseDamageAmount * info.damageMultiplier));
+            info.finalDamageAmount = totalDamage;
 
             info.shieldDamageAmount = 0f;
             info.hpDamageAmount = 0f;
 
-            // 3. 실제 데미지 적용
-            if (!info.damageFlags.HasFlag(DamageFlag.IgnoreShield))
+            float shieldMult = Mathf.Max(0f, info.shieldMultiplier);
+            float healthMult = Mathf.Max(0f, info.healthMultiplier);
+            float pierceRatio = info.damageFlags.HasFlag(DamageFlag.IgnoreShield)
+                ? 1f
+                : Mathf.Clamp01(info.shieldPierceRatio);
+
+            int pierceDamage = 0;
+            float overflowDamage = 0f;
+
+            if (pierceRatio >= 1f)
             {
-                if (shield > 0f)
+                pierceDamage = totalDamage;
+            }
+            else
+            {
+                pierceDamage = pierceRatio > 0f ? Mathf.RoundToInt(totalDamage * pierceRatio) : 0;
+                int shieldableDamage = Mathf.Max(0, totalDamage - pierceDamage);
+
+                if (shield > 0f && shieldableDamage > 0)
                 {
-                    float damageAfterShield = finalDamage - shield;
-                    info.shieldDamageAmount = Mathf.Min(finalDamage, shield);
-                    shield -= finalDamage;
-                    if (shield <= 0f)
+                    if (shieldMult > 0f)
                     {
-                        shield = 0f;
-                        shieldDurationTurns = 0; // 실드가 파괴되었으므로 지속 턴 수 리셋
-                        info.isShieldBroken = true;
-                        OnCharacterShieldChanged?.Invoke(this);
+                        int effectiveShieldAttack = Mathf.RoundToInt(shieldableDamage * shieldMult);
+                        if (effectiveShieldAttack < shield)
+                        {
+                            info.shieldDamageAmount = effectiveShieldAttack;
+                            shield -= effectiveShieldAttack;
+                            overflowDamage = 0f;
+                        }
+                        else
+                        {
+                            float absorbedShield = shield;
+                            info.shieldDamageAmount = absorbedShield;
+                            shield = 0f;
+                            shieldDurationTurns = 0; // 실드가 파괴되었으므로 지속 턴 수 리셋
+                            info.isShieldBroken = true;
+                            OnCharacterShieldChanged?.Invoke(this);
 
-                        // 실드 파괴 즉시 이벤트 발생
-                        if (!suppressCasterEvents && info.caster != null)
-                            CombatEventDispatcher.DispatchBreakShield(info.caster.eventBus, info);
+                            // 실드 파괴 즉시 이벤트 발생
+                            if (!suppressCasterEvents && info.caster != null)
+                                CombatEventDispatcher.DispatchBreakShield(info.caster.eventBus, info);
 
-                        if (!suppressTargetEvents)
-                            CombatEventDispatcher.DispatchShieldBroken(this.eventBus, info);
+                            if (!suppressTargetEvents)
+                                CombatEventDispatcher.DispatchShieldBroken(this.eventBus, info);
+
+                            float consumedByShield = absorbedShield / shieldMult;
+                            overflowDamage = Mathf.Max(0f, shieldableDamage - consumedByShield);
+                        }
                     }
-                    finalDamage = Mathf.Max(0f, damageAfterShield);
+                    else
+                    {
+                        overflowDamage = 0f;
+                    }
+                }
+                else
+                {
+                    overflowDamage = shieldableDamage;
                 }
             }
 
-            info.hpDamageAmount = finalDamage;
+            info.hpDamageAmount = Mathf.Max(0, Mathf.RoundToInt((pierceDamage + overflowDamage) * healthMult));
             info.isBlocked = (info.shieldDamageAmount > 0f && info.hpDamageAmount <= 0f);
 
             // 남은 데미지를 체력에 적용
@@ -837,6 +882,8 @@ public class Character : MonoBehaviour, IDamageable
         {
             CombatResolutionBarrier.ExitDamageExecution();
         }
+
+        return info;
     }
 
     [System.Diagnostics.Conditional("DEVELOPMENT_BUILD"), System.Diagnostics.Conditional("UNITY_EDITOR")]
@@ -943,9 +990,9 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>
     /// 대상에게 간단하게 데미지를 적용합니다. (편의성 오버로드)
     /// </summary>
-    public void TakeDamage(Character caster, float baseDamageAmount, DamageFlag flags = DamageFlag.Normal)
+    public DamageInfo TakeDamage(Character caster, float baseDamageAmount, DamageFlag flags = DamageFlag.Normal)
     {
-        TakeDamage(new DamageInfo(caster, this, baseDamageAmount, flags));
+        return TakeDamage(new DamageInfo(caster, this, baseDamageAmount, flags));
     }
 
     /// <summary>
@@ -1088,9 +1135,10 @@ public class Character : MonoBehaviour, IDamageable
 
     /// <summary>
     /// 대상을 시전자 반대 방향(또는 지정 방향)으로 distance칸만큼 강제로 밀쳐냅니다(넉백).
+    /// collisionBaseDamage가 양수일 경우 벽 충돌 시 50%, 유닛 충돌 시 양쪽 각 25%의 Collision 피해를 C#에서 중앙 정산합니다.
     /// 벽이나 다른 유닛에 가로막혀 충돌했는지 여부(bool)를 반환합니다.
     /// </summary>
-    public bool KnockbackFrom(Character caster, int distance, float moveSpeedMultiplier = 2.5f)
+    public bool KnockbackFrom(Character caster, int distance, float collisionBaseDamage = 0f, float moveSpeedMultiplier = 2.5f)
     {
         if (isDead || characterMove == null || GameMap.current == null) return false;
 
@@ -1101,24 +1149,26 @@ public class Character : MonoBehaviour, IDamageable
             : LookDirection.East;
 
         LookDirection dir = HexMath.DirectionFromCoords(casterCoord, myCoord, fallbackDir);
-        return ForcedMoveInDirection(dir, distance, moveSpeedMultiplier);
+        return ForcedMoveInDirection(dir, distance, collisionBaseDamage, caster, moveSpeedMultiplier);
     }
 
     /// <summary>
     /// 지정된 6방향으로 distance칸만큼 강제 이동(밀치기/당기기)을 수행합니다.
     /// 배리어 내부에서 논리 스텝을 동기 시뮬레이션하여 타일 점유와 함정/장판 발동을 즉시 확정한 뒤,
+    /// collisionBaseDamage가 양수이면 벽(50%)/유닛(양쪽 각 25%) Collision 피해를 중앙 정산하고
     /// 확정 경로에 대한 3D 시각 연출 코루틴을 분리 실행합니다.
     /// 벽이나 다른 생존 유닛과 충돌했는지 여부(bool)를 반환합니다.
     /// </summary>
-    public bool ForcedMoveInDirection(LookDirection direction, int distance, float moveSpeedMultiplier = 2.5f)
+    public bool ForcedMoveInDirection(LookDirection direction, int distance, float collisionBaseDamage = 0f, Character collisionCaster = null, float moveSpeedMultiplier = 2.5f)
     {
-        return ForcedMoveInDirection(direction, distance, moveSpeedMultiplier, out _);
+        return ForcedMoveInDirection(direction, distance, collisionBaseDamage, collisionCaster, moveSpeedMultiplier, out _);
     }
 
     /// <summary>
-    /// 지정된 6방향으로 distance칸만큼 강제 이동을 동기 논리 스텝으로 확정하고 충돌한 유닛(있을 경우)을 함께 반환합니다.
+    /// 지정된 6방향으로 distance칸만큼 강제 이동을 동기 논리 스텝으로 확정하고,
+    /// collisionBaseDamage가 양수일 경우 벽(50%)/유닛(양쪽 각 25%) Collision 피해를 중앙 정산한 뒤 충돌한 유닛을 함께 반환합니다.
     /// </summary>
-    public bool ForcedMoveInDirection(LookDirection direction, int distance, float moveSpeedMultiplier, out Character collidedUnit)
+    public bool ForcedMoveInDirection(LookDirection direction, int distance, float collisionBaseDamage, Character collisionCaster, float moveSpeedMultiplier, out Character collidedUnit)
     {
         collidedUnit = null;
         if (isDead || characterMove == null || GameMap.current == null) return false;
@@ -1189,6 +1239,34 @@ public class Character : MonoBehaviour, IDamageable
             MoveInfo afterInfo = new MoveInfo(this, startCoord, finalCoord, MoveFlag.Forced);
             afterInfo.moveMultiplier = moveSpeedMultiplier;
             CombatEventDispatcher.DispatchAfterForcedMove(this.eventBus, afterInfo);
+
+            // 3-1. 넉백 충돌 피해 중앙 정산 (선행 공격 finalDamageAmount 기준: 벽 50% / 유닛 양쪽 각 25%)
+            if (isCollided && collisionBaseDamage > 0f)
+            {
+                if (collidedUnit != null)
+                {
+                    int unitCollisionDamage = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * UnitCollisionDamageRatio));
+                    if (unitCollisionDamage > 0)
+                    {
+                        if (!isDead)
+                        {
+                            TakeDamage(new DamageInfo(collisionCaster, this, unitCollisionDamage, DamageFlag.Collision));
+                        }
+                        if (!collidedUnit.isDead)
+                        {
+                            collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, unitCollisionDamage, DamageFlag.Collision));
+                        }
+                    }
+                }
+                else
+                {
+                    int wallCollisionDamage = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * WallCollisionDamageRatio));
+                    if (wallCollisionDamage > 0 && !isDead)
+                    {
+                        TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision));
+                    }
+                }
+            }
         }
         finally
         {

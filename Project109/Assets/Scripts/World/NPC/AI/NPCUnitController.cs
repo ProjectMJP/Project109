@@ -601,6 +601,45 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (isAttack)
         {
             DamageInfo simInfo = new DamageInfo(controlledCharacter, hostileTarget, plannedCard.GetEffectiveValue("damage"), DamageFlag.Normal);
+
+            // 이동 예정 타일(plannedMoveTile) 기준 CombatFacing 정후면 1.5x 시뮬레이션 (실제 TakeDamage Stage 0과 동일)
+            Tile attackOriginTile = (requiresMove && moveTarget != null) ? moveTarget : currentTile;
+            if (hostileTarget != null && attackOriginTile != null)
+            {
+                Vector2Int attackOriginCoord = attackOriginTile.GetCoord();
+                Vector2Int targetCoord = hostileTarget.GetGridPosition();
+                LookDirection fallbackFacing = controlledCharacter.characterMove != null
+                    ? controlledCharacter.characterMove.facingDirection
+                    : LookDirection.East;
+                LookDirection simCasterFacing = attackOriginCoord != targetCoord
+                    ? HexMath.DirectionFromCoords(attackOriginCoord, targetCoord, fallbackFacing)
+                    : fallbackFacing;
+
+                CombatFacing.ResolveCardFacingOrigin(
+                    cardData,
+                    attackOriginCoord,
+                    simCasterFacing,
+                    targetCoord,
+                    out FacingOriginMode facingMode,
+                    out Vector2Int resolvedOriginCoord,
+                    out LookDirection resolvedTravelDir);
+
+                if (facingMode == FacingOriginMode.TravelDirection)
+                {
+                    simInfo.SetIncomingTravelDirection(resolvedTravelDir);
+                }
+                else if (facingMode == FacingOriginMode.OriginCoord)
+                {
+                    simInfo.SetOriginCoord(resolvedOriginCoord);
+                }
+                else
+                {
+                    simInfo.SetOriginCoord(attackOriginCoord);
+                }
+
+                CombatFacing.ApplyFacingToDamageInfo(hostileTarget, ref simInfo, out _, out _);
+            }
+
             if (controlledCharacter.eventBus != null)
             {
                 CombatEventDispatcher.DispatchBeforeDealDamage(controlledCharacter.eventBus, ref simInfo);

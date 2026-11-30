@@ -43,16 +43,11 @@ function card:Execute(cardInfo)
 
         -- 1. 타격
         local dmgInfo = EventStructs.DamageInfo(caster, target, finalDamage, EventStructs.DamageFlag.Normal)
-        target:TakeDamage(dmgInfo)
+        dmgInfo = target:TakeDamage(dmgInfo)
 
-        -- 2. 선봉대 발동 시 넉백 + 충돌 피해
+        -- 2. 선봉대 발동 시 넉백 + C# 중앙 충돌 정산
         if isFirst and not target.isDead then
-            local isCollided = target:KnockbackFrom(caster, 1)
-            if isCollided then
-                local colDmg = math.floor(finalDamage * 0.5)
-                local colInfo = EventStructs.DamageInfo(caster, target, colDmg, EventStructs.DamageFlag.Normal)
-                target:TakeDamage(colInfo)
-            end
+            target:KnockbackFrom(caster, 1, dmgInfo.finalDamageAmount)
         end
     end
 end

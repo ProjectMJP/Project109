@@ -23,9 +23,9 @@ namespace EventStructs
         public DamageFlag damageFlags;
 
 
-        public int armorPiercing;
         public float damageMultiplier;
         public float shieldMultiplier;
+        public float shieldPierceRatio;
         public float healthMultiplier;
 
         // 데미지 세부 정보 (Damage breakdown)
@@ -60,6 +60,7 @@ namespace EventStructs
             this.damageFlags = flags;
             this.damageMultiplier = 1.0f;
             this.shieldMultiplier = 1.0f;
+            this.shieldPierceRatio = 0f;
             this.healthMultiplier = 1.0f;
             this.facingDamageMultiplier = 1.0f;
         }

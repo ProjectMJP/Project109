@@ -33,7 +33,9 @@ function effect:OnTick()
 
     local dmg = self.base.currentStack
     if dmg > 0 then
-        local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, dmg, EventStructs.DamageFlag.HPLoss)
+        -- 점화(Burn): 실드 상쇄, 공격자/피격자 이벤트 및 방향 보정·피격 회전 제외
+        local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, dmg, EventStructs.DamageFlag.NoEvents)
+        dmgInfo:SetIgnoreFacing()
         target:TakeDamage(dmgInfo)
     end
 end
