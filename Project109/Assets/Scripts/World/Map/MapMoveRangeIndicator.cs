@@ -50,8 +50,8 @@ public class MapMoveRangeIndicator : MonoBehaviour
             for (int row = 0; row < gridRows; row++)
             {
                 Tile tile = tileMap[col][row];
-                // 갈 수 없는 장애물/빈공간(Full, Obstacle)은 B채널 = 0 (투명), 이동 가능 타일은 1 (기본 텍스처 표시)
-                float baseMaskVal = (tile.tileState != TileState.Full && tile.tileState != TileState.Obstacle) ? 1f : 0f;
+                // 갈 수 없는 장애물/벽(Wall, Obstacle)은 B채널 = 0 (투명), 이동 가능 타일은 1 (기본 텍스처 표시)
+                float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
                 texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
             }
         }
@@ -70,7 +70,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
             {
                 if (row >= tileMap[col].Count) continue;
                 Tile tile = tileMap[col][row];
-                float baseMaskVal = (tile != null && tile.tileState != TileState.Full && tile.tileState != TileState.Obstacle) ? 1f : 0f;
+                float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
                 // 기존의 R, G 상태를 제거한 상태로 리셋
                 texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
             }
@@ -80,7 +80,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
         if (walkableTiles != null)
         foreach (var tile in walkableTiles)
         {
-            if (tile == null || tile.tileState == TileState.Full || tile.tileState == TileState.Obstacle)
+            if (tile == null || tile.isBlocked)
                 continue;
 
             int col = tile.GetCoord().x;
@@ -151,7 +151,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
             for (int row = 0; row < gridRows; row++)
             {
                 Tile tile = tileMap[col][row];
-                float baseMaskVal = (tile != null && tile.tileState != TileState.Full && tile.tileState != TileState.Obstacle) ? 1f : 0f;
+                float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
                 texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
             }
         }
@@ -191,7 +191,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
             for (int row = 0; row < gridRows; row++)
             {
                 Tile tile = tileMap[col][row];
-                float baseMaskVal = (tile != null && tile.tileState != TileState.Full && tile.tileState != TileState.Obstacle) ? 1f : 0f;
+                float baseMaskVal = (tile != null && tile.isWalkable) ? 1f : 0f;
                 texture.SetPixel(col, row, new Color(0f, 0f, baseMaskVal, 0f));
             }
         }

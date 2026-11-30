@@ -323,7 +323,7 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
             if (x >= 0 && x < tileMap.Count && y >= 0 && y < tileMap[0].Count)
             {
                 Tile tile = tileMap[x][y];
-                if (tile != null && (tile.tileState == TileState.Empty || tile.tileState == TileState.Trap))
+                if (tile != null && tile.isWalkable)
                 {
                     adjacentTiles.Add(tile);
                 }

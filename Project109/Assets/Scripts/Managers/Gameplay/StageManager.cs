@@ -223,7 +223,7 @@ public class StageManager : IInitializable, System.IDisposable
                                       || (spawnedObj != null && spawnedObj.GetComponent<DestructibleObject>() != null);
                     if (isObstacle && currentGameMap != null)
                     {
-                        currentGameMap.SetTileState(cell.position, TileState.Obstacle);
+                        currentGameMap.SetTerrainType(cell.position, TerrainType.Obstacle);
                     }
                 }
             }
@@ -232,7 +232,7 @@ public class StageManager : IInitializable, System.IDisposable
                               || string.Equals(cell.eventID, "Trap", StringComparison.OrdinalIgnoreCase);
             if (isTrapCell && currentGameMap != null)
             {
-                currentGameMap.SetTileState(cell.position, TileState.Trap);
+                currentGameMap.SetTerrainType(cell.position, TerrainType.Walkable);
                 if (spawnedObj != null)
                 {
                     BindTrapToTile(spawnedObj, cell.position);
@@ -254,7 +254,7 @@ public class StageManager : IInitializable, System.IDisposable
                 case "Block":
                     if (currentGameMap != null)
                     {
-                        currentGameMap.SetTileState(cell.position, TileState.Obstacle);
+                        currentGameMap.SetTerrainType(cell.position, TerrainType.Obstacle);
                     }
                     break;
             }
@@ -331,7 +331,7 @@ public class StageManager : IInitializable, System.IDisposable
             spawned.transform.SetParent(currentGameMap.transform);
             RegisterSpawnEtc(spawned);
 
-            // 파괴 가능한 오브젝트인 경우, 파괴 시 타일을 Empty로 복구하도록 이벤트 구독 및 타일 참조 바인딩
+            // 파괴 가능한 오브젝트인 경우, 타일에 바인딩하여 파괴 시 점유 해제 및 Walkable 복구가 자동 전파되도록 연결
             DestructibleObject destructible = spawned.GetComponent<DestructibleObject>();
             if (destructible != null)
             {
@@ -340,7 +340,7 @@ public class StageManager : IInitializable, System.IDisposable
                     Tile tile = currentGameMap.GetTile(pos);
                     if (tile != null)
                     {
-                        tile.occupyingDestructible = destructible;
+                        destructible.BindToTile(tile);
                     }
                 }
 
@@ -348,23 +348,23 @@ public class StageManager : IInitializable, System.IDisposable
                 {
                     if (currentGameMap != null)
                     {
-                        currentGameMap.SetTileState(pos, TileState.Empty);
                         Tile t = currentGameMap.GetTile(pos);
                         if (t != null && t.occupyingDestructible == obj)
                         {
                             t.occupyingDestructible = null;
                         }
+                        currentGameMap.SetTerrainType(pos, TerrainType.Walkable);
                     }
                 };
             }
 
-            // 함정 오브젝트인 경우 타일 상태 및 점유 위험 요소 바인딩
+            // 함정 오브젝트인 경우 보행 가능 지형 유지 및 단일 함정 슬롯 바인딩
             if ((!string.IsNullOrEmpty(objectID) && objectID.StartsWith("Trap", StringComparison.OrdinalIgnoreCase))
                 || spawned.GetComponent<TrapObject>() != null)
             {
                 if (currentGameMap != null)
                 {
-                    currentGameMap.SetTileState(pos, TileState.Trap);
+                    currentGameMap.SetTerrainType(pos, TerrainType.Walkable);
                 }
                 BindTrapToTile(spawned, pos);
             }
@@ -388,7 +388,7 @@ public class StageManager : IInitializable, System.IDisposable
             trap = spawnedObj.AddComponent<TrapObject>();
         }
 
-        if (!ReferenceEquals(tile.occupyingHazard, trap))
+        if (!ReferenceEquals(tile.occupyingTrap, trap))
         {
             trap.InitializeOnTile(tile);
         }

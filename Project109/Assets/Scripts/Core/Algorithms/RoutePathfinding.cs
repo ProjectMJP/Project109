@@ -177,14 +177,14 @@ public class RoutePathfinding
             for (int rowIndex = 0; rowIndex < row; rowIndex++)
             {
                 Tile tile = map[columnIndex][rowIndex];
-                TileState state = tile != null ? tile.tileState : TileState.Full;
+                TerrainType terrain = tile != null ? tile.terrainType : TerrainType.Wall;
                 bool isWalkable;
 
-                if (state == TileState.Full)
+                if (terrain == TerrainType.Wall)
                 {
                     isWalkable = capabilities.HasFlag(MoverCapability.PassWalls);
                 }
-                else if (state == TileState.Obstacle)
+                else if (terrain == TerrainType.Obstacle)
                 {
                     isWalkable = capabilities.HasFlag(MoverCapability.PassObstacles);
                 }

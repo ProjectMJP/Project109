@@ -1106,40 +1106,99 @@ public class Character : MonoBehaviour, IDamageable
 
     /// <summary>
     /// 지정된 6방향으로 distance칸만큼 강제 이동(밀치기/당기기)을 수행합니다.
+    /// 배리어 내부에서 논리 스텝을 동기 시뮬레이션하여 타일 점유와 함정/장판 발동을 즉시 확정한 뒤,
+    /// 확정 경로에 대한 3D 시각 연출 코루틴을 분리 실행합니다.
     /// 벽이나 다른 생존 유닛과 충돌했는지 여부(bool)를 반환합니다.
     /// </summary>
     public bool ForcedMoveInDirection(LookDirection direction, int distance, float moveSpeedMultiplier = 2.5f)
     {
+        return ForcedMoveInDirection(direction, distance, moveSpeedMultiplier, out _);
+    }
+
+    /// <summary>
+    /// 지정된 6방향으로 distance칸만큼 강제 이동을 동기 논리 스텝으로 확정하고 충돌한 유닛(있을 경우)을 함께 반환합니다.
+    /// </summary>
+    public bool ForcedMoveInDirection(LookDirection direction, int distance, float moveSpeedMultiplier, out Character collidedUnit)
+    {
+        collidedUnit = null;
         if (isDead || characterMove == null || GameMap.current == null) return false;
 
         Tile startTile = characterMove.GetCurrentTile();
         if (startTile == null) return false;
 
         Vector2Int startCoord = startTile.GetCoord();
-        Character collidedUnit = null;
-        bool isCollided = GameMap.current.CalculateKnockbackPosition(
-            startCoord, direction, distance, out Vector2Int finalCoord, out collidedUnit);
+        bool isCollided = false;
+        List<Tile> confirmedPath = new List<Tile>(Mathf.Max(0, distance));
 
-        if (finalCoord != startCoord)
+        CombatResolutionBarrier.BeginScope();
+        try
         {
-            List<Tile> directPath = BuildStepTilePath(GameMap.current, startCoord, finalCoord);
-            Tile destTile = directPath.Count > 0 ? directPath[directPath.Count - 1] : GameMap.current.GetTile(finalCoord);
-            if (destTile != null)
+            // 1. 강제 이동 직전 이벤트 (BeforeForcedMove) — 취소 여부 판단
+            GameMap.current.CalculateKnockbackPosition(startCoord, direction, distance, out Vector2Int plannedFinalCoord, out _);
+            MoveInfo beforeInfo = new MoveInfo(this, startCoord, plannedFinalCoord, MoveFlag.Forced);
+            beforeInfo.moveMultiplier = moveSpeedMultiplier;
+            CombatEventDispatcher.DispatchBeforeForcedMove(this.eventBus, ref beforeInfo);
+
+            if (beforeInfo.isCanceled || isDead)
             {
-                if (directPath.Count == 0)
-                {
-                    directPath.Add(destTile);
-                }
-                characterMove.MoveAlongPath(directPath, destTile, null, MoveFlag.Forced, moveSpeedMultiplier);
+                return false;
             }
+
+            // 2. 동기 논리 스텝 시뮬레이션: 1칸씩 전진하며 점유 즉시 확정 및 타일 위험 요소(함정 → 장판 FIFO) 발동
+            Vector2Int currentCoord = startCoord;
+            for (int step = 1; step <= distance; step++)
+            {
+                Vector2Int nextCoord = HexMath.Step(currentCoord, direction, 1);
+
+                // 벽, 장애물, 맵 바깥 충돌 검사
+                if (GameMap.current.IsWallOrOutside(nextCoord.x, nextCoord.y))
+                {
+                    isCollided = true;
+                    break;
+                }
+
+                Tile nextTile = GameMap.current.GetTile(nextCoord);
+                if (nextTile == null)
+                {
+                    isCollided = true;
+                    break;
+                }
+
+                // 다른 생존 유닛 점유 충돌 검사
+                if (nextTile.occupyingCharacter != null && !nextTile.occupyingCharacter.isDead && nextTile.occupyingCharacter != this)
+                {
+                    collidedUnit = nextTile.occupyingCharacter;
+                    isCollided = true;
+                    break;
+                }
+
+                confirmedPath.Add(nextTile);
+                characterMove.SetCurrentTile(nextTile, triggerTileHazards: true);
+                currentCoord = nextCoord;
+
+                // 함정/장판 피격으로 이동 도중 사망한 경우 잔여 스텝 즉시 중단
+                if (isDead)
+                {
+                    break;
+                }
+            }
+
+            // 3. 강제 이동 완료 이벤트 (AfterForcedMove) 동기 발행
+            Tile finalTile = characterMove.GetCurrentTile();
+            Vector2Int finalCoord = finalTile != null ? finalTile.GetCoord() : currentCoord;
+            MoveInfo afterInfo = new MoveInfo(this, startCoord, finalCoord, MoveFlag.Forced);
+            afterInfo.moveMultiplier = moveSpeedMultiplier;
+            CombatEventDispatcher.DispatchAfterForcedMove(this.eventBus, afterInfo);
         }
-        else
+        finally
         {
-            // 이미 벽이나 유닛에 막혀 0칸 이동한 경우에도 이벤트 발행
-            MoveInfo zeroInfo = new MoveInfo(this, startCoord, startCoord, MoveFlag.Forced);
-            zeroInfo.moveMultiplier = moveSpeedMultiplier;
-            CombatEventDispatcher.DispatchBeforeForcedMove(this.eventBus, ref zeroInfo);
-            CombatEventDispatcher.DispatchAfterForcedMove(this.eventBus, zeroInfo);
+            CombatResolutionBarrier.EndScope();
+        }
+
+        // 4. 확정된 경로에 대한 3D 시각 연출 코루틴 분리 실행 (논리 상태는 이미 확정 완료)
+        if (confirmedPath.Count > 0)
+        {
+            characterMove.PlayForcedMoveVisual(confirmedPath, moveSpeedMultiplier);
         }
 
         return isCollided;

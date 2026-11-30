@@ -205,8 +205,8 @@ public class HexGridSystemTests
     {
         var (gameMap, _) = CreateTestGameMap(7, 7);
         var tileMap = gameMap.GetTileMap();
-        tileMap[2][2].tileState = TileState.Full;
-        tileMap[2][3].tileState = TileState.Full;
+        tileMap[2][2].terrainType = TerrainType.Wall;
+        tileMap[2][3].terrainType = TerrainType.Wall;
 
         Tile start = tileMap[1][2];
         Tile target = tileMap[3][2];
@@ -342,7 +342,7 @@ public class HexGridSystemTests
     public void GameMap_KnockbackAndAoEBlocking_WorkAcrossOddEvenRows()
     {
         var (gameMap, _) = CreateTestGameMap(10, 10);
-        gameMap.SetTileState(new Vector2Int(5, 6), TileState.Full);
+        gameMap.SetTerrainType(new Vector2Int(5, 6), TerrainType.Wall);
 
         // (4, 4)에서 NorthEast 3칸 밀치기 -> (4, 5) -> (5, 6) 벽 충돌 직전 (4, 5) 정지
         bool hitWall = gameMap.CalculateKnockbackPosition(new Vector2Int(4, 4), LookDirection.NorthEast, 3, out Vector2Int finalCoord, out Character collidedUnit);

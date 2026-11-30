@@ -1,8 +1,8 @@
+using CardTypes;
+using EventStructs;
 using System.Collections;
 using System.Collections.Generic;
-using CardTypes;
 using UnityEngine;
-using EventStructs;
 
 public class CardPlayAction : BattleAction
 {
@@ -26,7 +26,7 @@ public class CardPlayAction : BattleAction
     private int _castSessionId;
     private bool _hasResolutionScope;
 
-    public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition) 
+    public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition)
         : base(caster)
     {
         this.card = card;
@@ -139,28 +139,18 @@ public class CardPlayAction : BattleAction
             }
         }
 
-        // 시전 도중 사망/기절 시 진행 중인 후속 이동 즉시 차단
-        if (caster != null && (caster.isDead || caster.IsIncapacitated()))
+        // 시전 도중 사망/기절 시 시전자의 진행 중인 후속 이동 즉시 차단
+        if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
         {
-            if (caster.characterMove != null)
-            {
-                caster.characterMove.StopMoving();
-            }
+            caster.characterMove.StopMoving();
         }
-        else
-        {
-            // 돌진/도약 스킬 등으로 시전자가 이동 중이라면 이동이 완료될 때까지 안전하게 대기 (최대 3초 타임아웃 가드)
-            float moveWaitElapsed = 0f;
-            while (caster != null && !caster.isDead && !caster.IsIncapacitated() && caster.currentState == CharacterState.Move && !IsBattleEnded() && moveWaitElapsed < 3.0f)
-            {
-                moveWaitElapsed += Time.deltaTime;
-                yield return null;
-            }
 
-            if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
-            {
-                caster.characterMove.StopMoving();
-            }
+        // 시전자(돌진/도약 등) 및 강제 이동 중인 모든 대상의 3D 시각 연출이 완료될 때까지 대기 (최대 3초 타임아웃 가드)
+        yield return WaitForActiveMovementVisualsRoutine(includeCasterMove: true);
+
+        if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
+        {
+            caster.characterMove.StopMoving();
         }
 
         // 배리어 종료: ① FIFO 반응 큐 → ② 패배 최우선 승패 판정(종료 시 일괄 Dispose) → ③ 전투 속행 시 사망 적 정리
@@ -197,6 +187,12 @@ public class CardPlayAction : BattleAction
             {
                 ReleaseResolutionScope();
             }
+
+            // OnAfterUseCard(예: Juggernaut 전진/밀치기)에서 발생한 강제 이동 연출도 완료까지 대기
+            if (CharacterMove.HasAnyActiveForcedMoveVisual)
+            {
+                yield return WaitForActiveMovementVisualsRoutine(includeCasterMove: false);
+            }
         }
         else
         {
@@ -205,6 +201,30 @@ public class CardPlayAction : BattleAction
 
         // 카드/스킬 1회 시전 완료 시점에 피격 대상 시선 일괄 회전 (전투 종료 시 생략)
         CompleteCastSessionIfActive(applyRotations: !IsBattleEnded());
+    }
+
+    private const float MaxMovementVisualWaitSeconds = 3.0f;
+
+    private IEnumerator WaitForActiveMovementVisualsRoutine(bool includeCasterMove)
+    {
+        float moveWaitElapsed = 0f;
+        while (!IsBattleEnded() && moveWaitElapsed < MaxMovementVisualWaitSeconds)
+        {
+            bool casterStillMoving = includeCasterMove &&
+                                     caster != null &&
+                                     !caster.isDead &&
+                                     !caster.IsIncapacitated() &&
+                                     caster.currentState == CharacterState.Move;
+            bool anyForcedMoveActive = CharacterMove.HasAnyActiveForcedMoveVisual;
+
+            if (!casterStillMoving && !anyForcedMoveActive)
+            {
+                yield break;
+            }
+
+            moveWaitElapsed += Time.deltaTime;
+            yield return null;
+        }
     }
 
     private void DamageDestructiblesInRange(CardInfo info)

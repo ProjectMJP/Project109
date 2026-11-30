@@ -130,6 +130,61 @@ public class CharacterMove
     private Coroutine activeMoveCoroutine;
     private bool _isTrackingCameraFollow;
 
+    private static readonly HashSet<CharacterMove> _activeForcedMoveVisuals = new HashSet<CharacterMove>();
+    private static readonly List<CharacterMove> _pruneVisualBuffer = new List<CharacterMove>();
+
+    /// <summary>이 캐릭터가 강제 이동 3D 시각 보간 연출을 진행 중인지 여부</summary>
+    public bool IsForcedMoveVisualActive { get; private set; }
+
+    /// <summary>전장에서 강제 이동 3D 시각 연출을 진행 중인 유닛이 하나라도 있는지 여부</summary>
+    public static bool HasAnyActiveForcedMoveVisual
+    {
+        get
+        {
+            if (_activeForcedMoveVisuals.Count == 0) return false;
+
+            _pruneVisualBuffer.Clear();
+            foreach (CharacterMove mover in _activeForcedMoveVisuals)
+            {
+                if (mover == null || mover.character == null || !mover.IsForcedMoveVisualActive)
+                {
+                    _pruneVisualBuffer.Add(mover);
+                }
+            }
+
+            for (int i = 0; i < _pruneVisualBuffer.Count; i++)
+            {
+                _activeForcedMoveVisuals.Remove(_pruneVisualBuffer[i]);
+            }
+            _pruneVisualBuffer.Clear();
+
+            return _activeForcedMoveVisuals.Count > 0;
+        }
+    }
+
+    /// <summary>활성 중인 모든 강제 이동 3D 시각 연출을 정지하고 최종 타일 좌표로 스냅합니다.</summary>
+    public static void StopAllActiveForcedMoveVisuals()
+    {
+        if (_activeForcedMoveVisuals.Count == 0) return;
+
+        _pruneVisualBuffer.Clear();
+        foreach (CharacterMove mover in _activeForcedMoveVisuals)
+        {
+            _pruneVisualBuffer.Add(mover);
+        }
+        _activeForcedMoveVisuals.Clear();
+
+        for (int i = 0; i < _pruneVisualBuffer.Count; i++)
+        {
+            CharacterMove mover = _pruneVisualBuffer[i];
+            if (mover != null)
+            {
+                mover.StopMoving();
+            }
+        }
+        _pruneVisualBuffer.Clear();
+    }
+
     private void RequestCameraFollowStart()
     {
         if (this.character == null)
@@ -178,11 +233,13 @@ public class CharacterMove
             activeMoveCoroutine = null;
         }
 
+        IsForcedMoveVisualActive = false;
+        _activeForcedMoveVisuals.Remove(this);
         ReleaseCameraFollowIfOwned();
 
-        if (this.character != null && !this.character.isDead)
+        if (this.character != null)
         {
-            if (this.character.currentState == CharacterState.Move)
+            if (!this.character.isDead && this.character.currentState == CharacterState.Move)
             {
                 this.character.currentState = CharacterState.Idle;
             }
@@ -193,8 +250,100 @@ public class CharacterMove
                 this.character.transform.position = new Vector3(tilePos.x, this.character.transform.position.y, tilePos.z);
             }
 
-            SetFacingDirection(_facingDirection, true);
+            if (!this.character.isDead)
+            {
+                SetFacingDirection(_facingDirection, true);
+            }
         }
+    }
+
+    /// <summary>
+    /// 동기 논리 스텝 시뮬레이션으로 이미 확정된 강제 이동 경로를 따라 3D 시각 위치만 보간 연출합니다.
+    /// 논리 타일 점유(SetCurrentTile), 함정 발동, 이벤트 발행은 절대 재수행하지 않습니다.
+    /// </summary>
+    public void PlayForcedMoveVisual(List<Tile> confirmedPath, float speedMultiplier = 2.5f, Action onComplete = null)
+    {
+        if (activeMoveCoroutine != null && this.character != null)
+        {
+            this.character.StopCoroutine(activeMoveCoroutine);
+            activeMoveCoroutine = null;
+        }
+        IsForcedMoveVisualActive = false;
+        _activeForcedMoveVisuals.Remove(this);
+        ReleaseCameraFollowIfOwned();
+
+        if (this.character == null || confirmedPath == null || confirmedPath.Count == 0)
+        {
+            onComplete?.Invoke();
+            return;
+        }
+
+        Tile finalTile = confirmedPath[confirmedPath.Count - 1];
+        if (!Application.isPlaying || !this.character.gameObject.activeInHierarchy)
+        {
+            if (finalTile != null)
+            {
+                Vector3 destPos = finalTile.transform.position;
+                this.character.transform.position = new Vector3(destPos.x, this.character.transform.position.y, destPos.z);
+            }
+            onComplete?.Invoke();
+            return;
+        }
+
+        IsForcedMoveVisualActive = true;
+        _activeForcedMoveVisuals.Add(this);
+        activeMoveCoroutine = this.character.StartCoroutine(ForcedMoveVisualRoutine(confirmedPath, speedMultiplier, onComplete));
+    }
+
+    private IEnumerator ForcedMoveVisualRoutine(List<Tile> confirmedPath, float speedMultiplier, Action onComplete)
+    {
+        float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
+        int currentIndex = 0;
+
+        while (currentIndex < confirmedPath.Count)
+        {
+            if (this.character == null)
+            {
+                break;
+            }
+
+            Tile stepTile = confirmedPath[currentIndex];
+            if (stepTile == null)
+            {
+                currentIndex++;
+                continue;
+            }
+
+            float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+            float effectiveSpeed = baseEffectiveSpeed * battleSpeed;
+
+            Vector3 rawTargetPos = stepTile.transform.position;
+            Vector3 targetPos = new Vector3(rawTargetPos.x, this.character.transform.position.y, rawTargetPos.z);
+            this.character.transform.position = Vector3.MoveTowards(this.character.transform.position, targetPos, effectiveSpeed * Time.deltaTime);
+
+            if (Vector3.Distance(this.character.transform.position, targetPos) < 0.05f)
+            {
+                this.character.transform.position = targetPos;
+                currentIndex++;
+            }
+
+            yield return null;
+        }
+
+        if (this.character != null && confirmedPath.Count > 0)
+        {
+            Tile finalTile = confirmedPath[confirmedPath.Count - 1];
+            if (finalTile != null)
+            {
+                Vector3 destPos = finalTile.transform.position;
+                this.character.transform.position = new Vector3(destPos.x, this.character.transform.position.y, destPos.z);
+            }
+        }
+
+        activeMoveCoroutine = null;
+        IsForcedMoveVisualActive = false;
+        _activeForcedMoveVisuals.Remove(this);
+        onComplete?.Invoke();
     }
 
     public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false)

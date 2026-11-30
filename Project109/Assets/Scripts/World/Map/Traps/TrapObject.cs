@@ -26,7 +26,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
     [SerializeField] private float statusEffectDuration = 999f;
 
     [Header("Directional Shot")]
-    [SerializeField] private Vector2Int fireDirection = Vector2Int.right;
+    [SerializeField] private LookDirection fireDirection = LookDirection.East;
     [SerializeField, Min(1)] private int maxShotRange = 20;
     [SerializeField] private bool hitUnitOnOriginTile = false;
 
@@ -48,7 +48,9 @@ public class TrapObject : MonoBehaviour, ITileHazard
     private bool _hasCachedVisualScale = false;
 
     public string TrapId => trapId;
+    public string HazardId => trapId;
     public TrapTriggerType TriggerType => triggerType;
+    public LookDirection FireDirection => fireDirection;
     public int CurrentStepCount => _currentStepCount;
     public int RequiredStepCount => requiredStepCount;
 
@@ -75,9 +77,9 @@ public class TrapObject : MonoBehaviour, ITileHazard
 
     private void OnDestroy()
     {
-        if (_occupiedTile != null && ReferenceEquals(_occupiedTile.occupyingHazard, this))
+        if (_occupiedTile != null)
         {
-            _occupiedTile.occupyingHazard = null;
+            _occupiedTile.RemoveTrap(this);
         }
         _occupiedTile = null;
         _canTriggerCondition = null;
@@ -85,13 +87,13 @@ public class TrapObject : MonoBehaviour, ITileHazard
     }
 
     /// <summary>
-    /// 타일 위에서 함정을 초기화하고 점유 슬롯에 등록합니다.
+    /// 타일 위에서 함정을 초기화하고 단일 함정 슬롯에 등록합니다.
     /// </summary>
     public void InitializeOnTile(Tile tile)
     {
-        if (_occupiedTile != null && _occupiedTile != tile && ReferenceEquals(_occupiedTile.occupyingHazard, this))
+        if (_occupiedTile != null && _occupiedTile != tile)
         {
-            _occupiedTile.occupyingHazard = null;
+            _occupiedTile.RemoveTrap(this);
         }
 
         _occupiedTile = tile;
@@ -101,10 +103,28 @@ public class TrapObject : MonoBehaviour, ITileHazard
 
         if (_occupiedTile != null)
         {
-            _occupiedTile.occupyingHazard = this;
+            _occupiedTile.SetTrap(this);
         }
 
         CacheBaseVisualScale();
+    }
+
+    public bool TryRefresh(ITileHazard incoming)
+    {
+        if (incoming is TrapObject incomingTrap && !ReferenceEquals(incomingTrap, this))
+        {
+            // 동일 ID 재설치 시 상태 재장전 및 최신 파라미터 동기화
+            triggerType = incomingTrap.triggerType;
+            damageAmount = incomingTrap.damageAmount;
+            statusEffectId = incomingTrap.statusEffectId;
+            statusEffectStacks = incomingTrap.statusEffectStacks;
+            requiredStepCount = incomingTrap.requiredStepCount;
+            rearmAfterTrigger = incomingTrap.rearmAfterTrigger;
+            fireDirection = incomingTrap.fireDirection;
+            Rearm();
+            return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -126,7 +146,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
         int newEffectStacks = 2,
         int newRequiredSteps = 1,
         bool newRearmAfterTrigger = true,
-        Vector2Int? newFireDirection = null)
+        LookDirection? newFireDirection = null)
     {
         triggerType = newTriggerType;
         damageAmount = Mathf.Max(0f, newDamageAmount);
@@ -251,7 +271,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
                 }
 
                 // 발사 타일 이후 벽 또는 장애물에 부딪히면 직선 투사체 차단
-                if (step > 0 && (checkTile.tileState == TileState.Full || checkTile.tileState == TileState.Obstacle))
+                if (step > 0 && checkTile.isBlocked)
                 {
                     if (checkTile.occupyingDestructible != null && !checkTile.occupyingDestructible.isDead && damageAmount > 0f)
                     {
@@ -311,17 +331,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
 
     private LookDirection ResolveShotDirection(Character triggerUnit)
     {
-        if (fireDirection != Vector2Int.zero)
-        {
-            return HexMath.WorldVectorToDirection(fireDirection.x, fireDirection.y, LookDirection.East);
-        }
-
-        if (triggerUnit != null && triggerUnit.characterMove != null)
-        {
-            return triggerUnit.characterMove.facingDirection;
-        }
-
-        return LookDirection.East;
+        return fireDirection;
     }
 
     private void PlayTriggerVisual()

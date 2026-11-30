@@ -30,11 +30,36 @@ public class DestructibleObject : MonoBehaviour, IDamageable
     /// <summary>오브젝트의 피격 시 체력 변경 이벤트</summary>
     public event Action<DestructibleObject, float> OnHealthChanged;
 
+    private Tile _occupiedTile;
+    public Tile occupiedTile => _occupiedTile;
+
     private void Awake()
     {
         if (_curHealth <= 0f && _maxHealth > 0f)
         {
             _curHealth = _maxHealth;
+        }
+    }
+
+    /// <summary>
+    /// 이 파괴 오브젝트를 지정된 타일에 바인딩하고 지형을 Obstacle로 동기화합니다.
+    /// 파괴 시 타일 점유를 해제하고 지형을 Walkable로 복구합니다.
+    /// </summary>
+    public void BindToTile(Tile tile)
+    {
+        if (_occupiedTile != null && _occupiedTile != tile && _occupiedTile.occupyingDestructible == this)
+        {
+            _occupiedTile.occupyingDestructible = null;
+        }
+
+        _occupiedTile = tile;
+        if (_occupiedTile != null)
+        {
+            _occupiedTile.occupyingDestructible = this;
+            if (_occupiedTile.terrainType == TerrainType.Walkable)
+            {
+                _occupiedTile.terrainType = TerrainType.Obstacle;
+            }
         }
     }
 
@@ -72,14 +97,37 @@ public class DestructibleObject : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 오브젝트 파괴 처리 (OnDestroyed 이벤트 발행, 게임오브젝트 파괴)
+    /// 오브젝트 파괴 처리 (바인딩 타일 점유 해제 및 Walkable 복구, OnDestroyed 이벤트 발행, 게임오브젝트 파괴)
     /// </summary>
     protected virtual void DestroyObject()
     {
-        // 1. 파괴 이벤트 발행 (StageManager가 구독하여 타일 상태를 Empty로 복구하거나 보상 생성)
+        // 1. 바인딩된 타일이 있으면 점유를 먼저 해제한 뒤 지형을 Walkable로 복구하여
+        //    지형 변경 이벤트 구독자(BattleManager.RefreshAllEnemyIntents 등)가 최신 상태를 읽도록 보장
+        if (_occupiedTile != null)
+        {
+            Tile tile = _occupiedTile;
+            _occupiedTile = null;
+            if (tile.occupyingDestructible == this)
+            {
+                tile.occupyingDestructible = null;
+            }
+            if (tile.terrainType == TerrainType.Obstacle)
+            {
+                tile.terrainType = TerrainType.Walkable;
+            }
+        }
+
+        // 2. 파괴 이벤트 발행 (StageManager가 구독하여 보상 드롭 등 후속 처리)
         OnDestroyed?.Invoke(this);
 
-        // 2. 게임 오브젝트 파괴
+        // 3. 게임 오브젝트 파괴 (EditMode 안전 처리)
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            DestroyImmediate(gameObject);
+            return;
+        }
+#endif
         Destroy(gameObject);
     }
 }

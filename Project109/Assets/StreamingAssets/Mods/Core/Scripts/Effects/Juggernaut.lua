@@ -23,15 +23,17 @@ function effect:OnAfterUseCard(cardInfo)
             look = target.characterMove.facingDirection
         end
 
-        -- 전방 1칸 강제 전진
-        target:ForcedMoveInDirection(look, 1)
-
-        -- 타깃이 존재하면 타깃도 같은 방향으로 1칸 밀쳐냄
+        -- 끝단 우선 정렬: 앞의 타깃을 먼저 같은 방향으로 1칸 밀쳐낸 뒤 시전자가 전진
         if cardInfo.targets ~= nil and cardInfo.targets.Count > 0 then
             local enemy = cardInfo.targets[0]
             if enemy ~= nil and not enemy.isDead then
                 enemy:KnockbackFrom(target, 1)
             end
+        end
+
+        -- 전방 1칸 강제 전진
+        if not target.isDead then
+            target:ForcedMoveInDirection(look, 1)
         end
     end
 end

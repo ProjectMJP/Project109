@@ -464,7 +464,7 @@ public class MoveModeContinuousTests
         Camera cam = CreateTestMainCamera(new Vector3(1f, 0f, 1f));
         Tile startTile = gameMap.GetTile(1, 0);
         Tile cornerDest = gameMap.GetTile(0, 0);
-        gameMap.GetTile(0, 1).tileState = TileState.Full;
+        gameMap.GetTile(0, 1).terrainType = TerrainType.Wall;
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
@@ -483,7 +483,7 @@ public class MoveModeContinuousTests
 
         // 도착 시점 직전 (1,0) 타일도 벽/유닛으로 막혀 (0,0)이 완전히 고립된 상황 구성
         CompleteSimulatedMove(playerChar, cornerDest);
-        startTile.tileState = TileState.Full;
+        startTile.terrainType = TerrainType.Wall;
 
         controller.HandleBattleMoveCompleted(moveToken);
 

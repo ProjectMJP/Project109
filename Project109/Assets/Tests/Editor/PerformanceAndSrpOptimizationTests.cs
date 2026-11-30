@@ -158,8 +158,8 @@ public class PerformanceAndSrpOptimizationTests
         );
 
         var tileMap = gameMap.GetTileMap();
-        tileMap[3][2].tileState = TileState.Full;     // 벽: 통과/정지 불가
-        tileMap[2][3].tileState = TileState.Obstacle; // 장애물: 기본 통과 불가
+        tileMap[3][2].terrainType = TerrainType.Wall;     // 벽: 통과/정지 불가
+        tileMap[2][3].terrainType = TerrainType.Obstacle; // 장애물: 기본 통과 불가
 
         var moverGo = Track(new GameObject("TestMover"));
         var moverCharacter = moverGo.AddComponent<Character>();

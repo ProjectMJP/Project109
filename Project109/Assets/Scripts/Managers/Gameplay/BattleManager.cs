@@ -103,6 +103,7 @@ public class BattleManager : IInitializable, IDisposable
     public void Dispose()
     {
         OnBattleSpeedChanged -= HandleBattleSpeedChanged;
+        GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         OnBattleIntroRequested = null;
         OnBattleWon = null;
         OnBattleLost = null;
@@ -237,6 +238,8 @@ public class BattleManager : IInitializable, IDisposable
         // 이전 전투 잔여 데이터 강제 정리
         ClearBattle();
         CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
+        GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
+        GameMap.OnAnyTileTerrainChanged += HandleMapTileTerrainChanged;
         battleTimeScale = GlobalBattleSpeed;
         if (CameraController.instance != null)
         {
@@ -593,6 +596,16 @@ public class BattleManager : IInitializable, IDisposable
 
     private void HandleCombatantEffectChanged(Effect effect)
     {
+        RefreshAllEnemyIntents();
+        OnBattlefieldStateChanged?.Invoke();
+    }
+
+    private void HandleMapTileTerrainChanged(GameMap map, Tile tile, TerrainType previousTerrain, TerrainType newTerrain)
+    {
+        if (map == null || map != GameMap.current) return;
+        if (previousTerrain == newTerrain) return;
+
+        // 파괴 오브젝트/벽 제거 등으로 지형이 개방되거나 변경되면 즉시 적 Intent를 재계산합니다.
         RefreshAllEnemyIntents();
         OnBattlefieldStateChanged?.Invoke();
     }
@@ -1046,6 +1059,8 @@ public class BattleManager : IInitializable, IDisposable
         _pendingDeadCharacters.Clear();
         _flushDeadCharactersBuffer.Clear();
         _postResolutionHooks.Clear();
+        CharacterMove.StopAllActiveForcedMoveVisuals();
+        GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
     }
 
@@ -1055,6 +1070,8 @@ public class BattleManager : IInitializable, IDisposable
     public void ClearBattle()
     {
         CleanupCombatants();
+        CharacterMove.StopAllActiveForcedMoveVisuals();
+        GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
         ResetBattleCameraState();
         battleState = BattleState.None;

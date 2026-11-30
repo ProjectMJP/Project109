@@ -108,7 +108,7 @@ public class HideoutManager : MonoBehaviour
                 if (spawned != null)
                 {
                     // 스폰된 사물 타일은 플레이어가 겹쳐 걷지 못하도록 Obstacle로 마킹
-                    currentGameMap.SetTileState(cell.position, TileState.Obstacle);
+                    currentGameMap.SetTerrainType(cell.position, TerrainType.Obstacle);
                 }
                 else
                 {

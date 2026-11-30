@@ -1,9 +1,36 @@
 using CardTypes;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>
+/// 다중/단일 강제 이동의 동기 논리 스텝 시뮬레이션 결과를 담는 경량 구조체입니다.
+/// </summary>
+public readonly struct ForcedMoveResult
+{
+    public readonly Character target;
+    public readonly Vector2Int startCoord;
+    public readonly Vector2Int finalCoord;
+    public readonly bool isCollided;
+    public readonly Character collidedUnit;
+
+    public ForcedMoveResult(Character target, Vector2Int startCoord, Vector2Int finalCoord, bool isCollided, Character collidedUnit)
+    {
+        this.target = target;
+        this.startCoord = startCoord;
+        this.finalCoord = finalCoord;
+        this.isCollided = isCollided;
+        this.collidedUnit = collidedUnit;
+    }
+}
+
 public class GameMap : MonoBehaviour
 {
+    /// <summary>이 맵 인스턴스에서 특정 타일의 지형(TerrainType)이 변경되었을 때 발행되는 이벤트</summary>
+    public event Action<Tile, TerrainType, TerrainType> OnTileTerrainChanged;
+
+    /// <summary>활성 맵의 타일 지형(TerrainType)이 변경되었을 때 발행되는 정적 이벤트 (BattleManager Intent 동기화용)</summary>
+    public static event Action<GameMap, Tile, TerrainType, TerrainType> OnAnyTileTerrainChanged;
     [SerializeField]
     private List<List<Tile>> tileMap;
 
@@ -166,14 +193,30 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
-    /// 지정된 격자 좌표 타일의 상태(Empty, Obstacle 등)를 안전하게 변경합니다.
+    /// 지정된 격자 좌표 타일의 지형(Walkable, Wall, Obstacle)을 안전하게 변경합니다.
     /// </summary>
-    public bool SetTileState(Vector2Int coord, TileState state)
+    public bool SetTerrainType(Vector2Int coord, TerrainType terrain)
     {
         Tile tile = GetTile(coord);
         if (tile == null) return false;
-        tile.tileState = state;
+        tile.terrainType = terrain;
         return true;
+    }
+
+    /// <summary>
+    /// Tile.terrainType이 실제로 변경되었을 때 호출되어 이동 인디케이터 및 지형 변경 이벤트를 전파합니다.
+    /// </summary>
+    internal void NotifyTileTerrainChanged(Tile tile, TerrainType previousTerrain, TerrainType newTerrain)
+    {
+        if (tile == null || previousTerrain == newTerrain) return;
+
+        if (moveRangeIndicator != null && tileMap != null)
+        {
+            moveRangeIndicator.RefreshBaseMap(tileMap);
+        }
+
+        OnTileTerrainChanged?.Invoke(tile, previousTerrain, newTerrain);
+        OnAnyTileTerrainChanged?.Invoke(this, tile, previousTerrain, newTerrain);
     }
 
     /// <summary>
@@ -185,7 +228,7 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
-    /// 지정된 타일 좌표가 벽(Full), 장애물(Obstacle)이거나 맵 바깥(장외)인지 판정합니다.
+    /// 지정된 타일 좌표가 벽(Wall), 장애물(Obstacle)이거나 맵 바깥(장외)인지 판정합니다.
     /// 밀치기(넉백) 시 벽 충돌 여부를 검사할 때 공용으로 사용됩니다.
     /// </summary>
     public bool IsWallOrOutside(int col, int row)
@@ -202,8 +245,95 @@ public class GameMap : MonoBehaviour
             return true;
         }
 
-        // 타일 상태가 Full(벽)이거나 Obstacle(장애물)이면 벽 판정
-        return tile.tileState == TileState.Full || tile.tileState == TileState.Obstacle;
+        // 타일 지형이 Wall 또는 Obstacle이면 벽 판정
+        return tile.isBlocked;
+    }
+
+    /// <summary>
+    /// 지정된 육각 방향(direction) 축에 대한 Odd-R 좌표의 정수 투영값을 반환합니다.
+    /// 이동 방향의 끝단(앞쪽)에 위치할수록 더 큰 값을 반환합니다.
+    /// </summary>
+    public static int GetForcedMoveAxisProjection(Vector2Int coord, LookDirection direction)
+    {
+        HexMath.OddRToAxial(coord.x, coord.y, out int q, out int r);
+        int s = -q - r;
+        HexMath.AxialDirection(direction, out int dq, out int dr);
+        int ds = -dq - dr;
+        return (q * dq) + (r * dr) + (s * ds);
+    }
+
+    /// <summary>
+    /// 강제 이동 대상 목록을 이동 방향의 끝단(가장 앞에 위치한 유닛) 우선으로 안정 정렬합니다.
+    /// 밀기(원→근), 당기기(근→원) 모두 동일 규칙으로 앞 유닛이 먼저 비켜나며 연쇄 막힘을 방지합니다.
+    /// </summary>
+    public void SortCharactersForForcedMove(List<Character> characters, LookDirection direction)
+    {
+        if (characters == null || characters.Count <= 1) return;
+
+        // 소규모 전투 유닛 리스트에 대해 안정 삽입 정렬(GC 무할당) 수행
+        for (int i = 1; i < characters.Count; i++)
+        {
+            Character key = characters[i];
+            int keyProj = key != null ? GetForcedMoveAxisProjection(GetCharacterCoordinate(key), direction) : int.MinValue;
+            int j = i - 1;
+
+            while (j >= 0)
+            {
+                Character prev = characters[j];
+                int prevProj = prev != null ? GetForcedMoveAxisProjection(GetCharacterCoordinate(prev), direction) : int.MinValue;
+                if (prevProj >= keyProj)
+                {
+                    break;
+                }
+
+                characters[j + 1] = prev;
+                j--;
+            }
+
+            characters[j + 1] = key;
+        }
+    }
+
+    /// <summary>
+    /// 여러 대상에 대한 동일 방향 강제 이동을 끝단 우선 정렬 후 단일 정산 배리어 내에서 동기 스텝 시뮬레이션으로 일괄 확정합니다.
+    /// </summary>
+    public List<ForcedMoveResult> ExecuteForcedMoveBatch(IList<Character> targets, LookDirection direction, int distance, float moveSpeedMultiplier = 2.5f)
+    {
+        List<ForcedMoveResult> results = new List<ForcedMoveResult>();
+        if (targets == null || targets.Count == 0) return results;
+
+        List<Character> sortedTargets = new List<Character>(targets.Count);
+        for (int i = 0; i < targets.Count; i++)
+        {
+            Character c = targets[i];
+            if (c != null && !c.isDead && !sortedTargets.Contains(c))
+            {
+                sortedTargets.Add(c);
+            }
+        }
+
+        SortCharactersForForcedMove(sortedTargets, direction);
+
+        CombatResolutionBarrier.BeginScope();
+        try
+        {
+            for (int i = 0; i < sortedTargets.Count; i++)
+            {
+                Character target = sortedTargets[i];
+                if (target == null || target.isDead) continue;
+
+                Vector2Int startCoord = target.GetGridPosition();
+                bool isCollided = target.ForcedMoveInDirection(direction, distance, moveSpeedMultiplier, out Character collidedUnit);
+                Vector2Int finalCoord = target.GetGridPosition();
+                results.Add(new ForcedMoveResult(target, startCoord, finalCoord, isCollided, collidedUnit));
+            }
+        }
+        finally
+        {
+            CombatResolutionBarrier.EndScope();
+        }
+
+        return results;
     }
 
     /// <summary>
@@ -372,23 +502,23 @@ public class GameMap : MonoBehaviour
 
     private void ProcessTileSetting(MapDataSO mapData)
     {
-        //생성된 타일에 알맞은 정보 추가
+        // 생성된 타일에 순수 지형(TerrainType) 정보만 설정 (함정/장판은 위험 요소 레이어에서 독립 배치)
         foreach (CellData cell in mapData.cells)
         {
-            // eventID가 Trap이거나 objectID가 Trap으로 시작하는 경우 이동 가능(Trap)
+            // eventID가 Trap이거나 objectID가 Trap으로 시작하는 경우 보행 가능 지형(Walkable)
             if (cell.eventID == "Trap" || cell.objectID.StartsWith("Trap"))
             {
-                tileMap[cell.position.x][cell.position.y].tileState = TileState.Trap;
+                tileMap[cell.position.x][cell.position.y].terrainType = TerrainType.Walkable;
             }
-            // 그 외에 objectID가 Empty가 아니거나, terrainID가 Empty이거나, eventID가 Block인 경우 이동 불가(Full)
+            // 그 외에 objectID가 Empty가 아니거나, terrainID가 Empty이거나, eventID가 Block인 경우 이동 불가 벽(Wall)
             else if (cell.objectID != "Empty" || cell.terrainID == "Empty" || cell.eventID == "Block")
             {
-                tileMap[cell.position.x][cell.position.y].tileState = TileState.Full;
+                tileMap[cell.position.x][cell.position.y].terrainType = TerrainType.Wall;
             }
             // 그 외는 일반 이동 가능 타일
             else
             {
-                tileMap[cell.position.x][cell.position.y].tileState = TileState.Empty;
+                tileMap[cell.position.x][cell.position.y].terrainType = TerrainType.Walkable;
             }
         }
     }
@@ -455,11 +585,11 @@ public class GameMap : MonoBehaviour
                         if (nextTile == null || _bfsVisited.Contains(nextTile)) continue;
 
                         // 이동 및 전파 가능 여부 판단 (HasFlag 박싱 회피용 비트 연산)
-                        if (nextTile.tileState == TileState.Full)
+                        if (nextTile.terrainType == TerrainType.Wall)
                         {
                             if ((mover.capabilities & MoverCapability.PassWalls) == 0) continue;
                         }
-                        else if (nextTile.tileState == TileState.Obstacle)
+                        else if (nextTile.terrainType == TerrainType.Obstacle)
                         {
                             if ((mover.capabilities & MoverCapability.PassObstacles) == 0) continue;
                         }
