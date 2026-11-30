@@ -16,7 +16,7 @@ local function applyMoveBleedDamage(self, info)
     local stack = self.base.currentStack
     if stack <= 0 then return end
 
-    local dist = math.abs(info.toUnscaled.x - info.fromUnscaled.x) + math.abs(info.toUnscaled.y - info.fromUnscaled.y)
+    local dist = HexMath.Distance(info.fromUnscaled, info.toUnscaled)
     local steps = math.max(1, math.floor(dist))
     local dmg = steps * stack
 

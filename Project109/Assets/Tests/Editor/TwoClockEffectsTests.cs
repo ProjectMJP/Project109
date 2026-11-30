@@ -81,6 +81,9 @@ public class TwoClockEffectsTests
                 Vector2Int = CS.UnityEngine.Vector2Int,
             }
             RunManager = CS.RunManager
+            LookDirection = CS.LookDirection
+            HexMath = CS.HexMath
+            CombatFacing = CS.CombatFacing
             CS = nil
         ");
     }
@@ -289,9 +292,17 @@ public class TwoClockEffectsTests
         Effect bleeding = CreateAndAttachEffect(_target, _caster, "Bleeding", 2, 0f);
         Assert.AreEqual(3.0f, bleeding.duration, 0.0001f);
 
+        // Odd-R (1,1) -> (3,2): 맨해튼 거리는 3이지만 실제 육각 거리(HexMath.Distance)는 2
+        Assert.AreEqual(2, HexMath.Distance(new Vector2Int(1, 1), new Vector2Int(3, 2)));
         var moveInfo = new MoveInfo(_target, new Vector2Int(1, 1), new Vector2Int(3, 2), MoveFlag.Normal);
         CombatEventDispatcher.DispatchAfterMove(_target.eventBus, moveInfo);
-        Assert.AreEqual(94f, _target.curHealth, 0.001f); // distance 3 * stack 2 = 6 damage
+        Assert.AreEqual(96f, _target.curHealth, 0.001f); // hex distance 2 * stack 2 = 4 damage
+
+        // Odd-R 대각선 인접 1칸 (1,1) -> (2,2): 맨해튼 2, 육각 거리 1 (강제 이동 포함)
+        Assert.AreEqual(1, HexMath.Distance(new Vector2Int(1, 1), new Vector2Int(2, 2)));
+        var forcedMoveInfo = new MoveInfo(_target, new Vector2Int(1, 1), new Vector2Int(2, 2), MoveFlag.Forced);
+        CombatEventDispatcher.DispatchAfterForcedMove(_target.eventBus, forcedMoveInfo);
+        Assert.AreEqual(94f, _target.curHealth, 0.001f); // hex distance 1 * stack 2 = 2 damage
 
         _target.effectManager.Tick(3.0f);
         Assert.AreEqual(1, bleeding.currentStack);
