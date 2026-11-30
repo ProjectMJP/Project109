@@ -161,12 +161,53 @@ public class BattleManager : IInitializable, IDisposable
     private List<ICharacterController> playerTeam = new();
     private List<ICharacterController> enemyTeam = new();
     private readonly List<ICharacterController> allCombatantsCache = new();
+    private readonly List<Character> _pendingDeadCharacters = new();
+    private readonly List<Character> _flushDeadCharactersBuffer = new();
+    private readonly Queue<Action> _postResolutionHooks = new();
     private readonly TimelinePredictor _timelinePredictor = new TimelinePredictor();
     public IReadOnlyList<ICharacterController> PlayerTeam => playerTeam;
     public IReadOnlyList<ICharacterController> EnemyTeam => enemyTeam;
     public ICharacterController currentTurnController { get; private set; }
     public float battleTimeScale = 1f;
     public int accumulativeGoldReward { get; set; }
+
+    /// <summary>현재 전투 정산 배리어 스코프가 활성 중인지 여부입니다.</summary>
+    public bool IsInResolutionScope => CombatResolutionBarrier.IsInScope;
+
+    /// <summary>현재 중첩된 전투 정산 배리어 스코프 깊이입니다.</summary>
+    public int ResolutionScopeDepth => CombatResolutionBarrier.ScopeDepth;
+
+    /// <summary>
+    /// 중첩 가능한 전투 정산 배리어 스코프를 시작합니다.
+    /// 배리어 내부에서는 사망 시 즉시 승패 종료·EndTurn·적 비활성화·Lua Dispose를 수행하지 않고 지연 대기열에 적재합니다.
+    /// </summary>
+    public void BeginResolutionScope()
+    {
+        CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
+        CombatResolutionBarrier.BeginScope();
+    }
+
+    /// <summary>
+    /// 전투 정산 배리어 스코프를 종료합니다.
+    /// 최외곽 배리어가 닫힐 때 ① FIFO 반응 큐 정산 → ② 패배 최우선 승패 판정 → ③ 지연 사망 정리/Dispose 순으로 확정합니다.
+    /// </summary>
+    public void EndResolutionScope()
+    {
+        CombatResolutionBarrier.EndScope();
+    }
+
+    /// <summary>배리어 내 FIFO 연쇄 반응 큐에 반응 콜백을 적재합니다. (총 상한 64회)</summary>
+    public bool EnqueueReaction(Action reaction)
+    {
+        return CombatResolutionBarrier.EnqueueReaction(reaction);
+    }
+
+    /// <summary>전투 속행 시 배리어 종료 단계(사망 정리 직후)에 실행할 후속 훅(예: 보스 페이즈 전환)을 예약합니다.</summary>
+    public void EnqueuePostResolutionHook(Action hook)
+    {
+        if (hook == null) return;
+        _postResolutionHooks.Enqueue(hook);
+    }
 
     /// <summary>
     /// 현재 전투원들의 다음 1회 행동 순서 및 플레이어 다음 차례(이월 포함)를 예측합니다. (GC 무할당)
@@ -195,6 +236,7 @@ public class BattleManager : IInitializable, IDisposable
     {
         // 이전 전투 잔여 데이터 강제 정리
         ClearBattle();
+        CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
         battleTimeScale = GlobalBattleSpeed;
         if (CameraController.instance != null)
         {
@@ -342,16 +384,29 @@ public class BattleManager : IInitializable, IDisposable
         if (scaledDt <= 0f) return;
 
         // 모든 전투원에 대해 공정하게 스태미나 틱을 먼저 진행 (프레임 dt 누수 방지)
+        // 1프레임 BattleTick 전체를 정산 배리어로 래핑하여 DoT 동시 사망 시 순회 왜곡·조기 Dispose를 차단한다.
         ICharacterController highestOverflowCombatant = null;
         float maxOverflow = float.MinValue;
         bool isPlayerOverflow = false;
 
-        // 플레이어 팀 및 적 팀 틱 순차 진행 (단일 헬퍼 호출로 코드 중복 및 Fake Null 위험 제거)
-        TickTeamCombatants(playerTeam, scaledDt, isPlayerTeam: true, ref highestOverflowCombatant, ref maxOverflow, ref isPlayerOverflow);
-        TickTeamCombatants(enemyTeam, scaledDt, isPlayerTeam: false, ref highestOverflowCombatant, ref maxOverflow, ref isPlayerOverflow);
+        BeginResolutionScope();
+        try
+        {
+            // 플레이어 팀 및 적 팀 틱 순차 진행 (단일 헬퍼 호출로 코드 중복 및 Fake Null 위험 제거)
+            TickTeamCombatants(playerTeam, scaledDt, isPlayerTeam: true, ref highestOverflowCombatant, ref maxOverflow, ref isPlayerOverflow);
+            TickTeamCombatants(enemyTeam, scaledDt, isPlayerTeam: false, ref highestOverflowCombatant, ref maxOverflow, ref isPlayerOverflow);
+        }
+        finally
+        {
+            EndResolutionScope();
+        }
 
-        // 턴 획득 조건을 만족한 전투원 중 최대 초과자에게 턴 부여
-        if (highestOverflowCombatant != null)
+        if (battleState != BattleState.Combat) return;
+
+        // 턴 획득 조건을 만족한 전투원 중 최대 초과자에게 턴 부여 (배리어 정산 후 생존 확인)
+        if (highestOverflowCombatant != null &&
+            highestOverflowCombatant.controlledCharacter != null &&
+            !highestOverflowCombatant.controlledCharacter.isDead)
         {
             RequestTurnStart(highestOverflowCombatant.controlledCharacter);
         }
@@ -623,50 +678,211 @@ public class BattleManager : IInitializable, IDisposable
 
     private void OnCharacterDied(Character deadCharacter)
     {
-        if (battleState == BattleState.BattleEnd) return;
+        if (battleState == BattleState.BattleEnd || deadCharacter == null) return;
 
-        if (deadCharacter.faction == CharacterFaction.Enemy)
+        // 배리어 활성 중에는 즉시 승패 확정·EndTurn·적 비활성화·Lua Dispose를 수행하지 않고 지연 대기열에만 적재한다.
+        if (!_pendingDeadCharacters.Contains(deadCharacter))
         {
-            ICharacterController controller = FindControllerInList(enemyTeam, deadCharacter);
-            if (controller is NPCUnitController npcController && npcController.unitData != null)
+            _pendingDeadCharacters.Add(deadCharacter);
+        }
+
+        if (CombatResolutionBarrier.IsInScope)
+        {
+            return;
+        }
+
+        // 배리어 밖에서 단독 사망이 발생한 경우에도 동일한 정산 파이프라인으로 즉시 확정한다.
+        FlushResolutionBarrier();
+    }
+
+    /// <summary>
+    /// 정산 배리어 종료 시점의 단일 확정 파이프라인:
+    /// ① FIFO 반응 큐 정산 (상한 64회)
+    /// ② 승패 판정 (플레이어 본체 사망 = 패배 최우선 > 적 전멸 = 승리; 종료 시 피격 회전·페이즈 전환 생략 후 일괄 Dispose)
+    /// ③ 전투 속행 시 지연 사망 적 정리/Dispose → 사망 턴 소유자 강제 종료 → 후속 훅(보스 페이즈 전환 등) → Intent/타임라인 갱신
+    /// </summary>
+    private void FlushResolutionBarrier()
+    {
+        // ① 배리어 내 잔여 FIFO 연쇄 반응 큐 순차 정산 (상한 64회)
+        CombatResolutionBarrier.DrainReactions();
+
+        if (battleState == BattleState.BattleEnd || battleState == BattleState.None)
+        {
+            _pendingDeadCharacters.Clear();
+            _postResolutionHooks.Clear();
+            return;
+        }
+
+        if (_pendingDeadCharacters.Count == 0 && _postResolutionHooks.Count == 0)
+        {
+            return;
+        }
+
+        // 승리 시에도 마지막 적의 전리품 골드가 누락되지 않도록 지연 사망 적의 골드를 선집계한다.
+        for (int i = 0; i < _pendingDeadCharacters.Count; i++)
+        {
+            Character deadChar = _pendingDeadCharacters[i];
+            if (deadChar != null && deadChar.faction == CharacterFaction.Enemy)
             {
-                int goldDrop = UnityEngine.Random.Range(npcController.unitData.minDropGoldAmount, npcController.unitData.maxDropGoldAmount + 1);
-                accumulativeGoldReward += goldDrop;
-                Debug.Log($"[BattleManager] 적 '{deadCharacter.name}' 처치 전리품 골드 {goldDrop} 누적 (현재 총 누적: {accumulativeGoldReward})");
+                AccumulateEnemyDeathGold(deadChar);
             }
         }
 
+        // ② 승패 판정 — 플레이어 본체 사망 = 패배 최우선 > 적 전멸 = 승리
+        bool isDefeat = EvaluateDefeatCondition();
+        bool isVictory = !isDefeat && EvaluateVictoryCondition();
+
+        if (isDefeat)
+        {
+            _pendingDeadCharacters.Clear();
+            _postResolutionHooks.Clear();
+            CombatFacing.ClearActiveCastSession();
+            LoseBattle();
+            return;
+        }
+
+        if (isVictory)
+        {
+            _pendingDeadCharacters.Clear();
+            _postResolutionHooks.Clear();
+            CombatFacing.ClearActiveCastSession();
+            WinBattle();
+            return;
+        }
+
+        // ③ 전투 속행 시: 지연 사망자 정리(비활성화 및 _cardPool/EffectManager Lua Dispose)
+        bool hadDeadCharacters = _pendingDeadCharacters.Count > 0;
+        if (hadDeadCharacters)
+        {
+            _flushDeadCharactersBuffer.Clear();
+            _flushDeadCharactersBuffer.AddRange(_pendingDeadCharacters);
+            _pendingDeadCharacters.Clear();
+
+            for (int i = 0; i < _flushDeadCharactersBuffer.Count; i++)
+            {
+                FinalizeDeadCombatant(_flushDeadCharactersBuffer[i]);
+            }
+            _flushDeadCharactersBuffer.Clear();
+        }
+
+        // 사망한 캐릭터가 현재 턴 소유자일 경우 소프트락 방지를 위해 턴 강제 종료
+        if (currentTurnController != null &&
+            (currentTurnController.controlledCharacter == null || currentTurnController.controlledCharacter.isDead))
+        {
+            EndTurn();
+        }
+
+        // 보스 페이즈 전환 등 전투 속행 시점 후속 훅 삽입 실행
+        while (_postResolutionHooks.Count > 0 && battleState != BattleState.BattleEnd && battleState != BattleState.None)
+        {
+            Action hook = _postResolutionHooks.Dequeue();
+            try
+            {
+                hook?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[BattleManager] 배리어 후속 훅 실행 중 예외 발생:\n{ex}");
+            }
+        }
+
+        if (battleState != BattleState.BattleEnd && battleState != BattleState.None)
+        {
+            RefreshAllEnemyIntents();
+            OnTimelineDirty?.Invoke();
+            OnBattlefieldStateChanged?.Invoke();
+        }
+    }
+
+    private void AccumulateEnemyDeathGold(Character deadCharacter)
+    {
+        ICharacterController controller = FindControllerInList(enemyTeam, deadCharacter);
+        if (controller is NPCUnitController npcController && npcController.unitData != null)
+        {
+            int goldDrop = UnityEngine.Random.Range(npcController.unitData.minDropGoldAmount, npcController.unitData.maxDropGoldAmount + 1);
+            accumulativeGoldReward += goldDrop;
+            Debug.Log($"[BattleManager] 적 '{deadCharacter.name}' 처치 전리품 골드 {goldDrop} 누적 (현재 총 누적: {accumulativeGoldReward})");
+        }
+    }
+
+    private bool EvaluateDefeatCondition()
+    {
+        for (int i = 0; i < _pendingDeadCharacters.Count; i++)
+        {
+            Character deadChar = _pendingDeadCharacters[i];
+            if (deadChar != null && deadChar.faction == CharacterFaction.Player)
+            {
+                return true;
+            }
+        }
+
+        int livingPlayerTeamCount = 0;
+        for (int i = 0; i < playerTeam.Count; i++)
+        {
+            ICharacterController combatant = playerTeam[i];
+            if (combatant == null || combatant.controlledCharacter == null) continue;
+
+            Character c = combatant.controlledCharacter;
+            if (c.faction == CharacterFaction.Player && c.isDead)
+            {
+                return true;
+            }
+
+            if (!c.isDead)
+            {
+                livingPlayerTeamCount++;
+            }
+        }
+
+        return livingPlayerTeamCount == 0;
+    }
+
+    private bool EvaluateVictoryCondition()
+    {
+        for (int i = 0; i < enemyTeam.Count; i++)
+        {
+            ICharacterController combatant = enemyTeam[i];
+            if (combatant != null && combatant.controlledCharacter != null && !combatant.controlledCharacter.isDead)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void FinalizeDeadCombatant(Character deadCharacter)
+    {
+        if (deadCharacter == null) return;
+
+        ICharacterController enemyController = FindControllerInList(enemyTeam, deadCharacter);
         RemoveCombatantByCharacter(playerTeam, deadCharacter);
         RemoveCombatantByCharacter(enemyTeam, deadCharacter);
 
         deadCharacter.OnCharacterDied -= OnCharacterDied;
         UnsubscribeCombatantIntentEvents(deadCharacter);
 
-        if (deadCharacter != null && deadCharacter.faction == CharacterFaction.Enemy)
+        if (deadCharacter.faction == CharacterFaction.Enemy)
         {
             if (deadCharacter.characterMove != null)
             {
                 deadCharacter.characterMove.StopMoving();
             }
+            if (deadCharacter.effectManager != null)
+            {
+                deadCharacter.effectManager.ClearAllEffects(true);
+            }
             deadCharacter.NotifyLeftBattle();
             deadCharacter.gameObject.SetActive(false);
-        }
 
-        // 사망한 캐릭터가 현재 턴 소유자일 경우 소프트락 방지를 위해 턴을 강제 종료 처리
-        if (currentTurnController != null && currentTurnController.controlledCharacter == deadCharacter)
-        {
-            EndTurn();
+            if (enemyController is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
         }
-
-        if (enemyTeam.Count == 0)
-            WinBattle();
-        else if (playerTeam.Count == 0)
-            LoseBattle();
         else
         {
-            RefreshAllEnemyIntents();
-            OnTimelineDirty?.Invoke();
-            OnBattlefieldStateChanged?.Invoke();
+            deadCharacter.NotifyLeftBattle();
         }
     }
 
@@ -746,6 +962,10 @@ public class BattleManager : IInitializable, IDisposable
                 {
                     combatant.controlledCharacter.characterMove.StopMoving();
                 }
+                if (combatant.controlledCharacter.effectManager != null)
+                {
+                    combatant.controlledCharacter.effectManager.ClearAllEffects(true);
+                }
                 combatant.controlledCharacter.NotifyLeftBattle();
                 combatant.controlledCharacter.gameObject.SetActive(false);
             }
@@ -754,11 +974,19 @@ public class BattleManager : IInitializable, IDisposable
                 combatant.controlledCharacter.ResetCharacterForBattle();
                 combatant.controlledCharacter.NotifyLeftBattle();
             }
+
+            if (combatant is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
         }
 
         playerTeam.Clear();
         enemyTeam.Clear();
         allCombatantsCache.Clear();
+        _pendingDeadCharacters.Clear();
+        _flushDeadCharactersBuffer.Clear();
+        _postResolutionHooks.Clear();
         if (UIManager.instance != null)
         {
             UIManager.instance.ClearWorldUILayer();
@@ -800,6 +1028,10 @@ public class BattleManager : IInitializable, IDisposable
         playerTeam.Clear();
         enemyTeam.Clear();
         allCombatantsCache.Clear();
+        _pendingDeadCharacters.Clear();
+        _flushDeadCharactersBuffer.Clear();
+        _postResolutionHooks.Clear();
+        CombatResolutionBarrier.UnregisterHost(this);
     }
 
     /// <summary>
@@ -808,6 +1040,7 @@ public class BattleManager : IInitializable, IDisposable
     public void ClearBattle()
     {
         CleanupCombatants();
+        CombatResolutionBarrier.UnregisterHost(this);
         ResetBattleCameraState();
         battleState = BattleState.None;
         accumulativeGoldReward = 0;

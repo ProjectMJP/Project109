@@ -13,6 +13,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     private string _nextPlannedCardId; // 다음 턴에 실행 예정인 고정 카드 ID (의도 노출용)
     private bool _hasLockedCard;
     private bool _isDisposed;
+    public bool IsDisposed => _isDisposed;
+    public int CachedCardPoolCount => _cardPool.Count;
 
     private EnemyIntentInfo _currentIntent;
     public EnemyIntentInfo CurrentIntent => _currentIntent;
@@ -336,6 +338,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
 
     private void HandleCharacterDied(Character deadChar)
     {
+        // 정산 배리어 내부에서는 실행 중인 카드(_cardPool) 및 Lua 콜스택 Use-After-Dispose를 막기 위해
+        // 즉시 Dispose하지 않고 배리어 종료 시 BattleManager가 일괄 해제하도록 지연한다.
+        if (CombatResolutionBarrier.IsInScope)
+        {
+            return;
+        }
+
         Dispose();
     }
 

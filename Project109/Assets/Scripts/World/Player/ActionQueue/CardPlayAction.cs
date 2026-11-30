@@ -24,6 +24,7 @@ public class CardPlayAction : BattleAction
     public List<Character> targets { get; private set; }
     public Vector2Int targetPosition { get; private set; }
     private int _castSessionId;
+    private bool _hasResolutionScope;
 
     public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition) 
         : base(caster)
@@ -35,15 +36,29 @@ public class CardPlayAction : BattleAction
 
     public override IEnumerator ExecuteRoutine()
     {
-        if (caster == null || caster.isDead || IsBattleEnded())
+        if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
         {
             RestoreCasterState();
             yield break;
         }
 
-        // 1. 카드 발동 이벤트 Payload 송출
+        // 1. 카드 발동 이벤트 Payload 송출 (정산 배리어 보호)
         CardInfo info = new CardInfo(caster, targets, targetPosition, card, CardFlag.Normal);
-        CombatEventDispatcher.DispatchBeforeUseCard(caster.eventBus, info);
+        AcquireResolutionScope();
+        try
+        {
+            CombatEventDispatcher.DispatchBeforeUseCard(caster.eventBus, info);
+        }
+        finally
+        {
+            ReleaseResolutionScope();
+        }
+
+        if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+        {
+            RestoreCasterState();
+            yield break;
+        }
 
         // 2. 캐릭터 공격/스킬 애니메이션 트리거 및 상태 전이
         caster.currentState = CharacterState.Skill;
@@ -55,8 +70,8 @@ public class CardPlayAction : BattleAction
         // 3. 연출을 위한 인게임 대기 (예: 투사체 날아가는 시간, 이펙트 시작 등)
         yield return _playDelays[Mathf.Clamp(BattleManager.CurrentSpeedIndex, 0, _playDelays.Length - 1)];
 
-        // 대기 중 시전자가 사망했거나 전투가 종료되었으면 즉시 중단
-        if (caster == null || caster.isDead || IsBattleEnded())
+        // 대기 중 시전자가 사망·기절했거나 전투가 종료되었으면 즉시 중단
+        if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
         {
             RestoreCasterState();
             yield break;
@@ -74,7 +89,10 @@ public class CardPlayAction : BattleAction
             }
         }
 
-        // 4. 다중 비용(Stamina, HP, Gold 등) 선차감 및 실제 카드 로직 실행 (Lua 및 C#)
+        // 4. 정산 배리어 진입: 비용 차감 → 카드 실행 → 카드 버림/소멸 → 돌진 이동 완료 대기까지
+        //    승패 확정·Lua Dispose(BattleDeck/EffectManager/_cardPool)를 배리어 종료 시점으로 지연한다.
+        AcquireResolutionScope();
+
         if (card != null)
         {
             if (!info.cardFlags.HasFlag(CardFlag.FreeToPlay))
@@ -82,30 +100,25 @@ public class CardPlayAction : BattleAction
                 card.SpendCosts(caster);
             }
 
-            if (IsBattleEnded())
+            // 비용 지불 도중 시전자가 사망하거나 기절(Stun)한 경우 카드 본문 실행은 차단하되,
+            // 이미 지불한 코스트 및 아래 5단계의 시전 카드 버림/소멸은 유지한다.
+            if (caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
             {
-                RestoreCasterState();
-                yield break;
+                AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
+                Vector2Int casterCoord = caster.GetGridPosition();
+                LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
+                _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
+                card.Execute(info);
+
+                if (caster != null && !caster.isDead && !caster.IsIncapacitated())
+                {
+                    DamageDestructiblesInRange(info);
+                }
             }
-
-            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
-            Vector2Int casterCoord = caster.GetGridPosition();
-            LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
-            _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
-            card.Execute(info);
-            DamageDestructiblesInRange(info);
         }
 
-        // 카드 실행 결과로 전투가 승리/종료되었다면 이미 Dispose된 BattleDeck 조작 차단
-        if (IsBattleEnded())
-        {
-            CompleteCastSessionIfActive(applyRotations: false);
-            RestoreCasterState();
-            yield break;
-        }
-
-        // 5. 사용 카드 손패에서 무덤으로 이동 처리 (플레이어의 경우에만)
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && caster.Equals(GameSceneManager.instance.player.character))
+        // 5. 사용 카드 손패에서 무덤/소멸로 이동 처리 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
+        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && caster != null && caster.Equals(GameSceneManager.instance.player.character))
         {
             var battleDeck = GameSceneManager.instance.player.battleDeck;
             if (battleDeck != null)
@@ -126,24 +139,71 @@ public class CardPlayAction : BattleAction
             }
         }
 
+        // 시전 도중 사망/기절 시 진행 중인 후속 이동 즉시 차단
+        if (caster != null && (caster.isDead || caster.IsIncapacitated()))
+        {
+            if (caster.characterMove != null)
+            {
+                caster.characterMove.StopMoving();
+            }
+        }
+        else
+        {
+            // 돌진/도약 스킬 등으로 시전자가 이동 중이라면 이동이 완료될 때까지 안전하게 대기 (최대 3초 타임아웃 가드)
+            float moveWaitElapsed = 0f;
+            while (caster != null && !caster.isDead && !caster.IsIncapacitated() && caster.currentState == CharacterState.Move && !IsBattleEnded() && moveWaitElapsed < 3.0f)
+            {
+                moveWaitElapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
+            {
+                caster.characterMove.StopMoving();
+            }
+        }
+
+        // 배리어 종료: ① FIFO 반응 큐 → ② 패배 최우선 승패 판정(종료 시 일괄 Dispose) → ③ 전투 속행 시 사망 적 정리
+        ReleaseResolutionScope();
+
+        // 배리어 확정 결과 전투가 종료되었으면 AfterUseCard 및 피격 회전을 생략하고 즉시 종료
+        if (IsBattleEnded())
+        {
+            CompleteCastSessionIfActive(applyRotations: false);
+            RestoreCasterState();
+            yield break;
+        }
+
         // 6. 후처리 연출 대기 (애니메이션 마무리 동작)
         yield return _postPlayDelays[Mathf.Clamp(BattleManager.CurrentSpeedIndex, 0, _postPlayDelays.Length - 1)];
 
-        // 돌진/도약 스킬 등으로 시전자가 이동 중이라면 이동이 완료될 때까지 안전하게 대기 (최대 3초 타임아웃 가드)
-        float moveWaitElapsed = 0f;
-        while (caster != null && !caster.isDead && caster.currentState == CharacterState.Move && !IsBattleEnded() && moveWaitElapsed < 3.0f)
+        if (IsBattleEnded())
         {
-            moveWaitElapsed += Time.deltaTime;
-            yield return null;
-        }
-        
-        if (caster != null && !caster.isDead)
-        {
-            caster.currentState = CharacterState.Idle;
-            CombatEventDispatcher.DispatchAfterUseCard(caster.eventBus, info);
+            CompleteCastSessionIfActive(applyRotations: false);
+            RestoreCasterState();
+            yield break;
         }
 
-        // 카드/스킬 1회 시전 완료 시점에 피격 대상 시선 일괄 회전
+        // 시전자가 생존해 있고 행동 불가(Stun)가 아닐 때만 AfterUseCard 발행
+        if (caster != null && !caster.isDead && !caster.IsIncapacitated())
+        {
+            caster.currentState = CharacterState.Idle;
+            AcquireResolutionScope();
+            try
+            {
+                CombatEventDispatcher.DispatchAfterUseCard(caster.eventBus, info);
+            }
+            finally
+            {
+                ReleaseResolutionScope();
+            }
+        }
+        else
+        {
+            RestoreCasterState();
+        }
+
+        // 카드/스킬 1회 시전 완료 시점에 피격 대상 시선 일괄 회전 (전투 종료 시 생략)
         CompleteCastSessionIfActive(applyRotations: !IsBattleEnded());
     }
 
@@ -192,8 +252,37 @@ public class CardPlayAction : BattleAction
     public override void OnCanceled()
     {
         base.OnCanceled();
+        ReleaseResolutionScope();
         CompleteCastSessionIfActive(applyRotations: false);
         RestoreCasterState();
+    }
+
+    private void AcquireResolutionScope()
+    {
+        if (_hasResolutionScope) return;
+        _hasResolutionScope = true;
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
+        {
+            RunManager.instance.battleManager.BeginResolutionScope();
+        }
+        else
+        {
+            CombatResolutionBarrier.BeginScope();
+        }
+    }
+
+    private void ReleaseResolutionScope()
+    {
+        if (!_hasResolutionScope) return;
+        _hasResolutionScope = false;
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
+        {
+            RunManager.instance.battleManager.EndResolutionScope();
+        }
+        else
+        {
+            CombatResolutionBarrier.EndScope();
+        }
     }
 
     private void CompleteCastSessionIfActive(bool applyRotations)

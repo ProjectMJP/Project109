@@ -673,31 +673,58 @@ public class Character : MonoBehaviour, IDamageable
 
     #region Damage and Heal Pipeline
 
-    private static int _damageRecursionDepth = 0;
-    private const int MAX_DAMAGE_RECURSION_DEPTH = 10;
-
     public void TakeDamage(DamageInfo info)
     {
         if (isDead) return;
 
-        if (_damageRecursionDepth >= MAX_DAMAGE_RECURSION_DEPTH)
+        // 이미 다른 피해 정산이 실행 중이라면 동기 재귀 대신 배리어 FIFO 반응 큐에 적재한다.
+        if (CombatResolutionBarrier.IsExecutingDamage)
         {
-            Debug.LogError($"[Character] TakeDamage 연쇄/반사 데미지 최대 재귀 깊이({MAX_DAMAGE_RECURSION_DEPTH})를 초과하여 연쇄를 강제 차단합니다! (Target: {this.name})");
+            CombatResolutionBarrier.EnqueueDamageReaction(this, info);
             return;
         }
 
-        _damageRecursionDepth++;
+        ExecuteDamageImmediate(info, isReaction: CombatResolutionBarrier.IsExecutingReaction);
+
+        // 현재 타격에서 발생한 반사·사망 폭발 등 연쇄 반응을 FIFO 순서(상한 64회)로 평탄화 정산한다.
+        CombatResolutionBarrier.DrainReactions();
+    }
+
+    /// <summary>
+    /// 실제 피해 파이프라인을 1회 실행합니다. (CombatResolutionBarrier FIFO 반응 큐 드레인에서도 호출)
+    /// </summary>
+    internal void ExecuteDamageImmediate(DamageInfo info, bool isReaction)
+    {
+        if (isDead) return;
+
+        bool isReflected = info.damageFlags.HasFlag(DamageFlag.Reflected);
+        bool isHpLoss = info.damageFlags.HasFlag(DamageFlag.HPLoss);
+        bool suppressCasterEvents = info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) || isReflected;
+        bool suppressTargetEvents = info.damageFlags.HasFlag(DamageFlag.NoTargetEvents) || isReflected;
+
+        // 시전자 본인이 시전 도중 사망하거나 행동 불가(Stun)가 된 경우 잔여 다단히트·후속 타격을 자동 차단한다.
+        // (반사·OnDeath 폭발·DoT/자해 등 반응/비공격성 피해는 정상 적용)
+        if (!isReaction && !isReflected && !isHpLoss && !suppressCasterEvents &&
+            info.caster != null && !ReferenceEquals(info.caster, this))
+        {
+            if (info.caster.isDead || info.caster.IsIncapacitated())
+            {
+                return;
+            }
+        }
+
+        CombatResolutionBarrier.EnterDamageExecution();
         try
         {
             // 0. 방향(Facing) 판정 및 정후면(1방향) 1.5배 보정 적용 (이벤트 버스에서 참조 가능하도록 선계산)
             CombatFacing.ApplyFacingToDamageInfo(this, ref info, out LookDirection hitTurnDir, out bool hasHitTurnDir);
 
             // 1. 공격자의 "공격 직전" 발동 (ex. 힘(Strength) 버프를 통해 baseDamageAmount 증가)
-            if (!info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) && info.caster != null)
+            if (!suppressCasterEvents && info.caster != null)
                 CombatEventDispatcher.DispatchBeforeDealDamage(info.caster.eventBus, ref info);
 
             // 2. 피격자의 "방어 직전" 효과 발동 (ex. 데미지 경감, 회피 처리 등)
-            if (!info.damageFlags.HasFlag(DamageFlag.NoTargetEvents))
+            if (!suppressTargetEvents)
                 CombatEventDispatcher.DispatchBeforeTakeDamage(this.eventBus, ref info);
 
             // 회피되었는지 체크 (도입 미정으로 주석 처리)
@@ -728,10 +755,10 @@ public class Character : MonoBehaviour, IDamageable
                         OnCharacterShieldChanged?.Invoke(this);
 
                         // 실드 파괴 즉시 이벤트 발생
-                        if (!info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) && info.caster != null)
+                        if (!suppressCasterEvents && info.caster != null)
                             CombatEventDispatcher.DispatchBreakShield(info.caster.eventBus, info);
 
-                        if (!info.damageFlags.HasFlag(DamageFlag.NoTargetEvents))
+                        if (!suppressTargetEvents)
                             CombatEventDispatcher.DispatchShieldBroken(this.eventBus, info);
                     }
                     finalDamage = Mathf.Max(0f, damageAfterShield);
@@ -772,15 +799,15 @@ public class Character : MonoBehaviour, IDamageable
             LogCombatDamageAudit(info, initialShield, initialHealth, shield, curHealth);
 
             // 5. 공격자의 "공격 직후" 발동 (ex. 흡혈, 대상 처치 시 추가 효과 등)
-            if (!info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) && info.caster != null)
+            if (!suppressCasterEvents && info.caster != null)
             {
                 CombatEventDispatcher.DispatchAfterDealDamage(info.caster.eventBus, info);
                 if (info.isFatal)
                     CombatEventDispatcher.DispatchKill(info.caster.eventBus, info);
             }
 
-            // 6. 피격자의 "방어 직후" 발동 (ex. 가시 데미지 반사 등)
-            if (!info.damageFlags.HasFlag(DamageFlag.NoTargetEvents))
+            // 6. 피격자의 "방어 직후" 발동 (ex. 가시 데미지 반사 등 — Reflected 피해에서는 재반사 차단)
+            if (!suppressTargetEvents)
             {
                 CombatEventDispatcher.DispatchAfterTakeDamage(this.eventBus, info);
             }
@@ -798,7 +825,7 @@ public class Character : MonoBehaviour, IDamageable
                 }
             }
 
-            // 7. 게임 내 사망 이벤트 발송 및 후처리
+            // 7. 게임 내 사망 이벤트 발송 및 후처리 (배리어 활성 중 BattleManager는 지연 사망 대기열에 적재)
             if (info.isFatal)
             {
                 CombatEventDispatcher.DispatchDeath(this.eventBus, info);
@@ -808,7 +835,7 @@ public class Character : MonoBehaviour, IDamageable
         }
         finally
         {
-            _damageRecursionDepth--;
+            CombatResolutionBarrier.ExitDamageExecution();
         }
     }
 
@@ -1123,7 +1150,7 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public bool DashToTile(Tile targetTile, Action onHalfway = null, Action onComplete = null)
     {
-        if (isDead || characterMove == null || targetTile == null || GameMap.current == null)
+        if (isDead || IsIncapacitated() || characterMove == null || targetTile == null || GameMap.current == null)
         {
             onHalfway?.Invoke();
             onComplete?.Invoke();
@@ -1162,7 +1189,7 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public bool DashTo(Character target, Action onHalfway = null, Action onComplete = null)
     {
-        if (isDead || characterMove == null || target == null || target.characterMove == null || GameMap.current == null)
+        if (isDead || IsIncapacitated() || characterMove == null || target == null || target.characterMove == null || GameMap.current == null)
         {
             onHalfway?.Invoke();
             onComplete?.Invoke();

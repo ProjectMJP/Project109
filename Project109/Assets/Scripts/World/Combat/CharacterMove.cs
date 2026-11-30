@@ -46,14 +46,23 @@ public class CharacterMove
 
         if (triggerTileHazards && tileChanged)
         {
-            if (previousTile != null)
+            // 단독 이동 중 타일 함정·장판 진입 피해/사망/반사를 정산 배리어로 래핑 (카드 돌진 중이면 중첩 스코프로 동작)
+            CombatResolutionBarrier.BeginScope();
+            try
             {
-                previousTile.NotifyUnitExited(this.character);
-            }
+                if (previousTile != null)
+                {
+                    previousTile.NotifyUnitExited(this.character);
+                }
 
-            if (newTile != null && this.character != null && !this.character.isDead)
+                if (newTile != null && this.character != null && !this.character.isDead)
+                {
+                    newTile.NotifyUnitEntered(this.character);
+                }
+            }
+            finally
             {
-                newTile.NotifyUnitEntered(this.character);
+                CombatResolutionBarrier.EndScope();
             }
         }
 
@@ -315,17 +324,26 @@ public class CharacterMove
 
         if (this.character != null)
         {
-            if (moveFlags.HasFlag(MoveFlag.Forced))
+            CombatResolutionBarrier.BeginScope();
+            try
             {
-                CombatEventDispatcher.DispatchBeforeForcedMove(this.character.eventBus, ref beforeInfo);
+                if (moveFlags.HasFlag(MoveFlag.Forced))
+                {
+                    CombatEventDispatcher.DispatchBeforeForcedMove(this.character.eventBus, ref beforeInfo);
+                }
+                else
+                {
+                    CombatEventDispatcher.DispatchBeforeMove(this.character.eventBus, ref beforeInfo);
+                }
             }
-            else
+            finally
             {
-                CombatEventDispatcher.DispatchBeforeMove(this.character.eventBus, ref beforeInfo);
+                CombatResolutionBarrier.EndScope();
             }
         }
 
-        if (beforeInfo.isCanceled)
+        if (beforeInfo.isCanceled || this.character == null || this.character.isDead ||
+            (!moveFlags.HasFlag(MoveFlag.Forced) && this.character.IsIncapacitated()))
         {
             if (this.character != null && this.character.currentState != CharacterState.Die)
             {
@@ -362,10 +380,15 @@ public class CharacterMove
         int currentIndex = 0;
         while (currentIndex < movePath.Count)
         {
-            if (this.character == null || this.character.isDead)
+            if (this.character == null || this.character.isDead ||
+                (!moveFlags.HasFlag(MoveFlag.Forced) && this.character.IsIncapacitated()))
             {
                 activeMoveCoroutine = null;
                 ReleaseCameraFollowIfOwned();
+                if (this.character != null && !this.character.isDead && this.character.currentState == CharacterState.Move)
+                {
+                    this.character.currentState = CharacterState.Idle;
+                }
                 onComplete?.Invoke();
                 yield break;
             }
@@ -482,13 +505,21 @@ public class CharacterMove
 
         if (this.character != null)
         {
-            if (moveFlags.HasFlag(MoveFlag.Forced))
+            CombatResolutionBarrier.BeginScope();
+            try
             {
-                CombatEventDispatcher.DispatchAfterForcedMove(this.character.eventBus, afterInfo);
+                if (moveFlags.HasFlag(MoveFlag.Forced))
+                {
+                    CombatEventDispatcher.DispatchAfterForcedMove(this.character.eventBus, afterInfo);
+                }
+                else
+                {
+                    CombatEventDispatcher.DispatchAfterMove(this.character.eventBus, afterInfo);
+                }
             }
-            else
+            finally
             {
-                CombatEventDispatcher.DispatchAfterMove(this.character.eventBus, afterInfo);
+                CombatResolutionBarrier.EndScope();
             }
         }
 
