@@ -96,7 +96,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     private bool _hasAppliedHotkeyBadgeLayout = false;
 
     public CardPlayabilityVisualState CurrentPlayabilityVisualState => _playabilityVisualState;
-    public bool IsPlayableGlowActive => selectHighlightObject != null && selectHighlightObject.activeSelf;
+    public bool IsPlayableGlowActive => playableGlowObject != null && playableGlowObject.activeSelf;
     public bool IsDimOverlayActive => dimOverlayImage != null && dimOverlayImage.gameObject.activeSelf;
     public string CurrentHotkeyHintText => (hotkeyHintBadgeObject != null && hotkeyHintBadgeObject.activeSelf && hotkeyHintText != null) ? hotkeyHintText.text : string.Empty;
     public bool IsKeyboardSelected => _isKeyboardSelected;
@@ -888,18 +888,17 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
     public void OnSelectHighlight()
     {
-        EnsurePlayableGlowObject();
-        if (playableGlowObject != null)
+        if (selectHighlightObject != null)
         {
-            playableGlowObject.SetActive(true);
+            selectHighlightObject.SetActive(true);
         }
     }
 
     public void OffSelectHighlight()
     {
-        if (playableGlowObject != null)
+        if (selectHighlightObject != null)
         {
-            playableGlowObject.SetActive(false);
+            selectHighlightObject.SetActive(false);
         }
     }
 
@@ -914,13 +913,14 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         switch (state)
         {
             case CardPlayabilityVisualState.Playable:
-                if (selectHighlightObject != null) selectHighlightObject.SetActive(true);
+                EnsurePlayableGlowObject();
+                if (playableGlowObject != null) playableGlowObject.SetActive(true);
                 if (dimOverlayImage != null) dimOverlayImage.gameObject.SetActive(false);
                 if (useStamina != null) useStamina.color = _defaultStaminaTextColor;
                 break;
 
             case CardPlayabilityVisualState.InsufficientStamina:
-                if (selectHighlightObject != null) selectHighlightObject.SetActive(false);
+                if (playableGlowObject != null) playableGlowObject.SetActive(false);
                 EnsureDimOverlayImage();
                 if (dimOverlayImage != null)
                 {
@@ -931,7 +931,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                 break;
 
             case CardPlayabilityVisualState.UnplayableCondition:
-                if (selectHighlightObject != null) selectHighlightObject.SetActive(false);
+                if (playableGlowObject != null) playableGlowObject.SetActive(false);
                 EnsureDimOverlayImage();
                 if (dimOverlayImage != null)
                 {
@@ -945,7 +945,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                 break;
 
             default:
-                if (selectHighlightObject != null) selectHighlightObject.SetActive(false);
+                if (playableGlowObject != null) playableGlowObject.SetActive(false);
                 if (dimOverlayImage != null) dimOverlayImage.gameObject.SetActive(false);
                 if (useStamina != null) useStamina.color = _defaultStaminaTextColor;
                 break;
