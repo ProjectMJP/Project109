@@ -34,6 +34,7 @@ public static class UIConstants
     public const string PANEL_BATTLE_NOTICE = "UIBattleNotice";
     public const string PANEL_GAME_OVER = "GameOverPanel";
     public const string PANEL_STARTER_KIT_SHOWCASE = "StarterKitShowcasePanel";
+    public const string PANEL_COMPENDIUM_ARCHIVE = "CompendiumArchivePanel";
     public const string PANEL_PAUSE_MENU = "PauseMenuPanel";
 
     // 기본 월드 위치 오프셋 (상태바/이펙트 도트는 발아래 배치, 적 행동 예고는 머리 위 단독 배치)

@@ -1,0 +1,34 @@
+dialogueID: Hideout_Guide_Dialogue
+startNodeID: START
+nodes:
+- nodeID: START
+  speakerName: 인도자
+  lines:
+  - "수많은 영혼들이 이곳을 스쳐 지나갔지. 하지만 너처럼 이전의 죽음을 또렷이 기억하는 눈빛은... 실로 오랜만이군."
+  choices:
+  - description: 던전의 규칙을 묻는다.
+    nextNodeID: RULES
+    luaScript: ""
+  - description: 상위 시련(하드모드)을 묻는다.
+    nextNodeID: TRIAL_INFO
+    luaScript: ""
+  - description: 물러난다.
+    nextNodeID: ""
+    luaScript: ""
+- nodeID: RULES
+  speakerName: 인도자
+  lines:
+  - "출격 문 너머는 15개의 층으로 이루어진 시련의 회랑이다. 1층의 첫 전투를 시작으로 망각의 샘과 대장간을 거쳐 14층의 보스를 쓰러뜨려라."
+  - "모든 무기군으로 승리를 증명하면, 안개 너머에 숨겨진 진실의 열쇠가 모습을 드러낼 것이다."
+  choices:
+  - description: 명심하겠다.
+    nextNodeID: ""
+    luaScript: ""
+- nodeID: TRIAL_INFO
+  speakerName: 인도자
+  lines:
+  - "상위 시련(하드모드) 해금 및 난이도 설정은 아직 준비 중이다. 때가 되면 다시 나를 찾아와라."
+  choices:
+  - description: 물러난다.
+    nextNodeID: ""
+    luaScript: ""

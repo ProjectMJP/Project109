@@ -111,6 +111,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 39a87f66716855443b20c42e67208eab
+    m_Address: CompendiumArchivePanel
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 3b37fa218b6a6ff4bb76c6a10baebe8c
     m_Address: CharacterStatusBarUI
     m_ReadOnly: 0

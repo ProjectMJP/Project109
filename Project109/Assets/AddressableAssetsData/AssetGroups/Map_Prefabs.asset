@@ -39,6 +39,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - Model
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 453b17f16ca22104eb6e4df9d3243bea
+    m_Address: Hideout_GuideNpc
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Model
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 5c54a7c93566a5b43b7763a445b4fcd0
     m_Address: Hideout_WeaponShowcase
     m_ReadOnly: 0
@@ -47,6 +53,12 @@ MonoBehaviour:
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 5f50a2989c00f834880ee66529a80f6e
     m_Address: DungeonTile
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Model
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 72eb2c91945583140ad98af7eb7e7a00
+    m_Address: Hideout_AsceticNpc
     m_ReadOnly: 0
     m_SerializedLabels:
     - Model

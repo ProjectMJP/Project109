@@ -1,0 +1,24 @@
+dialogueID: Hideout_Witch_MemoryAltar_Dialogue
+startNodeID: START
+nodes:
+- nodeID: START
+  speakerName: 마녀 · 기억의 제단
+  lines:
+  - "전사들의 영혼만이 부름을 받는다는 이 거친 무덤에... 내가 왜 서 있는지 궁금한가요?"
+  - "흩어진 기억의 조각을 모아두세요. 신들이 빼앗은 선대 영웅들의 흔적을 이곳에서 다시 엮어드릴 테니."
+  choices:
+  - description: 기억의 조각과 메타 성장에 대해 묻는다.
+    nextNodeID: META_INFO
+    luaScript: ""
+  - description: 물러난다.
+    nextNodeID: ""
+    luaScript: ""
+- nodeID: META_INFO
+  speakerName: 마녀 · 기억의 제단
+  lines:
+  - "기억의 제단 영구 메타 성장 트리 및 시작 카드 해금 기능은 현재 준비 중입니다."
+  - "던전에서 모은 기억의 조각은 은신처에 안전하게 보존되며, 무기 진열대 해금에도 사용할 수 있습니다."
+  choices:
+  - description: 알겠습니다.
+    nextNodeID: ""
+    luaScript: ""

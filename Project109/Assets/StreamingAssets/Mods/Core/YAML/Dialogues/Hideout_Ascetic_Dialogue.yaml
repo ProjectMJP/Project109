@@ -1,0 +1,23 @@
+dialogueID: Hideout_Ascetic_Dialogue
+startNodeID: START
+nodes:
+- nodeID: START
+  speakerName: 고행자
+  lines:
+  - "처음 뵙겠습니다, 형제여. 그대도 위대한 과업을 받들러 이곳에 오셨군요."
+  choices:
+  - description: 던전의 단서를 묻는다.
+    nextNodeID: HINT
+    luaScript: ""
+  - description: 정중히 인사를 나누고 떠난다.
+    nextNodeID: ""
+    luaScript: ""
+- nodeID: HINT
+  speakerName: 고행자
+  lines:
+  - "적의 정후면에서 공격하면 1.5배의 치명타가 들어갑니다. 반대로 자신의 등 뒤를 노출하지 않도록 턴 종료 전 시선을 정리해 두십시오."
+  - "망각의 샘에서는 회복과 카드 제거 중 하나를, 대장간에서는 카드 강화를 선택할 수 있으니 경로를 신중히 고르십시오."
+  choices:
+  - description: 고맙습니다.
+    nextNodeID: ""
+    luaScript: ""

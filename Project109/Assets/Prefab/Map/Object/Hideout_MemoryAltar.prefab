@@ -87,7 +87,7 @@ MonoBehaviour:
   _facilityType: 1
   _requiresCameraFocus: 0
   _worldLabel: {fileID: 7560360807268981350}
-  _labelText: "\uAE30\uC5B5\uC758 \uC81C\uB2E8"
+  _labelText: "\uB9C8\uB140 \xB7 \uAE30\uC5B5\uC758 \uC81C\uB2E8"
 --- !u!1 &2599458208324141369
 GameObject:
   m_ObjectHideFlags: 0
@@ -284,7 +284,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\uAE30\uC5B5\uC758 \uC81C\uB2E8"
+  m_text: "\uB9C8\uB140 \xB7 \uAE30\uC5B5\uC758 \uC81C\uB2E8"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 98275428364c09444b0db637bbca0884, type: 2}
   m_sharedMaterial: {fileID: 330105162385329556, guid: 98275428364c09444b0db637bbca0884, type: 2}

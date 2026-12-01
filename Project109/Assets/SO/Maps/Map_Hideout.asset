@@ -102,7 +102,7 @@ MonoBehaviour:
     eventID: Empty
   - position: {x: 2, y: 2}
     terrainID: Terrain_Temple_Floor
-    objectID: Empty
+    objectID: Hideout_AsceticNpc
     eventID: Empty
   - position: {x: 2, y: 3}
     terrainID: Terrain_Temple_Floor
@@ -118,7 +118,7 @@ MonoBehaviour:
     eventID: Empty
   - position: {x: 2, y: 6}
     terrainID: Terrain_Temple_Floor
-    objectID: Empty
+    objectID: Hideout_GuideNpc
     eventID: Empty
   - position: {x: 2, y: 7}
     terrainID: Terrain_Temple_Floor

@@ -4,18 +4,21 @@ using UnityEngine;
 using XLua;
 
 /// <summary>
-/// 은신처의 상호작용 가능한 시설 종류를 구분합니다.
+/// 은신처의 상호작용 가능한 시설 및 NPC 거점 종류를 구분합니다.
+/// (독립 시설: WeaponShowcase/CompendiumArchive, 통합 거점: MemoryAltar↔마녀, 독립 NPC: GuideNpc/AsceticNpc)
 /// </summary>
 public enum HideoutFacilityType
 {
     WeaponShowcase = 0,
     MemoryAltar = 1,
-    CompendiumArchive = 2
+    CompendiumArchive = 2,
+    GuideNpc = 3,
+    AsceticNpc = 4
 }
 
 /// <summary>
-/// 은신처에 배치되는 시설(무기 진열대, 기억의 제단, 기록 보관소) 오브젝트의 클릭 상호작용과
-/// WorldUI 라벨, 임시 도감 카드 리소스 수명주기를 관리합니다.
+/// 은신처에 배치되는 시설·NPC 거점(무기 진열대, 마녀·기억의 제단, 기록 보관소, 인도자, 고행자)의
+/// 클릭 상호작용과 WorldUI 라벨, 임시 도감 카드 리소스 수명주기를 관리합니다.
 /// </summary>
 [RequireComponent(typeof(Collider))]
 public class HideoutFacilityObject : MonoBehaviour, IInteractable
@@ -27,7 +30,9 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
     [SerializeField] private string _labelText = string.Empty;
 
     private readonly List<Card> _cachedCompendiumCards = new List<Card>();
+    private readonly List<RelicData> _cachedCompendiumRelics = new List<RelicData>();
 
+    public HideoutFacilityType FacilityType => _facilityType;
     public bool RequiresCameraFocus => _requiresCameraFocus;
 
     private void Awake()
@@ -64,6 +69,12 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
                 break;
             case HideoutFacilityType.CompendiumArchive:
                 OpenCompendiumArchive();
+                break;
+            case HideoutFacilityType.GuideNpc:
+                OpenGuideNpc();
+                break;
+            case HideoutFacilityType.AsceticNpc:
+                OpenAsceticNpc();
                 break;
             default:
                 Debug.LogWarning($"[Hideout] 알 수 없는 은신처 시설 타입입니다: {_facilityType}");
@@ -104,9 +115,13 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             case HideoutFacilityType.WeaponShowcase:
                 return "무기 진열대";
             case HideoutFacilityType.MemoryAltar:
-                return "기억의 제단";
+                return "마녀 · 기억의 제단";
             case HideoutFacilityType.CompendiumArchive:
                 return "기록 보관소 (도감)";
+            case HideoutFacilityType.GuideNpc:
+                return "인도자";
+            case HideoutFacilityType.AsceticNpc:
+                return "고행자";
             default:
                 return "시설";
         }
@@ -143,9 +158,67 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             memoryShards = GameSceneManager.instance.player.playerStat.InGameCurrencyMemorySharp;
         }
 
-        string title = "기억의 제단";
-        string message = $"기억의 제단(메타 성장) 기능은 현재 준비 중입니다.\n보유 기억의 조각: {memoryShards}개";
+        if (TryStartHideoutDialogue("Hideout_Witch_MemoryAltar_Dialogue"))
+        {
+            return;
+        }
 
+        string title = "마녀 · 기억의 제단";
+        string message = $"마녀의 기억의 제단(메타 성장) 기능은 현재 준비 중입니다.\n보유 기억의 조각: {memoryShards}개";
+        ShowFallbackNotice(title, message, "Hideout_MemoryAltar_Notice");
+    }
+
+    private void OpenGuideNpc()
+    {
+        if (TryStartHideoutDialogue("Hideout_Guide_Dialogue"))
+        {
+            return;
+        }
+
+        ShowFallbackNotice(
+            "인도자",
+            "\"수많은 영혼들이 이곳을 스쳐 지나갔지...\"\n(던전 규칙 안내 및 상위 시련 해금 기능은 준비 중입니다.)",
+            "Hideout_Guide_Notice");
+    }
+
+    private void OpenAsceticNpc()
+    {
+        if (TryStartHideoutDialogue("Hideout_Ascetic_Dialogue"))
+        {
+            return;
+        }
+
+        ShowFallbackNotice(
+            "고행자",
+            "\"처음 뵙겠습니다, 형제여. 그대도 위대한 과업을 받들러 이곳에 오셨군요.\"",
+            "Hideout_Ascetic_Notice");
+    }
+
+    private static bool TryStartHideoutDialogue(string dialogueId)
+    {
+        if (DialogueManager.Instance == null || DialogueManager.Instance.IsDialogueActive)
+        {
+            return false;
+        }
+
+        if (ModLoader.Instance == null || ModLoader.Instance.DialogueDatabase == null ||
+            !ModLoader.Instance.DialogueDatabase.TryGetValue(dialogueId, out DialogueData dialogueData) ||
+            dialogueData == null)
+        {
+            return false;
+        }
+
+        if (AssetCacheManager.instance == null || !AssetCacheManager.instance.TryGetUI(UIConstants.PANEL_DIALOGUE, out _))
+        {
+            return false;
+        }
+
+        DialogueManager.Instance.StartDialogue(dialogueData);
+        return true;
+    }
+
+    private static void ShowFallbackNotice(string title, string message, string inlineDialogueId)
+    {
         bool hasConfirmPrefab = UIManager.instance != null &&
                                 (UIManager.instance.GetUI<UIPanelBase>(UIConstants.PANEL_CONFIRM_DIALOG) != null ||
                                  (AssetCacheManager.instance != null &&
@@ -153,7 +226,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
 
         if (hasConfirmPrefab)
         {
-            UIManager.instance.ShowConfirmDialog(title, message, null, null);
+            UIManager.instance.ShowConfirmDialog(title, message, null, null, "확인", "닫기");
             return;
         }
 
@@ -166,7 +239,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
         {
             DialogueData noticeData = new DialogueData
             {
-                dialogueID = "Hideout_MemoryAltar_Notice",
+                dialogueID = inlineDialogueId,
                 startNodeID = "START",
                 nodes = new List<DialogueNode>
                 {
@@ -202,17 +275,39 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             return;
         }
 
+        EnsureCompendiumCardsBuilt();
+        EnsureCompendiumRelicsBuilt();
+
+        // 1순위: 카드 + 유물 통합 도감 패널(CompendiumArchivePanel) 열람
+        bool hasArchivePanel = UIManager.instance.GetUI<CompendiumArchivePanel>(UIConstants.PANEL_COMPENDIUM_ARCHIVE) != null ||
+                               (AssetCacheManager.instance != null &&
+                                AssetCacheManager.instance.TryGetUI(UIConstants.PANEL_COMPENDIUM_ARCHIVE, out _));
+
+        if (hasArchivePanel)
+        {
+            CompendiumArchivePanel archivePanel = UIManager.instance.OpenUI<CompendiumArchivePanel>(UIConstants.PANEL_COMPENDIUM_ARCHIVE, UILayerType.Popup, false);
+            if (archivePanel != null)
+            {
+                if (!archivePanel.gameObject.activeSelf)
+                {
+                    archivePanel.uiLayerType = UILayerType.Popup;
+                    UIManager.instance.PushActiveUIPanel(archivePanel);
+                }
+                archivePanel.OpenArchive(_cachedCompendiumCards, _cachedCompendiumRelics, CompendiumArchivePanel.CompendiumTab.Cards);
+                return;
+            }
+        }
+
+        // 폴백: 통합 도감 프리팹 미등록 시 기존 카드 도감 패널로 안전 진입
         bool hasDeckPanel = UIManager.instance.GetUI<CardDeckViewPanel>(UIConstants.PANEL_CARD_DECK) != null ||
                             (AssetCacheManager.instance != null &&
                              AssetCacheManager.instance.TryGetUI(UIConstants.PANEL_CARD_DECK, out _));
 
         if (!hasDeckPanel)
         {
-            Debug.LogWarning($"[Hideout] {UIConstants.PANEL_CARD_DECK} 프리팹이 등록되지 않아 기록 보관소를 열 수 없습니다.");
+            Debug.LogWarning($"[Hideout] {UIConstants.PANEL_COMPENDIUM_ARCHIVE} 및 {UIConstants.PANEL_CARD_DECK} 프리팹이 등록되지 않아 기록 보관소를 열 수 없습니다.");
             return;
         }
-
-        EnsureCompendiumCardsBuilt();
 
         CardDeckViewPanel deckPanel = UIManager.instance.OpenUI<CardDeckViewPanel>(UIConstants.PANEL_CARD_DECK, UILayerType.Popup, false);
         if (deckPanel == null)
@@ -228,6 +323,24 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
         }
 
         deckPanel.OpenCompendium("기록 보관소 (도감)", _cachedCompendiumCards);
+    }
+
+    private void EnsureCompendiumRelicsBuilt()
+    {
+        if (_cachedCompendiumRelics.Count > 0) return;
+
+        if (ModLoader.Instance == null || ModLoader.Instance.RelicDatabase == null)
+        {
+            return;
+        }
+
+        foreach (RelicData relicData in ModLoader.Instance.RelicDatabase.Values)
+        {
+            if (relicData != null && relicData.obtainSource != ItemObtainSource.TestOnly)
+            {
+                _cachedCompendiumRelics.Add(relicData);
+            }
+        }
     }
 
     private void EnsureCompendiumCardsBuilt()

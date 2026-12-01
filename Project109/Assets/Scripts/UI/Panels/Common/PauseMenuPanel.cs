@@ -871,17 +871,18 @@ public class PauseMenuPanel : UIPanelBase
     }
 
     /// <summary>
-    /// 유물 목록에 도감 필터(TestOnly 기본 제외 포함)와 정렬을 순수하게 적용한 새 리스트를 반환합니다.
+    /// 유물 목록에 도감 필터(TestOnly 기본 제외 + 무기군 필터 포함)와 정렬을 순수하게 적용한 새 리스트를 반환합니다.
     /// </summary>
     public static List<RelicData> FilterAndSortRelics(
         IEnumerable<RelicData> sourceRelics,
         RelicRarityFilter rarityFilter,
         RelicObtainSourceFilter obtainSourceFilter,
         RelicSortCriteria sortCriteria,
-        bool isAscending)
+        bool isAscending,
+        CardDeckViewPanel.ClassFilter classFilter = CardDeckViewPanel.ClassFilter.All)
     {
         List<RelicData> result = new List<RelicData>();
-        FilterAndSortRelicsInto(sourceRelics, result, rarityFilter, obtainSourceFilter, sortCriteria, isAscending);
+        FilterAndSortRelicsInto(sourceRelics, result, rarityFilter, obtainSourceFilter, sortCriteria, isAscending, classFilter);
         return result;
     }
 
@@ -894,7 +895,8 @@ public class PauseMenuPanel : UIPanelBase
         RelicRarityFilter rarityFilter,
         RelicObtainSourceFilter obtainSourceFilter,
         RelicSortCriteria sortCriteria,
-        bool isAscending)
+        bool isAscending,
+        CardDeckViewPanel.ClassFilter classFilter = CardDeckViewPanel.ClassFilter.All)
     {
         if (outputRelics == null) return;
         outputRelics.Clear();
@@ -903,7 +905,7 @@ public class PauseMenuPanel : UIPanelBase
 
         foreach (RelicData relic in sourceRelics)
         {
-            if (MatchesRelicCompendiumFilters(relic, rarityFilter, obtainSourceFilter))
+            if (MatchesRelicCompendiumFilters(relic, rarityFilter, obtainSourceFilter, classFilter))
             {
                 outputRelics.Add(relic);
             }
@@ -915,10 +917,16 @@ public class PauseMenuPanel : UIPanelBase
     public static bool MatchesRelicCompendiumFilters(
         RelicData relicData,
         RelicRarityFilter rarityFilter,
-        RelicObtainSourceFilter obtainSourceFilter)
+        RelicObtainSourceFilter obtainSourceFilter,
+        CardDeckViewPanel.ClassFilter classFilter = CardDeckViewPanel.ClassFilter.All)
     {
         if (relicData == null) return false;
         if (relicData.obtainSource == ItemObtainSource.TestOnly) return false;
+
+        if (!CardDeckViewPanel.MatchesWeaponClassFilter(relicData.weaponClasses, classFilter))
+        {
+            return false;
+        }
 
         switch (rarityFilter)
         {
