@@ -1140,6 +1140,14 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
+    /// 속박(Root) 상태인지 확인합니다. 자발적 이동을 차단하되 강제 이동(MoveFlag.Forced)은 허용합니다.
+    /// </summary>
+    public bool IsRooted()
+    {
+        return effectManager != null && effectManager.HasEffect("Root");
+    }
+
+    /// <summary>
     /// 현재 활성 기절(Stun)의 잔여 지속시간(초)을 반환합니다. 기절 중이 아니면 0f를 반환합니다.
     /// </summary>
     public float GetRemainingStunDuration()
@@ -1251,11 +1259,11 @@ public class Character : MonoBehaviour, IDamageable
                 }
 
                 confirmedPath.Add(nextTile);
-                characterMove.SetCurrentTile(nextTile, triggerTileHazards: true);
+                bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Forced, triggerTileHazards: true, consumeMoveRange: false);
                 currentCoord = nextCoord;
 
-                // 함정/장판 피격으로 이동 도중 사망한 경우 잔여 스텝 즉시 중단
-                if (isDead)
+                // 출혈·함정·장판 피격으로 이동 도중 사망한 경우 잔여 스텝 즉시 중단 (강제 이동은 Root에서도 계속 진행)
+                if (!canContinue || isDead)
                 {
                     break;
                 }

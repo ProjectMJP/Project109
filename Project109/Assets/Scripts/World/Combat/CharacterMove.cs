@@ -28,10 +28,18 @@ public class CharacterMove
         this.character = character;
     }
 
-    public void SetCurrentTile(Tile newTile, bool triggerTileHazards = false)
+    public void SetCurrentTile(Tile newTile, bool triggerTileHazards = false, MoveFlag moveFlags = MoveFlag.Normal)
     {
         Tile previousTile = currentTile;
         bool tileChanged = newTile != previousTile;
+        bool isTeleport = moveFlags.HasFlag(MoveFlag.Teleport);
+
+        // 스텝 진입 전 이미 보유 중이던 출혈(Bleeding)만 스냅샷 (이번 스텝 함정에서 새로 얻은 출혈 소급 방지)
+        Effect preExistingBleeding = (triggerTileHazards && tileChanged && !isTeleport &&
+                                      this.character != null && !this.character.isDead &&
+                                      this.character.effectManager != null)
+            ? this.character.effectManager.GetEffect("Bleeding")
+            : null;
 
         if (previousTile != null && previousTile.occupyingCharacter == this.character)
         {
@@ -47,13 +55,19 @@ public class CharacterMove
 
         if (triggerTileHazards && tileChanged)
         {
-            // 단독 이동 중 타일 함정·장판 진입 피해/사망/반사를 정산 배리어로 래핑 (카드 돌진 중이면 중첩 스코프로 동작)
+            // 타일 1칸 스텝 정산 순서: Exit → 기존 출혈(Teleport 제외) → 사망 시 중단 → 함정 → 장판(FIFO)
             CombatResolutionBarrier.BeginScope();
             try
             {
                 if (previousTile != null)
                 {
                     previousTile.NotifyUnitExited(this.character);
+                }
+
+                if (preExistingBleeding != null && preExistingBleeding.currentStack > 0 &&
+                    this.character != null && !this.character.isDead)
+                {
+                    preExistingBleeding.OnMoveStep();
                 }
 
                 if (newTile != null && this.character != null && !this.character.isDead)
@@ -71,6 +85,89 @@ public class CharacterMove
         {
             OnTileChanged?.Invoke(this.character, previousTile, newTile);
         }
+    }
+
+    /// <summary>
+    /// 1칸 스텝 이동을 논리적으로 확정하고 출혈(기존 보유분) → 함정 → 장판(FIFO)을 정산합니다.
+    /// 이동력 차감이 활성화된 경우 실제 이동한 1칸만 차감하며, 사망·기절·속박(자발 이동)으로 중단해야 하면 false를 반환합니다.
+    /// </summary>
+    public bool StepToTile(Tile nextTile, MoveFlag moveFlags = MoveFlag.Normal, bool triggerTileHazards = true, bool consumeMoveRange = false)
+    {
+        if (this.character == null || this.character.isDead || nextTile == null)
+        {
+            return false;
+        }
+
+        bool isForced = moveFlags.HasFlag(MoveFlag.Forced);
+        bool tileChanged = nextTile != currentTile;
+
+        SetCurrentTile(nextTile, triggerTileHazards: triggerTileHazards, moveFlags: moveFlags);
+
+        if (consumeMoveRange && tileChanged && this.character != null)
+        {
+            this.character.curMoveRange = Mathf.Max(0, this.character.curMoveRange - 1);
+        }
+
+        if (this.character == null || this.character.isDead)
+        {
+            return false;
+        }
+
+        if (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted()))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 순간이동(MoveFlag.Teleport)을 동기 실행합니다.
+    /// 중간 타일 및 출혈 이동 피해를 면제하고 도착 타일의 함정·장판만 발동하며, 명시 시선이 없으면 기존 시선을 유지합니다.
+    /// </summary>
+    public bool TeleportToTile(Tile destinationTile, LookDirection? explicitFacing = null)
+    {
+        if (this.character == null || this.character.isDead || destinationTile == null)
+        {
+            return false;
+        }
+
+        Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
+        Vector2Int toCoord = destinationTile.GetCoord();
+
+        CombatResolutionBarrier.BeginScope();
+        try
+        {
+            MoveInfo beforeInfo = new MoveInfo(this.character, fromCoord, toCoord, MoveFlag.Teleport);
+            CombatEventDispatcher.DispatchBeforeMove(this.character.eventBus, ref beforeInfo);
+            if (beforeInfo.isCanceled || this.character == null || this.character.isDead)
+            {
+                return false;
+            }
+
+            Vector3 destPos = destinationTile.transform.position;
+            this.character.transform.position = new Vector3(destPos.x, this.character.transform.position.y, destPos.z);
+
+            if (explicitFacing.HasValue)
+            {
+                SetFacingDirection(explicitFacing.Value, true);
+            }
+
+            SetCurrentTile(destinationTile, triggerTileHazards: true, moveFlags: MoveFlag.Teleport);
+
+            if (this.character != null && !this.character.isDead)
+            {
+                Vector2Int finalCoord = currentTile != null ? currentTile.GetCoord() : toCoord;
+                MoveInfo afterInfo = new MoveInfo(this.character, fromCoord, finalCoord, MoveFlag.Teleport);
+                CombatEventDispatcher.DispatchAfterMove(this.character.eventBus, afterInfo);
+            }
+        }
+        finally
+        {
+            CombatResolutionBarrier.EndScope();
+        }
+
+        return this.character != null && !this.character.isDead;
     }
 
     public Tile GetCurrentTile()
@@ -355,7 +452,7 @@ public class CharacterMove
         onComplete?.Invoke();
     }
 
-    public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false)
+    public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveRange = false)
     {
         if (activeMoveCoroutine != null && this.character != null)
         {
@@ -381,7 +478,7 @@ public class CharacterMove
             return;
         }
 
-        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera));
+        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveRange));
     }
 
     /// <summary>
@@ -471,11 +568,13 @@ public class CharacterMove
         onComplete?.Invoke();
     }
 
-    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false)
+    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveRange = false)
     {
         // 1. 이동 직전 이벤트 (IOnBeforeMove / IOnBeforeForcedMove)
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
         Vector2Int toCoord = destinationTile != null ? destinationTile.GetCoord() : fromCoord;
+        bool isForced = moveFlags.HasFlag(MoveFlag.Forced);
+        bool isTeleport = moveFlags.HasFlag(MoveFlag.Teleport);
 
         MoveInfo beforeInfo = new MoveInfo(this.character, fromCoord, toCoord, moveFlags);
         beforeInfo.moveMultiplier = speedMultiplier;
@@ -485,7 +584,7 @@ public class CharacterMove
             CombatResolutionBarrier.BeginScope();
             try
             {
-                if (moveFlags.HasFlag(MoveFlag.Forced))
+                if (isForced)
                 {
                     CombatEventDispatcher.DispatchBeforeForcedMove(this.character.eventBus, ref beforeInfo);
                 }
@@ -500,8 +599,10 @@ public class CharacterMove
             }
         }
 
-        if (beforeInfo.isCanceled || this.character == null || this.character.isDead ||
-            (!moveFlags.HasFlag(MoveFlag.Forced) && this.character.IsIncapacitated()))
+        bool blockedByCC = !isForced && this.character != null &&
+                           (this.character.IsIncapacitated() || (!isTeleport && this.character.IsRooted()));
+
+        if (beforeInfo.isCanceled || this.character == null || this.character.isDead || blockedByCC)
         {
             if (this.character != null && this.character.currentState != CharacterState.Die)
             {
@@ -513,7 +614,44 @@ public class CharacterMove
             yield break;
         }
 
-        if (trackCamera && this.character != null && !moveFlags.HasFlag(MoveFlag.Forced))
+        // 순간이동(MoveFlag.Teleport): 중간 타일 및 출혈 이동 피해 면제, 도착 타일 함정·장판만 발동
+        if (isTeleport)
+        {
+            if (destinationTile != null)
+            {
+                Vector3 destPos = destinationTile.transform.position;
+                this.character.transform.position = new Vector3(destPos.x, this.character.transform.position.y, destPos.z);
+                SetCurrentTile(destinationTile, triggerTileHazards: true, moveFlags: moveFlags);
+            }
+
+            onHalfway?.Invoke();
+
+            if (this.character != null && !this.character.isDead)
+            {
+                if (this.character.currentState != CharacterState.Die)
+                {
+                    this.character.currentState = CharacterState.Idle;
+                }
+                Vector2Int teleportFinalCoord = currentTile != null ? currentTile.GetCoord() : toCoord;
+                MoveInfo teleportAfterInfo = new MoveInfo(this.character, fromCoord, teleportFinalCoord, moveFlags);
+                teleportAfterInfo.moveMultiplier = speedMultiplier;
+                CombatResolutionBarrier.BeginScope();
+                try
+                {
+                    CombatEventDispatcher.DispatchAfterMove(this.character.eventBus, teleportAfterInfo);
+                }
+                finally
+                {
+                    CombatResolutionBarrier.EndScope();
+                }
+            }
+
+            activeMoveCoroutine = null;
+            onComplete?.Invoke();
+            yield break;
+        }
+
+        if (trackCamera && this.character != null && !isForced)
         {
             _isTrackingCameraFollow = true;
             RequestCameraFollowStart();
@@ -533,22 +671,16 @@ public class CharacterMove
         float totalDistanceXZ = Vector3.Distance(startPosXZ, finalPosXZ);
         bool halfwayInvoked = false;
 
-        bool triggerHazards = !moveFlags.HasFlag(MoveFlag.Teleport);
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
         int currentIndex = 0;
+        bool interruptedMidPath = false;
         while (currentIndex < movePath.Count)
         {
             if (this.character == null || this.character.isDead ||
-                (!moveFlags.HasFlag(MoveFlag.Forced) && this.character.IsIncapacitated()))
+                (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted())))
             {
-                activeMoveCoroutine = null;
-                ReleaseCameraFollowIfOwned();
-                if (this.character != null && !this.character.isDead && this.character.currentState == CharacterState.Move)
-                {
-                    this.character.currentState = CharacterState.Idle;
-                }
-                onComplete?.Invoke();
-                yield break;
+                interruptedMidPath = true;
+                break;
             }
 
             Tile stepTile = movePath[currentIndex];
@@ -569,7 +701,7 @@ public class CharacterMove
 
             Vector3 directionVector = targetPos - this.character.transform.position;
             directionVector.y = 0f;
-            if (directionVector.sqrMagnitude > 0.0001f && !moveFlags.HasFlag(MoveFlag.Forced) && !moveFlags.HasFlag(MoveFlag.Teleport))
+            if (directionVector.sqrMagnitude > 0.0001f && !isForced && !isTeleport)
             {
                 // 이동 시작 시 논리적 바라보는 방향 업데이트 (실제 3D 회전은 아래에서 보간 처리되므로 updateRotation = false)
                 LookDirection newDirection = GetDirectionFromVector(directionVector);
@@ -590,10 +722,8 @@ public class CharacterMove
 
                     if (this.character == null || this.character.isDead)
                     {
-                        activeMoveCoroutine = null;
-                        ReleaseCameraFollowIfOwned();
-                        onComplete?.Invoke();
-                        yield break;
+                        interruptedMidPath = true;
+                        break;
                     }
                 }
             }
@@ -602,21 +732,54 @@ public class CharacterMove
             if (Vector3.Distance(this.character.transform.position, targetPos) < 0.1f)
             {
                 this.character.transform.position = targetPos;
-                // 중간 타일 도달 시 현재 타일 논리적 업데이트 및 타일 위험 요소 판정
-                SetCurrentTile(stepTile, triggerTileHazards: triggerHazards);
+                // 중간 타일 1칸 스텝 정산: 출혈(기존 보유분) → 함정 → 장판(FIFO) → 사망/Stun/Root 중단 + 실제 이동 칸만 차감
+                bool canContinue = StepToTile(stepTile, moveFlags, triggerTileHazards: true, consumeMoveRange: consumeMoveRange);
                 currentIndex++;
 
-                // 함정 피격 등으로 이동 도중 사망한 경우 즉시 이동을 중단하고 콜백 정리
-                if (this.character == null || this.character.isDead)
+                if (!canContinue)
                 {
-                    activeMoveCoroutine = null;
-                    ReleaseCameraFollowIfOwned();
-                    onComplete?.Invoke();
-                    yield break;
+                    interruptedMidPath = true;
+                    break;
                 }
             }
 
             yield return null;
+        }
+
+        if (interruptedMidPath)
+        {
+            activeMoveCoroutine = null;
+            ReleaseCameraFollowIfOwned();
+            if (this.character != null && !this.character.isDead)
+            {
+                if (this.character.currentState == CharacterState.Move)
+                {
+                    this.character.currentState = CharacterState.Idle;
+                }
+                SetFacingDirection(_facingDirection, true);
+
+                Vector2Int stopCoord = currentTile != null ? currentTile.GetCoord() : fromCoord;
+                MoveInfo stopAfterInfo = new MoveInfo(this.character, fromCoord, stopCoord, moveFlags);
+                stopAfterInfo.moveMultiplier = speedMultiplier;
+                CombatResolutionBarrier.BeginScope();
+                try
+                {
+                    if (isForced)
+                    {
+                        CombatEventDispatcher.DispatchAfterForcedMove(this.character.eventBus, stopAfterInfo);
+                    }
+                    else
+                    {
+                        CombatEventDispatcher.DispatchAfterMove(this.character.eventBus, stopAfterInfo);
+                    }
+                }
+                finally
+                {
+                    CombatResolutionBarrier.EndScope();
+                }
+            }
+            onComplete?.Invoke();
+            yield break;
         }
 
         // 이동 완료 후 최종 타일 및 수직 정렬/회전 스냅 보장 (마지막 스텝과 동일 타일이면 중복 발동하지 않음)
@@ -641,7 +804,7 @@ public class CharacterMove
         }
         SetFacingDirection(_facingDirection, true);
 
-        SetCurrentTile(destinationTile, triggerTileHazards: triggerHazards);
+        StepToTile(destinationTile, moveFlags, triggerTileHazards: true, consumeMoveRange: consumeMoveRange);
 
         if (this.character == null || this.character.isDead)
         {

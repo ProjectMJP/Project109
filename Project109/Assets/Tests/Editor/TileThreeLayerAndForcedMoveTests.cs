@@ -17,10 +17,19 @@ public class TileThreeLayerAndForcedMoveTests
         public string HazardId { get; }
         public Tile OccupiedTile { get; private set; }
         public bool IsActive { get; private set; } = true;
+        public Character Owner { get; set; }
+        public HazardTargetFaction TargetFaction { get; set; } = HazardTargetFaction.All;
         public int RefreshCount { get; private set; }
         public int EnterCount { get; private set; }
         public int ExitCount { get; private set; }
         public bool Disarmed { get; private set; }
+
+        public bool CanAffect(Character unit)
+        {
+            if (unit == null || unit.isDead) return false;
+            if (TargetFaction == HazardTargetFaction.All || Owner == null) return true;
+            return Owner.IsHostileTo(unit);
+        }
 
         private readonly Action<Character> _onEnter;
         private readonly bool _allowRefresh;
@@ -531,6 +540,186 @@ public class TileThreeLayerAndForcedMoveTests
         unitData.luaPrototype = table;
 
         return unitData;
+    }
+
+    private Effect AttachBleedingEffect(Character target, Character caster, int stacks)
+    {
+        EnsureLuaTestEnv();
+        string yamlPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Effects", "Bleeding.yaml");
+        string luaPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "Scripts", "Effects", "Bleeding.lua");
+        EffectData data = _yamlDeserializer.Deserialize<EffectData>(File.ReadAllText(yamlPath));
+        LuaTable table = _luaEnv.DoString(File.ReadAllText(luaPath), "Bleeding")[0] as LuaTable;
+        _createdLuaTables.Add(table);
+        Effect effect = new Effect(data, table);
+        target.effectManager.AddEffect(caster, effect, stacks, 3f);
+        return effect;
+    }
+
+    private void EnsureLuaTestEnv()
+    {
+        if (_yamlDeserializer == null)
+        {
+            _yamlDeserializer = new DeserializerBuilder()
+                .WithNamingConvention(CamelCaseNamingConvention.Instance)
+                .IgnoreUnmatchedProperties()
+                .Build();
+        }
+        if (_luaEnv == null)
+        {
+            _luaEnv = new LuaEnv();
+            _luaEnv.DoString(@"
+                EventStructs = {
+                    DamageInfo = CS.EventStructs.DamageInfo,
+                    DamageFlag = CS.EventStructs.DamageFlag,
+                }
+                HexMath = CS.HexMath
+                CS = nil
+            ");
+        }
+    }
+
+    [Test]
+    public void MoveStep_ResolvesPreExistingBleedingBeforeTrapAndZones_AndPreventsRetroactiveBleed()
+    {
+        GameMap map = CreateTestGameMap(5, 3);
+        Tile t0 = map.GetTile(0, 1);
+        Tile t1 = map.GetTile(1, 1);
+        Tile t2 = map.GetTile(2, 1);
+
+        Character unit = CreateTestCharacter("StepRunner", CharacterFaction.Player, t0, maxHp: 50f, moveRange: 3);
+
+        // t1 함정: 출혈 3스택 부여 (진입 전에는 출혈 미보유 -> 이번 스텝에는 출혈 피해 소급 적용 금지)
+        var order = new List<string>();
+        StubHazard bleedInflictTrap = new StubHazard("Trap_InflictBleed", u =>
+        {
+            order.Add("T1_Trap");
+            AttachBleedingEffect(u, null, 3);
+        });
+        t1.SetTrap(bleedInflictTrap);
+
+        // t2 함정 및 장판: 진입 전 이미 출혈 3스택 보유 -> 출혈(3) 선 정산 후 함정 -> 장판 순 발동
+        StubHazard t2Trap = new StubHazard("Trap_T2", u => order.Add($"T2_Trap(hp={u.curHealth})"));
+        StubHazard t2Zone = new StubHazard("Zone_T2", u => order.Add($"T2_Zone(hp={u.curHealth})"));
+        t2.SetTrap(t2Trap);
+        t2.AddOrRefreshZone(t2Zone);
+
+        // Step 1 (t0 -> t1): 출혈 미보유 상태에서 함정으로 출혈 획득 -> HP 50 유지 (소급 피해 없음)
+        Assert.IsTrue(unit.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: true));
+        Assert.AreEqual(50f, unit.curHealth, 0.001f, "함정에서 새로 얻은 출혈은 해당 스텝에 소급 적용되면 안 됩니다.");
+        Assert.AreEqual(2, unit.curMoveRange);
+
+        // Step 2 (t1 -> t2): 진입 전 기존 출혈 3 먼저 적용(50 -> 47) 후 함정 -> 장판 순 발동
+        Assert.IsTrue(unit.characterMove.StepToTile(t2, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: true));
+        Assert.AreEqual(47f, unit.curHealth, 0.001f);
+        Assert.AreEqual(1, unit.curMoveRange);
+        CollectionAssert.AreEqual(new[] { "T1_Trap", "T2_Trap(hp=47)", "T2_Zone(hp=47)" }, order);
+    }
+
+    [Test]
+    public void MoveStep_RootInterruptsVoluntaryMoveAndConsumesOnlyActualSteps_WhileForcedMoveStillAllowed()
+    {
+        GameMap map = CreateTestGameMap(6, 3);
+        Tile t0 = map.GetTile(0, 1);
+        Tile t1 = map.GetTile(1, 1);
+        Tile t2 = map.GetTile(2, 1);
+        Tile t3 = map.GetTile(3, 1);
+
+        Character unit = CreateTestCharacter("RootTarget", CharacterFaction.Player, t0, maxHp: 50f, moveRange: 3);
+
+        // t1 함정: 속박(Root) 부여
+        StubHazard rootTrap = new StubHazard("Trap_Root", u =>
+        {
+            var rootData = new EffectData { effectName = "Root", clockType = EffectClockType.Turn };
+            u.effectManager.AddEffect(null, new Effect(rootData, null), 1, 1f);
+        });
+        t1.SetTrap(rootTrap);
+
+        // 3칸 이동 중 1칸째(t1)에서 Root 획득 -> StepToTile이 false를 반환하여 즉시 중단, 이동력은 실제 이동한 1칸만 차감 (3 -> 2)
+        bool canContinue = unit.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: true);
+        Assert.IsFalse(canContinue, "자발 이동 중 Root 획득 시 즉시 이동이 중단되어야 합니다.");
+        Assert.IsTrue(unit.IsRooted());
+        Assert.AreEqual(2, unit.curMoveRange, "실제 이동한 1칸만 curMoveRange에서 차감되어야 합니다.");
+        Assert.AreSame(t1, unit.characterMove.GetCurrentTile());
+
+        // Root 상태에서도 강제 이동(MoveFlag.Forced: 넉백 2칸)은 정상 허용되어야 함 (t1 -> t3)
+        unit.ForcedMoveInDirection(LookDirection.East, 2, 0f, null, 2.5f, out _);
+        Assert.AreSame(t3, unit.characterMove.GetCurrentTile(), "Root 상태에서도 강제 이동(MoveFlag.Forced)은 정상 허용되어야 합니다.");
+        Assert.AreEqual(2, unit.curMoveRange, "강제 이동은 curMoveRange를 차감하지 않아야 합니다.");
+    }
+
+    [Test]
+    public void Teleport_SkipsIntermediateTilesAndBleed_TriggersDestinationHazardsOnly()
+    {
+        GameMap map = CreateTestGameMap(5, 3);
+        Tile t0 = map.GetTile(0, 1);
+        Tile t1 = map.GetTile(1, 1);
+        Tile t2 = map.GetTile(2, 1);
+
+        Character unit = CreateTestCharacter("Teleporter", CharacterFaction.Player, t0, maxHp: 50f, moveRange: 3);
+        unit.characterMove.SetFacingDirection(LookDirection.NorthWest, true);
+        AttachBleedingEffect(unit, null, 4);
+
+        StubHazard midTrap = new StubHazard("Trap_Mid");
+        StubHazard destTrap = new StubHazard("Trap_Dest");
+        StubHazard destZone = new StubHazard("Zone_Dest");
+        t1.SetTrap(midTrap);
+        t2.SetTrap(destTrap);
+        t2.AddOrRefreshZone(destZone);
+
+        // t0 -> t2 순간이동 (시선 미지정 -> 기존 NorthWest 유지)
+        Assert.IsTrue(unit.characterMove.TeleportToTile(t2));
+        Assert.AreSame(t2, unit.characterMove.GetCurrentTile());
+        Assert.AreEqual(0, midTrap.EnterCount, "순간이동은 중간 타일 함정을 건너뛰어야 합니다.");
+        Assert.AreEqual(1, destTrap.EnterCount, "순간이동 도착 타일 함정은 발동되어야 합니다.");
+        Assert.AreEqual(1, destZone.EnterCount, "순간이동 도착 타일 장판은 발동되어야 합니다.");
+        Assert.AreEqual(50f, unit.curHealth, 0.001f, "순간이동은 출혈 이동 피해를 면제해야 합니다.");
+        Assert.AreEqual(LookDirection.NorthWest, unit.characterMove.facingDirection, "시선 미지정 순간이동은 기존 시선을 유지해야 합니다.");
+    }
+
+    [Test]
+    public void TrapObject_FactionIdentification_EnvAll_UnitHostileOnly_AndAllOverride()
+    {
+        GameMap map = CreateTestGameMap(6, 3);
+        Tile tPlayer = map.GetTile(0, 1);
+        Tile tAlly = map.GetTile(0, 2);
+        Tile tEnemy = map.GetTile(3, 1);
+        Tile tTrap1 = map.GetTile(1, 1);
+        Tile tTrap2 = map.GetTile(2, 1);
+
+        Character player = CreateTestCharacter("Player", CharacterFaction.Player, tPlayer, maxHp: 50f);
+        Character ally = CreateTestCharacter("Ally", CharacterFaction.Ally, tAlly, maxHp: 50f);
+        Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, tEnemy, maxHp: 50f);
+
+        // 1. 맵 환경 함정 (owner == null) -> 기본 All: 플레이어와 적 모두 발동
+        GameObject envGo = Track(new GameObject("EnvTrap"));
+        TrapObject envTrap = envGo.AddComponent<TrapObject>();
+        envTrap.Configure(TrapTriggerType.ImmediateOnEnter, 10f, newEffectId: "", newEffectStacks: 0);
+        envTrap.InitializeOnTile(tTrap1);
+        Assert.IsNull(envTrap.Owner);
+        Assert.AreEqual(HazardTargetFaction.All, envTrap.TargetFaction);
+        Assert.IsTrue(envTrap.CanAffect(player));
+        Assert.IsTrue(envTrap.CanAffect(enemy));
+
+        // 2. 플레이어가 설치한 함정 (owner != null) -> 기본 HostileOnly: 플레이어/아군 면역, 적에게만 발동
+        GameObject playerTrapGo = Track(new GameObject("PlayerTrap"));
+        TrapObject playerTrap = playerTrapGo.AddComponent<TrapObject>();
+        playerTrap.Configure(TrapTriggerType.ImmediateOnEnter, 10f, newEffectId: "", newEffectStacks: 0, newOwner: player);
+        playerTrap.InitializeOnTile(tTrap2);
+        Assert.AreSame(player, playerTrap.Owner);
+        Assert.AreEqual(HazardTargetFaction.HostileOnly, playerTrap.TargetFaction);
+        Assert.IsFalse(playerTrap.CanAffect(player), "설치자 본인은 HostileOnly 함정에 면역이어야 합니다.");
+        Assert.IsFalse(playerTrap.CanAffect(ally), "아군은 HostileOnly 함정에 면역이어야 합니다.");
+        Assert.IsTrue(playerTrap.CanAffect(enemy), "적대 유닛은 HostileOnly 함정에 피격되어야 합니다.");
+
+        playerTrap.OnUnitEnter(player);
+        Assert.AreEqual(50f, player.curHealth, 0.001f);
+        playerTrap.OnUnitEnter(enemy);
+        Assert.AreEqual(40f, enemy.curHealth, 0.001f);
+
+        // 3. 유닛 설치 + All 오버라이드 허용
+        playerTrap.SetOwner(player, HazardTargetFaction.All);
+        Assert.AreEqual(HazardTargetFaction.All, playerTrap.TargetFaction);
+        Assert.IsTrue(playerTrap.CanAffect(player), "All 오버라이드 시 설치자도 대상이 되어야 합니다.");
     }
 
     private static void InvokePrivateMethod(object target, string methodName)

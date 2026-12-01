@@ -294,17 +294,20 @@ public class TwoClockEffectsTests
         Effect bleeding = CreateAndAttachEffect(_target, _caster, "Bleeding", 2, 0f);
         Assert.AreEqual(3.0f, bleeding.duration, 0.0001f);
 
-        // Odd-R (1,1) -> (3,2): 맨해튼 거리는 3이지만 실제 육각 거리(HexMath.Distance)는 2
-        Assert.AreEqual(2, HexMath.Distance(new Vector2Int(1, 1), new Vector2Int(3, 2)));
+        // [P1-03] 출혈 이동 피해는 직선 거리 일괄 계산 대신 1칸 스텝(OnMoveStep)마다 현재 스택(2)만큼 HPLoss 정산
+        bleeding.OnMoveStep();
+        Assert.AreEqual(98f, _target.curHealth, 0.001f); // 1스텝 * 2스택 = 2 피해
+        bleeding.OnMoveStep();
+        Assert.AreEqual(96f, _target.curHealth, 0.001f); // 2스텝 누적 = 4 피해
+
+        // AfterMove/AfterForcedMove 단독 디스패치로는 중복 직선 거리 피해가 발생하지 않아야 함
         var moveInfo = new MoveInfo(_target, new Vector2Int(1, 1), new Vector2Int(3, 2), MoveFlag.Normal);
         CombatEventDispatcher.DispatchAfterMove(_target.eventBus, moveInfo);
-        Assert.AreEqual(96f, _target.curHealth, 0.001f); // hex distance 2 * stack 2 = 4 damage
+        Assert.AreEqual(96f, _target.curHealth, 0.001f);
 
-        // Odd-R 대각선 인접 1칸 (1,1) -> (2,2): 맨해튼 2, 육각 거리 1 (강제 이동 포함)
-        Assert.AreEqual(1, HexMath.Distance(new Vector2Int(1, 1), new Vector2Int(2, 2)));
         var forcedMoveInfo = new MoveInfo(_target, new Vector2Int(1, 1), new Vector2Int(2, 2), MoveFlag.Forced);
         CombatEventDispatcher.DispatchAfterForcedMove(_target.eventBus, forcedMoveInfo);
-        Assert.AreEqual(94f, _target.curHealth, 0.001f); // hex distance 1 * stack 2 = 2 damage
+        Assert.AreEqual(96f, _target.curHealth, 0.001f);
 
         _target.effectManager.Tick(3.0f);
         Assert.AreEqual(1, bleeding.currentStack);
@@ -314,7 +317,7 @@ public class TwoClockEffectsTests
         _target.TakeShield(new ShieldInfo(_target, _target, 20f, 1));
         var cardInfo = new CardInfo(_target, null, Vector2Int.zero, null, CardFlag.Normal);
         CombatEventDispatcher.DispatchAfterUseCard(_target.eventBus, cardInfo);
-        Assert.AreEqual(93f, _target.curHealth, 0.001f); // stack 1 HPLoss
+        Assert.AreEqual(95f, _target.curHealth, 0.001f); // stack 1 HPLoss
         Assert.AreEqual(20f, _target.shield, 0.001f);    // 실드 유지
     }
 

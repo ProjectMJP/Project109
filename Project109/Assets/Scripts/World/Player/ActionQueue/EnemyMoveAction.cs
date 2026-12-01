@@ -50,13 +50,12 @@ public class EnemyMoveAction : BattleAction
 
             if (movePath != null && movePath.Count > 0)
             {
-                caster.curMoveRange = Mathf.Max(0, caster.curMoveRange - movePath.Count);
                 bool isMoveCompleted = false;
 
                 caster.characterMove.MoveAlongPath(movePath, TargetTile, onComplete: () =>
                 {
                     isMoveCompleted = true;
-                }, trackCamera: true);
+                }, trackCamera: true, consumeMoveRange: true);
                 
                 // 3. 이동 완료 콜백 대기 (소프트락 방지 최대 3초 타임아웃 가드 포함)
                 float elapsed = 0f;

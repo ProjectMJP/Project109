@@ -187,9 +187,9 @@ public class PlayerBattleMove
 
         if (canMoveTiles.Contains(targetTile))
         {
-            if (characterMove.character != null && characterMove.character.curMoveRange <= 0)
+            if (characterMove.character != null && (characterMove.character.curMoveRange <= 0 || characterMove.character.IsRooted()))
             {
-                Debug.LogWarning("[PlayerBattleMove] 이동 가능 거리가 부족하여 이동할 수 없습니다.");
+                Debug.LogWarning("[PlayerBattleMove] 이동 가능 거리가 부족하거나 속박(Root) 상태여서 이동할 수 없습니다.");
                 return false;
             }
 
@@ -219,12 +219,8 @@ public class PlayerBattleMove
                         return false;
                     }
 
-                    // 전투 이동 거리 차감 (실제 이동한 타일 수만큼 차감)
-                    if (characterMove.character != null)
-                    {
-                        characterMove.character.curMoveRange = Mathf.Max(0, characterMove.character.curMoveRange - movePath.Count);
-                    }
-                    characterMove.MoveAlongPath(movePath, targetTile, onComplete: onMoveCompleted, trackCamera: true);
+                    // 실제 이동한 스텝 단위로 curMoveRange 차감 (Root/Stun 중단 시 실제 이동 칸만 차감)
+                    characterMove.MoveAlongPath(movePath, targetTile, onComplete: onMoveCompleted, trackCamera: true, consumeMoveRange: true);
                     return true;
                 }
             }

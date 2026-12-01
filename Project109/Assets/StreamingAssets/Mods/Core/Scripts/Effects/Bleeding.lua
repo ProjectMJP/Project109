@@ -9,18 +9,14 @@ local function resolveCycleDuration(duration)
     return duration
 end
 
-local function applyMoveBleedDamage(self, info)
+local function applyStepBleedDamage(self)
     local target = self.base.target
     if target == nil or target.isDead then return end
 
     local stack = self.base.currentStack
     if stack <= 0 then return end
 
-    local dist = HexMath.Distance(info.fromUnscaled, info.toUnscaled)
-    local steps = math.max(1, math.floor(dist))
-    local dmg = steps * stack
-
-    local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, dmg, EventStructs.DamageFlag.HPLoss)
+    local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, stack, EventStructs.DamageFlag.HPLoss)
     target:TakeDamage(dmgInfo)
 end
 
@@ -45,12 +41,9 @@ function effect:OnStacked(effectInstance, stack, duration)
     self.base.currentDuration = d
 end
 
-function effect:OnAfterMove(info)
-    applyMoveBleedDamage(self, info)
-end
-
-function effect:OnAfterForcedMove(info)
-    applyMoveBleedDamage(self, info)
+-- [P1-03] 타일 1칸 스텝 진입 시 기존 보유 출혈 정산 (Teleport 제외, 직선 거리 일괄 계산 폐기)
+function effect:OnMoveStep()
+    applyStepBleedDamage(self)
 end
 
 function effect:OnAfterUseCard(info)

@@ -18,16 +18,24 @@ public class EffectManager : IDisposable
     /// </summary>
     public bool HasEffect(string effectName)
     {
-        if (string.IsNullOrEmpty(effectName)) return false;
+        return GetEffect(effectName) != null;
+    }
+
+    /// <summary>
+    /// 지정한 effectName을 가진 첫 번째 활성 효과를 무할당으로 반환합니다.
+    /// </summary>
+    public Effect GetEffect(string effectName)
+    {
+        if (string.IsNullOrEmpty(effectName)) return null;
         for (int i = 0; i < effects.Count; i++)
         {
             Effect effect = effects[i];
             if (effect != null && effect.Data != null && effect.Data.effectName == effectName)
             {
-                return true;
+                return effect;
             }
         }
-        return false;
+        return null;
     }
 
     /// <summary>

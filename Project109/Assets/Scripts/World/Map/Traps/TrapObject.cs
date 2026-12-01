@@ -25,6 +25,9 @@ public class TrapObject : MonoBehaviour, ITileHazard
     [SerializeField, Min(0)] private int statusEffectStacks = 2;
     [SerializeField] private float statusEffectDuration = 999f;
 
+    [Header("Ownership & Faction")]
+    [SerializeField] private HazardTargetFaction targetFaction = HazardTargetFaction.All;
+
     [Header("Directional Shot")]
     [SerializeField] private LookDirection fireDirection = LookDirection.East;
     [SerializeField, Min(1)] private int maxShotRange = 20;
@@ -38,6 +41,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
     [SerializeField] private float spikePulseDuration = 0.25f;
 
     private Tile _occupiedTile;
+    private Character _owner;
     private bool _isActive = true;
     private bool _isDisarmed = false;
     private int _currentStepCount = 0;
@@ -56,6 +60,29 @@ public class TrapObject : MonoBehaviour, ITileHazard
 
     public Tile OccupiedTile => _occupiedTile;
     public bool IsActive => _isActive && !_isDisarmed;
+    public Character Owner => _owner;
+    public HazardTargetFaction TargetFaction => targetFaction;
+
+    /// <summary>
+    /// 함정 소유자와 피아 식별 규칙을 설정합니다.
+    /// owner == null이면 All, owner != null이면 HostileOnly가 기본 적용되며 factionOverride로 덮어쓸 수 있습니다.
+    /// </summary>
+    public void SetOwner(Character newOwner, HazardTargetFaction? factionOverride = null)
+    {
+        _owner = newOwner;
+        targetFaction = factionOverride ?? (newOwner != null ? HazardTargetFaction.HostileOnly : HazardTargetFaction.All);
+    }
+
+    /// <summary>
+    /// 피아 식별 규칙에 따라 지정된 유닛이 이 함정의 발동 대상인지 판별합니다.
+    /// </summary>
+    public bool CanAffect(Character unit)
+    {
+        if (unit == null) return false;
+        if (!canHitDeadUnits && unit.isDead) return false;
+        if (targetFaction == HazardTargetFaction.All || _owner == null) return true;
+        return _owner.IsHostileTo(unit);
+    }
 
     /// <summary>함정이 실제 발동되었을 때 발행되는 이벤트 (함정, 피격 대상)</summary>
     public event Action<TrapObject, Character> OnTrapTriggered;
@@ -121,6 +148,8 @@ public class TrapObject : MonoBehaviour, ITileHazard
             requiredStepCount = incomingTrap.requiredStepCount;
             rearmAfterTrigger = incomingTrap.rearmAfterTrigger;
             fireDirection = incomingTrap.fireDirection;
+            _owner = incomingTrap._owner;
+            targetFaction = incomingTrap.targetFaction;
             Rearm();
             return true;
         }
@@ -146,7 +175,9 @@ public class TrapObject : MonoBehaviour, ITileHazard
         int newEffectStacks = 2,
         int newRequiredSteps = 1,
         bool newRearmAfterTrigger = true,
-        LookDirection? newFireDirection = null)
+        LookDirection? newFireDirection = null,
+        Character newOwner = null,
+        HazardTargetFaction? newTargetFaction = null)
     {
         triggerType = newTriggerType;
         damageAmount = Mathf.Max(0f, newDamageAmount);
@@ -157,6 +188,10 @@ public class TrapObject : MonoBehaviour, ITileHazard
         if (newFireDirection.HasValue)
         {
             fireDirection = newFireDirection.Value;
+        }
+        if (newOwner != null || newTargetFaction.HasValue)
+        {
+            SetOwner(newOwner, newTargetFaction);
         }
     }
 
@@ -175,8 +210,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
 
     public void OnUnitEnter(Character unit)
     {
-        if (unit == null) return;
-        if (!canHitDeadUnits && unit.isDead) return;
+        if (!CanAffect(unit)) return;
         if (!CanTriggerNow()) return;
 
         switch (triggerType)
@@ -282,7 +316,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
                 }
 
                 Character occupant = checkTile.occupyingCharacter;
-                if (occupant != null && (canHitDeadUnits || !occupant.isDead))
+                if (occupant != null && CanAffect(occupant))
                 {
                     hitTarget = occupant;
                     ApplyTrapPayload(occupant);
@@ -312,7 +346,8 @@ public class TrapObject : MonoBehaviour, ITileHazard
 
         if (damageAmount > 0f)
         {
-            DamageInfo dmgInfo = new DamageInfo(null, target, damageAmount, BuildDamageFlag());
+            DamageInfo dmgInfo = new DamageInfo(_owner, target, damageAmount, BuildDamageFlag());
+            dmgInfo.facingOriginMode = FacingOriginMode.IgnoreFacing;
             target.TakeDamage(dmgInfo);
         }
 
@@ -320,7 +355,7 @@ public class TrapObject : MonoBehaviour, ITileHazard
         {
             // EffectManager.Tick이 0 이하 duration을 즉시 만료로 처리하므로 0 이하일 경우 999f로 보정
             float resolvedDuration = statusEffectDuration > 0f ? statusEffectDuration : 999f;
-            target.TakeEffect(null, statusEffectId, statusEffectStacks, resolvedDuration);
+            target.TakeEffect(_owner, statusEffectId, statusEffectStacks, resolvedDuration);
         }
     }
 

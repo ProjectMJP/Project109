@@ -113,6 +113,15 @@ public class Effect : IDescribable, ILuaOwnedResource
         luaOnTick?.Invoke(luaTable, this);
     }
 
+    /// <summary>
+    /// 이동 중 타일 1칸 스텝 진입 시 기존 보유 상태이상(예: Bleeding)의 스텝 정산 콜백을 실행합니다.
+    /// </summary>
+    public void OnMoveStep()
+    {
+        var luaOnMoveStep = luaTable?.Get<Action<LuaTable, Effect>>("OnMoveStep");
+        luaOnMoveStep?.Invoke(luaTable, this);
+    }
+
     public void OnTimeOut()
     {
         var luaOnTimeOut = luaTable?.Get<Action<LuaTable, Effect>>("OnTimeOut");
