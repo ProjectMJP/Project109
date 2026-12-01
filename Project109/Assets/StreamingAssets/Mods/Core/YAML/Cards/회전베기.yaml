@@ -8,29 +8,33 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 stamina: 40
-maxMasteryPoint: 250
-isUpgradable: false
-isUpgraded: false
-upgradedCardName: ""
 description: "[cardtag.Finale]\n피해를 {damage} 줍니다."
 baseValues:
   damage: 6
 additionalEffectAreaList:
   - areaType: "HexFill"
     distance: 2
-masteryUpgrades:
-  SpinningSlash_DamageAmp:
-    damage: 2
-  SpinningSlash_LightMovement:
-    cost: -10
-  SpinningSlash_CentrifugalForce:
-    centrifugalBonus: 3
-masteryMaxUpgrades:
-  SpinningSlash_LightMovement: 1
-masteryNames:
-  SpinningSlash_DamageAmp: "피해 증폭"
-  SpinningSlash_LightMovement: "가벼운 몸놀림"
-  SpinningSlash_CentrifugalForce: "원심력"
-masteryTags:
-  SpinningSlash_DamageAmp:
-    - "Finale"
+upgradeSteps:
+  - valueDeltas:
+      damage: 2
+  - valueDeltas:
+      damage: 2
+  - valueDeltas:
+      damage: 3
+masteryOptions:
+  - masteryId: "SpinningSlash_DamageAmp"
+    displayName: "피해 증폭"
+    description: "기본 피해가 2 증가하고 [Finale] 태그를 얻습니다."
+    valueDeltas:
+      damage: 2
+    addTags:
+      - "Finale"
+  - masteryId: "SpinningSlash_LightMovement"
+    displayName: "가벼운 몸놀림"
+    description: "스태미너 소모량이 10 감소합니다."
+    costDelta: -10
+  - masteryId: "SpinningSlash_CentrifugalForce"
+    displayName: "원심력"
+    description: "원심력 추가 피해가 3 증가합니다."
+    valueDeltas:
+      centrifugalBonus: 3

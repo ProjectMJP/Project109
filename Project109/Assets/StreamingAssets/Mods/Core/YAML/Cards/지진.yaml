@@ -7,10 +7,6 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 stamina: 60
-maxMasteryPoint: 250
-isUpgradable: false
-isUpgraded: false
-upgradedCardName: ""
 description: "피해를 {damage} 줍니다.\n적중한 대상의 스태미너를 {staminaLoss} 감소시킵니다."
 baseValues:
   damage: 6
@@ -18,11 +14,23 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "HexFill"
     distance: 3
-masteryUpgrades:
-  WeaknessPierce_CrumblingPosture:
-    staminaLoss: 10
-  WeaknessPierce_DamageAmp:
-    damage: 2
-masteryNames:
-  WeaknessPierce_CrumblingPosture: "무너진 자세"
-  WeaknessPierce_DamageAmp: "피해 증폭"
+upgradeSteps:
+  - valueDeltas:
+      damage: 2
+      staminaLoss: 5
+  - valueDeltas:
+      damage: 3
+  - valueDeltas:
+      damage: 3
+      staminaLoss: 5
+masteryOptions:
+  - masteryId: "WeaknessPierce_CrumblingPosture"
+    displayName: "무너진 자세"
+    description: "적중한 대상의 스태미너 감소량이 10 증가합니다."
+    valueDeltas:
+      staminaLoss: 10
+  - masteryId: "WeaknessPierce_DamageAmp"
+    displayName: "피해 증폭"
+    description: "기본 피해가 2 증가합니다."
+    valueDeltas:
+      damage: 2

@@ -13,6 +13,8 @@ public static class GenConfig
         typeof(PlayerStat),
         typeof(CharacterStat),
         typeof(CardData),
+        typeof(CardUpgradeStepData),
+        typeof(CardMasteryOptionData),
         typeof(Card),
         typeof(RelicData),
         typeof(Relic),

@@ -799,10 +799,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         cardInstance = newCardInstance;
         cardData = cardInstance.cardData;
 
-        // masteryLevel > 0이면 ★ 접두사 표시
-        string displayName = cardData != null ? cardData.cardName : string.Empty;
-        if (cardInstance.masteryLevel > 0)
-            displayName = "\u2605" + displayName;
+        string displayName = cardInstance.GetDisplayName();
         if (cardName != null)
         {
             cardName.text = displayName;
@@ -821,40 +818,21 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         if (masteryUpgradeAvailableUI != null)
         {
-            bool canUpgrade = cardInstance.hasMastery &&
-                              (cardInstance.currentMasteryXP >= cardInstance.maxMasteryXP) &&
-                              (cardInstance.GetRandomMasteryOption(1).Count > 0);
-            masteryUpgradeAvailableUI.SetActive(canUpgrade);
+            masteryUpgradeAvailableUI.SetActive(cardInstance.HasAppliedMastery);
         }
     }
 
     public void UpgradeCard()
     {
-        if (cardData == null)
+        if (cardInstance != null)
+        {
+            UpdateCardInstance(cardInstance);
             return;
-
-        string upgradeName = cardData.upgradedCardName;
-        if (!string.IsNullOrEmpty(upgradeName) && ModLoader.Instance.CardDatabase.TryGetValue(upgradeName, out CardData upgradeCardData))
-        {
-            cardData = upgradeCardData;
-            if (cardName != null)
-            {
-                cardName.text = cardData.cardName;
-            }
-            if (useStamina != null)
-            {
-                useStamina.text = cardData.stamina.ToString();
-            }
-            UpdateCardDescription();
-
-            if (cardImage != null && cardData.cardSprite != null)
-            {
-                cardImage.sprite = cardData.cardSprite;
-            }
         }
-        else
+
+        if (cardData != null)
         {
-            Debug.LogWarning("Failed to Upgrade Card!");
+            UpdateCardData(cardData);
         }
     }
 

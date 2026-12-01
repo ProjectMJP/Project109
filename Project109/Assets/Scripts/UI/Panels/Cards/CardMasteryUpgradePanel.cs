@@ -1,5 +1,6 @@
-using UnityEngine;
+using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 public class CardMasteryUpgradePanel : UIPanelBase
 {
@@ -11,7 +12,7 @@ public class CardMasteryUpgradePanel : UIPanelBase
 
     private Card selectedCardInstance;
 
-    public void CreateMasteryChoices(Card card)
+    public void CreateMasteryChoices(Card card, Action<Card, string> onMasteryApplied = null)
     {
         selectedCardInstance = card;
 
@@ -21,18 +22,20 @@ public class CardMasteryUpgradePanel : UIPanelBase
             Destroy(child.gameObject);
         }
 
+        if (card == null) return;
+
         int choiceCount = GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null
             ? GameSceneManager.instance.player.playerStat.MasteryChoiceCount
             : 3;
-        List<string> availableMasteryIds = card.GetRandomMasteryOption(choiceCount);
+        List<CardMasteryOptionData> availableOptions = card.GetAvailableMasteryOptions(choiceCount);
 
-        foreach (string masteryId in availableMasteryIds)
+        foreach (CardMasteryOptionData option in availableOptions)
         {
             GameObject choiceObj = Instantiate(masteryChoicePrefab, contentTransform);
             MasteryChoiceItem choiceHandler = choiceObj.GetComponent<MasteryChoiceItem>();
-            if(choiceHandler != null)
+            if (choiceHandler != null)
             {
-                choiceHandler.SetChoice(card, masteryId);
+                choiceHandler.SetChoice(card, option.masteryId, onMasteryApplied);
             }
             else
             {

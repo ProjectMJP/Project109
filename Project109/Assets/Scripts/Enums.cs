@@ -82,6 +82,7 @@ namespace GameItem.Types
         SpecificRelic,  // 특정 유물 획득
         Potion,         // 포션 획득
         Heal,           // 체력 회복
+        MasterySlot,    // 희귀 특수 개조 슬롯 개방 (카드당 1회)
 
         // 가독성 및 UI/아이템 일원화를 위한 별칭
         Card = CardChoice
@@ -134,17 +135,6 @@ namespace CardTypes
         SingleAlly,    // 사거리 내 아군 1명 수동 지정 (미래 확장용)
         AllAllies,     // 전장의 모든 아군 즉시 적용 (미래 확장용)
         Directional    // 시전자가 바라보는 방향(facingDirection) 기준 즉시 발동 (허공 시전 허용)
-    }
-
-    public enum CardMasteryType
-    {
-        UseCard,
-        DealDamage,
-        GuardDamage,
-        KillEnemy,
-        Heal,
-        DrawCard,
-        UpgradeCard
     }
 
     public enum InteractableType

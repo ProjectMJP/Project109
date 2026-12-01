@@ -114,6 +114,17 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
                     itemText.text = _resolvedRelicData != null ? _resolvedRelicData.LocalizedName : "유물 보상";
                 }
                 break;
+
+            case RewardType.MasterySlot:
+                if (itemTexture != null)
+                {
+                    itemTexture.gameObject.SetActive(false);
+                }
+                if (itemText != null)
+                {
+                    itemText.text = "희귀 개조 슬롯 개방!";
+                }
+                break;
         }
     }
 
@@ -139,6 +150,12 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
                     cardPanel.BindPendingEntry(_boundEntry, _ownerPanel);
                 }
             }
+            return;
+        }
+
+        if (_rewardType == RewardType.MasterySlot)
+        {
+            OpenMasterySlotSelection();
             return;
         }
 
@@ -175,6 +192,64 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
         else if (_rewardType == RewardType.MemorySharp)
         {
             TooltipManager.Instance.ShowTooltip("기억의 파편", $"기억의 파편 {_rewardValue}개를 획득합니다.", targetRect);
+        }
+        else if (_rewardType == RewardType.MasterySlot)
+        {
+            TooltipManager.Instance.ShowTooltip("희귀 특수 개조 슬롯", "개조 가능한 카드 1장을 선택해 고유 특성 분기를 영구 장착합니다.", targetRect);
+        }
+    }
+
+    private void OpenMasterySlotSelection()
+    {
+        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
+        if (player == null || player.deck == null || UIManager.instance == null || _boundEntry == null)
+        {
+            return;
+        }
+
+        var eligibleCards = new System.Collections.Generic.List<Card>();
+        var allCards = player.deck.GetCards();
+        for (int i = 0; i < allCards.Count; i++)
+        {
+            if (allCards[i] != null && allCards[i].CanApplyMastery)
+            {
+                eligibleCards.Add(allCards[i]);
+            }
+        }
+
+        if (eligibleCards.Count == 0)
+        {
+            return;
+        }
+
+        string entryId = _boundEntry.entryId;
+        CardDeckViewPanel deckPanel = UIManager.instance.OpenUI<CardDeckViewPanel>(UIConstants.PANEL_CARD_DECK, UILayerType.Popup, true);
+        if (deckPanel != null)
+        {
+            deckPanel.Open(
+                "희귀 개조할 카드 선택",
+                eligibleCards,
+                CardViewMode.SingleSelect,
+                targetSelectCount: 1,
+                onConfirm: selected =>
+                {
+                    if (selected == null || selected.Count == 0 || selected[0] == null) return;
+                    Card chosenCard = selected[0];
+                    if (CardMasteryManager.instance != null)
+                    {
+                        CardMasteryManager.instance.ProcessMasteryUpgrade(chosenCard, (card, masteryId) =>
+                        {
+                            if (RunManager.instance != null && RunManager.instance.TryClaimMasterySlotReward(entryId, card, masteryId))
+                            {
+                                if (_ownerPanel != null)
+                                {
+                                    _ownerPanel.NotifyRewardClaimed();
+                                }
+                            }
+                        });
+                    }
+                },
+                confirmLabel: "개조 선택");
         }
     }
 

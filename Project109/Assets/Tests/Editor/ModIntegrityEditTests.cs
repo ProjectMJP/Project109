@@ -113,7 +113,7 @@ public class ModIntegrityEditTests
         var cardTagLuaSet = CollectLuaBaseNames("CardTags");
         var choiceLuaSet = CollectLuaBaseNames("Choices");
 
-        // 2-1. CardData: Lua 스크립트, 업그레이드 대상 카드, 마스터리 태그
+        // 2-1. CardData: Lua 스크립트, 특수 진화 대상 카드, 기본 태그, 개조 슬롯 옵션
         foreach (CardData card in cards.Values)
         {
             if (!cardLuaSet.Contains(card.cardName))
@@ -121,21 +121,58 @@ public class ModIntegrityEditTests
                 errors.Add($"[Card:{card.cardName}] 대응 Lua 스크립트 누락 (Scripts/Cards/{card.cardName}.lua)");
             }
 
-            if (card.isUpgradable && !string.IsNullOrEmpty(card.upgradedCardName) && !cards.ContainsKey(card.upgradedCardName))
+            if (!string.IsNullOrEmpty(card.evolveCardId) && !cards.ContainsKey(card.evolveCardId))
             {
-                errors.Add($"[Card:{card.cardName}] upgradedCardName '{card.upgradedCardName}'가 Cards DB에 존재하지 않습니다.");
+                errors.Add($"[Card:{card.cardName}] evolveCardId '{card.evolveCardId}'가 Cards DB에 존재하지 않습니다.");
             }
 
-            if (card.masteryTags != null)
+            if (card.upgradeSteps != null)
             {
-                foreach (var kv in card.masteryTags)
+                for (int s = 0; s < card.upgradeSteps.Count; s++)
                 {
-                    if (kv.Value == null) continue;
-                    foreach (string tagName in kv.Value)
+                    CardUpgradeStepData step = card.upgradeSteps[s];
+                    if (step != null && !string.IsNullOrEmpty(step.evolveCardId) && !cards.ContainsKey(step.evolveCardId))
                     {
-                        if (!string.IsNullOrEmpty(tagName) && !cardTagLuaSet.Contains(tagName))
+                        errors.Add($"[Card:{card.cardName}] upgradeSteps[{s}].evolveCardId '{step.evolveCardId}'가 Cards DB에 존재하지 않습니다.");
+                    }
+                }
+            }
+
+            if (card.defaultTags != null)
+            {
+                foreach (string tagName in card.defaultTags)
+                {
+                    if (!string.IsNullOrEmpty(tagName) && !cardTagLuaSet.Contains(tagName))
+                    {
+                        errors.Add($"[Card:{card.cardName}] defaultTags의 태그 '{tagName}'가 Scripts/CardTags에 존재하지 않습니다.");
+                    }
+                }
+            }
+
+            if (card.masteryOptions != null)
+            {
+                for (int m = 0; m < card.masteryOptions.Count; m++)
+                {
+                    CardMasteryOptionData option = card.masteryOptions[m];
+                    if (option == null || string.IsNullOrEmpty(option.masteryId))
+                    {
+                        errors.Add($"[Card:{card.cardName}] masteryOptions[{m}]의 masteryId가 비어 있습니다.");
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(option.evolveCardId) && !cards.ContainsKey(option.evolveCardId))
+                    {
+                        errors.Add($"[Card:{card.cardName}] masteryOptions[{option.masteryId}].evolveCardId '{option.evolveCardId}'가 Cards DB에 존재하지 않습니다.");
+                    }
+
+                    if (option.addTags != null)
+                    {
+                        foreach (string tagName in option.addTags)
                         {
-                            errors.Add($"[Card:{card.cardName}] masteryTags[{kv.Key}]의 태그 '{tagName}'가 Scripts/CardTags에 존재하지 않습니다.");
+                            if (!string.IsNullOrEmpty(tagName) && !cardTagLuaSet.Contains(tagName))
+                            {
+                                errors.Add($"[Card:{card.cardName}] masteryOptions[{option.masteryId}].addTags의 태그 '{tagName}'가 Scripts/CardTags에 존재하지 않습니다.");
+                            }
                         }
                     }
                 }

@@ -146,7 +146,7 @@ public class CompendiumAndObtainSourceTests
         string cardsDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Cards");
         string relicsDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Relics");
 
-        string[] starterCardFiles = { "검격.yaml", "방어.yaml", "슬래시.yaml", "슬래시+.yaml" };
+        string[] starterCardFiles = { "검격.yaml", "방어.yaml", "슬래시.yaml" };
         for (int i = 0; i < starterCardFiles.Length; i++)
         {
             string yaml = File.ReadAllText(Path.Combine(cardsDir, starterCardFiles[i]));
@@ -186,12 +186,11 @@ public class CompendiumAndObtainSourceTests
     public void GameItemRewardManager_RandomPoolPredicates_FilterByObtainSourceAndUpgradedAndRarity()
     {
         Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(null));
-        Assert.IsTrue(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_std", isUpgraded = false, obtainSource = ItemObtainSource.Standard }));
-        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_upg", isUpgraded = true, obtainSource = ItemObtainSource.Standard }));
-        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_str", isUpgraded = false, obtainSource = ItemObtainSource.Starter }));
-        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_evt", isUpgraded = false, obtainSource = ItemObtainSource.EventOnly }));
-        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_bos", isUpgraded = false, obtainSource = ItemObtainSource.BossOnly }));
-        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_tst", isUpgraded = false, obtainSource = ItemObtainSource.TestOnly }));
+        Assert.IsTrue(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_std", obtainSource = ItemObtainSource.Standard }));
+        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_str", obtainSource = ItemObtainSource.Starter }));
+        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_evt", obtainSource = ItemObtainSource.EventOnly }));
+        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_bos", obtainSource = ItemObtainSource.BossOnly }));
+        Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_tst", obtainSource = ItemObtainSource.TestOnly }));
 
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(null));
         Assert.IsTrue(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_std", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard }));
@@ -209,14 +208,12 @@ public class CompendiumAndObtainSourceTests
         var rewardManager = rewardGo.AddComponent<GameItemRewardManager>();
 
         CardData stdCard = new CardData { cardName = "일반카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard, classTypes = new List<string> { "Warrior" } };
-        CardData upgradedCard = new CardData { cardName = "일반카드+", rarity = CardRarity.Common, isUpgraded = true, obtainSource = ItemObtainSource.Standard, classTypes = new List<string> { "Warrior" } };
         CardData starterCard = new CardData { cardName = "기본카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter, classTypes = new List<string> { "Warrior" } };
         CardData eventCard = new CardData { cardName = "이벤트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.EventOnly, classTypes = new List<string> { "Warrior" } };
         CardData bossCard = new CardData { cardName = "보스카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.BossOnly, classTypes = new List<string> { "Warrior" } };
         CardData testCard = new CardData { cardName = "테스트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.TestOnly, classTypes = new List<string> { "Warrior" } };
 
         ModLoader.Instance.CardDatabase[stdCard.cardName] = stdCard;
-        ModLoader.Instance.CardDatabase[upgradedCard.cardName] = upgradedCard;
         ModLoader.Instance.CardDatabase[starterCard.cardName] = starterCard;
         ModLoader.Instance.CardDatabase[eventCard.cardName] = eventCard;
         ModLoader.Instance.CardDatabase[bossCard.cardName] = bossCard;

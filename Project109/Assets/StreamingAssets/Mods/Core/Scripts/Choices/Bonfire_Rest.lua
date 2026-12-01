@@ -1,5 +1,5 @@
 -- Bonfire_Rest.lua
--- 모닥불 휴식 (체력 30% 회복)
+-- 망각의 샘 - 씻기 (체력 30% 회복)
 
 function CanSelect(dm)
     return dm:GetCurrentHealth() < dm:GetMaxHealth()

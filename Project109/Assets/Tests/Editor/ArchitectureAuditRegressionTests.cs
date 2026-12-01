@@ -137,9 +137,9 @@ public class ArchitectureAuditRegressionTests
 
         var cards = new Dictionary<string, CardData>
         {
-            ["StdCommon"] = new CardData { cardName = "StdCommon", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard, isUpgraded = false },
-            ["StarterIgnored"] = new CardData { cardName = "StarterIgnored", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter, isUpgraded = false },
-            ["UpgradedIgnored"] = new CardData { cardName = "UpgradedIgnored", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard, isUpgraded = true }
+            ["StdCommon"] = new CardData { cardName = "StdCommon", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard },
+            ["StarterIgnored"] = new CardData { cardName = "StarterIgnored", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter },
+            ["EventIgnored"] = new CardData { cardName = "EventIgnored", rarity = CardRarity.Common, obtainSource = ItemObtainSource.EventOnly }
         };
 
         var relics = new Dictionary<string, RelicData>

@@ -67,11 +67,11 @@ public class GameItemRewardManager : MonoBehaviour
 
     /// <summary>
     /// 일반 드롭 및 상점 가중치 추첨 풀에 등장 가능한 카드인지 판별합니다.
-    /// 강화 카드(isUpgraded) 및 Starter/EventOnly/BossOnly/TestOnly 카드를 제외합니다.
+    /// Starter/EventOnly/BossOnly/TestOnly 카드를 제외하고 Standard 카드만 허용합니다.
     /// </summary>
     public static bool IsCardObtainableInRandomPool(CardData card)
     {
-        return card != null && !card.isUpgraded && card.obtainSource == ItemObtainSource.Standard;
+        return card != null && card.obtainSource == ItemObtainSource.Standard;
     }
 
     /// <summary>

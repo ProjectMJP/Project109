@@ -8,10 +8,13 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "Starter"
 stamina: 60
-maxMasteryPoint: 0
-isUpgradable: true
-isUpgraded: false
-upgradedCardName: "슬래시+"
 description: "피해를 {damage} 줍니다."
 baseValues:
   damage: 8
+upgradeSteps:
+  - valueDeltas:
+      damage: 5
+  - valueDeltas:
+      damage: 4
+  - valueDeltas:
+      damage: 4

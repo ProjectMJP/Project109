@@ -9,10 +9,13 @@ targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "Starter"
 stamina: 40
-maxMasteryPoint: 0
-isUpgradable: false
-isUpgraded: false
-upgradedCardName: ""
 description: "방어도를 {shield} 얻습니다."
 baseValues:
   shield: 8
+upgradeSteps:
+  - valueDeltas:
+      shield: 3
+  - valueDeltas:
+      shield: 3
+  - valueDeltas:
+      shield: 3

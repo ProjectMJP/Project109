@@ -7,8 +7,35 @@ using UnityEngine;
 using XLua;
 using YamlDotNet.Serialization;
 
+/// <summary>
+/// 단일 카드 데이터 내 다회 수치 강화(+1 ~ +3) 단계별 증분 및 선택적 특수 진화 정의입니다.
+/// </summary>
+public class CardUpgradeStepData
+{
+    public int costDelta { get; set; } = 0;
+    public Dictionary<string, float> valueDeltas { get; set; } = new();
+    public string evolveCardId { get; set; }
+}
+
+/// <summary>
+/// 카드당 1회만 장착 가능한 희귀 특수 개조(Mastery Slot) 분기 정의입니다.
+/// 수치 증분뿐 아니라 태그 부여, AoE 도형 오버라이드, 특수 진화 카드 교체를 지원합니다.
+/// </summary>
+public class CardMasteryOptionData
+{
+    public string masteryId { get; set; }
+    public string displayName { get; set; }
+    public string description { get; set; }
+    public int costDelta { get; set; } = 0;
+    public Dictionary<string, float> valueDeltas { get; set; } = new();
+    public List<string> addTags { get; set; } = new();
+    public List<EffectArea> overrideEffectAreaList { get; set; }
+    public string evolveCardId { get; set; }
+}
+
 public class CardData : IModAssetResolver, IIdentifiable
 {
+    public const int MaxUpgradeLevel = 3;
     public const int DefaultCommonGoldValue = 50;
     public const int DefaultUncommonGoldValue = 75;
     public const int DefaultRareGoldValue = 120;
@@ -118,37 +145,49 @@ public class CardData : IModAssetResolver, IIdentifiable
         return Mathf.Clamp(rolled, minPrice, maxPrice);
     }
 
-    // 마스터리 최대 포인트
-    public int maxMasteryPoint { get; set; }
+    // 다회 수치 강화(+1 ~ +3) 단계별 증분 테이블 (인덱스 0 = +1, 1 = +2, 2 = +3)
+    public List<CardUpgradeStepData> upgradeSteps { get; set; } = new();
 
-    // 업그레이드 가능한 카드인지 여부
-    public bool isUpgradable { get; set; }
+    // 희귀 특수 개조 슬롯(카드당 1회) 선택지 목록
+    public List<CardMasteryOptionData> masteryOptions { get; set; } = new();
 
-    // 업그레이드된 카드인지 여부
-    public bool isUpgraded { get; set; }
+    // 특수 진화 전용 대상 카드 ID (선택적 — 단순 수치 강화용이 아닌 정체성 변형 카드 전용)
+    public string evolveCardId { get; set; }
 
-    // 업그레이드 시 변환될 카드의 이름(ID)
-    public string upgradedCardName { get; set; }
+    // 카드 기본 부착 태그 목록 (예: "Exhaust", "Preserve")
+    public List<string> defaultTags { get; set; } = new();
 
     // 카드 효과 템플릿 설명 (동적 토큰 지원 가능)
     public string description { get; set; }
 
-    // 기본 수치 및 마스터리 업그레이드 수치 정의
-    // masteryUpgrades: masteryId → { valueKey → 강화량 }
+    // 기본 수치 정의
     public Dictionary<string, float> baseValues { get; set; } = new();
-    public Dictionary<string, Dictionary<string, float>> masteryUpgrades { get; set; } = new();
 
-    // 각 마스터리 항목의 최대 선택 횟수 (0 또는 키 없음 = 무제한)
-    // 예: { "power_up": 3 }  → "power_up" 마스터리는 최대 3번만 선택 가능
-    public Dictionary<string, int> masteryMaxUpgrades { get; set; } = new();
+    [YamlIgnore]
+    public int MaxSupportedUpgradeLevel => upgradeSteps != null ? Mathf.Min(MaxUpgradeLevel, upgradeSteps.Count) : 0;
 
-    // 마스터리 획득 시 카드에 추가되는 태그 목록
-    // 예: { "preserve_mastery": ["Preserve"] } → 해당 마스터리 획득 시 Preserve 태그 부착
-    public Dictionary<string, List<string>> masteryTags { get; set; } = new();
+    [YamlIgnore]
+    public bool HasUpgradePath => MaxSupportedUpgradeLevel > 0 || !string.IsNullOrEmpty(evolveCardId);
 
-    // 마스터리 항목별 표시 이름 (CardDescription SO에서 편입)
-    // 예: { "power_up": "파워 업", "cost_reduce": "코스트 감소" }
-    public Dictionary<string, string> masteryNames { get; set; } = new();
+    [YamlIgnore]
+    public bool HasMasteryOptions => masteryOptions != null && masteryOptions.Count > 0;
+
+    /// <summary>
+    /// masteryOptions에서 지정한 masteryId에 대응하는 개조 분기 데이터를 조회합니다.
+    /// </summary>
+    public CardMasteryOptionData GetMasteryOption(string masteryId)
+    {
+        if (string.IsNullOrEmpty(masteryId) || masteryOptions == null) return null;
+        for (int i = 0; i < masteryOptions.Count; i++)
+        {
+            CardMasteryOptionData opt = masteryOptions[i];
+            if (opt != null && string.Equals(opt.masteryId, masteryId, StringComparison.Ordinal))
+            {
+                return opt;
+            }
+        }
+        return null;
+    }
 
     // 런타임에 cardName을 통해 자동으로 로드되는 리소스들 (YAML 파싱에서 제외)
     [YamlIgnore]

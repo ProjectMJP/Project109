@@ -25,24 +25,16 @@ public class CardMasteryUpgradeDetailView : MonoBehaviour
         }
 
         selectedCardInstance = card;
-
-        int upgradeValue = GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null
-            ? GameSceneManager.instance.player.playerStat.UpgradeMasteryPointValue
-            : 500;
-
-        currentMasteryPointUI.PreviewUpgradeMasteryPointUI(selectedCardInstance, upgradeValue);
+        currentMasteryPointUI.UpdateMasteryPointUI(selectedCardInstance);
 
         gameObject.SetActive(true);
     }
 
     public void StartUpgradeCards()
     {
-        if (selectedCardInstance != null)
+        if (selectedCardInstance != null && CardMasteryManager.instance != null && selectedCardInstance.CanApplyMastery)
         {
-            int upgradeValue = GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null
-                ? GameSceneManager.instance.player.playerStat.UpgradeMasteryPointValue
-                : 500;
-            selectedCardInstance.AddMasteryPoint(upgradeValue);
+            CardMasteryManager.instance.ProcessMasteryUpgrade(selectedCardInstance);
         }
 
         UIPanelBase parentPanel = GetComponentInParent<UIPanelBase>();

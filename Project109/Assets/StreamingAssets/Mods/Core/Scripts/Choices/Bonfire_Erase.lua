@@ -1,5 +1,5 @@
 -- Bonfire_Erase.lua
--- 모닥불 망각 (카드 1장 제거)
+-- 망각의 샘 - 마시기 (카드 1장 영구 제거)
 
 function CanSelect(dm)
     return dm:GetCardCount() > 0

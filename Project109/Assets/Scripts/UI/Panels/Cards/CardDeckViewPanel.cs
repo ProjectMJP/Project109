@@ -883,25 +883,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     private void HandleViewOnlyClick(Card card)
     {
-        bool canUpgrade = card.hasMastery &&
-                          (card.currentMasteryXP >= card.maxMasteryXP) &&
-                          (card.GetRandomMasteryOption(1).Count > 0);
-
-        if (canUpgrade)
-        {
-            if (CardMasteryManager.instance != null)
-            {
-                CardMasteryManager.instance.ProcessMasteryUpgrade(card);
-            }
-            else
-            {
-                Debug.LogError("[CardDeckViewPanel] CardMasteryManager instance is null!");
-            }
-        }
-        else
-        {
-            ShowCardDetail(card);
-        }
+        ShowCardDetail(card);
     }
 
     private void HandleSingleSelectClick(CardUI cardUI, Card card)
@@ -1111,7 +1093,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
                 CardUI cardUI = cardUIObject.GetComponent<CardUI>();
                 if (cardUI != null)
                 {
-                    cardUI.UpgradeCard();
+                    cardUI.UpdateCardInstance(card);
                 }
             }
         }

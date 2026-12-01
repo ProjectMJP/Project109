@@ -13,24 +13,6 @@ public class PlayerDeck
     private readonly Player owner;
     private readonly List<Card> cards = new();
     private int nextRuntimeID = 0;
-    private readonly Dictionary<string, CardMasteryState> sharedMasteryStates = new();
-
-    public CardMasteryState GetOrCreateSharedMasteryState(string cardName, CardData data)
-    {
-        if (!sharedMasteryStates.TryGetValue(cardName, out var state))
-        {
-            state = new CardMasteryState();
-            if (data != null && data.maxMasteryPoint > 0)
-            {
-                state.masteryLevel = 0;
-                state.maxMasteryXP = data.maxMasteryPoint;
-                state.currentMasteryXP = 0;
-                state.masteryXPIncreasePerLevel = data.maxMasteryPoint / 2.0f;
-            }
-            sharedMasteryStates[cardName] = state;
-        }
-        return state;
-    }
 
     public PlayerDeck(Player owner)
     {
@@ -46,7 +28,6 @@ public class PlayerDeck
         {
             RemoveCard(cards[i]);
         }
-        sharedMasteryStates.Clear();
     }
 
     /// <summary>
@@ -62,7 +43,6 @@ public class PlayerDeck
             }
         }
         cards.Clear();
-        sharedMasteryStates.Clear();
     }
 
     /// <summary>
@@ -137,80 +117,118 @@ public class PlayerDeck
     }
 
     /// <summary>
-    /// 특정 카드를 다음 등급으로 영구 업그레이드합니다.
+    /// 지정한 카드 인스턴스 1장을 다회 수치 강화(+1~+3) 또는 특수 진화(evolveCardId)로 영구 성장시킵니다.
+    /// 동명 카드 간 상태를 공유하지 않으며 오직 해당 runtimeID 인스턴스만 갱신됩니다.
     /// </summary>
-    public void UpgradeCard(int runtimeID)
+    public bool UpgradeCard(int runtimeID)
     {
-        Card cardToUpgrade = cards.FirstOrDefault(c => c.runtimeID == runtimeID);
-        if (cardToUpgrade != null && cardToUpgrade.cardData != null && cardToUpgrade.cardData.isUpgradable)
+        Card cardToUpgrade = cards.FirstOrDefault(c => c != null && c.runtimeID == runtimeID);
+        if (cardToUpgrade == null || cardToUpgrade.cardData == null || !cardToUpgrade.CanUpgrade)
         {
-            string upgradedName = cardToUpgrade.cardData.upgradedCardName;
-            if (!string.IsNullOrEmpty(upgradedName))
-            {
-                if (ModLoader.Instance.CardDatabase.TryGetValue(upgradedName, out CardData upgradeCardData))
-                {
-                    Card newCard = CreateNewCard(upgradeCardData, runtimeID);
-                    
-                    // 기존 마스터리 정보 보존
-                    if (cardToUpgrade.hasMastery)
-                    {
-                        newCard.currentMasteryXP = cardToUpgrade.currentMasteryXP;
-                        newCard.masteryLevel = cardToUpgrade.masteryLevel;
-                    }
-                    
-                    if (cardToUpgrade.masteryUpgrades != null)
-                    {
-                        foreach (var kvp in cardToUpgrade.masteryUpgrades)
-                        {
-                            newCard.masteryUpgrades[kvp.Key] = kvp.Value;
-                        }
-                    }
-
-                    // 마스터리로 붙은 태그도 보존 (AddTag를 통해 C# 및 Lua 로직 바인딩)
-                    if (cardToUpgrade.tagNames != null)
-                    {
-                        foreach (var tag in cardToUpgrade.tagNames)
-                        {
-                            newCard.AddTag(tag);
-                        }
-                    }
-
-
-                    int index = cards.IndexOf(cardToUpgrade);
-                    if (index >= 0)
-                    {
-                        cards[index] = newCard;
-                        cardToUpgrade.Dispose();
-                    }
-
-                    PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, newCard);
-                }
-            }
+            return false;
         }
 
-        RequestAllCardRefresh();
+        string evolveId = cardToUpgrade.GetPendingEvolveCardId();
+        if (!string.IsNullOrEmpty(evolveId) &&
+            ModLoader.Instance != null &&
+            ModLoader.Instance.CardDatabase != null &&
+            ModLoader.Instance.CardDatabase.TryGetValue(evolveId, out CardData evolvedCardData))
+        {
+            Card evolvedCard = CreateNewCard(evolvedCardData, runtimeID);
+            if (!string.IsNullOrEmpty(cardToUpgrade.appliedMasteryId))
+            {
+                evolvedCard.RestoreGrowthState(0, cardToUpgrade.appliedMasteryId);
+            }
+            if (cardToUpgrade.tagNames != null)
+            {
+                foreach (var tag in cardToUpgrade.tagNames)
+                {
+                    evolvedCard.AddTag(tag);
+                }
+            }
+
+            int index = cards.IndexOf(cardToUpgrade);
+            if (index >= 0)
+            {
+                cards[index] = evolvedCard;
+                cardToUpgrade.Dispose();
+            }
+
+            PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, evolvedCard);
+            RequestAllCardRefresh();
+            return true;
+        }
+
+        if (cardToUpgrade.ApplyUpgradeStep())
+        {
+            PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, cardToUpgrade);
+            RequestAllCardRefresh();
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
-    /// 카드에 마스터리 업그레이드를 적용하고 IOnCardMasteryUpgrade 이벤트를 발행합니다.
-    /// MasteryChoiceItem에서 card.AddMastery()를 직접 호출하는 대신 이 메서드를 사용합니다.
+    /// 지정한 카드 인스턴스 1장에 희귀 특수 개조 슬롯(카드당 1회)을 적용합니다.
+    /// 동명 카드와 상태를 공유하지 않으며, 개조 옵션에 evolveCardId가 지정된 경우 특수 진화 카드로 교체합니다.
     /// </summary>
-    public void ApplyMastery(Card card, string masteryId)
+    public bool ApplyMastery(Card card, string masteryId)
     {
-        if (card == null || !cards.Contains(card)) return;
-
-        card.AddMastery(masteryId);
-
-        // 동일한 마스터리 상태를 공유하는 덱 내 다른 사본 카드들의 코스트 및 태그도 즉시 동기화
-        foreach (var otherCard in cards)
+        if (card == null || card.cardData == null || !cards.Contains(card) || !card.CanApplyMastery)
         {
-            if (otherCard != null && otherCard != card && otherCard.masteryState == card.masteryState)
+            return false;
+        }
+
+        CardMasteryOptionData option = card.cardData.GetMasteryOption(masteryId);
+        if (option == null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(option.evolveCardId) &&
+            ModLoader.Instance != null &&
+            ModLoader.Instance.CardDatabase != null &&
+            ModLoader.Instance.CardDatabase.TryGetValue(option.evolveCardId, out CardData evolvedData))
+        {
+            int originalRuntimeId = card.runtimeID;
+            Card evolvedCard = CreateNewCard(evolvedData, originalRuntimeId);
+            evolvedCard.RestoreGrowthState(card.upgradeLevel, option.masteryId);
+            if (card.tagNames != null)
             {
-                otherCard.RefreshMasteryStatsAndTags();
+                foreach (var tag in card.tagNames)
+                {
+                    evolvedCard.AddTag(tag);
+                }
             }
+            if (option.addTags != null)
+            {
+                for (int i = 0; i < option.addTags.Count; i++)
+                {
+                    evolvedCard.AddTag(option.addTags[i]);
+                }
+            }
+
+            int index = cards.IndexOf(card);
+            if (index >= 0)
+            {
+                cards[index] = evolvedCard;
+                card.Dispose();
+            }
+
+            PlayerEventDispatcher.DispatchCardMasteryUpgrade(owner.eventBus, evolvedCard, masteryId);
+            RequestAllCardRefresh();
+            return true;
+        }
+
+        if (!card.ApplyMasteryOption(masteryId))
+        {
+            return false;
         }
 
         PlayerEventDispatcher.DispatchCardMasteryUpgrade(owner.eventBus, card, masteryId);
+        RequestAllCardRefresh();
+        return true;
     }
 
     /// <summary>
@@ -249,13 +267,6 @@ public class PlayerDeck
     private Card CreateNewCard(CardData cardData, int? customRuntimeID = null)
     {
         int id = customRuntimeID ?? nextRuntimeID++;
-        Card newCard = ModObjectFactory.CreateCard(cardData, owner.character, id);
-
-        if (newCard != null && cardData != null && cardData.maxMasteryPoint > 0)
-        {
-            newCard.masteryState = GetOrCreateSharedMasteryState(cardData.cardName, cardData);
-        }
-
-        return newCard;
+        return ModObjectFactory.CreateCard(cardData, owner.character, id, fallbackToPrototypeWithoutLuaManager: true);
     }
 }

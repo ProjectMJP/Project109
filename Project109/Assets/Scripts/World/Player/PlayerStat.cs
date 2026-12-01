@@ -52,11 +52,11 @@ public class PlayerStat
     public int RewardCardCount { get; set; } = 3;
     public int RewardRelicCount { get; set; } = 3;
     public int MasteryChoiceCount { get; set; } = 3;
-    public int UpgradeMasteryPointValue { get; set; } = 500;
     public int BaseDrawCount { get; set; } = 5;
     public int BonusShopCardCount { get; set; } = 0;
     public int BonusShopRelicCount { get; set; } = 0;
     public int ShopRerollCount { get; set; } = 0;
+    public int ShopCardRemovalCount { get; set; } = 0;
 
     /// <summary>
     /// 전투 중 탐험 지도를 통한 다음 노드 강제 이동을 허용하는 우회 카운트입니다.
@@ -79,11 +79,11 @@ public class PlayerStat
         RewardCardCount = 3;
         RewardRelicCount = 3;
         MasteryChoiceCount = 3;
-        UpgradeMasteryPointValue = 500;
         BaseDrawCount = 5;
         BonusShopCardCount = 0;
         BonusShopRelicCount = 0;
         ShopRerollCount = 0;
+        ShopCardRemovalCount = 0;
         BattleMapLockBypassCount = 0;
     }
 }

@@ -76,27 +76,12 @@ public class CardUpgradePanel : UIPanelBase
 
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
-            HashSet<string> addedMasteryCardNames = new HashSet<string>();
+            // 개별 카드 인스턴스 단위 독립 강화(+1~+3) 지원: 동명 카드도 모두 개별 표시
             foreach (Card card in GameSceneManager.instance.player.deck.GetCards())
             {
-                if (card.cardData != null && !card.cardData.isUpgraded)
+                if (card != null && card.CanUpgrade)
                 {
-                    bool isMasteryCard = card.cardData.maxMasteryPoint > 0;
-                    bool isUpgradable = card.cardData.isUpgradable;
-
-                    if (isMasteryCard || isUpgradable)
-                    {
-                        if (isMasteryCard)
-                        {
-                            if (addedMasteryCardNames.Contains(card.cardData.cardName))
-                            {
-                                continue;
-                            }
-                            addedMasteryCardNames.Add(card.cardData.cardName);
-                        }
-
-                        HandleCardAdded(card);
-                    }
+                    HandleCardAdded(card);
                 }
             }
         }
@@ -124,24 +109,12 @@ public class CardUpgradePanel : UIPanelBase
             return;
         }
 
-        if (card.cardData.maxMasteryPoint > 0)
+        if (upgradeCardCheckHandler == null)
         {
-            if (upgradeMasteryCardCheckHandler == null)
-            {
-                Debug.LogWarning("CheckUpgradeCard: upgradeMasteryCardCheckHandler is null");
-                return;
-            }
-            upgradeMasteryCardCheckHandler.OnCardCheckUI(card);
+            Debug.LogWarning("CheckUpgradeCard: upgradeCardCheckHandler is null");
+            return;
         }
-        else
-        {
-            if (upgradeCardCheckHandler == null)
-            {
-                Debug.LogWarning("CheckUpgradeCard: upgradeCardCheckHandler is null");
-                return;
-            }
-            upgradeCardCheckHandler.OnCardCheckUI(card);
-        }
+        upgradeCardCheckHandler.OnCardCheckUI(card);
     }
 
     protected override void OnDisable()

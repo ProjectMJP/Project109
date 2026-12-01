@@ -7,10 +7,6 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 stamina: 60
-maxMasteryPoint: 0
-isUpgradable: true
-isUpgraded: false
-upgradedCardName: "땅울림+"
 description: "피해를 {damage} 줍니다.\n[effect.Vulnerable]을 {vulnerable} 부여합니다.\n[effect.Weakness]를 {weak} 부여합니다."
 baseValues:
   damage: 4
@@ -19,3 +15,14 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "HexFill"
     distance: 3
+upgradeSteps:
+  - valueDeltas:
+      damage: 2
+      weak: 1
+      vulnerable: 1
+  - valueDeltas:
+      damage: 2
+      weak: 1
+  - valueDeltas:
+      damage: 2
+      vulnerable: 1

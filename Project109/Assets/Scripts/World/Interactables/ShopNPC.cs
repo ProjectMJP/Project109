@@ -67,6 +67,10 @@ public class ShopNPC : InteractableObject
     public int rerollCostIncrement = 25;
     public bool resetRerollCostPerShopVisit = false;
 
+    [Header("Card Removal Settings")]
+    public int baseCardRemovalCost = 75;
+    public int cardRemovalCostIncrement = 25;
+
     [Header("Pricing Settings")]
     [Range(0f, 0.5f)]
     public float cardPriceVarianceRatio = CardData.DefaultShopPriceVarianceRatio;
@@ -82,9 +86,11 @@ public class ShopNPC : InteractableObject
 
     private bool isInitialized = false;
     private int currentRerollCount = 0;
+    private bool hasUsedCardRemovalThisVisit = false;
     private Player _boundPlayer;
 
     public int CurrentRerollCount => currentRerollCount;
+    public bool HasUsedCardRemovalThisVisit => hasUsedCardRemovalThisVisit;
 
     public override void SetInteractableData(InteractableData data)
     {
@@ -334,6 +340,90 @@ public class ShopNPC : InteractableObject
         return HasDiscountRelic(targetPlayer) ? Mathf.RoundToInt(rawCost * 0.7f) : rawCost;
     }
 
+    /// <summary>
+    /// 현재 상점 유료 카드 제거 비용을 계산합니다 (런 누적 횟수에 따라 증가, 할인 카드 유물 30% 할인 적용).
+    /// </summary>
+    public int GetCardRemovalCost(Player player = null)
+    {
+        Player targetPlayer = ResolvePlayer(player);
+        int removals = (targetPlayer != null && targetPlayer.playerStat != null)
+            ? Mathf.Max(0, targetPlayer.playerStat.ShopCardRemovalCount)
+            : 0;
+
+        int rawCost = Mathf.Max(0, baseCardRemovalCost + (removals * cardRemovalCostIncrement));
+        return HasDiscountRelic(targetPlayer) ? Mathf.RoundToInt(rawCost * 0.7f) : rawCost;
+    }
+
+    /// <summary>
+    /// 현재 방문에서 유료 카드 제거 서비스를 이용할 수 있는지 검사합니다 (방문당 1회, 덱 1장 이상, 골드 충족).
+    /// </summary>
+    public bool CanRemoveCard(Player player = null)
+    {
+        if (hasUsedCardRemovalThisVisit) return false;
+
+        Player targetPlayer = ResolvePlayer(player);
+        if (targetPlayer == null || targetPlayer.playerStat == null || targetPlayer.deck == null) return false;
+        if (targetPlayer.deck.CardCount <= 0) return false;
+
+        return targetPlayer.playerStat.InGameCurrencyGold >= GetCardRemovalCost(targetPlayer);
+    }
+
+    /// <summary>
+    /// 골드를 지불하고 플레이어 마스터 덱에서 지정한 runtimeID의 카드 1장을 영구 제거합니다. (상점은 구매+제거 전용, 강화 없음)
+    /// </summary>
+    public bool TryRemoveCardFromDeck(int cardRuntimeId, out string failMessage)
+    {
+        if (hasUsedCardRemovalThisVisit)
+        {
+            failMessage = "이번 상점 방문에서는 이미 카드 제거 서비스를 이용했습니다.";
+            return false;
+        }
+
+        Player targetPlayer = ResolvePlayer();
+        if (targetPlayer == null || targetPlayer.playerStat == null || targetPlayer.deck == null)
+        {
+            failMessage = "플레이어 정보를 찾을 수 없습니다.";
+            return false;
+        }
+
+        IReadOnlyList<Card> deckCards = targetPlayer.deck.GetCards();
+        Card targetCard = null;
+        for (int i = 0; i < deckCards.Count; i++)
+        {
+            if (deckCards[i] != null && deckCards[i].runtimeID == cardRuntimeId)
+            {
+                targetCard = deckCards[i];
+                break;
+            }
+        }
+
+        if (targetCard == null)
+        {
+            failMessage = "제거할 카드를 덱에서 찾을 수 없습니다.";
+            return false;
+        }
+
+        int cost = GetCardRemovalCost(targetPlayer);
+        int gold = targetPlayer.playerStat.InGameCurrencyGold;
+        if (gold < cost)
+        {
+            failMessage = $"골드가 부족합니다! (필요: {cost}G, 보유: {gold}G)";
+            return false;
+        }
+
+        string removedName = targetCard.cardName;
+        targetPlayer.playerStat.InGameCurrencyGold -= cost;
+        targetPlayer.deck.RemoveCard(cardRuntimeId);
+        targetPlayer.playerStat.ShopCardRemovalCount++;
+        hasUsedCardRemovalThisVisit = true;
+        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_SHOP_PURCHASE, 0.04f);
+        PersistShopTransactionIfInDungeon();
+
+        failMessage = string.Empty;
+        Debug.Log($"[ShopNPC] '{removedName}' 카드를 {cost}골드에 제거했습니다. (누적 제거: {targetPlayer.playerStat.ShopCardRemovalCount})");
+        return true;
+    }
+
     public bool TryPurchaseCard(int slotIndex, out string failMessage)
     {
         if (slotIndex < 0 || slotIndex >= cardEntries.Count || cardEntries[slotIndex] == null || cardEntries[slotIndex].cardData == null)
@@ -476,7 +566,8 @@ public class ShopNPC : InteractableObject
             isValid = true,
             nodeFloor = nodeFloor,
             nodeIndex = nodeIndex,
-            visitRerollCount = currentRerollCount
+            visitRerollCount = currentRerollCount,
+            hasUsedCardRemoval = hasUsedCardRemovalThisVisit
         };
 
         for (int i = 0; i < cardEntries.Count; i++)
@@ -523,6 +614,7 @@ public class ShopNPC : InteractableObject
         cardEntries.Clear();
         relicEntries.Clear();
         currentRerollCount = Mathf.Max(0, savedState.visitRerollCount);
+        hasUsedCardRemovalThisVisit = savedState.hasUsedCardRemoval;
 
         if (savedState.cards != null)
         {
@@ -590,6 +682,7 @@ public class ShopNPC : InteractableObject
         }
 
         currentRerollCount = 0;
+        hasUsedCardRemovalThisVisit = false;
         AddRandomItems();
         UpdateShopItems();
         isInitialized = true;

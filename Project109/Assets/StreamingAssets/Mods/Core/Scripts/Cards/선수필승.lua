@@ -22,7 +22,7 @@ function card:Execute(cardInfo)
         local baseDamage = self.base:GetEffectiveValue("damage")
         local extraHits = self.base:GetEffectiveValue("extraHits")
         local readyDamage = self.base:GetEffectiveValue("readyDamage")
-        local comboLevel = self.base:GetMasteryLevel("Initiative_ComboAttack")
+        local hasCombo = self.base:HasMastery("Initiative_ComboAttack")
 
         -- 선봉대: 턴마다 처음 사용 시
         local isFirst = (self.cardsPlayedThisTurn or 0) <= 0
@@ -34,7 +34,7 @@ function card:Execute(cardInfo)
             finalDamage = finalDamage + readyDamage
         end
 
-        if comboLevel > 0 then
+        if hasCombo then
             finalDamage = finalDamage * 0.6
             finalHits = finalHits * 2
         end

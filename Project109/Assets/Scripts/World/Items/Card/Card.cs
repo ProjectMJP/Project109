@@ -23,7 +23,7 @@ public class Card : IDescribable, ILuaOwnedResource
     // 런타임 고유 식별 ID
     public int runtimeID { get; private set; }
 
-    // 전투 중 실시간 변동이 반영되는 카드 비용 (기본값: Data.stamina)
+    // 전투 중 실시간 변동이 반영되는 카드 비용 (기본값: Data.stamina + upgradeSteps + appliedMastery)
     private int? _customCost;
     public int currentCost
     {
@@ -34,15 +34,11 @@ public class Card : IDescribable, ILuaOwnedResource
                 return _customCost.Value;
             }
 
-            int baseCost = cardData != null ? cardData.stamina : 0;
-            float costMod = GetEffectiveValue("cost");
-            return UnityEngine.Mathf.Max(0, baseCost + (int)costMod);
+            return GetEffectiveCost();
         }
         set
         {
-            int baseCost = cardData != null ? cardData.stamina : 0;
-            float costMod = GetEffectiveValue("cost");
-            int expectedNormalCost = UnityEngine.Mathf.Max(0, baseCost + (int)costMod);
+            int expectedNormalCost = GetEffectiveCost();
 
             if (value == expectedNormalCost)
             {
@@ -53,6 +49,36 @@ public class Card : IDescribable, ILuaOwnedResource
                 _customCost = value;
             }
         }
+    }
+
+    /// <summary>
+    /// 카드 기본 스태미나에 강화 단계(upgradeSteps) 및 개조 슬롯(appliedMasteryId) 코스트 보정을 합산한 기준 비용을 반환합니다.
+    /// </summary>
+    public int GetEffectiveCost()
+    {
+        if (cardData == null) return 0;
+
+        int cost = cardData.stamina;
+        if (cardData.upgradeSteps != null)
+        {
+            int appliedSteps = Math.Min(upgradeLevel, cardData.upgradeSteps.Count);
+            for (int i = 0; i < appliedSteps; i++)
+            {
+                if (cardData.upgradeSteps[i] != null)
+                {
+                    cost += cardData.upgradeSteps[i].costDelta;
+                }
+            }
+        }
+
+        CardMasteryOptionData mastery = AppliedMasteryOption;
+        if (mastery != null)
+        {
+            cost += mastery.costDelta;
+        }
+
+        float costMod = GetEffectiveValue("cost");
+        return UnityEngine.Mathf.Max(0, cost + (int)costMod);
     }
 
     // 하위 호환성 및 Lua 모딩용 프록시 프로퍼티
@@ -78,42 +104,75 @@ public class Card : IDescribable, ILuaOwnedResource
     /// </summary>
     public bool isExhaustOnPlay => IsExhaustOnPlay || IsDestroyOnPlay || IsSingleUse;
 
-
     // 전투 중 임시로 생성된 카드인지 여부
     public bool isTemporary { get; set; }
 
-    // 숙련도 상태를 공유 및 관리하기 위한 참조형 데이터 클래스
-    public CardMasteryState masteryState { get; set; }
+    // 개별 카드 인스턴스 독립 소유 성장 상태 (동명 카드 공유 금지)
+    public int upgradeLevel { get; private set; } = 0;
+    public string appliedMasteryId { get; private set; } = string.Empty;
 
-    public int masteryLevel 
-    { 
-        get => masteryState != null ? masteryState.masteryLevel : 0; 
-        set { if (masteryState != null) masteryState.masteryLevel = value; } 
-    }
-    public float currentMasteryXP 
-    { 
-        get => masteryState != null ? masteryState.currentMasteryXP : 0f; 
-        set { if (masteryState != null) masteryState.currentMasteryXP = value; } 
-    }
-    public float maxMasteryXP 
-    { 
-        get => masteryState != null ? masteryState.maxMasteryXP : 0f; 
-        private set { if (masteryState != null) masteryState.maxMasteryXP = value; } 
-    }
-    public float masteryXPIncreasePerLevel 
-    { 
-        get => masteryState != null ? masteryState.masteryXPIncreasePerLevel : 0f; 
-        private set { if (masteryState != null) masteryState.masteryXPIncreasePerLevel = value; } 
+    public bool HasAppliedMastery => !string.IsNullOrEmpty(appliedMasteryId);
+    public CardMasteryOptionData AppliedMasteryOption => HasAppliedMastery && cardData != null ? cardData.GetMasteryOption(appliedMasteryId) : null;
+
+    /// <summary>이 카드 인스턴스가 지정한 희귀 개조(masteryId)를 장착 중인지 조회합니다. (Lua 호출 지원)</summary>
+    public bool HasMastery(string masteryId)
+    {
+        return !string.IsNullOrEmpty(masteryId) && string.Equals(appliedMasteryId, masteryId, StringComparison.Ordinal);
     }
 
-    // 마스터리 시스템이 활성화된 카드인지 여부 (maxMasteryXP > 0)
-    public bool hasMastery => maxMasteryXP > 0;
+    /// <summary>다음 강화 시 특수 진화 대상 카드 ID가 지정되어 있다면 반환합니다.</summary>
+    public string GetPendingEvolveCardId()
+    {
+        if (cardData == null) return null;
 
-    // 이 카드 인스턴스가 획득한 세부 마스터리 업그레이드 현황 (마스터리ID -> 강화횟수)
-    public Dictionary<string, int> masteryUpgrades 
-    { 
-        get => masteryState?.masteryUpgrades; 
-        private set { if (masteryState != null) masteryState.masteryUpgrades = value; } 
+        if (cardData.upgradeSteps != null && upgradeLevel >= 0 && upgradeLevel < cardData.upgradeSteps.Count)
+        {
+            CardUpgradeStepData nextStep = cardData.upgradeSteps[upgradeLevel];
+            if (nextStep != null && !string.IsNullOrEmpty(nextStep.evolveCardId))
+            {
+                return nextStep.evolveCardId;
+            }
+        }
+
+        if (upgradeLevel >= cardData.MaxSupportedUpgradeLevel && !string.IsNullOrEmpty(cardData.evolveCardId))
+        {
+            return cardData.evolveCardId;
+        }
+
+        return null;
+    }
+
+    /// <summary>이 카드 인스턴스가 추가 다회 수치 강화(+1~+3) 또는 특수 진화를 진행할 수 있는지 여부입니다.</summary>
+    public bool CanUpgrade => cardData != null &&
+        (upgradeLevel < cardData.MaxSupportedUpgradeLevel || !string.IsNullOrEmpty(GetPendingEvolveCardId()));
+
+    /// <summary>이 카드 인스턴스가 희귀 특수 개조 슬롯(카드당 1회)을 장착할 수 있는지 여부입니다.</summary>
+    public bool CanApplyMastery => cardData != null && !HasAppliedMastery && cardData.HasMasteryOptions;
+
+    /// <summary>강화 단계(+1~+3)와 희귀 개조(★) 표기가 반영된 카드 표시 이름을 반환합니다.</summary>
+    public string GetDisplayName()
+    {
+        string baseName = cardData != null ? cardData.LocalizedName : string.Empty;
+        if (upgradeLevel > 0)
+        {
+            baseName = $"{baseName} +{upgradeLevel}";
+        }
+        if (HasAppliedMastery)
+        {
+            baseName = "\u2605" + baseName;
+        }
+        return baseName;
+    }
+
+    /// <summary>희귀 개조의 AoE 오버라이드가 있으면 우선 반환하고, 없으면 기본 additionalEffectAreaList를 반환합니다.</summary>
+    public IReadOnlyList<EffectArea> GetEffectiveEffectAreaList()
+    {
+        CardMasteryOptionData mastery = AppliedMasteryOption;
+        if (mastery != null && mastery.overrideEffectAreaList != null && mastery.overrideEffectAreaList.Count > 0)
+        {
+            return mastery.overrideEffectAreaList;
+        }
+        return cardData != null ? cardData.additionalEffectAreaList : null;
     }
 
     // 이 인스턴스에 붙은 태그 이름 목록 (예: "Preserve", "Vanguard")
@@ -138,18 +197,16 @@ public class Card : IDescribable, ILuaOwnedResource
         this.luaTable = luaLogic;
         this.runtimeID = runtimeID;
 
-        // 초기 런타임 비용 설정
+        // 초기 런타임 비용 설정 (기본값은 GetEffectiveCost에 위임)
+        this._customCost = null;
 
-        this.currentCost = data != null ? data.stamina : 0;
-
-        // 초기 마스터리 스탯 설정 (기본 독립 상태 생성)
-        this.masteryState = new CardMasteryState();
-        if (data != null && data.maxMasteryPoint > 0)
+        // 0. CardData 기본 태그 부착
+        if (data != null && data.defaultTags != null)
         {
-            this.masteryState.masteryLevel = 0;
-            this.masteryState.maxMasteryXP = data.maxMasteryPoint;
-            this.masteryState.currentMasteryXP = 0;
-            this.masteryState.masteryXPIncreasePerLevel = data.maxMasteryPoint / 2.0f;
+            for (int i = 0; i < data.defaultTags.Count; i++)
+            {
+                AddTag(data.defaultTags[i]);
+            }
         }
 
         // 1. Lua 측 OnInit 함수 호출 (초기화)
@@ -226,19 +283,20 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 인스턴스를 마스터리 및 태그 상태를 포함하여 깊은 복사(Deep Copy)합니다.
+    /// 카드 인스턴스를 강화 단계(upgradeLevel), 개조 슬롯(appliedMasteryId) 및 태그 상태를 포함하여 값 복사 격리(Deep Copy)합니다.
+    /// 복제본의 상태 변조는 마스터 덱 원본 인스턴스에 절대 영향을 주지 않습니다.
     /// </summary>
     public Card Clone(Character newOwner = null, int? newRuntimeID = null)
     {
         // 1. Card 및 새로운 Lua 인스턴스 생성 (식별자 충돌 방지를 위해 newRuntimeID가 지정되지 않으면 음수 전역 고유 시퀀스 ID 자동 순차 발급)
         int id = newRuntimeID ?? System.Threading.Interlocked.Decrement(ref nextTemporaryRuntimeID);
         Character resolvedOwner = newOwner != null ? newOwner : this.owner;
-        Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id);
+        Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id, fallbackToPrototypeWithoutLuaManager: true);
 
-        // 3. 마스터리 공유 상태 참조 복사
-        clonedCard.masteryState = this.masteryState;
+        // 2. 개별 성장 상태 값 복사 (공유 참조 완전 차단)
+        clonedCard.RestoreGrowthState(this.upgradeLevel, this.appliedMasteryId);
 
-        // 5. 붙어 있던 태그 복사 (AddTag를 통해 C# 및 Lua 로직 바인딩)
+        // 3. 붙어 있던 추가 동적 태그 복사 (AddTag를 통해 C# 및 Lua 로직 바인딩)
         if (this.tagNames != null)
         {
             foreach (var tagName in this.tagNames)
@@ -247,11 +305,8 @@ public class Card : IDescribable, ILuaOwnedResource
             }
         }
 
-        // 6. 비용(currentCost) 복원
-        float costMod = clonedCard.GetEffectiveValue("cost");
-        clonedCard.currentCost = UnityEngine.Mathf.Max(0, (cardData != null ? cardData.stamina : 0) + (int)costMod);
-
-        // 7. 기타 플래그 복사
+        // 4. 커스텀 비용(전투 중 코스트 변조 등) 및 임시 플래그 복사
+        clonedCard._customCost = this._customCost;
         clonedCard.isTemporary = this.isTemporary;
 
         return clonedCard;
@@ -300,11 +355,11 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 인스턴스 자체에 기록된 마스터리 업그레이드 횟수를 기반으로 최종 수치를 계산합니다.
+    /// 카드 인스턴스의 기본 수치(baseValues)에 다회 수치 강화(upgradeLevel) 및 희귀 개조 슬롯(appliedMasteryId) 증분을 합산한 최종 수치를 계산합니다.
     /// </summary>
     public float GetEffectiveValue(string valueKey)
     {
-        if (cardData == null) return 0f;
+        if (cardData == null || string.IsNullOrEmpty(valueKey)) return 0f;
 
         float val = 0f;
         if (cardData.baseValues != null && cardData.baseValues.TryGetValue(valueKey, out float baseVal))
@@ -312,35 +367,26 @@ public class Card : IDescribable, ILuaOwnedResource
             val = baseVal;
         }
 
-        if (masteryUpgrades != null)
+        if (cardData.upgradeSteps != null && upgradeLevel > 0)
         {
-            foreach (var upgrade in masteryUpgrades)
+            int appliedSteps = Math.Min(upgradeLevel, cardData.upgradeSteps.Count);
+            for (int i = 0; i < appliedSteps; i++)
             {
-                string masteryId = upgrade.Key;
-                int level = upgrade.Value;
-
-                if (cardData.masteryUpgrades != null && cardData.masteryUpgrades.TryGetValue(masteryId, out var modifierDict))
+                CardUpgradeStepData step = cardData.upgradeSteps[i];
+                if (step != null && step.valueDeltas != null && step.valueDeltas.TryGetValue(valueKey, out float stepDelta))
                 {
-                    if (modifierDict != null && modifierDict.TryGetValue(valueKey, out float modifier))
-                    {
-                        val += modifier * level;
-                    }
+                    val += stepDelta;
                 }
             }
         }
-        return val;
-    }
 
-    /// <summary>
-    /// 이 카드 인스턴스가 특정 마스터리 업그레이드를 몇 번 획득했는지 조회합니다.
-    /// </summary>
-    public int GetMasteryLevel(string masteryId)
-    {
-        if (masteryUpgrades != null && masteryUpgrades.TryGetValue(masteryId, out int level))
+        CardMasteryOptionData mastery = AppliedMasteryOption;
+        if (mastery != null && mastery.valueDeltas != null && mastery.valueDeltas.TryGetValue(valueKey, out float masteryDelta))
         {
-            return level;
+            val += masteryDelta;
         }
-        return 0;
+
+        return val;
     }
 
     /// <summary>
@@ -484,131 +530,70 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 인스턴스에 숙련도 경험치(포인트)를 추가하고 레벨업 여부를 판단합니다.
+    /// 이 카드 인스턴스의 수치 강화 단계(upgradeLevel)를 1단계 상승시킵니다 (+1 ~ +3).
     /// </summary>
-    public void AddMasteryPoint(float amount)
+    public bool ApplyUpgradeStep()
     {
-        if (!hasMastery) return;
+        if (cardData == null || upgradeLevel >= cardData.MaxSupportedUpgradeLevel)
+        {
+            return false;
+        }
 
-        currentMasteryXP += amount;
-        UnityEngine.Debug.Log($"Added {amount} mastery points to card {cardData?.cardName}. Current: {currentMasteryXP}/{maxMasteryXP}");
+        upgradeLevel++;
+        _customCost = null;
+        return true;
     }
 
     /// <summary>
-    /// 특정 마스터리 업그레이드를 인스턴스에 추가하고 스탯을 갱신합니다.
+    /// 이 카드 인스턴스의 희귀 특수 개조 슬롯(카드당 1회)에 지정한 masteryId를 장착합니다.
+    /// 이미 개조가 적용되었거나 존재하지 않는 옵션이면 false를 반환합니다.
     /// </summary>
-    public void AddMastery(string masteryID)
+    public bool ApplyMasteryOption(string masteryId)
     {
-        if (masteryUpgrades == null)
+        if (cardData == null || HasAppliedMastery || string.IsNullOrEmpty(masteryId))
         {
-            masteryUpgrades = new Dictionary<string, int>();
+            return false;
         }
 
-        if (!masteryUpgrades.ContainsKey(masteryID))
+        CardMasteryOptionData option = cardData.GetMasteryOption(masteryId);
+        if (option == null)
         {
-            masteryUpgrades.Add(masteryID, 1);
-        }
-        else
-        {
-            masteryUpgrades[masteryID]++;
+            return false;
         }
 
-        if (hasMastery)
-        {
-            masteryLevel++;
-            currentMasteryXP = UnityEngine.Mathf.Max(0f, currentMasteryXP - maxMasteryXP);
-            maxMasteryXP += masteryXPIncreasePerLevel;
-        }
+        appliedMasteryId = option.masteryId;
+        _customCost = null;
 
-        // 1. 코스트 재계산: masteryUpgrades에 "cost" 키가 있으면 currentCost를 갱신
-        //    YAML 예시: mastery_cost_reduce: { cost: -1 }  → 선택 시마다 코스트 1 감소
-        float costMod = GetEffectiveValue("cost");
-        if (costMod != 0 && cardData != null)
+        if (option.addTags != null)
         {
-            currentCost = UnityEngine.Mathf.Max(0, cardData.stamina + (int)costMod);
-        }
-
-        // 2. 태그 적용: masteryTags에 정의된 태그를 기반으로 동적 태그를 부착
-        //    YAML 예시: mastery_preserve: tags: ["Preserve"] -> Preserve.lua 태그 부착
-        if (cardData?.masteryTags != null &&
-            cardData.masteryTags.TryGetValue(masteryID, out var tags))
-        {
-            foreach (var tag in tags)
+            for (int i = 0; i < option.addTags.Count; i++)
             {
-                AddTag(tag);
-            }
-        }
-    }
-
-    /// <summary>
-    /// 세이브 파일로부터 마스터리 레벨, 경험치 및 업그레이드 데이터를 직접 복원합니다.
-    /// AddMastery()를 재호출하지 않으므로 요구 경험치(maxMasteryXP) 왜곡이나 경험치 소모가 발생하지 않습니다.
-    /// </summary>
-    public void RestoreMasteryState(int level, float currentXP, List<MasteryUpgradeSaveEntry> upgrades)
-    {
-        if (masteryState == null) return;
-
-        masteryLevel = level;
-        currentMasteryXP = currentXP;
-
-        // 레벨에 따른 maxMasteryXP 정확한 재계산
-        if (cardData != null && cardData.maxMasteryPoint > 0)
-        {
-            masteryState.maxMasteryXP = cardData.maxMasteryPoint + (level * masteryXPIncreasePerLevel);
-        }
-
-        if (masteryUpgrades == null)
-        {
-            masteryUpgrades = new Dictionary<string, int>();
-        }
-        else
-        {
-            masteryUpgrades.Clear();
-        }
-
-        if (upgrades != null)
-        {
-            foreach (var u in upgrades)
-            {
-                if (!string.IsNullOrEmpty(u.masteryId))
-                {
-                    masteryUpgrades[u.masteryId] = u.count;
-                }
+                AddTag(option.addTags[i]);
             }
         }
 
-        RefreshMasteryStatsAndTags();
+        return true;
     }
 
     /// <summary>
-    /// 카드 인스턴스의 마스터리 업그레이드에 따른 코스트와 동적 태그를 재동기화합니다.
+    /// 세이브 파일 또는 Clone()으로부터 개별 카드 인스턴스의 강화 단계와 희귀 개조 슬롯 상태를 복원합니다.
     /// </summary>
-    public void RefreshMasteryStatsAndTags()
+    public void RestoreGrowthState(int savedUpgradeLevel, string savedMasteryId)
     {
-        if (masteryUpgrades == null || cardData == null) return;
+        int maxLevel = cardData != null ? cardData.MaxSupportedUpgradeLevel : CardData.MaxUpgradeLevel;
+        upgradeLevel = UnityEngine.Mathf.Clamp(savedUpgradeLevel, 0, Math.Max(0, maxLevel));
+        appliedMasteryId = string.Empty;
+        _customCost = null;
 
-        float costMod = GetEffectiveValue("cost");
-        if (costMod != 0)
+        if (!string.IsNullOrEmpty(savedMasteryId))
         {
-            currentCost = UnityEngine.Mathf.Max(0, cardData.stamina + (int)costMod);
-        }
-
-        if (cardData.masteryTags != null)
-        {
-            foreach (var kvp in masteryUpgrades)
+            if (cardData != null && cardData.GetMasteryOption(savedMasteryId) != null)
             {
-                string masteryId = kvp.Key;
-                int count = kvp.Value;
-                if (cardData.masteryTags.TryGetValue(masteryId, out var tags))
-                {
-                    for (int i = 0; i < count; i++)
-                    {
-                        foreach (var tag in tags)
-                        {
-                            AddTag(tag);
-                        }
-                    }
-                }
+                ApplyMasteryOption(savedMasteryId);
+            }
+            else
+            {
+                appliedMasteryId = savedMasteryId;
             }
         }
     }
@@ -666,39 +651,30 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 인스턴스의 기존 마스터리 레벨을 고려하여 선택 가능한 무작위 마스터리 ID 목록을 반환합니다.
-    /// CardData.masteryUpgrades에 정의된 마스터리 중 최대 횟수에 도달하지 않은 것만 반환합니다.
+    /// 이 카드 인스턴스에 적용 가능한 희귀 특수 개조 슬롯 선택지 목록을 최대 optionCount개 무작위 반환합니다.
+    /// 이미 개조가 적용된 카드(HasAppliedMastery == true)는 빈 목록을 반환합니다.
     /// </summary>
-    public List<string> GetRandomMasteryOption(int optionCount)
+    public List<CardMasteryOptionData> GetAvailableMasteryOptions(int optionCount = 3)
     {
-        List<string> available = new List<string>();
-
-        if (cardData?.masteryUpgrades == null) return available;
-
-        foreach (var masteryId in cardData.masteryUpgrades.Keys)
+        List<CardMasteryOptionData> available = new List<CardMasteryOptionData>();
+        if (cardData == null || HasAppliedMastery || !cardData.HasMasteryOptions || optionCount <= 0)
         {
-            int current = GetMasteryLevel(masteryId);
+            return available;
+        }
 
-            // masteryMaxUpgrades에 항목이 없거나 0이면 무제한
-            bool hasLimit = cardData.masteryMaxUpgrades != null &&
-                            cardData.masteryMaxUpgrades.TryGetValue(masteryId, out int maxCount) &&
-                            maxCount > 0;
-
-            if (!hasLimit || current < cardData.masteryMaxUpgrades[masteryId])
+        for (int i = 0; i < cardData.masteryOptions.Count; i++)
+        {
+            CardMasteryOptionData opt = cardData.masteryOptions[i];
+            if (opt != null && !string.IsNullOrEmpty(opt.masteryId))
             {
-                available.Add(masteryId);
+                available.Add(opt);
             }
         }
 
-        return available.OrderBy(x => UnityEngine.Random.value).Take(optionCount).ToList();
+        if (available.Count > optionCount)
+        {
+            return available.OrderBy(_ => UnityEngine.Random.value).Take(optionCount).ToList();
+        }
+        return available;
     }
-}
-
-public class CardMasteryState
-{
-    public int masteryLevel = 0;
-    public float currentMasteryXP = 0f;
-    public float maxMasteryXP = 0f;
-    public float masteryXPIncreasePerLevel = 0f;
-    public Dictionary<string, int> masteryUpgrades = new Dictionary<string, int>();
 }

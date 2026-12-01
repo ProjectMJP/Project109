@@ -7,11 +7,17 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Common"
 stamina: 60
-maxMasteryPoint: 0
-isUpgradable: true
-isUpgraded: false
-upgradedCardName: "칼등 치기+"
 description: "피해를 {damage} 줍니다.\n방어를 {shield} 얻습니다."
 baseValues:
   damage: 6
   shield: 5
+upgradeSteps:
+  - valueDeltas:
+      damage: 3
+      shield: 3
+  - valueDeltas:
+      damage: 2
+      shield: 2
+  - valueDeltas:
+      damage: 3
+      shield: 3

@@ -4,19 +4,11 @@ using System.IO;
 using UnityEngine;
 
 [Serializable]
-public class MasteryUpgradeSaveEntry
-{
-    public string masteryId;
-    public int count;
-}
-
-[Serializable]
 public class CardSaveEntry
 {
-    public string cardName;
-    public int masteryLevel;
-    public List<MasteryUpgradeSaveEntry> masteryUpgrades = new List<MasteryUpgradeSaveEntry>();
-    public float currentMasteryXP;
+    public string cardId;
+    public int upgradeLevel;
+    public string appliedMasteryId;
 }
 
 [Serializable]
@@ -43,6 +35,7 @@ public class ActiveShopSaveData
     public int nodeFloor = -1;
     public int nodeIndex = -1;
     public int visitRerollCount;
+    public bool hasUsedCardRemoval;
     public List<ActiveShopItemSaveEntry> cards = new List<ActiveShopItemSaveEntry>();
     public List<ActiveShopItemSaveEntry> relics = new List<ActiveShopItemSaveEntry>();
 
@@ -53,7 +46,8 @@ public class ActiveShopSaveData
             isValid = isValid,
             nodeFloor = nodeFloor,
             nodeIndex = nodeIndex,
-            visitRerollCount = visitRerollCount
+            visitRerollCount = visitRerollCount,
+            hasUsedCardRemoval = hasUsedCardRemoval
         };
 
         if (cards != null)
@@ -112,6 +106,7 @@ public class RunSaveData
     public int playerGold;
     public int playerMemorySharp;
     public int playerShopRerollCount;
+    public int playerShopCardRemovalCount;
 
     public float playerCurHealth;
     public float playerMaxHealth;
@@ -247,6 +242,9 @@ public static class SaveSystem
             data.playerShopRerollCount = (data.isInDungeon && player.playerStat != null)
                 ? Mathf.Max(0, player.playerStat.ShopRerollCount)
                 : 0;
+            data.playerShopCardRemovalCount = (data.isInDungeon && player.playerStat != null)
+                ? Mathf.Max(0, player.playerStat.ShopCardRemovalCount)
+                : 0;
 
             if (player.character != null)
             {
@@ -256,27 +254,19 @@ public static class SaveSystem
                 data.playerCharacterStat = permanentStat;
             }
 
-            // 플레이어 덱 저장
+            // 플레이어 덱 저장 (인스턴스별 독립 cardId + upgradeLevel + appliedMasteryId)
             if (player.deck != null)
             {
                 foreach (var card in player.deck.GetCards())
                 {
                     if (card == null || card.cardData == null) continue;
 
-                    CardSaveEntry entry = new CardSaveEntry();
-                    entry.cardName = card.cardData.cardName;
-                    entry.masteryLevel = card.masteryLevel;
-                    entry.currentMasteryXP = card.currentMasteryXP;
-
-                    entry.masteryUpgrades = new List<MasteryUpgradeSaveEntry>();
-                    if (card.masteryUpgrades != null)
+                    data.playerDeckCards.Add(new CardSaveEntry
                     {
-                        foreach (var kvp in card.masteryUpgrades)
-                        {
-                            entry.masteryUpgrades.Add(new MasteryUpgradeSaveEntry { masteryId = kvp.Key, count = kvp.Value });
-                        }
-                    }
-                    data.playerDeckCards.Add(entry);
+                        cardId = card.cardData.cardName,
+                        upgradeLevel = card.upgradeLevel,
+                        appliedMasteryId = card.appliedMasteryId ?? string.Empty
+                    });
                 }
             }
 
@@ -667,30 +657,20 @@ public static class SaveSystem
             player.character.InitializeStat(baseStat);
         }
 
-        // 3. 덱 및 마스터리 상태 복원 (빈 덱으로 저장된 경우에도 기존 잔여 덱을 비웁니다)
+        // 3. 덱 및 개별 카드 성장 상태 복원 (인스턴스별 독립 upgradeLevel + appliedMasteryId)
         if (player.deck != null && data.playerDeckCards != null)
         {
             player.deck.Clear();
-            HashSet<string> restoredCardMasteries = new HashSet<string>();
             foreach (var cardEntry in data.playerDeckCards)
             {
-                if (cardEntry == null || string.IsNullOrEmpty(cardEntry.cardName)) continue;
+                if (cardEntry == null || string.IsNullOrEmpty(cardEntry.cardId)) continue;
                 if (ModLoader.Instance != null && ModLoader.Instance.CardDatabase != null &&
-                    ModLoader.Instance.CardDatabase.TryGetValue(cardEntry.cardName, out CardData cardData))
+                    ModLoader.Instance.CardDatabase.TryGetValue(cardEntry.cardId, out CardData cardData))
                 {
                     Card newCard = player.deck.AddCard(cardData);
                     if (newCard != null)
                     {
-                        // 동일한 카드 이름에 대해서 최초 1회만 마스터리 업그레이드 데이터를 복구합니다 (공유 상태이므로).
-                        if (!restoredCardMasteries.Contains(cardEntry.cardName))
-                        {
-                            restoredCardMasteries.Add(cardEntry.cardName);
-                            newCard.RestoreMasteryState(cardEntry.masteryLevel, cardEntry.currentMasteryXP, cardEntry.masteryUpgrades);
-                        }
-                        else
-                        {
-                            newCard.RefreshMasteryStatsAndTags();
-                        }
+                        newCard.RestoreGrowthState(cardEntry.upgradeLevel, cardEntry.appliedMasteryId);
                     }
                 }
             }
@@ -735,6 +715,7 @@ public static class SaveSystem
         player.playerStat.InGameCurrencyGold = data.playerGold;
         player.playerStat.InGameCurrencyMemorySharp = data.playerMemorySharp;
         player.playerStat.ShopRerollCount = Mathf.Max(0, data.playerShopRerollCount);
+        player.playerStat.ShopCardRemovalCount = Mathf.Max(0, data.playerShopCardRemovalCount);
 
         // 6. 해금 기록 복원
         player.unlockedStarterKitIds.Clear();

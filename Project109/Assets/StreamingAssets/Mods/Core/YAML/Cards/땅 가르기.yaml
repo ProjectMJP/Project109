@@ -8,10 +8,6 @@ targetMaxDistance: 3
 isPiercing: true
 rarity: "Uncommon"
 stamina: 60
-maxMasteryPoint: 250
-isUpgradable: false
-isUpgraded: false
-upgradedCardName: ""
 description: "피해를 {damage} 줍니다.\n힘의 효과가 {strengthMult}배로 적용됩니다."
 baseValues:
   damage: 8
@@ -19,16 +15,25 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "DirectionalLine"
     distance: 3
-masteryUpgrades:
-  Earthquake_DamageAmp:
-    damage: 2
-  Earthquake_Smite:
-    strengthMult: 0.5
-  Earthquake_Agility:
-    cost: -10
-masteryMaxUpgrades:
-  Earthquake_Agility: 3
-masteryNames:
-  Earthquake_DamageAmp: "피해 증폭"
-  Earthquake_Smite: "강타"
-  Earthquake_Agility: "가벼운 몸놀림"
+upgradeSteps:
+  - valueDeltas:
+      damage: 3
+  - valueDeltas:
+      damage: 3
+  - valueDeltas:
+      damage: 4
+masteryOptions:
+  - masteryId: "Earthquake_DamageAmp"
+    displayName: "피해 증폭"
+    description: "기본 피해가 2 증가합니다."
+    valueDeltas:
+      damage: 2
+  - masteryId: "Earthquake_Smite"
+    displayName: "강타"
+    description: "힘 배율이 0.5 증가합니다."
+    valueDeltas:
+      strengthMult: 0.5
+  - masteryId: "Earthquake_Agility"
+    displayName: "가벼운 몸놀림"
+    description: "스태미너 소모량이 10 감소합니다."
+    costDelta: -10

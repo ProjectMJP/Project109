@@ -85,27 +85,22 @@ public class CardDetailPanel : UIPanelBase
             Destroy(child.gameObject);
         }
 
-        //카드 마스터리 업그레이드 정보 표시 (CardData.masteryNames에서 표시명 조회)
-        Dictionary<string, int> masteryUpgrades = card.masteryUpgrades;
-
-        if(masteryUpgrades != null && card.cardData != null)
+        // 카드 희귀 개조 슬롯 장착 정보 표시 (CardData.masteryOptions에서 표시명/설명 조회)
+        if (card.HasAppliedMastery && card.cardData != null && detailDescriptionUIPrefab != null && detailDescriptionUITransform != null)
         {
-            foreach (var upgrade in masteryUpgrades)
+            CardMasteryOptionData option = card.AppliedMasteryOption;
+            string displayName = (option != null && !string.IsNullOrEmpty(option.displayName))
+                ? option.displayName
+                : card.appliedMasteryId;
+            string descText = (option != null && !string.IsNullOrEmpty(option.description))
+                ? $"{displayName}: {option.description}"
+                : displayName;
+
+            GameObject detailDescriptionUIObj = Instantiate(detailDescriptionUIPrefab, detailDescriptionUITransform);
+            MasteryUpgradeDescriptionUI detailDescriptionUI = detailDescriptionUIObj.GetComponent<MasteryUpgradeDescriptionUI>();
+            if (detailDescriptionUI != null)
             {
-                string masteryId = upgrade.Key;
-                int count = upgrade.Value;
-
-                // CardData.masteryNames에서 표시명 조회, 없으면 masteryId 그대로 사용
-                string displayName = masteryId;
-                if (card.cardData.masteryNames != null &&
-                    card.cardData.masteryNames.TryGetValue(masteryId, out string name))
-                {
-                    displayName = name;
-                }
-
-                GameObject detailDescriptionUIObj = Instantiate(detailDescriptionUIPrefab, detailDescriptionUITransform);
-                MasteryUpgradeDescriptionUI detailDescriptionUI = detailDescriptionUIObj.GetComponent<MasteryUpgradeDescriptionUI>();
-                detailDescriptionUI.SetDescriptionText($"{displayName} X {count}");
+                detailDescriptionUI.SetDescriptionText(descText);
             }
         }
 

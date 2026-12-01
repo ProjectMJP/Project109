@@ -7,7 +7,7 @@ using UnityEngine.EventSystems;
 public enum RestoreUICategory
 {
     Heal,
-    Upgrade
+    Erase
 }
 
 public class RestoreUIHandler : UIPanelBase
@@ -28,16 +28,33 @@ public class RestoreUIHandler : UIPanelBase
         if (upgradeButton != null)
         {
             upgradeButton.onClick.RemoveAllListeners();
-            upgradeButton.onClick.AddListener(EnableUpgradeUI);
-            AddPointerEvent(upgradeButton.gameObject, RestoreUICategory.Upgrade);
+            upgradeButton.onClick.AddListener(EnableEraseCardUI);
+            AddPointerEvent(upgradeButton.gameObject, RestoreUICategory.Erase);
         }
     }
 
-    public void EnableUpgradeUI()
+    public void EnableEraseCardUI()
     {
-        if (UIManager.instance != null)
+        if (UIManager.instance != null && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
-            UIManager.instance.OpenUI(UIConstants.PANEL_UPGRADE_CARD_DECK, UILayerType.Normal, true);
+            Player player = GameSceneManager.instance.player;
+            CardDeckViewPanel deckPanel = UIManager.instance.OpenUI<CardDeckViewPanel>(UIConstants.PANEL_CARD_DECK, UILayerType.Popup, true);
+            if (deckPanel != null && player.deck != null)
+            {
+                deckPanel.Open(
+                    "망각의 샘 — 제거할 카드 선택",
+                    player.deck.GetCards(),
+                    CardViewMode.SingleSelect,
+                    targetSelectCount: 1,
+                    onConfirm: selected =>
+                    {
+                        if (selected != null && selected.Count > 0 && selected[0] != null)
+                        {
+                            player.deck.RemoveCard(selected[0].runtimeID);
+                        }
+                    },
+                    confirmLabel: "망각하기");
+            }
         }
 
         Close();
@@ -100,10 +117,10 @@ public class RestoreUIHandler : UIPanelBase
             switch (uiCategory)
             {
                 case RestoreUICategory.Heal:
-                    description.text = "체력을 회복합니다. ( 30% )";
+                    description.text = "씻기 — 체력을 회복합니다. (30%)";
                     break;
-                case RestoreUICategory.Upgrade:
-                    description.text = "카드를 강화합니다";
+                case RestoreUICategory.Erase:
+                    description.text = "마시기 — 망각하여 카드 1장을 덱에서 제거합니다.";
                     break;
                 default:
                     description.text = "";

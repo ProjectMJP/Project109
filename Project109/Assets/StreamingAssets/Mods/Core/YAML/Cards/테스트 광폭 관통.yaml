@@ -10,10 +10,6 @@ ignoreObstacles: false
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 0
-maxMasteryPoint: 0
-isUpgradable: false
-isUpgraded: false
-upgradedCardName: ""
 description: "[임시 테스트]\n보는 방향 직선 4칸·폭 3칸(관통)에 {damage}의 피해를 줍니다."
 baseValues:
   damage: 5

@@ -8,6 +8,7 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
 {
     private Card selectedCard;
     private string selectedMasteryPath;
+    private System.Action<Card, string> _onMasteryApplied;
 
     [SerializeField] private TextMeshProUGUI nameText;
     [SerializeField] private TextMeshProUGUI descriptionText;
@@ -18,28 +19,36 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     }
 
-    public void SetChoice(Card newCard, string masteryId)
+    public void SetChoice(Card newCard, string masteryId, System.Action<Card, string> onMasteryApplied = null)
     {
         selectedCard = newCard;
         selectedMasteryPath = masteryId;
+        _onMasteryApplied = onMasteryApplied;
 
         string displayName = masteryId;
+        string displayDesc = masteryId;
         if (newCard != null && newCard.cardData != null)
         {
-            if (newCard.cardData.masteryNames != null && newCard.cardData.masteryNames.TryGetValue(masteryId, out string nameValue))
+            CardMasteryOptionData option = newCard.cardData.GetMasteryOption(masteryId);
+            if (option != null)
             {
-                displayName = nameValue;
+                if (!string.IsNullOrEmpty(option.displayName)) displayName = option.displayName;
+                displayDesc = !string.IsNullOrEmpty(option.description) ? option.description : displayName;
             }
         }
         nameText.SetText(displayName);
-        descriptionText.SetText(displayName);
+        descriptionText.SetText(displayDesc);
     }
 
     public void StartMasteryUpgradeCard()
     {
-        // 직접 호출 대신 PlayerDeck.ApplyMastery()를 경유해야 IOnCardMasteryUpgrade 이벤트가 발행됩니다.
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.deck != null)
+        if (_onMasteryApplied != null)
         {
+            _onMasteryApplied.Invoke(selectedCard, selectedMasteryPath);
+        }
+        else if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.deck != null)
+        {
+            // 직접 호출 대신 PlayerDeck.ApplyMastery()를 경유해야 IOnCardMasteryUpgrade 이벤트가 발행됩니다.
             GameSceneManager.instance.player.deck.ApplyMastery(selectedCard, selectedMasteryPath);
         }
 

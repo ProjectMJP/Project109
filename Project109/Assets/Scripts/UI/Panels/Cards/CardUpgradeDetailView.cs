@@ -4,7 +4,7 @@ using UnityEngine.UI;
 public class CardUpgradeDetailView : MonoBehaviour
 {
     private Card currentCardInstance;
-    private CardData selectedUpgradeCardData;
+    private Card _previewUpgradedCard;
 
     [SerializeField] private CardUI currentCard;
     [SerializeField] private CardUI upgradeCard;
@@ -17,6 +17,25 @@ public class CardUpgradeDetailView : MonoBehaviour
         gameObject.SetActive(false);
     }
 
+    private void OnDisable()
+    {
+        DisposePreviewCard();
+    }
+
+    private void OnDestroy()
+    {
+        DisposePreviewCard();
+    }
+
+    private void DisposePreviewCard()
+    {
+        if (_previewUpgradedCard != null)
+        {
+            _previewUpgradedCard.Dispose();
+            _previewUpgradedCard = null;
+        }
+    }
+
     //클릭한 카드 데이터를 확인하고 화면 상에 보여줌
     public void OnCardCheckUI(Card card)
     {
@@ -27,17 +46,26 @@ public class CardUpgradeDetailView : MonoBehaviour
             return;
         }
 
+        DisposePreviewCard();
         currentCardInstance = card;
 
         currentCard.UpdateCardInstance(card);
         currentCard.bIsCardHighlight = false;
 
-        string upgradeName = card.cardData.upgradedCardName;
-        if (!string.IsNullOrEmpty(upgradeName) && ModLoader.Instance.CardDatabase.TryGetValue(upgradeName, out CardData upgradeCardData))
+        string evolveId = card.GetPendingEvolveCardId();
+        if (!string.IsNullOrEmpty(evolveId) &&
+            ModLoader.Instance != null &&
+            ModLoader.Instance.CardDatabase != null &&
+            ModLoader.Instance.CardDatabase.TryGetValue(evolveId, out CardData evolvedData))
         {
-            selectedUpgradeCardData = upgradeCardData;
-
-            upgradeCard.UpdateCardData(selectedUpgradeCardData);
+            upgradeCard.UpdateCardData(evolvedData);
+            upgradeCard.bIsCardHighlight = false;
+        }
+        else if (card.CanUpgrade)
+        {
+            _previewUpgradedCard = card.Clone(card.owner);
+            _previewUpgradedCard.ApplyUpgradeStep();
+            upgradeCard.UpdateCardInstance(_previewUpgradedCard);
             upgradeCard.bIsCardHighlight = false;
         }
 

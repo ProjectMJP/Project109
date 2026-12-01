@@ -114,6 +114,11 @@ public class PendingRewardSession
         return AddEntry(RewardType.Relic, tableId, 1);
     }
 
+    public PendingRewardEntry AddMasterySlotReward()
+    {
+        return AddEntry(RewardType.MasterySlot, string.Empty, 1);
+    }
+
     public PendingRewardEntry AddEntry(RewardType rewardType, string referenceID, int amount)
     {
         EnsureList();

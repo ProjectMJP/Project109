@@ -20,7 +20,7 @@ public class RestoreBonfire : InteractableObject
     public override void MarkAsUsed()
     {
         base.MarkAsUsed();
-        Debug.Log("[RestoreBonfire] 모닥불이 사용 완료(소모) 처리되었습니다.");
+        Debug.Log("[RestoreBonfire] 망각의 샘이 사용 완료(소모) 처리되었습니다.");
     }
 
     public override void OnInteract()
