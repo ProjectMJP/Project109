@@ -512,8 +512,11 @@ public class Character : MonoBehaviour, IDamageable
         }
     }
 
+    /// <summary>
+    /// 다음 내 턴 시작 시 단일 실드 풀의 전량 소멸을 1회 억제하는 플래그입니다. (Fortress/유물 전용)
+    /// </summary>
     [SerializeField]
-    public int shieldDurationTurns = 1;
+    public bool retainShieldNextTurn = false;
 
     [SerializeField]
     public int currentTurn;
@@ -661,7 +664,7 @@ public class Character : MonoBehaviour, IDamageable
         curStamina = 0f;
         overflowStamina = 0f;
         shield = 0f;
-        shieldDurationTurns = 0;
+        retainShieldNextTurn = false;
         currentTurn = 0;
         CurrentIntent = default;
         OnIntentChanged?.Invoke(CurrentIntent);
@@ -807,7 +810,6 @@ public class Character : MonoBehaviour, IDamageable
                             float absorbedShield = shield;
                             info.shieldDamageAmount = absorbedShield;
                             shield = 0f;
-                            shieldDurationTurns = 0; // 실드가 파괴되었으므로 지속 턴 수 리셋
                             info.isShieldBroken = true;
                             OnCharacterShieldChanged?.Invoke(this);
 
@@ -992,11 +994,6 @@ public class Character : MonoBehaviour, IDamageable
         float shieldAmount = info.baseShieldAmount * info.shieldMultiplier;
         shield += shieldAmount;
 
-        if (info.durationTurns > shieldDurationTurns)
-        {
-            shieldDurationTurns = info.durationTurns;
-        }
-
         OnCharacterShieldChanged?.Invoke(this);
         if (shieldAmount > 0f)
         {
@@ -1053,20 +1050,20 @@ public class Character : MonoBehaviour, IDamageable
     #endregion
 
     /// <summary>
-    /// 턴 시작 시 호출하여 실드 지속 시간을 1 감소시킵니다.
-    /// 0 이하가 되면 실드 값을 0으로 만들고 지속 시간을 0으로 리셋합니다.
+    /// 턴 시작 시 호출하여 단일 실드 풀의 만료를 정산합니다.
+    /// 기본 규칙은 다음 내 턴 시작 시 전량 소멸이며, 소멸 억제 플래그(retainShieldNextTurn: Fortress/유물)가 켜져 있으면 1회 유예 후 플래그를 소비합니다.
     /// </summary>
     public void UpdateShieldDuration()
     {
+        if (retainShieldNextTurn)
+        {
+            retainShieldNextTurn = false;
+            return;
+        }
+
         if (shield > 0f)
         {
-            shieldDurationTurns--;
-            if (shieldDurationTurns <= 0)
-            {
-                shield = 0f;
-                shieldDurationTurns = 0; // 실드가 만료되었으므로 지속 턴 수 리셋
-                OnCharacterShieldChanged?.Invoke(this);
-            }
+            shield = 0f;
         }
     }
 
@@ -1091,7 +1088,7 @@ public class Character : MonoBehaviour, IDamageable
         }
 
         // 4. 무사히 통과했으므로 진짜로 버프 추가 (이때 Added, Stacked 등의 UI 이벤트가 터짐)
-        this.effectManager.AddEffect(info.caster, info.effect, info.FinalStack, info.FinalDuration);
+        this.effectManager.AddEffect(info.caster, info.effect, info.FinalStack, info.FinalDuration, info.effectFlags);
 
         // 5. 부여 직후 파이프라인 (ex. 취약 부여 성공 시 약화도 부여)
         if (info.caster != null && info.caster.eventBus != null)

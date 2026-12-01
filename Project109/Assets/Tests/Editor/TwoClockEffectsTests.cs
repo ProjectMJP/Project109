@@ -378,14 +378,16 @@ public class TwoClockEffectsTests
         Assert.AreEqual(3, _target.curMoveRange);
         _target.effectManager.RemoveEffect(stun);
 
-        // Fortress: preserves shield across turn start UpdateShieldDuration
+        // Fortress: 단일 실드 풀의 다음 턴 시작 전량 소멸을 1회 억제(retainShieldNextTurn)
         _target.TakeShield(new ShieldInfo(_target, _target, 25f, 1));
         CreateAndAttachEffect(_target, _target, "Fortress", 1, 1f);
         CombatEventDispatcher.DispatchTurnEnd(_target.eventBus);
-        Assert.AreEqual(2, _target.shieldDurationTurns);
+        Assert.IsTrue(_target.retainShieldNextTurn, "Fortress 턴 종료 시 다음 턴 실드 소멸 억제 플래그가 켜져야 합니다.");
         _target.UpdateShieldDuration();
         Assert.AreEqual(25f, _target.shield, 0.001f);
-        Assert.AreEqual(1, _target.shieldDurationTurns);
+        Assert.IsFalse(_target.retainShieldNextTurn, "턴 시작 정산에서 소멸 억제 플래그가 1회 소비되어야 합니다.");
+        _target.UpdateShieldDuration();
+        Assert.AreEqual(0f, _target.shield, 0.001f, "소멸 억제 해제 후 다음 턴 시작 시 단일 실드 풀이 전량 소멸해야 합니다.");
     }
 
     [Test]

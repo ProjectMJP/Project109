@@ -42,16 +42,16 @@ public class Relic : IDescribable, ILuaOwnedResource
                 this.Counter = restoredCounter;
             }
 
-            // 2. 캐릭터 이벤트 (전투, 체력, 이동 등) 자동 바인딩
+            // 2. 캐릭터 이벤트 (전투, 체력, 이동 등) 자동 바인딩 (유물 기본 우선순위 티어: PassiveRelic)
             if (owner != null && owner.character != null)
             {
-                LuaEventBinder.BindCharacterEvents(luaLogic, owner.character.eventBus, activeProxies);
+                LuaEventBinder.BindCharacterEvents(luaLogic, owner.character.eventBus, activeProxies, EventPriority.PassiveRelic);
             }
 
-            // 3. 플레이어 이벤트 (골드, 카드, 유물 획득 등) 자동 바인딩
+            // 3. 플레이어 이벤트 (골드, 카드, 유물 획득 등) 자동 바인딩 (유물 기본 우선순위 티어: PassiveRelic)
             if (owner != null && owner.eventBus != null)
             {
-                LuaEventBinder.BindPlayerEvents(luaLogic, owner.eventBus, activeProxies);
+                LuaEventBinder.BindPlayerEvents(luaLogic, owner.eventBus, activeProxies, EventPriority.PassiveRelic);
             }
         }
         else if (isRestoredFromSave)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using EventStructs;
 using XLua;
 
 public enum EffectType
@@ -55,28 +56,54 @@ public class Effect : IDescribable, ILuaOwnedResource
             var luaOnAdded = luaTable.Get<Action<LuaTable, Effect, Character, Character, int, float>>("OnAdded");
             luaOnAdded?.Invoke(luaTable, this, caster, target, stack, duration);
 
-            // 2. 캐릭터 이벤트 버스 자동 바인딩
+            // 2. 캐릭터 이벤트 버스 자동 바인딩 (상태이상 기본 우선순위 티어: StatusEffect)
             if (target != null && target.eventBus != null)
             {
-                LuaEventBinder.BindCharacterEvents(luaTable, target.eventBus, activeProxies);
+                LuaEventBinder.BindCharacterEvents(luaTable, target.eventBus, activeProxies, EventPriority.StatusEffect);
             }
         }
     }
 
-    public void OnStacked(int stack, float duration) 
+    public void OnStacked(int stack, float duration, EffectFlag flags = EffectFlag.Normal)
     {
+        float previousDuration = this.currentDuration;
+        float previousMaxDuration = this.duration;
+        float preservedTickElapsed = this.elapsedSinceLastTick;
+
         var luaOnStacked = luaTable?.Get<Action<LuaTable, Effect, int, float>>("OnStacked");
         if (luaOnStacked != null)
         {
-            // Lua에서 스택 및 지속시간 합산 로직을 직접 제어
+            // Lua에서 스택 및 커스텀 재적용 로직 실행
             luaOnStacked.Invoke(luaTable, this, stack, duration);
         }
         else
         {
             // Lua에 정의되지 않은 경우 기본 동작 (스택 증가, 지속시간 갱신)
             int maxStack = Data != null ? Data.maxStack : int.MaxValue;
-            currentStack = System.Math.Min(currentStack + stack, maxStack);
+            currentStack = Math.Min(currentStack + stack, maxStack);
             this.currentDuration = duration;
+        }
+
+        // Time 상태이상 재부여 공통 규칙:
+        // 1) elapsedSinceLastTick(틱 타이머)은 무조건 보존
+        // 2) 지속시간은 기본 Max 갱신, EffectFlag.AddDuration 시 합산 (단, Stun은 항상 Max 고정)
+        if (Data == null || Data.clockType == EffectClockType.Time)
+        {
+            this.elapsedSinceLastTick = preservedTickElapsed;
+
+            bool isStun = Data != null && Data.effectName == "Stun";
+            float normalizedIncoming = this.currentDuration;
+            if (!isStun && flags.HasFlag(EffectFlag.AddDuration))
+            {
+                float addedDuration = (duration > 0f && duration < 999f) ? duration : normalizedIncoming;
+                this.currentDuration = previousDuration + addedDuration;
+                this.duration = Math.Max(previousMaxDuration, this.currentDuration);
+            }
+            else
+            {
+                this.currentDuration = Math.Max(previousDuration, normalizedIncoming);
+                this.duration = Math.Max(previousMaxDuration, this.currentDuration);
+            }
         }
     }
 
@@ -96,11 +123,19 @@ public class Effect : IDescribable, ILuaOwnedResource
         }
         else
         {
-            // 기본 동작: 스택 1 감소, 지속시간 초기화
-            currentStack--;
-            if (currentStack > 0)   
+            // 데이터 기반 만료 유형 분기: ExpireAll(일괄 만료) vs StackDecay(스택 1 감쇠 후 재충전)
+            if (Data != null && Data.expirationType == EffectExpirationType.ExpireAll)
             {
-                currentDuration = duration;
+                currentStack = 0;
+                currentDuration = 0f;
+            }
+            else
+            {
+                currentStack--;
+                if (currentStack > 0)
+                {
+                    currentDuration = duration;
+                }
             }
         }
     }

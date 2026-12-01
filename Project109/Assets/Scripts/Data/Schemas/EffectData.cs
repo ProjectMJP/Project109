@@ -13,6 +13,15 @@ public enum EffectClockType
     Event   // 특정 이벤트 조건 전까지 영구 유지
 }
 
+/// <summary>
+/// 상태이상 지속시간 만료 시 스택 처리 방식을 정의합니다.
+/// </summary>
+public enum EffectExpirationType
+{
+    StackDecay, // 만료 시 스택 1 감소 후 잔여 스택이 있으면 지속시간 재충전
+    ExpireAll   // 만료 시 잔여 스택 전체를 일괄 만료
+}
+
 public class EffectData : IModAssetResolver, IIdentifiable
 {
     private static readonly string[] _luaFallbackGlobals = { "effect" };
@@ -34,6 +43,7 @@ public class EffectData : IModAssetResolver, IIdentifiable
     public string description { get; set; }
     public EffectType effectType { get; set; }
     public EffectClockType clockType { get; set; } = EffectClockType.Time;
+    public EffectExpirationType expirationType { get; set; } = EffectExpirationType.StackDecay;
     public bool isPermanent { get; set; }
     public bool isIndependent { get; set; } // true일 경우, 중첩(Stack)되지 않고 새로운 인스턴스로 각각 존재합니다.
     public int maxStack { get; set; } = int.MaxValue;

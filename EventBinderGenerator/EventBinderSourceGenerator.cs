@@ -69,15 +69,16 @@ namespace EventBinderGenerator
             sb.AppendLine("{");
 
             // Character Events Binding Method
-            sb.AppendLine("    public static partial void BindCharacterEvents(LuaTable luaTable, EventBus<ICharacterEvent> eventBus, List<object> activeProxies)");
+            sb.AppendLine("    public static partial void BindCharacterEvents(LuaTable luaTable, EventBus<ICharacterEvent> eventBus, List<object> activeProxies, EventPriority priority = EventPriority.StatusEffect)");
             sb.AppendLine("    {");
             sb.AppendLine("        if (luaTable == null || eventBus == null) return;");
+            sb.AppendLine("        EventPriority resolvedPriority = ResolvePriority(luaTable, priority);");
             sb.AppendLine("");
             foreach (var iface in characterEvents)
             {
                 string fqName = iface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 string methodName = iface.Name.StartsWith("I") ? iface.Name.Substring(1) : iface.Name;
-                sb.AppendLine($"        BindCharacter<{fqName}>(luaTable, \"{methodName}\", eventBus, activeProxies);");
+                sb.AppendLine($"        BindCharacter<{fqName}>(luaTable, \"{methodName}\", eventBus, activeProxies, resolvedPriority);");
             }
             sb.AppendLine("    }");
             sb.AppendLine("");
@@ -100,15 +101,16 @@ namespace EventBinderGenerator
             sb.AppendLine("");
 
             // Player Events Binding Method
-            sb.AppendLine("    public static partial void BindPlayerEvents(LuaTable luaTable, EventBus<IPlayerEvent> eventBus, List<object> activeProxies)");
+            sb.AppendLine("    public static partial void BindPlayerEvents(LuaTable luaTable, EventBus<IPlayerEvent> eventBus, List<object> activeProxies, EventPriority priority = EventPriority.PassiveRelic)");
             sb.AppendLine("    {");
             sb.AppendLine("        if (luaTable == null || eventBus == null) return;");
+            sb.AppendLine("        EventPriority resolvedPriority = ResolvePriority(luaTable, priority);");
             sb.AppendLine("");
             foreach (var iface in playerEvents)
             {
                 string fqName = iface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 string methodName = iface.Name.StartsWith("I") ? iface.Name.Substring(1) : iface.Name;
-                sb.AppendLine($"        BindPlayer<{fqName}>(luaTable, \"{methodName}\", eventBus, activeProxies);");
+                sb.AppendLine($"        BindPlayer<{fqName}>(luaTable, \"{methodName}\", eventBus, activeProxies, resolvedPriority);");
             }
             sb.AppendLine("    }");
             sb.AppendLine("");

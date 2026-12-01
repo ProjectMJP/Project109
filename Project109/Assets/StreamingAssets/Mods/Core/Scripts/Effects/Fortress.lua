@@ -9,7 +9,7 @@ function effect:OnTurnEnd()
     if target == nil then return end
 
     if target.shield > 0 then
-        target.shieldDurationTurns = target.shieldDurationTurns + 1
+        target.retainShieldNextTurn = true
     end
 
     self.base.currentStack = self.base.currentStack - 1

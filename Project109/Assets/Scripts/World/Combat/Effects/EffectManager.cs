@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using EventStructs;
 
 public class EffectManager : IDisposable
 {
@@ -56,7 +57,7 @@ public class EffectManager : IDisposable
         target = character;
     }
 
-    public void AddEffect(Character caster, Effect effect, int stack = 1, float duration = 0f)
+    public void AddEffect(Character caster, Effect effect, int stack = 1, float duration = 0f, EffectFlag flags = EffectFlag.Normal)
     {
         Effect existing = null;
 
@@ -68,7 +69,7 @@ public class EffectManager : IDisposable
 
         if (existing != null)
         {
-            existing.OnStacked(stack, duration);
+            existing.OnStacked(stack, duration, flags);
             if (!ReferenceEquals(existing, effect))
             {
                 // 스택 병합으로 채택되지 않은 임시 Effect의 LuaTable 누수 방지

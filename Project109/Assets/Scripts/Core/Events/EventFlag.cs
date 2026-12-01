@@ -81,6 +81,7 @@ namespace EventStructs
         Normal = 0,
         Unremovable = 1 << 0,    // '모든 버프 해제' 계열로 지워지지 않는 고유/영구 버프
         NoTargetEvents = 1 << 1, // 대상자의 "버프를 받을 때" 등의 이벤트/유물 등 무시
-        Cancel = 1 << 2,         // 캐스팅 중인 기술 취소
+        Cancel = 1 << 2,         // 캐스팅 중인 기술 취소 / 이펙트 부여 무효화
+        AddDuration = 1 << 3,    // 동명 Time 상태이상 재부여 시 지속시간 합산 (기본은 Max, Stun은 항상 Max 고정)
     }
 }
