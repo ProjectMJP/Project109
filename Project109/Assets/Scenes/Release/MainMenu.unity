@@ -153,9 +153,9 @@ RectTransform:
   - {fileID: 106746644}
   m_Father: {fileID: 2100590182}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 125, y: -150}
   m_SizeDelta: {x: 250, y: 45}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &73436865
@@ -714,9 +714,9 @@ RectTransform:
   - {fileID: 1213119582}
   m_Father: {fileID: 2100590182}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 125, y: -90}
   m_SizeDelta: {x: 250, y: 45}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &538212079
@@ -1095,9 +1095,9 @@ RectTransform:
   - {fileID: 1902620847}
   m_Father: {fileID: 2100590182}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 125, y: -210}
   m_SizeDelta: {x: 250, y: 45}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &767078730
@@ -1540,9 +1540,9 @@ RectTransform:
   - {fileID: 1076952504}
   m_Father: {fileID: 2100590182}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 125, y: -30}
   m_SizeDelta: {x: 250, y: 45}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1084589690
@@ -1730,7 +1730,6 @@ MonoBehaviour:
   - {fileID: 2050180024}
   - {fileID: 1524751496}
   closeButton: {fileID: 1597038181}
-  defaultStarterKitId: warrior_starter
 --- !u!1 &1213119581
 GameObject:
   m_ObjectHideFlags: 0
@@ -2387,14 +2386,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: faf3822a154beff4383a4ec66a0c5582, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AssetCacheManager
-  cardKey: Card
-  eventKey: Event
-  battleKey: Battle
   mapKey: Map
   modelKey: Model
   textureKey: Texture
   uiKey: UI
-  interactableKey: Interactable
+  audioKey: Audio
 --- !u!4 &1735959134
 Transform:
   m_ObjectHideFlags: 0
