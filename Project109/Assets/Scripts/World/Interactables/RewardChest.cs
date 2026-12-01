@@ -43,6 +43,16 @@ public class RewardChest : InteractableObject
         {
             RunManager.instance.PopulateRewardDataToSession(activeRewardData, 0);
             _sessionRegistered = true;
+            MarkAsUsed();
+
+            if (RunManager.instance.currentExploreNode != null)
+            {
+                RunManager.instance.currentExploreNode.isCleared = true;
+            }
+            if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+            {
+                RunManager.instance.SaveGame();
+            }
         }
 
         if (RunManager.instance.HasPendingRewards &&

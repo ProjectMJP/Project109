@@ -686,6 +686,7 @@ public class ShopNPC : InteractableObject
         AddRandomItems();
         UpdateShopItems();
         isInitialized = true;
+        PersistShopTransactionIfInDungeon();
     }
 
     public void AddRandomItems()
@@ -699,13 +700,27 @@ public class ShopNPC : InteractableObject
         int targetCardCount = GetEffectiveCardCount(targetPlayer);
         int targetRelicCount = GetEffectiveRelicCount(targetPlayer);
 
+        // 현재 탐험 노드의 stageSeed가 존재하면 상점 변동 원가 및 세일 슬롯 추첨을 결정론적으로 고정
+        System.Random seededRng = null;
+        if (RunManager.instance != null &&
+            RunManager.instance.currentExploreNode != null &&
+            RunManager.instance.currentExploreNode.encounterData != null &&
+            RunManager.instance.currentExploreNode.encounterData.stageSeed != 0)
+        {
+            int rerollSalt = targetPlayer != null && targetPlayer.playerStat != null ? targetPlayer.playerStat.ShopRerollCount : 0;
+            int seed = RunManager.instance.currentExploreNode.encounterData.stageSeed ^ ((rerollSalt + 1) * 7919);
+            seededRng = new System.Random(seed);
+        }
+
         // 1. 카드 추첨 (중복 방지) 및 등급별 변동 원가 확정
         List<CardData> pickedCards = GameItemRewardManager.instance.GetUniqueRandomCards("Shop_Card_Table", targetCardCount);
         for (int i = 0; i < pickedCards.Count; i++)
         {
             CardData drawnCard = pickedCards[i];
             if (drawnCard == null) continue;
-            int slotPrice = CardData.RollShopBasePrice(drawnCard.rarity, cardPriceVarianceRatio);
+            int slotPrice = seededRng != null
+                ? CardData.RollShopBasePrice(drawnCard.rarity, cardPriceVarianceRatio, (min, max) => seededRng.Next(min, max + 1))
+                : CardData.RollShopBasePrice(drawnCard.rarity, cardPriceVarianceRatio);
             AddCardEntry(drawnCard, slotPrice);
         }
 
@@ -753,11 +768,11 @@ public class ShopNPC : InteractableObject
         }
 
         // 3. 랜덤 품목 할인 추첨 및 적용 (카드/유물 공통 엔트리 구조 사용)
-        ApplyRandomSalesToEntries(cardEntries, randomCardSaleCount, randomSaleDiscountRate);
-        ApplyRandomSalesToEntries(relicEntries, randomRelicSaleCount, randomSaleDiscountRate);
+        ApplyRandomSalesToEntries(cardEntries, randomCardSaleCount, randomSaleDiscountRate, seededRng);
+        ApplyRandomSalesToEntries(relicEntries, randomRelicSaleCount, randomSaleDiscountRate, seededRng);
     }
 
-    private static void ApplyRandomSalesToEntries<T>(List<T> entries, int saleCount, float discountRate) where T : ShopItemEntryBase
+    private static void ApplyRandomSalesToEntries<T>(List<T> entries, int saleCount, float discountRate, System.Random seededRng = null) where T : ShopItemEntryBase
     {
         if (entries == null || entries.Count == 0) return;
 
@@ -782,7 +797,9 @@ public class ShopNPC : InteractableObject
 
         for (int i = 0; i < targetCount; i++)
         {
-            int swapIndex = UnityEngine.Random.Range(i, indices.Length);
+            int swapIndex = seededRng != null
+                ? seededRng.Next(i, indices.Length)
+                : UnityEngine.Random.Range(i, indices.Length);
             int pickedIndex = indices[swapIndex];
             indices[swapIndex] = indices[i];
             indices[i] = pickedIndex;

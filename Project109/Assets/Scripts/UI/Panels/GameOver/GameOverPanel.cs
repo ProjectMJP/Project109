@@ -47,20 +47,28 @@ public class GameOverPanel : UIPanelBase
     public override bool DestroyOnClose => true;
 
     /// <summary>
-    /// 동적 탐험 결과(도달 층수, 맵 이름, 골드)만 텍스트로 바인딩합니다.
+    /// 동적 탐험 결과(도달 층수, 맵 이름, 골드, 정산 기억의 조각)만 텍스트로 바인딩합니다.
     /// </summary>
-    public void Setup(int currentFloor, string mapName)
+    public void Setup(int currentFloor, string mapName, int? snapshotGold = null, int? snapshotMemoryShards = null)
     {
-        int gold = (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null)
-            ? GameSceneManager.instance.player.playerStat.InGameCurrencyGold
-            : 0;
+        int gold = snapshotGold ?? (
+            (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null)
+                ? GameSceneManager.instance.player.playerStat.InGameCurrencyGold
+                : 0);
 
         string mapDisplayName = string.IsNullOrEmpty(mapName) ? "알 수 없는 구역" : mapName;
         int displayFloor = Mathf.Max(1, currentFloor);
 
         if (resultStatsText != null)
         {
-            resultStatsText.text = $"• 도달 층수: {displayFloor}F ({mapDisplayName})\n• 보유 골드: {gold:N0} G";
+            if (snapshotMemoryShards.HasValue)
+            {
+                resultStatsText.text = $"• 도달 층수: {displayFloor}F ({mapDisplayName})\n• 보유 골드: {gold:N0} G\n• 보존 기억의 조각: {snapshotMemoryShards.Value:N0}";
+            }
+            else
+            {
+                resultStatsText.text = $"• 도달 층수: {displayFloor}F ({mapDisplayName})\n• 보유 골드: {gold:N0} G";
+            }
         }
     }
 
@@ -101,10 +109,10 @@ public class GameOverPanel : UIPanelBase
         // 3. 팝업 닫기
         Close();
 
-        // 4. 은신처 서브씬으로 복귀 전환
+        // 4. 은신처 서브씬으로 복귀 전환 (패배 직후 isInDungeon=false 선커밋 상태에서도 안전 전환)
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.TransitionToHideout();
+            GameSceneManager.instance.TransitionToHideout(forceTransition: true);
         }
         else
         {

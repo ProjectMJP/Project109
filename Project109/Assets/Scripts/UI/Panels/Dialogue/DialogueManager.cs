@@ -369,7 +369,8 @@ public class DialogueManager : MonoBehaviour
             dialogueUI.SetChoiceButtonsInteractable(false);
         }
 
-        if (!string.IsNullOrEmpty(choice.luaScript))
+        bool executedLuaScript = !string.IsNullOrEmpty(choice.luaScript);
+        if (executedLuaScript)
         {
             TryGetChoiceCallbacks(choice.luaScript, out _, out _, out var execute, out _);
             execute?.Invoke(this);
@@ -395,6 +396,14 @@ public class DialogueManager : MonoBehaviour
         }
         else
         {
+            if (executedLuaScript &&
+                !_pendingMarkActiveInteractableUsed &&
+                GameSceneManager.instance != null &&
+                GameSceneManager.instance.isInDungeon &&
+                RunManager.instance != null)
+            {
+                RunManager.instance.SaveGame();
+            }
             ExecuteNodeTransition(targetNodeID);
         }
     }

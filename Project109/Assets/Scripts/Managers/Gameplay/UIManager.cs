@@ -1188,6 +1188,11 @@ public class UIManager : MonoBehaviour
 
     public void ShowConfirmDialog(string title, string message, Action onConfirm, Action onCancel)
     {
+        ShowConfirmDialog(title, message, onConfirm, onCancel, "확인", "취소");
+    }
+
+    public void ShowConfirmDialog(string title, string message, Action onConfirm, Action onCancel, string confirmLabel, string cancelLabel)
+    {
         // 팝업 레이어(popupUILayer)에 띄우도록 설정
         GameObject dialogObj = OpenUI(UIConstants.PANEL_CONFIRM_DIALOG, UILayerType.Popup, true);
         if (dialogObj != null)
@@ -1195,7 +1200,7 @@ public class UIManager : MonoBehaviour
             UIDialogPanel dialogPanel = dialogObj.GetComponent<UIDialogPanel>();
             if (dialogPanel != null)
             {
-                dialogPanel.Setup(title, message, onConfirm, onCancel);
+                dialogPanel.Setup(title, message, onConfirm, onCancel, confirmLabel, cancelLabel);
             }
             else
             {

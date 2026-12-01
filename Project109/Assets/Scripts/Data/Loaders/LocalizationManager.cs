@@ -78,6 +78,7 @@ public static class LocalizationManager
         }
 
         string[] yamlFiles = Directory.GetFiles(localizationDir, "*.yaml", SearchOption.AllDirectories);
+        System.Array.Sort(yamlFiles, System.StringComparer.Ordinal);
         foreach (string file in yamlFiles)
         {
             string langCode = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();

@@ -125,6 +125,76 @@ public class RunSaveData
     public List<string> unlockedStarterKitIds = new List<string>();
     public List<string> unlockedLoreKeys = new List<string>();
     public List<string> clearedWeaponClasses = new List<string>();
+
+    // 저장 시점에 활성화된 모드 ID 목록 ("Core" + 유저 모드 폴더명 오름차순)
+    public List<string> activeModIds = new List<string>();
+}
+
+/// <summary>
+/// 세이브 로드 시 삭제·비활성화된 모드의 고아 ID(미발견 카드·유물·키트·맵·전투·이벤트 등) 검증 결과입니다.
+/// </summary>
+public sealed class SaveOrphanValidationResult
+{
+    public List<string> MissingModIds { get; } = new List<string>();
+    public string MissingStarterKitId { get; set; }
+    public List<string> MissingCardIds { get; } = new List<string>();
+    public List<string> MissingMasteryIds { get; } = new List<string>();
+    public List<string> MissingRelicIds { get; } = new List<string>();
+    public List<string> MissingBattleIds { get; } = new List<string>();
+    public List<string> MissingInteractableIds { get; } = new List<string>();
+    public List<string> MissingDropTableIds { get; } = new List<string>();
+    public List<string> MissingMapIds { get; } = new List<string>();
+
+    public bool HasOrphanContentIds =>
+        !string.IsNullOrEmpty(MissingStarterKitId) ||
+        MissingCardIds.Count > 0 ||
+        MissingMasteryIds.Count > 0 ||
+        MissingRelicIds.Count > 0 ||
+        MissingBattleIds.Count > 0 ||
+        MissingInteractableIds.Count > 0 ||
+        MissingDropTableIds.Count > 0 ||
+        MissingMapIds.Count > 0;
+
+    public bool HasOrphans => HasOrphanContentIds;
+
+    public string BuildWarningMessage()
+    {
+        var lines = new List<string>
+        {
+            "현재 로드된 모드에서 찾을 수 없는 세이브 항목(고아 ID)이 감지되었습니다."
+        };
+
+        if (MissingModIds.Count > 0)
+            lines.Add($"• 누락된 모드: {string.Join(", ", MissingModIds)}");
+        if (!string.IsNullOrEmpty(MissingStarterKitId))
+            lines.Add($"• 장착 무기 키트: {MissingStarterKitId}");
+        if (MissingCardIds.Count > 0)
+            lines.Add($"• 카드({MissingCardIds.Count}건): {FormatPreview(MissingCardIds)}");
+        if (MissingMasteryIds.Count > 0)
+            lines.Add($"• 카드 개조({MissingMasteryIds.Count}건): {FormatPreview(MissingMasteryIds)}");
+        if (MissingRelicIds.Count > 0)
+            lines.Add($"• 유물({MissingRelicIds.Count}건): {FormatPreview(MissingRelicIds)}");
+        if (MissingBattleIds.Count > 0)
+            lines.Add($"• 전투 데이터({MissingBattleIds.Count}건): {FormatPreview(MissingBattleIds)}");
+        if (MissingInteractableIds.Count > 0)
+            lines.Add($"• 이벤트/상호작용({MissingInteractableIds.Count}건): {FormatPreview(MissingInteractableIds)}");
+        if (MissingDropTableIds.Count > 0)
+            lines.Add($"• 드롭 테이블({MissingDropTableIds.Count}건): {FormatPreview(MissingDropTableIds)}");
+        if (MissingMapIds.Count > 0)
+            lines.Add($"• 맵 데이터({MissingMapIds.Count}건): {FormatPreview(MissingMapIds)}");
+
+        lines.Add(string.Empty);
+        lines.Add("• [타이틀로 돌아가기]: 세이브를 보존한 채 타이틀로 복귀합니다.");
+        lines.Add("• [런 포기 후 은신처 귀환]: 영구 메타(기억의 조각·해금)를 보존하고 은신처로 복귀합니다.");
+        return string.Join("\n", lines);
+    }
+
+    private static string FormatPreview(List<string> ids)
+    {
+        if (ids == null || ids.Count == 0) return string.Empty;
+        if (ids.Count <= 3) return string.Join(", ", ids);
+        return $"{ids[0]}, {ids[1]}, {ids[2]} 외 {ids.Count - 3}건";
+    }
 }
 
 /// <summary>
@@ -298,16 +368,430 @@ public static class SaveSystem
                 }
             }
 
+            data.activeModIds = new List<string>();
+            if (ModLoader.Instance != null && ModLoader.Instance.LoadedModIds != null && ModLoader.Instance.LoadedModIds.Count > 0)
+            {
+                for (int i = 0; i < ModLoader.Instance.LoadedModIds.Count; i++)
+                {
+                    string modId = ModLoader.Instance.LoadedModIds[i];
+                    if (!string.IsNullOrEmpty(modId))
+                    {
+                        data.activeModIds.Add(modId);
+                    }
+                }
+            }
+            else
+            {
+                data.activeModIds.Add("Core");
+            }
+
             string json = JsonUtility.ToJson(data, true);
             string savePath = GetSavePath(slotIndex);
-            File.WriteAllText(savePath, json, System.Text.Encoding.UTF8);
+            WriteSaveFileAtomically(savePath, json);
             _saveJsonCache[slotIndex] = json;
-            Debug.Log($"[SaveSystem] 게임 상태가 '{savePath}'에 정상적으로 저장되었습니다.");
+            Debug.Log($"[SaveSystem] 게임 상태가 '{savePath}'에 원자적으로 저장되었습니다.");
         }
         catch (Exception e)
         {
             Debug.LogError($"[SaveSystem] 저장 중 예외 발생: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// 임시 파일에 먼저 UTF-8로 기록한 뒤 대상 세이브 파일을 교체하여 쓰기 도중 중단으로 인한 파일 손상을 방지합니다.
+    /// </summary>
+    private static void WriteSaveFileAtomically(string savePath, string json)
+    {
+        string directory = Path.GetDirectoryName(savePath);
+        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        string tempPath = savePath + ".tmp";
+        File.WriteAllText(tempPath, json, System.Text.Encoding.UTF8);
+
+        if (File.Exists(savePath))
+        {
+            try
+            {
+                File.Replace(tempPath, savePath, null);
+                return;
+            }
+            catch (Exception)
+            {
+                File.Delete(savePath);
+            }
+        }
+
+        File.Move(tempPath, savePath);
+    }
+
+    /// <summary>
+    /// 세이브 데이터에 기록된 모드·무기 키트·카드·유물·전투·이벤트·드롭테이블·맵 ID가
+    /// 현재 로드된 모드 데이터베이스에 존재하는지 전수 검증합니다.
+    /// </summary>
+    public static SaveOrphanValidationResult ValidateSaveOrphans(
+        RunSaveData data,
+        IReadOnlyList<string> loadedModIds = null,
+        IReadOnlyDictionary<string, CardData> cardDb = null,
+        IReadOnlyDictionary<string, RelicData> relicDb = null,
+        IReadOnlyDictionary<string, StarterKitData> starterKitDb = null,
+        IReadOnlyDictionary<string, BattleData> battleDb = null,
+        IReadOnlyDictionary<string, InteractableData> interactableDb = null,
+        IReadOnlyDictionary<string, DropTableData> dropTableDb = null,
+        Func<string, bool> mapExistsChecker = null)
+    {
+        var result = new SaveOrphanValidationResult();
+        if (data == null) return result;
+
+        IReadOnlyList<string> effectiveModIds = loadedModIds ?? (ModLoader.Instance != null ? ModLoader.Instance.LoadedModIds : null);
+        IReadOnlyDictionary<string, CardData> effectiveCardDb = cardDb ?? (ModLoader.Instance != null ? ModLoader.Instance.CardDatabase : null);
+        IReadOnlyDictionary<string, RelicData> effectiveRelicDb = relicDb ?? (ModLoader.Instance != null ? ModLoader.Instance.RelicDatabase : null);
+        IReadOnlyDictionary<string, StarterKitData> effectiveStarterKitDb = starterKitDb ?? (ModLoader.Instance != null ? ModLoader.Instance.StarterKitDatabase : null);
+        IReadOnlyDictionary<string, BattleData> effectiveBattleDb = battleDb ?? (ModLoader.Instance != null ? ModLoader.Instance.BattleDatabase : null);
+        IReadOnlyDictionary<string, InteractableData> effectiveInteractableDb = interactableDb ?? (ModLoader.Instance != null ? ModLoader.Instance.InteractableDatabase : null);
+        IReadOnlyDictionary<string, DropTableData> effectiveDropTableDb = dropTableDb ?? (ModLoader.Instance != null ? ModLoader.Instance.DropTableDatabase : null);
+
+        if (mapExistsChecker == null && AssetCacheManager.instance != null && AssetCacheManager.instance.isLoadComplete)
+        {
+            mapExistsChecker = mapId => AssetCacheManager.instance.TryGetMap(mapId, out _);
+        }
+
+        // 1. 누락된 활성 모드 ID 수집
+        if (data.activeModIds != null && effectiveModIds != null && effectiveModIds.Count > 0)
+        {
+            var loadedSet = new HashSet<string>(effectiveModIds, StringComparer.Ordinal);
+            for (int i = 0; i < data.activeModIds.Count; i++)
+            {
+                string savedModId = data.activeModIds[i];
+                if (!string.IsNullOrEmpty(savedModId) && !loadedSet.Contains(savedModId))
+                {
+                    AddUnique(result.MissingModIds, savedModId);
+                }
+            }
+        }
+
+        // 2. 선택된 시작 키트 검증
+        if (!string.IsNullOrEmpty(data.selectedStarterKitId) &&
+            effectiveStarterKitDb != null && effectiveStarterKitDb.Count > 0 &&
+            !effectiveStarterKitDb.ContainsKey(data.selectedStarterKitId))
+        {
+            result.MissingStarterKitId = data.selectedStarterKitId;
+        }
+
+        // 3. 플레이어 덱 카드 및 개조 슬롯 검증
+        if (data.playerDeckCards != null && effectiveCardDb != null && effectiveCardDb.Count > 0)
+        {
+            for (int i = 0; i < data.playerDeckCards.Count; i++)
+            {
+                CardSaveEntry entry = data.playerDeckCards[i];
+                if (entry == null || string.IsNullOrEmpty(entry.cardId)) continue;
+
+                if (!effectiveCardDb.TryGetValue(entry.cardId, out CardData cardData) || cardData == null)
+                {
+                    AddUnique(result.MissingCardIds, entry.cardId);
+                }
+                else if (!string.IsNullOrEmpty(entry.appliedMasteryId) && cardData.GetMasteryOption(entry.appliedMasteryId) == null)
+                {
+                    AddUnique(result.MissingMasteryIds, $"{entry.cardId}:{entry.appliedMasteryId}");
+                }
+            }
+        }
+
+        // 4. 플레이어 보유 유물 검증
+        if (effectiveRelicDb != null && effectiveRelicDb.Count > 0)
+        {
+            if (data.playerRelicStates != null && data.playerRelicStates.Count > 0)
+            {
+                for (int i = 0; i < data.playerRelicStates.Count; i++)
+                {
+                    RelicSaveEntry relicEntry = data.playerRelicStates[i];
+                    if (relicEntry != null && !string.IsNullOrEmpty(relicEntry.relicName) && !effectiveRelicDb.ContainsKey(relicEntry.relicName))
+                    {
+                        AddUnique(result.MissingRelicIds, relicEntry.relicName);
+                    }
+                }
+            }
+            else if (data.playerRelicNames != null)
+            {
+                for (int i = 0; i < data.playerRelicNames.Count; i++)
+                {
+                    string relicName = data.playerRelicNames[i];
+                    if (!string.IsNullOrEmpty(relicName) && !effectiveRelicDb.ContainsKey(relicName))
+                    {
+                        AddUnique(result.MissingRelicIds, relicName);
+                    }
+                }
+            }
+        }
+
+        // 5. 던전 진행 중 데이터(탐험 맵, 미수령 보상, 활성 상점) 검증
+        if (data.isInDungeon)
+        {
+            if (data.exploreMapData != null && data.exploreMapData.floors != null)
+            {
+                for (int f = 0; f < data.exploreMapData.floors.Count; f++)
+                {
+                    ExploreFloorData floorData = data.exploreMapData.floors[f];
+                    if (floorData == null || floorData.nodes == null) continue;
+
+                    for (int n = 0; n < floorData.nodes.Count; n++)
+                    {
+                        ExploreNode node = floorData.nodes[n];
+                        if (node == null || node.encounterData == null) continue;
+
+                        string battleId = node.encounterData.battleDataId;
+                        if (!string.IsNullOrEmpty(battleId) &&
+                            effectiveBattleDb != null && effectiveBattleDb.Count > 0 &&
+                            !effectiveBattleDb.ContainsKey(battleId))
+                        {
+                            AddUnique(result.MissingBattleIds, battleId);
+                        }
+
+                        string interactableId = node.encounterData.interactableDataId;
+                        if (!string.IsNullOrEmpty(interactableId) &&
+                            !string.Equals(interactableId, "Reward_Chest_Data", StringComparison.Ordinal) &&
+                            !string.Equals(interactableId, "Shop_NPC_Data", StringComparison.Ordinal) &&
+                            effectiveInteractableDb != null && effectiveInteractableDb.Count > 0 &&
+                            !effectiveInteractableDb.ContainsKey(interactableId))
+                        {
+                            AddUnique(result.MissingInteractableIds, interactableId);
+                        }
+
+                        string mapId = node.encounterData.mapDataId;
+                        if (!string.IsNullOrEmpty(mapId) && mapExistsChecker != null && !mapExistsChecker(mapId))
+                        {
+                            AddUnique(result.MissingMapIds, mapId);
+                        }
+                    }
+                }
+            }
+
+            if (data.pendingRewards != null)
+            {
+                for (int i = 0; i < data.pendingRewards.Count; i++)
+                {
+                    PendingRewardEntry reward = data.pendingRewards[i];
+                    if (reward == null) continue;
+
+                    if (reward.rolledCardNames != null && effectiveCardDb != null && effectiveCardDb.Count > 0)
+                    {
+                        for (int c = 0; c < reward.rolledCardNames.Count; c++)
+                        {
+                            string cardName = reward.rolledCardNames[c];
+                            if (!string.IsNullOrEmpty(cardName) && !effectiveCardDb.ContainsKey(cardName))
+                            {
+                                AddUnique(result.MissingCardIds, cardName);
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(reward.rolledRelicName) &&
+                        effectiveRelicDb != null && effectiveRelicDb.Count > 0 &&
+                        !effectiveRelicDb.ContainsKey(reward.rolledRelicName))
+                    {
+                        AddUnique(result.MissingRelicIds, reward.rolledRelicName);
+                    }
+
+                    if (!string.IsNullOrEmpty(reward.referenceID))
+                    {
+                        if (reward.rewardType == GameItem.Types.RewardType.SpecificCard &&
+                            effectiveCardDb != null && effectiveCardDb.Count > 0 &&
+                            !effectiveCardDb.ContainsKey(reward.referenceID))
+                        {
+                            AddUnique(result.MissingCardIds, reward.referenceID);
+                        }
+                        else if (reward.rewardType == GameItem.Types.RewardType.SpecificRelic &&
+                                 effectiveRelicDb != null && effectiveRelicDb.Count > 0 &&
+                                 !effectiveRelicDb.ContainsKey(reward.referenceID))
+                        {
+                            AddUnique(result.MissingRelicIds, reward.referenceID);
+                        }
+                        else if ((reward.rewardType == GameItem.Types.RewardType.CardChoice ||
+                                  reward.rewardType == GameItem.Types.RewardType.Relic) &&
+                                 effectiveDropTableDb != null && effectiveDropTableDb.Count > 0 &&
+                                 !effectiveDropTableDb.ContainsKey(reward.referenceID))
+                        {
+                            AddUnique(result.MissingDropTableIds, reward.referenceID);
+                        }
+                    }
+                }
+            }
+
+            if (data.activeShopState != null && data.activeShopState.isValid)
+            {
+                if (data.activeShopState.cards != null && effectiveCardDb != null && effectiveCardDb.Count > 0)
+                {
+                    for (int i = 0; i < data.activeShopState.cards.Count; i++)
+                    {
+                        var item = data.activeShopState.cards[i];
+                        if (item != null && !string.IsNullOrEmpty(item.itemId) && !effectiveCardDb.ContainsKey(item.itemId))
+                        {
+                            AddUnique(result.MissingCardIds, item.itemId);
+                        }
+                    }
+                }
+
+                if (data.activeShopState.relics != null && effectiveRelicDb != null && effectiveRelicDb.Count > 0)
+                {
+                    for (int i = 0; i < data.activeShopState.relics.Count; i++)
+                    {
+                        var item = data.activeShopState.relics[i];
+                        if (item != null && !string.IsNullOrEmpty(item.itemId) && !effectiveRelicDb.ContainsKey(item.itemId))
+                        {
+                            AddUnique(result.MissingRelicIds, item.itemId);
+                        }
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static void AddUnique(List<string> list, string value)
+    {
+        if (list != null && !string.IsNullOrEmpty(value) && !list.Contains(value))
+        {
+            list.Add(value);
+        }
+    }
+
+    /// <summary>
+    /// 고아 ID가 포함된 진행 중 런을 안전하게 포기하고, 영구 메타(기억의 조각·해금 키트·로어·무기군 클리어 기록)는
+    /// 보존한 채 기본 해금 무기로 폴백하여 은신처 상태(isInDungeon = false)를 원자적으로 저장합니다.
+    /// </summary>
+    public static RunSaveData AbandonRunPreservingMeta(
+        RunSaveData sourceData,
+        Player player,
+        int slotIndex,
+        IReadOnlyDictionary<string, StarterKitData> starterKitDb = null)
+    {
+        IReadOnlyDictionary<string, StarterKitData> effectiveStarterKitDb =
+            starterKitDb ?? (ModLoader.Instance != null ? ModLoader.Instance.StarterKitDatabase : null);
+
+        string fallbackKitId = ResolveSafeStarterKitId(
+            sourceData != null ? sourceData.selectedStarterKitId : null,
+            effectiveStarterKitDb);
+
+        if (player != null)
+        {
+            if (player.playerStat != null && sourceData != null)
+            {
+                player.playerStat.InGameCurrencyMemorySharp = sourceData.playerMemorySharp;
+                player.playerStat.ShopRerollCount = 0;
+                player.playerStat.ShopCardRemovalCount = 0;
+            }
+
+            player.unlockedStarterKitIds.Clear();
+            if (sourceData != null && sourceData.unlockedStarterKitIds != null)
+            {
+                for (int i = 0; i < sourceData.unlockedStarterKitIds.Count; i++)
+                {
+                    player.UnlockStarterKit(sourceData.unlockedStarterKitIds[i]);
+                }
+            }
+
+            player.unlockedLoreKeys.Clear();
+            if (sourceData != null && sourceData.unlockedLoreKeys != null)
+            {
+                for (int i = 0; i < sourceData.unlockedLoreKeys.Count; i++)
+                {
+                    string loreKey = sourceData.unlockedLoreKeys[i];
+                    if (!string.IsNullOrEmpty(loreKey))
+                    {
+                        player.unlockedLoreKeys.Add(loreKey);
+                    }
+                }
+            }
+
+            player.RestoreClearedWeaponClasses(sourceData != null ? sourceData.clearedWeaponClasses : null);
+            player.selectedStarterKitId = fallbackKitId;
+
+            if (effectiveStarterKitDb != null && effectiveStarterKitDb.TryGetValue(fallbackKitId, out StarterKitData fallbackKit) && fallbackKit != null)
+            {
+                ApplyStarterKit(player, fallbackKit, resetGold: true);
+            }
+            else
+            {
+                InitializeDefaultPlayer(player);
+            }
+        }
+
+        if (GameSceneManager.instance != null)
+        {
+            GameSceneManager.instance.SetInDungeonState(false);
+        }
+
+        if (player != null && GameSceneManager.instance != null && GameSceneManager.instance.player == player)
+        {
+            SaveGame(null, slotIndex);
+            TryLoadGameData(slotIndex, out RunSaveData savedData, forceReload: true);
+            return savedData;
+        }
+
+        // GameSceneManager 없이 단독 호출(예: 단위 테스트)된 경우에도 정리된 은신처 세이브를 디스크에 기록
+        var sanitized = new RunSaveData
+        {
+            isInDungeon = false,
+            currentMapName = "Temple",
+            currentStageLevel = 1,
+            currentExploreMapFloor = 0,
+            playerMemorySharp = sourceData != null ? sourceData.playerMemorySharp : 0,
+            selectedStarterKitId = fallbackKitId,
+            unlockedStarterKitIds = sourceData != null && sourceData.unlockedStarterKitIds != null
+                ? new List<string>(sourceData.unlockedStarterKitIds)
+                : new List<string>(),
+            unlockedLoreKeys = sourceData != null && sourceData.unlockedLoreKeys != null
+                ? new List<string>(sourceData.unlockedLoreKeys)
+                : new List<string>(),
+            clearedWeaponClasses = sourceData != null && sourceData.clearedWeaponClasses != null
+                ? new List<string>(sourceData.clearedWeaponClasses)
+                : new List<string>(),
+            activeModIds = ModLoader.Instance != null && ModLoader.Instance.LoadedModIds != null && ModLoader.Instance.LoadedModIds.Count > 0
+                ? new List<string>(ModLoader.Instance.LoadedModIds)
+                : new List<string> { "Core" }
+        };
+
+        string json = JsonUtility.ToJson(sanitized, true);
+        string savePath = GetSavePath(slotIndex);
+        WriteSaveFileAtomically(savePath, json);
+        _saveJsonCache[slotIndex] = json;
+        return sanitized;
+    }
+
+    private static string ResolveSafeStarterKitId(string savedKitId, IReadOnlyDictionary<string, StarterKitData> starterKitDb)
+    {
+        if (starterKitDb == null || starterKitDb.Count == 0)
+        {
+            return !string.IsNullOrEmpty(savedKitId) ? savedKitId : "warrior_starter";
+        }
+
+        if (!string.IsNullOrEmpty(savedKitId) && starterKitDb.ContainsKey(savedKitId))
+        {
+            return savedKitId;
+        }
+
+        StarterKitData bestDefault = null;
+        StarterKitData firstAny = null;
+        foreach (StarterKitData kit in starterKitDb.Values)
+        {
+            if (kit == null || string.IsNullOrEmpty(kit.loadoutId)) continue;
+            if (firstAny == null || kit.sortOrder < firstAny.sortOrder)
+            {
+                firstAny = kit;
+            }
+            if ((kit.isDefaultUnlocked || kit.unlockShardCost <= 0) &&
+                (bestDefault == null || kit.sortOrder < bestDefault.sortOrder))
+            {
+                bestDefault = kit;
+            }
+        }
+
+        if (bestDefault != null) return bestDefault.loadoutId;
+        if (firstAny != null) return firstAny.loadoutId;
+        return "warrior_starter";
     }
 
     /// <summary>

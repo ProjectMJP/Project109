@@ -358,6 +358,11 @@ public class DialogueActionExecutor
 
         RunManager.instance.AddSingleRewardToSession(rType, dropTableID, 1);
 
+        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+        {
+            RunManager.instance.SaveGame();
+        }
+
         if (DialogueManager.Instance == null || !DialogueManager.Instance.IsDialogueActive)
         {
             RunManager.instance.OpenPendingRewardUI();

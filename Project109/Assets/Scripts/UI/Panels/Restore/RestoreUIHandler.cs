@@ -51,6 +51,7 @@ public class RestoreUIHandler : UIPanelBase
                         if (selected != null && selected.Count > 0 && selected[0] != null)
                         {
                             player.deck.RemoveCard(selected[0].runtimeID);
+                            MarkRestoreNodeCompletedAndSave();
                         }
                     },
                     confirmLabel: "망각하기");
@@ -70,9 +71,25 @@ public class RestoreUIHandler : UIPanelBase
             int healAmount = Mathf.RoundToInt(maxHp * 0.3f);
             player.character.TakeHeal(new EventStructs.HealInfo(null, player.character, healAmount, EventStructs.HealFlag.Normal));
             Debug.Log($"[RestoreUIHandler] Player Hp Healed: +{healAmount} (Current: {player.character.curHealth}/{player.character.maxHealth})");
+            MarkRestoreNodeCompletedAndSave();
         }
 
         Close();
+    }
+
+    private static void MarkRestoreNodeCompletedAndSave()
+    {
+        if (RunManager.instance == null) return;
+
+        if (RunManager.instance.currentExploreNode != null)
+        {
+            RunManager.instance.currentExploreNode.isCleared = true;
+        }
+
+        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+        {
+            RunManager.instance.SaveGame();
+        }
     }
 
 

@@ -5,6 +5,7 @@ end
 
 function ExecuteChoice(dm)
     dm:AddGold(75)
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

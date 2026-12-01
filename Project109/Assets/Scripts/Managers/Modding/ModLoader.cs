@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -39,6 +40,12 @@ public class ModLoader
         .Build();
 
     private int _starterKitLoadOrder;
+    private readonly List<string> _loadedModIds = new List<string>();
+
+    /// <summary>
+    /// 현재 로드 완료된 모드 ID 목록입니다. ("Core" 최우선 + 유저 모드 폴더명 알파벳 오름차순)
+    /// </summary>
+    public IReadOnlyList<string> LoadedModIds => _loadedModIds;
 
     private static ModLoader _instance;
 
@@ -109,23 +116,24 @@ public class ModLoader
         InteractableDatabase.Clear();
         DropTableDatabase.Clear();
         LocalizationManager.Clear();
+        _loadedModIds.Clear();
 
         // 1. 바닐라(Core) 모드 로딩
         // 경로: Assets/StreamingAssets/Mods/Core
         string coreModPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core");
         _starterKitLoadOrder = 0;
-        LoadModDirectory(coreModPath, true);
+        if (Directory.Exists(coreModPath))
+        {
+            LoadModDirectory(coreModPath, true);
+            _loadedModIds.Add("Core");
+        }
 
-        // 2. 유저 모드 로딩
+        // 2. 유저 모드 로딩 (폴더명 StringComparer.Ordinal 알파벳 오름차순, 동일 ID 후순위 덮어쓰기)
         // 경로: C:/Users/.../AppData/LocalLow/Company/Project109/mods
         string userModsPath = Path.Combine(Application.persistentDataPath, "mods");
         if (Directory.Exists(userModsPath))
         {
-            string[] userModDirs = Directory.GetDirectories(userModsPath);
-            foreach (string modDir in userModDirs)
-            {
-                LoadModDirectory(modDir, false);
-            }
+            LoadUserModsFromRoot(userModsPath);
         }
         else
         {
@@ -139,6 +147,40 @@ public class ModLoader
         }
 
         Debug.Log($"[ModLoader] 총 {EffectDatabase.Count}개의 이펙트 데이터, {RelicDatabase.Count}개의 유물 데이터, {CardDatabase.Count}개의 카드 데이터, {StarterKitDatabase.Count}개의 시작 키트 데이터, {NPCUnitDatabase.Count}개의 적 데이터, {BattleDatabase.Count}개의 전투 데이터, {InteractableDatabase.Count}개의 상호작용 데이터, {DropTableDatabase.Count}개의 드롭 테이블 데이터가 로드되었습니다.");
+    }
+
+    /// <summary>
+    /// 지정한 유저 모드 루트 하위 폴더를 폴더명 기준 StringComparer.Ordinal 오름차순으로 정렬하여 반환합니다.
+    /// </summary>
+    public static string[] GetSortedUserModDirectories(string userModsRoot)
+    {
+        if (string.IsNullOrEmpty(userModsRoot) || !Directory.Exists(userModsRoot))
+        {
+            return Array.Empty<string>();
+        }
+
+        string[] userModDirs = Directory.GetDirectories(userModsRoot);
+        Array.Sort(userModDirs, (left, right) =>
+            StringComparer.Ordinal.Compare(Path.GetFileName(left), Path.GetFileName(right)));
+        return userModDirs;
+    }
+
+    /// <summary>
+    /// 지정한 유저 모드 루트 디렉터리의 하위 모드들을 알파벳 오름차순(StringComparer.Ordinal)으로 순차 적재합니다.
+    /// </summary>
+    public void LoadUserModsFromRoot(string userModsRoot)
+    {
+        string[] sortedUserModDirs = GetSortedUserModDirectories(userModsRoot);
+        for (int i = 0; i < sortedUserModDirs.Length; i++)
+        {
+            string modDir = sortedUserModDirs[i];
+            LoadModDirectory(modDir, false);
+            string modId = Path.GetFileName(modDir);
+            if (!string.IsNullOrEmpty(modId) && !_loadedModIds.Contains(modId))
+            {
+                _loadedModIds.Add(modId);
+            }
+        }
     }
 
     private static void DisposeSingleSchemaLuaResources(object schemaData)
@@ -275,6 +317,7 @@ public class ModLoader
         XLua.LuaEnv luaEnv = LuaManager.Instance != null ? LuaManager.Instance.luaEnv : null;
 
         string[] yamlFiles = Directory.GetFiles(dataPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
 
         foreach (string file in yamlFiles)
         {
@@ -315,6 +358,7 @@ public class ModLoader
     private void LoadCardTagsFromPath(string cardTagsPath)
     {
         string[] luaFiles = Directory.GetFiles(cardTagsPath, "*.lua", SearchOption.AllDirectories);
+        Array.Sort(luaFiles, StringComparer.Ordinal);
         if (LuaManager.Instance != null)
         {
             foreach (string file in luaFiles)
@@ -327,6 +371,7 @@ public class ModLoader
     private void LoadChoicesFromPath(string choicesPath)
     {
         string[] luaFiles = Directory.GetFiles(choicesPath, "*.lua", SearchOption.AllDirectories);
+        Array.Sort(luaFiles, StringComparer.Ordinal);
         if (LuaManager.Instance != null)
         {
             foreach (string file in luaFiles)

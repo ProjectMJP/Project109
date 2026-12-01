@@ -5,6 +5,7 @@ end
 
 function ExecuteChoice(dm)
     dm:OpenEraseCardUI(1)
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

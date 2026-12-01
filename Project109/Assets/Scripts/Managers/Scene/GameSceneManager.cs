@@ -213,6 +213,10 @@ public class GameSceneManager : MonoBehaviour
         }
     }
 
+    // 고아 ID(삭제·비활성화 모드) 감지 시 경고 선택 팝업 대기 상태
+    private RunSaveData _pendingOrphanSaveData;
+    private SaveOrphanValidationResult _pendingOrphanReport;
+
     private IEnumerator Start()
     {
         SyncCameraTimeScale(BattleManager.GlobalBattleSpeed);
@@ -228,10 +232,76 @@ public class GameSceneManager : MonoBehaviour
         // 1. 플레이어 인스턴스 비동기 초기화 (AssetReferenceGameObject 인스턴스화 및 바인딩)
         yield return InitializePlayerCoroutine();
 
+        // 고아 ID가 감지된 경우 세이브를 자동 파기하지 않고 경고 선택 팝업을 표시한 뒤 사용자 선택 대기
+        if (_pendingOrphanReport != null && _pendingOrphanReport.HasOrphans)
+        {
+            ShowOrphanSaveRecoveryPopup();
+            yield break;
+        }
+
         // 2. 세션 상주 TopHUD 생성 및 플레이어 바인딩
         InitializeTopHUD();
 
         // 3. 서브씬 로드 (은신처 or 던전)
+        InitializeSubScene();
+    }
+
+    private void ShowOrphanSaveRecoveryPopup()
+    {
+        string title = "모드 데이터 누락 감지";
+        string message = _pendingOrphanReport != null
+            ? _pendingOrphanReport.BuildWarningMessage()
+            : "세이브 파일에서 찾을 수 없는 모드 항목이 감지되었습니다.";
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.ShowConfirmDialog(
+                title,
+                message,
+                onConfirm: HandleOrphanAbandonRunToHideout,
+                onCancel: HandleOrphanReturnToTitle,
+                confirmLabel: "런 포기 후 은신처 귀환",
+                cancelLabel: "타이틀로 돌아가기");
+        }
+        else
+        {
+            Debug.LogWarning("[GameSceneManager] UIManager가 없어 고아 ID 경고 팝업을 표시할 수 없습니다. 세이브를 보존한 채 타이틀로 복귀합니다.");
+            HandleOrphanReturnToTitle();
+        }
+    }
+
+    /// <summary>
+    /// 고아 ID 경고 팝업 선택지 ①: 세이브 파일을 건드리지 않고 타이틀 씬으로 복귀합니다.
+    /// </summary>
+    public void HandleOrphanReturnToTitle()
+    {
+        _pendingOrphanSaveData = null;
+        _pendingOrphanReport = null;
+        _pendingSessionSaveData = null;
+
+        if (SceneLoadManager.instance != null)
+        {
+            SceneLoadManager.instance.LoadScene("MainMenu");
+        }
+        else
+        {
+            UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+        }
+    }
+
+    /// <summary>
+    /// 고아 ID 경고 팝업 선택지 ②: 진행 중 런을 포기하고 영구 메타를 보존한 채 은신처로 귀환합니다.
+    /// </summary>
+    public void HandleOrphanAbandonRunToHideout()
+    {
+        RunSaveData orphanData = _pendingOrphanSaveData;
+        _pendingOrphanSaveData = null;
+        _pendingOrphanReport = null;
+
+        RunSaveData sanitized = SaveSystem.AbandonRunPreservingMeta(orphanData, player, currentSaveSlot);
+        _pendingSessionSaveData = sanitized;
+
+        InitializeTopHUD();
         InitializeSubScene();
     }
 
@@ -271,11 +341,24 @@ public class GameSceneManager : MonoBehaviour
         player = new Player(character);
         Debug.Log("[GameSceneManager] Player Character AssetReference 인스턴스화 및 Player 바인딩 완료.");
 
-        // 세이브 데이터가 있으면 1회만 디스크에서 읽어 플레이어 복원 및 이후 서브씬 초기화에 재사용합니다.
+        // 세이브 데이터가 있으면 1회만 디스크에서 읽어 고아 ID 검증 후 플레이어 복원 및 서브씬 초기화에 재사용합니다.
+        _pendingOrphanSaveData = null;
+        _pendingOrphanReport = null;
         if (SaveSystem.TryLoadGameData(currentSaveSlot, out RunSaveData loadedData))
         {
-            _pendingSessionSaveData = loadedData;
-            SaveSystem.RestoreSession(loadedData);
+            SaveOrphanValidationResult orphanReport = SaveSystem.ValidateSaveOrphans(loadedData);
+            if (orphanReport.HasOrphans)
+            {
+                _pendingOrphanSaveData = loadedData;
+                _pendingOrphanReport = orphanReport;
+                _pendingSessionSaveData = null;
+                Debug.LogWarning($"[GameSceneManager] 슬롯 {currentSaveSlot}에서 고아 ID가 감지되어 세이브 복원을 보류합니다.");
+            }
+            else
+            {
+                _pendingSessionSaveData = loadedData;
+                SaveSystem.RestoreSession(loadedData);
+            }
         }
         else
         {
@@ -382,9 +465,9 @@ public class GameSceneManager : MonoBehaviour
     /// <summary>
     /// 던전에서 은신처 서브씬으로 복귀합니다. (런 종료/정산 시 단일 복귀 창구)
     /// </summary>
-    public void TransitionToHideout(System.Action onComplete = null)
+    public void TransitionToHideout(System.Action onComplete = null, bool forceTransition = false)
     {
-        if (!isInDungeon)
+        if (!isInDungeon && !forceTransition)
         {
             Debug.LogWarning("[GameSceneManager] 이미 은신처 서브씬에 위치하고 있습니다.");
             return;
@@ -412,6 +495,14 @@ public class GameSceneManager : MonoBehaviour
         {
             Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
         }
+    }
+
+    /// <summary>
+    /// 내부 상태 전환 및 테스트용으로 던전 진입 플래그(isInDungeon)를 갱신합니다.
+    /// </summary>
+    public void SetInDungeonState(bool value)
+    {
+        isInDungeon = value;
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ end
 function ExecuteChoice(dm)
     dm:ConsumeGold(50)
     dm:AddCard("슬래시")
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

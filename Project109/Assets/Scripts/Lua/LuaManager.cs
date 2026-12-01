@@ -529,6 +529,7 @@ public class LuaManager : MonoBehaviour
         if (Directory.Exists(path))
         {
             string[] luaFiles = Directory.GetFiles(path, "*.lua", SearchOption.AllDirectories);
+            System.Array.Sort(luaFiles, System.StringComparer.Ordinal);
             for (int i = 0; i < luaFiles.Length; i++)
             {
                 string fileName = Path.GetFileName(luaFiles[i]);

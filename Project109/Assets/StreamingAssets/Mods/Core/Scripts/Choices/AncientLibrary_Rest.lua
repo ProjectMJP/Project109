@@ -5,6 +5,7 @@ end
 
 function ExecuteChoice(dm)
     dm:HealPlayer(25)
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

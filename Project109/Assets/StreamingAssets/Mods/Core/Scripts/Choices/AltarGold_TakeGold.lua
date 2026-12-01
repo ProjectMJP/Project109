@@ -6,6 +6,7 @@ end
 function ExecuteChoice(dm)
     dm:AddGold(300)
     dm:AddCard("욕심")
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

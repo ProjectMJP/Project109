@@ -6,6 +6,7 @@ end
 function ExecuteChoice(dm)
     dm:ModifyMaxHealth(-7)
     dm:SpawnReward("relic", "common")
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

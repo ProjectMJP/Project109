@@ -253,6 +253,7 @@ public class RunManager : MonoBehaviour
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null)
         {
             GameSceneManager.instance.player.playerStat.ShopRerollCount = 0;
+            GameSceneManager.instance.player.playerStat.ShopCardRemovalCount = 0;
         }
 
         Debug.Log("[RunManager] 런 진행 데이터(스테이지, 층수, 탐험 노드, 맵)가 초기화되었습니다.");
@@ -894,14 +895,49 @@ public class RunManager : MonoBehaviour
 
     private void HandleBattleLost()
     {
-        Debug.Log("[RunManager] 전투 패배 이벤트 수신: 게임 오버 결과 패널을 엽니다.");
+        Debug.Log("[RunManager] 전투 패배 이벤트 수신: 메타 정산 및 런 종료 원자 저장 후 게임 오버 패널을 엽니다.");
         AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_BATTLE_DEFEAT, 0f);
+
+        int defeatedFloor = currentExploreMapFloor;
+        string defeatedMapName = currentMapName;
+        int defeatedGold = 0;
+        int settledMemoryShards = 0;
+
+        Player activePlayer = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
+        if (activePlayer != null && activePlayer.playerStat != null)
+        {
+            defeatedGold = activePlayer.playerStat.InGameCurrencyGold;
+
+            // 미수령 보상 세션에 남아 있는 기억의 조각이 있으면 유실되지 않도록 패배 정산에 반영
+            if (pendingRewardSession != null && pendingRewardSession.Count > 0)
+            {
+                List<PendingRewardEntry> pendingEntries = pendingRewardSession.ExportEntriesCopy();
+                for (int i = 0; i < pendingEntries.Count; i++)
+                {
+                    PendingRewardEntry entry = pendingEntries[i];
+                    if (entry != null && entry.rewardType == RewardType.MemorySharp && entry.amount > 0)
+                    {
+                        activePlayer.playerStat.InGameCurrencyMemorySharp += entry.amount;
+                    }
+                }
+            }
+
+            settledMemoryShards = activePlayer.playerStat.InGameCurrencyMemorySharp;
+        }
+
+        // GameOver 화면 진입 전 런 종료(isInDungeon = false) 및 메타 정산을 즉시 원자 저장 (강제 종료 퍼마데스 회피·재화 유실 차단)
+        ResetRunProgress();
+        if (GameSceneManager.instance != null)
+        {
+            GameSceneManager.instance.FinalizeDefeatedRunState(saveImmediately: true);
+        }
+
         if (UIManager.instance != null)
         {
             GameOverPanel panel = UIManager.instance.OpenUI<GameOverPanel>(UIConstants.PANEL_GAME_OVER, UILayerType.Popup, true);
             if (panel != null)
             {
-                panel.Setup(currentExploreMapFloor, currentMapName);
+                panel.Setup(defeatedFloor, defeatedMapName, defeatedGold, settledMemoryShards);
             }
         }
     }

@@ -6,6 +6,7 @@ end
 function ExecuteChoice(dm)
     dm:SpawnReward("card", "common")
     dm:SpawnReward("card", "common")
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

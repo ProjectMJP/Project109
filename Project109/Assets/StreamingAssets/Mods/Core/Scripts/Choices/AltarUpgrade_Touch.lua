@@ -5,6 +5,7 @@ end
 
 function ExecuteChoice(dm)
     dm:OpenUpgradeCardUI()
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)

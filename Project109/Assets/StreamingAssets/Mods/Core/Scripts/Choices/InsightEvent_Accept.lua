@@ -6,6 +6,7 @@ end
 function ExecuteChoice(dm)
     dm:ConsumeGold(100)
     dm:RevealAllNodes()
+    dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)
