@@ -712,6 +712,15 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
+    /// 이동 유닛의 피아 식별 기반 위험 타일(함정·장판) 회피 페널티를 반영해 A* 경로를 탐색합니다.
+    /// </summary>
+    public List<Tile> FindPath(Tile start, Tile target, MoverCapability capabilities, Character moverCharacter, int hazardPenaltyCost)
+    {
+        if (start == null || target == null || tileMap == null) return null;
+        return routePathfinding.TilePathfinding(start, target, tileMap, capabilities, moverCharacter, hazardPenaltyCost);
+    }
+
+    /// <summary>
     /// 지정된 시작 타일에서 목표 타일까지의 최단 경로를 힙 할당 없이 전달받은 리스트에 채웁니다.
     /// </summary>
     public void FindPathNonAlloc(Tile start, Tile target, List<Tile> results, MoverCapability capabilities = MoverCapability.None)

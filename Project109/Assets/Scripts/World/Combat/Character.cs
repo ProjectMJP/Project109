@@ -28,6 +28,16 @@ public class Character : MonoBehaviour, IDamageable
     CharacterFaction IDamageable.faction => faction;
 
     /// <summary>
+    /// ATB 스태미나 충전 및 자동 행동 턴 보유 여부 (false인 소환수는 ATB 틱 및 타임라인 슬롯에서 제외됩니다).
+    /// </summary>
+    public bool hasATBTurn = true;
+
+    /// <summary>
+    /// 적 AI 최우선 타깃(도발 어그로) 여부입니다.
+    /// </summary>
+    public bool isTaunt = false;
+
+    /// <summary>
     /// 상대 캐릭터가 나와 적대적인 관계인지 판별합니다.
     /// </summary>
     public bool IsHostileTo(Character other)
@@ -541,6 +551,7 @@ public class Character : MonoBehaviour, IDamageable
         TickStatModifiers(dt);
 
         if (isDead || curCharacterStat == null) return false;
+        if (!hasATBTurn) return false;
         if (IsIncapacitated()) return false;
 
         // 기절 잔여 시간 동안은 ATB 스태미나 충전을 완전 정지하고, 기절 해제 이후 잔여 dt만 충전한다.

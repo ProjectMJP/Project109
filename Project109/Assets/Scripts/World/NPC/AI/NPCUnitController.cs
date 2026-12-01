@@ -21,16 +21,38 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     public event Action<EnemyIntentInfo> OnIntentChanged;
 
     private readonly Func<string, CardData> _cardLookup;
+    private readonly BattleTargetQuery _targetQuery;
+    private Func<int, string> _phaseCardSelector;
     private XLua.LuaTable _luaTable;
     private bool _ownsLuaTable;
     private readonly Dictionary<string, Card> _cardPool = new Dictionary<string, Card>();
+
+    // 보스 다중 페이즈 상태 (HP 50% 강제 컷 없음 — 생존 시 배리어 직후 전환 + Intent 즉시 재설정)
+    public int CurrentPhase { get; private set; } = 1;
+    public bool HasTransitionedToPhase2 => CurrentPhase >= 2;
+    public bool EnableBossPhaseTransition { get; set; }
+    public float Phase2ThresholdRatio { get; set; } = 0.5f;
+    public event Action<NPCUnitController, int> OnPhaseChanged;
+    private bool _phaseTransitionQueued;
 
     public NPCUnitController(Character character, NPCUnitData unitData, Func<string, CardData> cardLookup = null)
     {
         controlledCharacter = character;
         _unitData = unitData;
         _cardLookup = cardLookup;
+        _targetQuery = new BattleTargetQuery(controlledCharacter);
         LuaManager.RegisterResource(this);
+
+        if (_unitData != null)
+        {
+            if (controlledCharacter != null)
+            {
+                controlledCharacter.hasATBTurn = _unitData.hasATBTurn;
+                controlledCharacter.isTaunt = _unitData.isTaunt;
+            }
+            Phase2ThresholdRatio = _unitData.phase2HealthRatioThreshold > 0f ? _unitData.phase2HealthRatioThreshold : 0.5f;
+            EnableBossPhaseTransition = _unitData.isBoss || string.Equals(_unitData.monsterType, "Boss", StringComparison.OrdinalIgnoreCase);
+        }
 
         // 루아 테이블 복제 및 바인딩
         if (_unitData != null && _unitData.luaPrototype != null)
@@ -51,6 +73,10 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             {
                 try
                 {
+                    if (_luaTable.Get<object>("OnPhaseChange") != null)
+                    {
+                        EnableBossPhaseTransition = true;
+                    }
                     var luaOnInit = _luaTable.Get<Action<XLua.LuaTable, Character, NPCUnitController>>("OnInit");
                     luaOnInit?.Invoke(_luaTable, controlledCharacter, this);
                 }
@@ -64,8 +90,18 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (controlledCharacter != null)
         {
             controlledCharacter.OnCharacterDied += HandleCharacterDied;
+            controlledCharacter.OnCharacterHealthChanged += HandleHealthChangedForBossPhase;
         }
 
+        EvaluateNextIntent();
+    }
+
+    /// <summary>
+    /// 페이즈별 카드 ID 결정 콜백을 등록합니다. (Lua 스크립트가 없을 때 폴백/테스트용으로 사용)
+    /// </summary>
+    public void SetPhaseCardSelector(Func<int, string> selector)
+    {
+        _phaseCardSelector = selector;
         EvaluateNextIntent();
     }
 
@@ -277,21 +313,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
 
     private void EnqueueCardPlayAndEndTurn(Card plannedCard, Character hostileTarget, Tile currentTile)
     {
-        List<Character> targets = new List<Character>();
-        if (hostileTarget != null)
-        {
-            targets.Add(hostileTarget);
-        }
-
-        Vector2Int targetPos = Vector2Int.zero;
-        if (hostileTarget != null && hostileTarget.characterMove != null && hostileTarget.characterMove.GetCurrentTile() != null)
-        {
-            targetPos = hostileTarget.characterMove.GetCurrentTile().GetCoord();
-        }
-        else if (currentTile != null)
-        {
-            targetPos = currentTile.GetCoord();
-        }
+        GameMap gameMap = ResolveGameMap();
+        List<Character> targets = CollectTargetsForCard(plannedCard, hostileTarget, currentTile, gameMap, out Vector2Int targetPos);
 
         // 카드 시전 액션을 큐에 적재 (AI 전용 강제 적재)
         CardPlayAction playAction = new CardPlayAction(controlledCharacter, plannedCard, targets, targetPos);
@@ -303,6 +326,220 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             callback: () => EndNPCTurn(),
             onCanceled: () => EndNPCTurn()
         ), forceEnqueue: true);
+    }
+
+    /// <summary>
+    /// 플레이어와 동일한 공용 타깃 수집 규칙(SingleEnemy/AreaSelf/Directional/AreaGround/AllEnemies/SingleAlly/AllAllies 등)으로
+    /// 적 AI 카드의 실제 피격·적용 대상을 수집합니다. 대상 지정 전 6방향 시선 회전을 선실행합니다.
+    /// </summary>
+    public List<Character> CollectTargetsForCard(Card plannedCard, Character primaryHostile, Tile currentTile, GameMap gameMap, out Vector2Int targetPos)
+    {
+        List<Character> targets = new List<Character>();
+        Vector2Int casterCoord = currentTile != null
+            ? currentTile.GetCoord()
+            : (controlledCharacter != null ? controlledCharacter.GetGridPosition() : Vector2Int.zero);
+        targetPos = casterCoord;
+
+        if (plannedCard == null || plannedCard.cardData == null || controlledCharacter == null)
+        {
+            return targets;
+        }
+
+        CardData cardData = plannedCard.cardData;
+        TargetType targetType = cardData.parsedTargetType;
+        Tile hostileTile = (primaryHostile != null && primaryHostile.characterMove != null)
+            ? primaryHostile.characterMove.GetCurrentTile()
+            : null;
+
+        switch (targetType)
+        {
+            case TargetType.Self:
+                targetPos = casterCoord;
+                return targets;
+
+            case TargetType.AllAllies:
+                targetPos = casterCoord;
+                return _targetQuery.GetAllLivingAllies();
+
+            case TargetType.SingleAlly:
+                {
+                    Character chosenAlly = FindBestAllyTargetInRange(cardData.targetMinDistance, cardData.targetMaxDistance);
+                    Tile allyTile = (chosenAlly != null && chosenAlly.characterMove != null)
+                        ? chosenAlly.characterMove.GetCurrentTile()
+                        : currentTile;
+                    if (allyTile != null)
+                    {
+                        targetPos = allyTile.GetCoord();
+                        if (controlledCharacter.characterMove != null && allyTile != currentTile)
+                        {
+                            controlledCharacter.characterMove.LookAtTile(allyTile);
+                        }
+                    }
+
+                    if (gameMap != null)
+                    {
+                        LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
+                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, cardData, facing);
+                        HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
+                            ? new HashSet<Vector2Int>(aoeList)
+                            : new HashSet<Vector2Int> { targetPos };
+                        _targetQuery.CollectCharactersInCoordsNonAlloc(coords, TargetType.SingleAlly, targets);
+                    }
+                    else if (chosenAlly != null && !chosenAlly.isDead)
+                    {
+                        targets.Add(chosenAlly);
+                    }
+                    return targets;
+                }
+
+            case TargetType.AllEnemies:
+                targetPos = hostileTile != null ? hostileTile.GetCoord() : casterCoord;
+                return _targetQuery.GetAllLivingEnemies();
+
+            case TargetType.AreaSelf:
+                {
+                    targetPos = casterCoord;
+                    if (gameMap != null && cardData.additionalEffectAreaList != null && cardData.additionalEffectAreaList.Count > 0)
+                    {
+                        LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
+                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, cardData, facing);
+                        HashSet<Vector2Int> coordSet = aoeCoords != null ? new HashSet<Vector2Int>(aoeCoords) : new HashSet<Vector2Int>();
+                        coordSet.Add(casterCoord);
+                        _targetQuery.CollectCharactersInCoordsNonAlloc(coordSet, TargetType.SingleEnemy, targets);
+                    }
+                    else
+                    {
+                        targets = _targetQuery.GetEnemiesInRange(cardData.targetMinDistance, cardData.targetMaxDistance);
+                    }
+                    return targets;
+                }
+
+            case TargetType.Directional:
+                {
+                    if (hostileTile != null && controlledCharacter.characterMove != null && hostileTile != currentTile)
+                    {
+                        controlledCharacter.characterMove.LookAtTile(hostileTile);
+                    }
+                    targetPos = hostileTile != null ? hostileTile.GetCoord() : casterCoord;
+                    if (gameMap != null)
+                    {
+                        LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
+                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, cardData, facing);
+                        if (aoeCoords != null && aoeCoords.Count > 0)
+                        {
+                            _targetQuery.CollectCharactersInCoordsNonAlloc(new HashSet<Vector2Int>(aoeCoords), TargetType.SingleEnemy, targets);
+                        }
+                    }
+                    else if (primaryHostile != null && !primaryHostile.isDead)
+                    {
+                        targets.Add(primaryHostile);
+                    }
+                    return targets;
+                }
+
+            case TargetType.AreaGround:
+                {
+                    if (hostileTile != null)
+                    {
+                        targetPos = hostileTile.GetCoord();
+                        if (controlledCharacter.characterMove != null && hostileTile != currentTile)
+                        {
+                            controlledCharacter.characterMove.LookAtTile(hostileTile);
+                        }
+                    }
+                    if (gameMap != null)
+                    {
+                        LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
+                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, cardData, facing);
+                        HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
+                            ? new HashSet<Vector2Int>(aoeList)
+                            : new HashSet<Vector2Int> { targetPos };
+                        _targetQuery.CollectCharactersInCoordsNonAlloc(coords, TargetType.SingleEnemy, targets);
+                    }
+                    else if (primaryHostile != null && !primaryHostile.isDead)
+                    {
+                        targets.Add(primaryHostile);
+                    }
+                    return targets;
+                }
+
+            case TargetType.RandomEnemy:
+                {
+                    targetPos = hostileTile != null ? hostileTile.GetCoord() : casterCoord;
+                    List<Character> candidates = _targetQuery.GetEnemiesInRange(cardData.targetMinDistance, cardData.targetMaxDistance);
+                    return _targetQuery.PickRandomTargets(candidates, cardData.targetCount, cardData.allowDuplicateTarget);
+                }
+
+            case TargetType.MultiEnemy:
+                {
+                    if (hostileTile != null)
+                    {
+                        targetPos = hostileTile.GetCoord();
+                        if (controlledCharacter.characterMove != null && hostileTile != currentTile)
+                        {
+                            controlledCharacter.characterMove.LookAtTile(hostileTile);
+                        }
+                    }
+                    List<Character> inRange = _targetQuery.GetEnemiesInRange(cardData.targetMinDistance, cardData.targetMaxDistance);
+                    inRange.Sort((a, b) =>
+                    {
+                        int tauntCmp = b.isTaunt.CompareTo(a.isTaunt);
+                        return tauntCmp != 0 ? tauntCmp : GetDistance(controlledCharacter, a).CompareTo(GetDistance(controlledCharacter, b));
+                    });
+                    int count = Mathf.Min(Mathf.Max(1, cardData.targetCount), inRange.Count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        targets.Add(inRange[i]);
+                    }
+                    return targets;
+                }
+
+            case TargetType.SingleEnemy:
+            default:
+                {
+                    if (hostileTile != null)
+                    {
+                        targetPos = hostileTile.GetCoord();
+                        if (controlledCharacter.characterMove != null && hostileTile != currentTile)
+                        {
+                            controlledCharacter.characterMove.LookAtTile(hostileTile);
+                        }
+                    }
+                    if (gameMap != null)
+                    {
+                        LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
+                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, cardData, facing);
+                        HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
+                            ? new HashSet<Vector2Int>(aoeList)
+                            : new HashSet<Vector2Int> { targetPos };
+                        _targetQuery.CollectCharactersInCoordsNonAlloc(coords, TargetType.SingleEnemy, targets);
+                    }
+                    else if (primaryHostile != null && !primaryHostile.isDead)
+                    {
+                        targets.Add(primaryHostile);
+                    }
+                    return targets;
+                }
+        }
+    }
+
+    private Character FindBestAllyTargetInRange(int minDistance, int maxDistance)
+    {
+        List<Character> allies = _targetQuery.GetAlliesInRange(minDistance, maxDistance);
+        Character best = null;
+        float lowestHpRate = float.MaxValue;
+        for (int i = 0; i < allies.Count; i++)
+        {
+            Character ally = allies[i];
+            if (ally == null || ally.isDead) continue;
+            float hpRate = ally.curHealthRate;
+            if (best == null || hpRate < lowestHpRate)
+            {
+                lowestHpRate = hpRate;
+                best = ally;
+            }
+        }
+        return best;
     }
 
     private bool IsBattleEnded()
@@ -419,6 +656,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (controlledCharacter != null)
         {
             controlledCharacter.OnCharacterDied -= HandleCharacterDied;
+            controlledCharacter.OnCharacterHealthChanged -= HandleHealthChangedForBossPhase;
         }
 
         // 캐싱된 모든 카드의 Lua 바인딩 및 이벤트 버스 구독 해제
@@ -439,6 +677,71 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
 
         _currentIntent = default;
         OnIntentChanged = null;
+        OnPhaseChanged = null;
+        _phaseCardSelector = null;
+    }
+
+    private void HandleHealthChangedForBossPhase(Character character)
+    {
+        // 보스 페이즈 전환은 HP 50% 강제 컷 없이(폭딜 스킵 처치 허용) 생존 상태에서만 정산 배리어 직후 실행한다.
+        if (!EnableBossPhaseTransition || CurrentPhase >= 2 || _phaseTransitionQueued || _isDisposed)
+        {
+            return;
+        }
+
+        if (character == null || character.isDead || character.curHealth <= 0f || character.maxHealth <= 0f)
+        {
+            return;
+        }
+
+        float hpRatio = character.curHealth / character.maxHealth;
+        if (hpRatio > Phase2ThresholdRatio)
+        {
+            return;
+        }
+
+        _phaseTransitionQueued = true;
+        if (RunManager.instance != null && RunManager.instance.battleManager != null && CombatResolutionBarrier.IsInScope)
+        {
+            RunManager.instance.battleManager.EnqueuePostResolutionHook(ExecutePhase2Transition);
+        }
+        else if (CombatResolutionBarrier.IsInScope)
+        {
+            CombatResolutionBarrier.EnqueueReaction(ExecutePhase2Transition);
+        }
+        else
+        {
+            ExecutePhase2Transition();
+        }
+    }
+
+    private void ExecutePhase2Transition()
+    {
+        if (_isDisposed || controlledCharacter == null || controlledCharacter.isDead ||
+            controlledCharacter.curHealth <= 0f || CurrentPhase >= 2 || IsBattleEnded())
+        {
+            return;
+        }
+
+        CurrentPhase = 2;
+
+        if (_luaTable != null && !LuaManager.IsShuttingDown && !LuaManager.IsDisposing)
+        {
+            try
+            {
+                var luaOnPhaseChange = _luaTable.Get<Action<XLua.LuaTable, Character, int>>("OnPhaseChange");
+                luaOnPhaseChange?.Invoke(_luaTable, controlledCharacter, CurrentPhase);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[NPCUnitController] Lua OnPhaseChange 실행 오류: {e.Message}");
+            }
+        }
+
+        OnPhaseChanged?.Invoke(this, CurrentPhase);
+
+        // 전환 직후 기존 1페이즈 고정 Intent(_nextPlannedCardId)를 예외적으로 해제하고 2페이즈 패턴으로 즉시 재설정
+        EvaluateNextIntent();
     }
 
     /// <summary>
@@ -509,6 +812,18 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                 {
                     Debug.LogError($"[NPCUnitController] Lua ChooseCard 실행 오류: {e.Message}");
                 }
+            }
+        }
+
+        if (_phaseCardSelector != null)
+        {
+            string selectedCardId = _phaseCardSelector.Invoke(CurrentPhase);
+            if (!string.IsNullOrEmpty(selectedCardId))
+            {
+                _nextPlannedCardId = selectedCardId;
+                _hasLockedCard = true;
+                RefreshIntentState(isTurnStart: false);
+                return;
             }
         }
 
@@ -823,33 +1138,51 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         return currentTile != null ? currentTile.ownerMap : null;
     }
 
+    /// <summary>
+    /// 도발(isTaunt) 보유 적대 유닛을 최우선으로, 없을 시 최단 육각 거리 적대 유닛을 반환합니다.
+    /// </summary>
+    public Character FindPriorityHostile()
+    {
+        return FindClosestHostile();
+    }
+
     private Character FindClosestHostile()
     {
         if (controlledCharacter == null) return null;
 
+        Character bestTaunt = null;
+        int minTauntDist = int.MaxValue;
+        Character bestNormal = null;
+        int minNormalDist = int.MaxValue;
+
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
             IReadOnlyList<ICharacterController> all = RunManager.instance.battleManager.GetAllCombatants();
-            Character closestHostile = null;
-            int minDistance = int.MaxValue;
-
-            foreach (var controller in all)
+            for (int i = 0; i < all.Count; i++)
             {
-                if (controller != null && controller.controlledCharacter != null)
+                ICharacterController controller = all[i];
+                if (controller == null || controller.controlledCharacter == null) continue;
+
+                Character target = controller.controlledCharacter;
+                if (!controlledCharacter.IsHostileTo(target)) continue;
+
+                int dist = GetDistance(controlledCharacter, target);
+                if (target.isTaunt)
                 {
-                    Character target = controller.controlledCharacter;
-                    if (controlledCharacter.IsHostileTo(target))
+                    if (dist < minTauntDist)
                     {
-                        int dist = GetDistance(controlledCharacter, target);
-                        if (dist < minDistance)
-                        {
-                            minDistance = dist;
-                            closestHostile = target;
-                        }
+                        minTauntDist = dist;
+                        bestTaunt = target;
                     }
                 }
+                else if (dist < minNormalDist)
+                {
+                    minNormalDist = dist;
+                    bestNormal = target;
+                }
             }
-            return closestHostile;
+
+            return bestTaunt != null ? bestTaunt : bestNormal;
         }
 
         // RunManager가 없는 단위 테스트 환경 폴백: GameMap 점유 캐릭터에서 적대 대상 탐색
@@ -859,8 +1192,6 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             List<List<Tile>> tileMap = gameMap.GetTileMap();
             if (tileMap != null)
             {
-                Character closestHostile = null;
-                int minDistance = int.MaxValue;
                 for (int c = 0; c < tileMap.Count; c++)
                 {
                     List<Tile> col = tileMap[c];
@@ -870,18 +1201,25 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                         Tile tile = col[r];
                         if (tile == null || tile.occupyingCharacter == null) continue;
                         Character candidate = tile.occupyingCharacter;
-                        if (controlledCharacter.IsHostileTo(candidate))
+                        if (!controlledCharacter.IsHostileTo(candidate)) continue;
+
+                        int dist = GetDistance(controlledCharacter, candidate);
+                        if (candidate.isTaunt)
                         {
-                            int dist = GetDistance(controlledCharacter, candidate);
-                            if (dist < minDistance)
+                            if (dist < minTauntDist)
                             {
-                                minDistance = dist;
-                                closestHostile = candidate;
+                                minTauntDist = dist;
+                                bestTaunt = candidate;
                             }
+                        }
+                        else if (dist < minNormalDist)
+                        {
+                            minNormalDist = dist;
+                            bestNormal = candidate;
                         }
                     }
                 }
-                return closestHostile;
+                return bestTaunt != null ? bestTaunt : bestNormal;
             }
         }
 

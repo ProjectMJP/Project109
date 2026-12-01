@@ -46,7 +46,7 @@ public class EnemyMoveAction : BattleAction
         if (gameMap != null)
         {
             MoverCapability caps = caster.characterMove.capabilities;
-            List<Tile> movePath = gameMap.FindPath(startTile, TargetTile, caps);
+            List<Tile> movePath = gameMap.FindPath(startTile, TargetTile, caps, caster, AIPositionPlanner.DefaultHazardPenaltyCost);
 
             if (movePath != null && movePath.Count > 0)
             {

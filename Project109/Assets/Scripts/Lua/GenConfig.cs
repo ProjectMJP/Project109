@@ -137,6 +137,7 @@ public static class GenConfig
         typeof(Action<LuaTable, CardTag, Card>),
         typeof(Action<LuaTable, CardTag>),
         typeof(Action<LuaTable, Character, NPCUnitController>),
+        typeof(Action<LuaTable, Character, int>),
         typeof(Func<LuaTable, Character, LuaTable>),
         typeof(Func<LuaTable, Character, string>),
         typeof(Func<LuaTable, string>),

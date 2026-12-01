@@ -8,21 +8,23 @@ public class TileNode : IComparable<TileNode>
     public bool isWalkable;
     public int gridX;
     public int gridY;
+    public int extraEnterCost;
 
     public int gCost;
     public int hCost;
     public TileNode parentNode;
 
-    public TileNode(bool nisWalkable, int nGridX, int nGridY)
+    public TileNode(bool nisWalkable, int nGridX, int nGridY, int nExtraEnterCost = 0)
     {
-        Reset(nisWalkable, nGridX, nGridY);
+        Reset(nisWalkable, nGridX, nGridY, nExtraEnterCost);
     }
 
-    public void Reset(bool nisWalkable, int nGridX, int nGridY)
+    public void Reset(bool nisWalkable, int nGridX, int nGridY, int nExtraEnterCost = 0)
     {
         isWalkable = nisWalkable;
         gridX = nGridX;
         gridY = nGridY;
+        extraEnterCost = nExtraEnterCost;
         gCost = 0;
         hCost = 0;
         parentNode = null;
@@ -39,6 +41,12 @@ public class TileNode : IComparable<TileNode>
 
 public class RoutePathfinding
 {
+    /// <summary>기본 육각 1칸 이동 비용 가중치입니다.</summary>
+    public const int StepBaseCost = 10;
+
+    /// <summary>적대 위험 타일(함정/장판) 1개당 부여되는 A* 회피 페널티 비용입니다 (우회 우선, 유일 경로 돌파).</summary>
+    public const int DefaultHazardPenaltyCost = 100;
+
     /// <summary>
     /// 메인 스레드에서 반복 할당 없이 재사용할 수 있는 공유 길찾기 인스턴스입니다.
     /// </summary>
@@ -54,8 +62,19 @@ public class RoutePathfinding
 
     public List<Tile> TilePathfinding(Tile start, Tile target, List<List<Tile>> map, MoverCapability capabilities = MoverCapability.None)
     {
+        return TilePathfinding(start, target, map, capabilities, null, 0);
+    }
+
+    public List<Tile> TilePathfinding(
+        Tile start,
+        Tile target,
+        List<List<Tile>> map,
+        MoverCapability capabilities,
+        Character moverCharacter,
+        int hazardPenaltyCost)
+    {
         List<Tile> resultPath = new List<Tile>();
-        TilePathfindingNonAlloc(start, target, map, resultPath, capabilities);
+        TilePathfindingNonAlloc(start, target, map, resultPath, capabilities, moverCharacter, hazardPenaltyCost, out _);
         return resultPath;
     }
 
@@ -64,6 +83,23 @@ public class RoutePathfinding
     /// </summary>
     public void TilePathfindingNonAlloc(Tile start, Tile target, List<List<Tile>> map, List<Tile> results, MoverCapability capabilities = MoverCapability.None)
     {
+        TilePathfindingNonAlloc(start, target, map, results, capabilities, null, 0, out _);
+    }
+
+    /// <summary>
+    /// 피아 식별 위험 타일 회피 페널티를 반영하여 A* 최적 경로와 총 비용(totalPathCost)을 힙 할당 없이 계산합니다.
+    /// </summary>
+    public void TilePathfindingNonAlloc(
+        Tile start,
+        Tile target,
+        List<List<Tile>> map,
+        List<Tile> results,
+        MoverCapability capabilities,
+        Character moverCharacter,
+        int hazardPenaltyCost,
+        out int totalPathCost)
+    {
+        totalPathCost = int.MaxValue;
         if (results == null)
         {
             return;
@@ -79,8 +115,8 @@ public class RoutePathfinding
         _openList.Clear();
         _closeList.Clear();
 
-        // 노드 맵 캐시 갱신 (무할당 재활용, 다른 유닛 점유 타일 차단)
-        MakeTileNodeMap(map, capabilities, start, target);
+        // 노드 맵 캐시 갱신 (무할당 재활용, 다른 유닛 점유 타일 차단 + 위험 타일 회피 페널티 적용)
+        MakeTileNodeMap(map, capabilities, start, target, moverCharacter, hazardPenaltyCost);
 
         var startCoord = start.GetCoord();
         var targetCoord = target.GetCoord();
@@ -105,6 +141,7 @@ public class RoutePathfinding
 
             if (currentTile == targetNode)
             {
+                totalPathCost = currentTile.gCost;
                 // 현재까지 탐색한 방향 반대로 트래킹 시작
                 RetracePathNonAlloc(startNode, targetNode, map, results);
                 return;
@@ -124,7 +161,7 @@ public class RoutePathfinding
                     continue;
 
                 // 현재 탐색중인 타일이 이전에 계산된 코스트보다 더 적거나 열린 목록에 없는 경우
-                int newCurrentTileCost = currentTile.gCost + GetDistanceToTileNode(currentTile, neighbor);
+                int newCurrentTileCost = currentTile.gCost + GetDistanceToTileNode(currentTile, neighbor) + neighbor.extraEnterCost;
                 if (newCurrentTileCost < neighbor.gCost || !_openList.Contains(neighbor))
                 {
                     neighbor.gCost = newCurrentTileCost;
@@ -160,7 +197,13 @@ public class RoutePathfinding
     }
 
     // 탐색을 위한 타일 맵 생성 및 캐시 재활용
-    private void MakeTileNodeMap(List<List<Tile>> map, MoverCapability capabilities, Tile start = null, Tile target = null)
+    private void MakeTileNodeMap(
+        List<List<Tile>> map,
+        MoverCapability capabilities,
+        Tile start = null,
+        Tile target = null,
+        Character moverCharacter = null,
+        int hazardPenaltyCost = 0)
     {
         int column = map.Count;
         int row = map[0].Count;
@@ -212,7 +255,36 @@ public class RoutePathfinding
                     }
                 }
 
-                _tileNodeMap[columnIndex, rowIndex].Reset(isWalkable, columnIndex, rowIndex);
+                int extraCost = 0;
+                if (isWalkable && moverCharacter != null && hazardPenaltyCost > 0 && tile != null && tile != start)
+                {
+                    int harmfulCount = 0;
+                    ITileHazard trap = tile.occupyingTrap;
+                    if (trap != null && trap.IsActive && trap.CanAffect(moverCharacter))
+                    {
+                        harmfulCount++;
+                    }
+
+                    IReadOnlyList<ITileHazard> zones = tile.activeZones;
+                    if (zones != null)
+                    {
+                        for (int z = 0; z < zones.Count; z++)
+                        {
+                            ITileHazard zone = zones[z];
+                            if (zone != null && zone.IsActive && zone.CanAffect(moverCharacter))
+                            {
+                                harmfulCount++;
+                            }
+                        }
+                    }
+
+                    if (harmfulCount > 0)
+                    {
+                        extraCost = harmfulCount * hazardPenaltyCost;
+                    }
+                }
+
+                _tileNodeMap[columnIndex, rowIndex].Reset(isWalkable, columnIndex, rowIndex, extraCost);
             }
         }
     }

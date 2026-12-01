@@ -174,6 +174,7 @@ public class BattleManager : IInitializable, IDisposable
     private readonly Queue<Action> _postResolutionHooks = new();
     private readonly TimelinePredictor _timelinePredictor = new TimelinePredictor();
     private ICharacterController _pendingStunTurnInterruption;
+    private ICharacterController _primaryPlayerController;
     public IReadOnlyList<ICharacterController> PlayerTeam => playerTeam;
     public IReadOnlyList<ICharacterController> EnemyTeam => enemyTeam;
     public ICharacterController currentTurnController { get; private set; }
@@ -287,6 +288,22 @@ public class BattleManager : IInitializable, IDisposable
         {
             Debug.LogError("[BattleManager] InitBattle: 유효한 플레이어 전투원이 없어 전투 초기화를 중단합니다.");
             return;
+        }
+
+        // 플레이어 본체 컨트롤러 고정 (소환수 생존 여부와 무관하게 본체 사망 시 즉시 패배 판정)
+        _primaryPlayerController = null;
+        for (int i = 0; i < playerTeam.Count; i++)
+        {
+            if (playerTeam[i] != null && playerTeam[i].controlledCharacter != null &&
+                playerTeam[i].controlledCharacter.faction == CharacterFaction.Player)
+            {
+                _primaryPlayerController = playerTeam[i];
+                break;
+            }
+        }
+        if (_primaryPlayerController == null)
+        {
+            _primaryPlayerController = playerTeam[0];
         }
 
         // 스태미나 초기화 + 사망 이벤트 구독 (플레이어 → 적 순서)
@@ -434,6 +451,7 @@ public class BattleManager : IInitializable, IDisposable
 
             combatant.controlledCharacter.BattleTick(scaledDt);
             if (combatant.controlledCharacter.isDead || combatant.controlledCharacter.curCharacterStat == null) continue;
+            if (!combatant.controlledCharacter.hasATBTurn) continue;
             if (combatant.controlledCharacter.IsIncapacitated()) continue;
 
             if (combatant.controlledCharacter.curStamina >= combatant.controlledCharacter.curCharacterStat.maxStamina)
@@ -447,7 +465,7 @@ public class BattleManager : IInitializable, IDisposable
     {
         if (controller == null || controller.controlledCharacter == null) return;
         Character c = controller.controlledCharacter;
-        if (c.isDead || c.IsIncapacitated()) return;
+        if (c.isDead || !c.hasATBTurn || c.IsIncapacitated()) return;
 
         for (int i = 0; i < _turnReadyQueue.Count; i++)
         {
@@ -529,7 +547,7 @@ public class BattleManager : IInitializable, IDisposable
         {
             ICharacterController ctrl = _turnReadyQueue[i].controller;
             Character c = ctrl != null ? ctrl.controlledCharacter : null;
-            if (ctrl == null || c == null || c.isDead || c.IsIncapacitated() ||
+            if (ctrl == null || c == null || c.isDead || !c.hasATBTurn || c.IsIncapacitated() ||
                 c.curCharacterStat == null || c.curStamina < c.curCharacterStat.maxStamina ||
                 !IsActiveCombatant(ctrl))
             {
@@ -598,6 +616,7 @@ public class BattleManager : IInitializable, IDisposable
     public void RequestTurnStart(Character character)
     {
         if (battleState != BattleState.Combat) return;
+        if (character == null || !character.hasATBTurn) return;
 
         ICharacterController controller = FindController(character);
 
@@ -1048,10 +1067,22 @@ public class BattleManager : IInitializable, IDisposable
 
     private bool EvaluateDefeatCondition()
     {
+        // 전투 패배 조건 고정: 아군 소환수 생존 여부와 무관하게 플레이어 본체 사망 시 즉시 패배
+        if (_primaryPlayerController != null)
+        {
+            Character primaryChar = _primaryPlayerController.controlledCharacter;
+            if (primaryChar == null || primaryChar.isDead)
+            {
+                return true;
+            }
+        }
+
         for (int i = 0; i < _pendingDeadCharacters.Count; i++)
         {
             Character deadChar = _pendingDeadCharacters[i];
-            if (deadChar != null && deadChar.faction == CharacterFaction.Player)
+            if (deadChar != null &&
+                (deadChar.faction == CharacterFaction.Player ||
+                 (_primaryPlayerController != null && ReferenceEquals(deadChar, _primaryPlayerController.controlledCharacter))))
             {
                 return true;
             }
@@ -1246,6 +1277,7 @@ public class BattleManager : IInitializable, IDisposable
         _flushDeadCharactersBuffer.Clear();
         _postResolutionHooks.Clear();
         _pendingStunTurnInterruption = null;
+        _primaryPlayerController = null;
         if (UIManager.instance != null)
         {
             UIManager.instance.ClearWorldUILayer();
@@ -1292,6 +1324,7 @@ public class BattleManager : IInitializable, IDisposable
         _flushDeadCharactersBuffer.Clear();
         _postResolutionHooks.Clear();
         _pendingStunTurnInterruption = null;
+        _primaryPlayerController = null;
         CharacterMove.StopAllActiveForcedMoveVisuals();
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);

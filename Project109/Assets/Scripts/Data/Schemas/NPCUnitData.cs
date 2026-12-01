@@ -27,6 +27,14 @@ public class NPCUnitData : IModAssetResolver, IIdentifiable
     public int minDropGoldAmount { get; set; }
     public int maxDropGoldAmount { get; set; }
 
+    // 소환수/전투원 속성 제어 플래그
+    public bool hasATBTurn { get; set; } = true;
+    public bool isTaunt { get; set; } = false;
+
+    // 보스 페이즈 전환 설정 (HP 50% 강제 컷 없음 — 생존 시 정산 배리어 직후 전환)
+    public bool isBoss { get; set; } = false;
+    public float phase2HealthRatioThreshold { get; set; } = 0.5f;
+
     [YamlIgnore]
     public LuaTable luaPrototype { get; set; }
 

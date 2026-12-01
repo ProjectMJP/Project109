@@ -92,9 +92,9 @@ public class TimelinePredictor
         CollectTeamEntries(playerTeam, isPlayerTeam: true, currentTurnController, results, in preview);
         CollectTeamEntries(enemyTeam, isPlayerTeam: false, currentTurnController, results, in preview);
 
-        // 3. 현재 턴 소유자가 플레이어 팀인 경우에만 "내 다음 차례" 이월 예측 슬롯 추가
+        // 3. 현재 턴 소유자가 플레이어 팀이고 ATB 턴을 보유한 경우에만 "내 다음 차례" 이월 예측 슬롯 추가
         // (적 턴 중에는 적의 미확정 카드/이월 변수를 추측하지 않음)
-        if (hasCurrentTurn && results[0].isPlayerTeam)
+        if (hasCurrentTurn && results[0].isPlayerTeam && currentTurnController.controlledCharacter.hasATBTurn)
         {
             TimelineEntry predictedSelf = BuildPredictedNextPlayerTurn(currentTurnController, in preview);
             results.Add(predictedSelf);
@@ -119,7 +119,7 @@ public class TimelinePredictor
             if (controller == null || ReferenceEquals(controller, currentTurnController)) continue;
 
             Character c = controller.controlledCharacter;
-            if (c == null || c.isDead) continue;
+            if (c == null || c.isDead || !c.hasATBTurn) continue;
 
             CharacterStat baseStat = c.baseCharacterStat ?? c.curCharacterStat;
             if (baseStat == null) continue;

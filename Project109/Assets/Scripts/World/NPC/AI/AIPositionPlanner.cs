@@ -7,6 +7,11 @@ using UnityEngine;
 /// </summary>
 public static class AIPositionPlanner
 {
+    /// <summary>적 AI 경로 탐색 시 적대 위험 타일(함정/장판)에 적용하는 기본 A* 페널티 비용입니다.</summary>
+    public const int DefaultHazardPenaltyCost = RoutePathfinding.DefaultHazardPenaltyCost;
+
+    private static readonly List<Tile> _pathScratch = new List<Tile>(32);
+
     /// <summary>
     /// 시전자가 특정 카드를 타겟에게 사용하기 위해 이동해야 할 최적의 타일을 계산합니다.
     /// </summary>
@@ -67,24 +72,36 @@ public static class AIPositionPlanner
         candidateTiles.Sort((a, b) => Tile.GetDistance(casterTile, a).CompareTo(Tile.GetDistance(casterTile, b)));
 
         Tile bestTile = null;
+        int lowestPathCost = int.MaxValue;
         int shortestPathLength = int.MaxValue;
         RoutePathfinding pathfinder = RoutePathfinding.Shared;
         MoverCapability caps = mover != null ? mover.capabilities : MoverCapability.None;
 
         foreach (var candidate in candidateTiles)
         {
-            // 맨해튼 거리가 현재 발견된 최단 경로 이상이면 실제 유효 경로는 절대 더 짧을 수 없으므로 탐색 스킵 (Pruning)
-            if (Tile.GetDistance(casterTile, candidate) >= shortestPathLength)
+            // 육각 거리의 기본 이동 비용 하한이 현재 최저 비용 이상이면 프루닝
+            int optimisticMinCost = RoutePathfinding.StepBaseCost * Tile.GetDistance(casterTile, candidate);
+            if (optimisticMinCost >= lowestPathCost)
             {
                 continue;
             }
 
-            List<Tile> path = pathfinder.TilePathfinding(casterTile, candidate, tileMap, caps);
-            if (path != null && path.Count > 0)
+            pathfinder.TilePathfindingNonAlloc(
+                casterTile,
+                candidate,
+                tileMap,
+                _pathScratch,
+                caps,
+                caster,
+                DefaultHazardPenaltyCost,
+                out int pathCost);
+
+            if (_pathScratch.Count > 0)
             {
-                if (path.Count < shortestPathLength)
+                if (pathCost < lowestPathCost || (pathCost == lowestPathCost && _pathScratch.Count < shortestPathLength))
                 {
-                    shortestPathLength = path.Count;
+                    lowestPathCost = pathCost;
+                    shortestPathLength = _pathScratch.Count;
                     bestTile = candidate;
                 }
             }
@@ -127,16 +144,16 @@ public static class AIPositionPlanner
         RoutePathfinding pathfinder = RoutePathfinding.Shared;
         
         MoverCapability caps = (caster != null && caster.characterMove != null) ? caster.characterMove.capabilities : MoverCapability.None;
-        List<Tile> path = pathfinder.TilePathfinding(currentTile, finalDestination, tileMap, caps);
-        if (path == null || path.Count == 0) return currentTile;
+        pathfinder.TilePathfindingNonAlloc(currentTile, finalDestination, tileMap, _pathScratch, caps, caster, DefaultHazardPenaltyCost, out _);
+        if (_pathScratch.Count == 0) return currentTile;
 
         // 이동 사거리 한도로 경로 자르기
-        int targetIndex = Mathf.Min(path.Count - 1, maxMoveRange - 1);
+        int targetIndex = Mathf.Min(_pathScratch.Count - 1, maxMoveRange - 1);
 
         // 잘린 도착 지점이 다른 살아있는 유닛에 의해 점유되어 있다면, 역순으로 거슬러 올라가며 비어있는 타일 선택
         while (targetIndex >= 0)
         {
-            Tile candidate = path[targetIndex];
+            Tile candidate = _pathScratch[targetIndex];
             if (candidate == currentTile || candidate.occupyingCharacter == null || candidate.occupyingCharacter.isDead || candidate.occupyingCharacter == caster)
             {
                 return candidate;
