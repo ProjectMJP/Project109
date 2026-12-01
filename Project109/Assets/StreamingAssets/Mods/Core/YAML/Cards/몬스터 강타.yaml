@@ -1,7 +1,6 @@
 cardName: "몬스터 강타"
-classTypes:
-  - "Goblin"
-  - "All"
+weaponClasses:
+  - Common
 cardType: "Attack"
 targetType: "Enemy"
 targetMinDistance: 1

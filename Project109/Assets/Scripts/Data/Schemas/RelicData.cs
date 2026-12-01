@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using GameItem.Types;
 using UnityEngine;
 using XLua;
 using YamlDotNet.Serialization;
@@ -24,10 +25,8 @@ public class RelicData : IModAssetResolver, IIdentifiable
     [YamlIgnore]
     public string LocalizedFlavorText => LocalizationManager.GetOrDefault($"{ID}.flavor", flavorText);
 
-    // 등장 가능한 캐릭터 클래스 목록.
-    // 비어있거나 "All" 또는 "None" 포함 시 공용 유물로 취급됩니다.
-    // YAML 예시 (전사/마법사 전용): classTypes:\n  - Warrior\n  - Wizard
-    public List<string> classTypes { get; set; } = new List<string>();
+    // 등장 가능한 무기군 목록 (비어있거나 Common 포함 시 공용 유물)
+    public List<WeaponClass> weaponClasses { get; set; } = new List<WeaponClass>();
 
     public GameItem.Types.RelicRarity rarity { get; set; }
     public GameItem.Types.ItemObtainSource obtainSource { get; set; } = GameItem.Types.ItemObtainSource.Standard;
@@ -64,15 +63,11 @@ public class RelicData : IModAssetResolver, IIdentifiable
     public string flavorText { get; set; }
 
     /// <summary>
-    /// 플레이어의 클래스에 이 유물이 등장할 수 있는지 체크합니다.
+    /// 플레이어의 무기군에 이 유물이 등장할 수 있는지 체크합니다.
     /// </summary>
-    public bool CanAppearForClass(string playerClass)
+    public bool CanAppearForWeaponClass(WeaponClass targetWeaponClass, bool includeCommon = true)
     {
-        if (classTypes == null || classTypes.Count == 0 || classTypes.Contains("None") || classTypes.Contains("All"))
-        {
-            return true;
-        }
-        return classTypes.Contains(playerClass);
+        return WeaponClassUtility.MatchesWeaponClass(weaponClasses, targetWeaponClass, includeCommon);
     }
 
     [YamlIgnore]

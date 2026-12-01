@@ -452,6 +452,7 @@ public class DialogueManager : MonoBehaviour
     public void AddGold(int amount) => actionExecutor.AddGold(amount);
 
     public int GetCardCount() => actionExecutor.GetCardCount();
+    public bool HasUpgradableCard() => actionExecutor.HasUpgradableCard();
     public string GetCardNameAt(int index) => actionExecutor.GetCardNameAt(index);
     public void AddCard(string cardName) => actionExecutor.AddCard(cardName);
     public void RemoveCardAt(int index) => actionExecutor.RemoveCardAt(index);
@@ -540,7 +541,31 @@ public class DialogueManager : MonoBehaviour
         PauseDialogue();
         if (UIManager.instance != null)
         {
-            UIManager.instance.OpenUI(UIConstants.PANEL_UPGRADE_CARD_DECK, UILayerType.Normal, true);
+            CardUpgradePanel upgradePanel = UIManager.instance.OpenUI<CardUpgradePanel>(UIConstants.PANEL_UPGRADE_CARD_DECK, UILayerType.Normal, true);
+            if (upgradePanel != null)
+            {
+                upgradePanel.ConfigureCallbacks(
+                    onUpgradeCompleted: () =>
+                    {
+                        bool willSaveInMarkUsed = _pendingMarkActiveInteractableUsed;
+                        ResumeDialogue();
+                        if (!willSaveInMarkUsed &&
+                            GameSceneManager.instance != null &&
+                            GameSceneManager.instance.isInDungeon &&
+                            RunManager.instance != null)
+                        {
+                            RunManager.instance.SaveGame();
+                        }
+                    },
+                    onCanceled: () =>
+                    {
+                        CancelPausedChoice();
+                    });
+            }
+            else
+            {
+                CancelPausedChoice();
+            }
         }
     }
 

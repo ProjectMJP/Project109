@@ -1,0 +1,10 @@
+interactableID: Forge_Altar_Data
+interactableName: 고대의 대장간
+interactableType: Normal
+modelPrefabPath: NPC_Event_Tombstone_Model
+eventAppearLevels:
+- 1
+- 2
+- 3
+targetDialogueID: Forge_Altar_Dialogue
+rewardData: null

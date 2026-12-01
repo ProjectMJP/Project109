@@ -1,6 +1,6 @@
 cardName: "약점 관통"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

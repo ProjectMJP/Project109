@@ -1,6 +1,6 @@
 cardName: "콤보 슬래시"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

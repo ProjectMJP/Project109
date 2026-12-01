@@ -1,6 +1,6 @@
 relicName: "비타민"
-classTypes:
-  - "All"
+weaponClasses:
+  - Common
 rarity: "Rare"
 upgradedRelicId: ""
 description: "앞으로의 기억 보상에서 선택지가 1개 더 주어집니다."

@@ -58,8 +58,16 @@ public class CardData : IModAssetResolver, IIdentifiable
     [YamlIgnore]
     public string LocalizedDescription => LocalizationManager.GetOrDefault($"{ID}.desc", description);
 
-    // 카드가 속한 영웅 클래스 (공용 카드일 경우 비어있거나 "All")
-    public List<string> classTypes { get; set; } = new List<string>();
+    // 카드가 속한 무기군 목록 (비어있거나 Common 포함 시 공용 카드)
+    public List<WeaponClass> weaponClasses { get; set; } = new List<WeaponClass>();
+
+    /// <summary>
+    /// 지정한 무기군(및 공용 포함 여부)에 이 카드가 등장 가능한지 판정합니다.
+    /// </summary>
+    public bool CanAppearForWeaponClass(WeaponClass targetWeaponClass, bool includeCommon = true)
+    {
+        return WeaponClassUtility.MatchesWeaponClass(weaponClasses, targetWeaponClass, includeCommon);
+    }
 
     public string cardType { get; set; }
 

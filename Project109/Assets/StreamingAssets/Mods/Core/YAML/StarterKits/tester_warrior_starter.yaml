@@ -1,6 +1,6 @@
 loadoutId: "tester_warrior_starter"
 displayName: "테스트 전사 (Tester Warrior)"
-classType: "TesterWarrior"
+weaponClass: Gauntlet
 startGold: 100
 baseDrawCount: 5
 isDefaultUnlocked: true

@@ -1,6 +1,6 @@
 cardName: "자세 유지"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Skill"
 targetType: "Self"
 targetMinDistance: 0

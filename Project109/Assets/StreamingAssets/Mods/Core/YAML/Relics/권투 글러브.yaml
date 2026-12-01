@@ -1,6 +1,6 @@
 relicName: "권투 글러브"
-classTypes:
-  - "All"
+weaponClasses:
+  - Common
 rarity: "Common"
 upgradedRelicId: ""
 description: "전투 시작 시 처음 공격할 때 주는 데미지가 10 증가합니다."

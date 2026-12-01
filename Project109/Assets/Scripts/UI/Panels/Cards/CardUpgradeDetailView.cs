@@ -74,12 +74,19 @@ public class CardUpgradeDetailView : MonoBehaviour
 
     public void StartUpgradeCards()
     {
+        bool upgraded = false;
         if (currentCardInstance != null && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
-            GameSceneManager.instance.player.deck.UpgradeCard(currentCardInstance.runtimeID);
+            upgraded = GameSceneManager.instance.player.deck.UpgradeCard(currentCardInstance.runtimeID);
         }
 
-        UIPanelBase parentPanel = GetComponentInParent<UIPanelBase>();
+        CardUpgradePanel upgradePanel = GetComponentInParent<CardUpgradePanel>();
+        if (upgraded && upgradePanel != null)
+        {
+            upgradePanel.NotifyUpgradeCompleted();
+        }
+
+        UIPanelBase parentPanel = upgradePanel != null ? (UIPanelBase)upgradePanel : GetComponentInParent<UIPanelBase>();
         if (parentPanel != null)
         {
             parentPanel.Close();

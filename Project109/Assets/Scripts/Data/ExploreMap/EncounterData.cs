@@ -10,6 +10,18 @@ public enum EncountType
     Battle,     //전투
     SecretBox,  //박스
     Secret,     //비밀
+    Forge,      //대장간/제단 (카드 강화 전담)
+}
+
+/// <summary>
+/// 진엔딩 3대 진실의 열쇠 노드 구분입니다.
+/// </summary>
+public enum TruthKeyType
+{
+    None = 0,
+    Emerald = 1, // 강화 엘리트 (8~12층, 안개 관통 전역 마커)
+    Ruby = 2,    // 망각의 샘 영혼 정화
+    Sapphire = 3 // 보물 상자 유물 포기 (안개 관통 전역 마커)
 }
 
 /// <summary>

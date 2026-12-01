@@ -288,6 +288,13 @@ public class StageManager : IInitializable, System.IDisposable
                     eventData = restoreData;
                 }
             }
+            else if (eventData == null && EncountType == EncountType.Forge)
+            {
+                if (ModLoader.Instance != null && ModLoader.Instance.InteractableDatabase.TryGetValue("Forge_Altar_Data", out var forgeData))
+                {
+                    eventData = forgeData;
+                }
+            }
             else if (eventData == null && EncountType == EncountType.None)
             {
                 if (ModLoader.Instance != null && ModLoader.Instance.InteractableDatabase.TryGetValue("Region_Start_Shrine_Data", out var shrineData))
@@ -733,6 +740,20 @@ public class StageManager : IInitializable, System.IDisposable
                 return stageMapData.storeMapDataList;
             case EncountType.Restore:
                 return stageMapData.restoreMapDataList;
+            case EncountType.Forge:
+                if (stageMapData.forgeMapDataList != null && stageMapData.forgeMapDataList.Count > 0)
+                {
+                    return stageMapData.forgeMapDataList;
+                }
+                if (stageMapData.restoreMapDataList != null && stageMapData.restoreMapDataList.Count > 0)
+                {
+                    return stageMapData.restoreMapDataList;
+                }
+                if (stageMapData.secretMapDataList != null && stageMapData.secretMapDataList.Count > 0)
+                {
+                    return stageMapData.secretMapDataList;
+                }
+                return stageMapData.battleMapDataList;
             default:
                 return null;
         }

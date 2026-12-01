@@ -9,7 +9,7 @@ uniqueWeight: 0
 
 # 2. 동적 필터 조건 (비어있으면 전체 대상)
 # 허용할 직업군 (예: "Warrior", "All")
-allowedClassTypes: []
+allowedWeaponClasses: []
 
 # 유물은 카드 타입이 없으므로 비워둡니다.
 allowedCardTypes: []

@@ -878,6 +878,13 @@ public class RunManager : MonoBehaviour
         if (currentExploreNode != null)
         {
             currentExploreNode.isCleared = true;
+            if (currentExploreNode.encounterData != null &&
+                currentExploreNode.encounterData.encountType == EncountType.Boss &&
+                GameSceneManager.instance != null &&
+                GameSceneManager.instance.player != null)
+            {
+                GameSceneManager.instance.player.MarkWeaponClassCleared(GameSceneManager.instance.player.CurrentWeaponClass);
+            }
         }
         SaveGame();
 

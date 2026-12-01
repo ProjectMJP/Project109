@@ -1,6 +1,6 @@
 loadoutId: "shadow_blade_starter"
 displayName: "그림자 칼날"
-classType: "전투광"
+weaponClass: Dagger
 startGold: 120
 baseDrawCount: 6
 isDefaultUnlocked: false

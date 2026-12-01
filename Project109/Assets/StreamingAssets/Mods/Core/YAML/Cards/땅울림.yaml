@@ -1,6 +1,6 @@
 cardName: "땅울림"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Area"
 targetMinDistance: 0

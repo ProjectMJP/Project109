@@ -1,6 +1,6 @@
 cardName: "테스트 직사 비관통"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

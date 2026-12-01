@@ -18,6 +18,7 @@ public struct StageMapDataBundle : IIdentifiable
     public List<MapDataSO> secretMapDataList;
     public List<MapDataSO> storeMapDataList;
     public List<MapDataSO> restoreMapDataList;
+    public List<MapDataSO> forgeMapDataList;
 
 
     public string ID => stageName;
@@ -144,7 +145,8 @@ public class AssetCacheManager : MonoBehaviour
                         bossMapDataList = new List<MapDataSO>(),
                         secretMapDataList = new List<MapDataSO>(),
                         storeMapDataList = new List<MapDataSO>(),
-                        restoreMapDataList = new List<MapDataSO>()
+                        restoreMapDataList = new List<MapDataSO>(),
+                        forgeMapDataList = new List<MapDataSO>()
                     };
                 }
                 switch (mapData.EncountType)
@@ -170,6 +172,9 @@ public class AssetCacheManager : MonoBehaviour
                         break;
                     case EncountType.Restore:
                         stageMapDataDict[mapData.locationType.ToString()].restoreMapDataList.Add(mapData);
+                        break;
+                    case EncountType.Forge:
+                        stageMapDataDict[mapData.locationType.ToString()].forgeMapDataList.Add(mapData);
                         break;
                     default:
                         // 미분류 맵 데이터는 기본 전투 맵 풀에 추가하여 누락 방지

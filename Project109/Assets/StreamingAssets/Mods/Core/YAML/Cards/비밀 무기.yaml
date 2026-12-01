@@ -1,6 +1,6 @@
 cardName: "비밀 무기"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Target"
 targetMinDistance: 1

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -10,10 +11,26 @@ public class CardUpgradePanel : UIPanelBase
     public Transform contentTransform;
 
     private Dictionary<int, GameObject> activeCardUIs = new Dictionary<int, GameObject>();
+    private Action _onUpgradeCompleted;
+    private Action _onCanceled;
+    private bool _upgradeCompletedThisOpen = false;
+
+    public void ConfigureCallbacks(Action onUpgradeCompleted, Action onCanceled)
+    {
+        _onUpgradeCompleted = onUpgradeCompleted;
+        _onCanceled = onCanceled;
+        _upgradeCompletedThisOpen = false;
+    }
+
+    public void NotifyUpgradeCompleted()
+    {
+        _upgradeCompletedThisOpen = true;
+    }
 
     public override void OnOpen()
     {
         base.OnOpen();
+        _upgradeCompletedThisOpen = false;
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
             RefreshAllCardUIs();
@@ -121,9 +138,35 @@ public class CardUpgradePanel : UIPanelBase
     {
         base.OnDisable();
 
-        if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive && DialogueManager.Instance.IsDialoguePaused)
+        Action completedCallback = _onUpgradeCompleted;
+        Action canceledCallback = _onCanceled;
+        bool wasCompleted = _upgradeCompletedThisOpen;
+
+        _onUpgradeCompleted = null;
+        _onCanceled = null;
+        _upgradeCompletedThisOpen = false;
+
+        if (wasCompleted)
         {
-            DialogueManager.Instance.ResumeDialogue();
+            if (completedCallback != null)
+            {
+                completedCallback.Invoke();
+            }
+            else if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive && DialogueManager.Instance.IsDialoguePaused)
+            {
+                DialogueManager.Instance.ResumeDialogue();
+            }
+        }
+        else
+        {
+            if (canceledCallback != null)
+            {
+                canceledCallback.Invoke();
+            }
+            else if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive && DialogueManager.Instance.IsDialoguePaused)
+            {
+                DialogueManager.Instance.CancelPausedChoice();
+            }
         }
     }
 }

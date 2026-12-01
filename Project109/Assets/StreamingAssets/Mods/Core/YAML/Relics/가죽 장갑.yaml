@@ -1,6 +1,6 @@
 relicName: "가죽 장갑"
-classTypes:
-  - "All"
+weaponClasses:
+  - Common
 rarity: "Common"
 upgradedRelicId: ""
 description: "전투 시작 시 [effect.Strength] 1을 얻습니다."

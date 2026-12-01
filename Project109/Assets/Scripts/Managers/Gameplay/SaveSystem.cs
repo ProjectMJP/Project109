@@ -120,10 +120,11 @@ public class RunSaveData
     public List<PendingRewardEntry> pendingRewards = new List<PendingRewardEntry>();
     public ActiveShopSaveData activeShopState;
 
-    // 시작 무장(진열대) 선택 및 해금 상태 저장용
+    // 시작 무장(진열대) 선택, 해금 상태 및 무기군별 일반 클리어 기록 저장용
     public string selectedStarterKitId;
     public List<string> unlockedStarterKitIds = new List<string>();
     public List<string> unlockedLoreKeys = new List<string>();
+    public List<string> clearedWeaponClasses = new List<string>();
 }
 
 /// <summary>
@@ -288,6 +289,14 @@ public static class SaveSystem
             data.selectedStarterKitId = player.selectedStarterKitId;
             data.unlockedStarterKitIds = new List<string>(player.unlockedStarterKitIds);
             data.unlockedLoreKeys = new List<string>(player.unlockedLoreKeys);
+            data.clearedWeaponClasses = new List<string>();
+            foreach (GameItem.Types.WeaponClass clearedClass in player.clearedWeaponClasses)
+            {
+                if (clearedClass != GameItem.Types.WeaponClass.Common)
+                {
+                    data.clearedWeaponClasses.Add(clearedClass.ToString());
+                }
+            }
 
             string json = JsonUtility.ToJson(data, true);
             string savePath = GetSavePath(slotIndex);
@@ -479,6 +488,7 @@ public static class SaveSystem
         if (player == null || player.character == null || kitData == null) return false;
 
         player.selectedStarterKitId = kitData.loadoutId;
+        player.CurrentWeaponClass = kitData.weaponClass;
 
         CharacterStat initialStat = null;
         CharacterStat existingBaseStat = player.character.baseCharacterStat ?? player.character.curCharacterStat;
@@ -632,15 +642,19 @@ public static class SaveSystem
         player.playerStat.player = player;
         player.playerStat.ResetSessionDefaults();
 
-        // 시작 무장 선택 및 기본 드로우 수 선반영
+        // 시작 무장 선택 및 기본 드로우 수·무기군 선반영
         if (!string.IsNullOrEmpty(data.selectedStarterKitId))
         {
             player.selectedStarterKitId = data.selectedStarterKitId;
             if (ModLoader.Instance != null && ModLoader.Instance.StarterKitDatabase != null &&
                 ModLoader.Instance.StarterKitDatabase.TryGetValue(data.selectedStarterKitId, out StarterKitData savedKit) &&
-                savedKit != null && savedKit.baseDrawCount > 0)
+                savedKit != null)
             {
-                player.playerStat.BaseDrawCount = savedKit.baseDrawCount;
+                player.CurrentWeaponClass = savedKit.weaponClass;
+                if (savedKit.baseDrawCount > 0)
+                {
+                    player.playerStat.BaseDrawCount = savedKit.baseDrawCount;
+                }
             }
         }
 
@@ -738,6 +752,8 @@ public static class SaveSystem
                 }
             }
         }
+
+        player.RestoreClearedWeaponClasses(data.clearedWeaponClasses);
 
         Debug.Log("[SaveSystem] 플레이어 스탯/재화/덱/유물 복원 완료.");
     }

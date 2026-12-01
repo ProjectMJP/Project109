@@ -9,9 +9,7 @@ uniqueWeight: 0
 
 # 2. 동적 필터 조건 (비어있으면 전체 대상)
 # 허용할 직업군 (예: "Warrior", "All")
-allowedClassTypes:
-  - "Warrior"
-  - "All"
+allowedWeaponClasses: []
 
 # Attack, Skill 등 특정 카드 타입만 제한할 때 (비어있으면 전체 대상)
 allowedCardTypes: []

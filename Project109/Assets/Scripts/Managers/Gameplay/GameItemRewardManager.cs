@@ -167,12 +167,14 @@ public class GameItemRewardManager : MonoBehaviour
         }
     }
 
-    public CardData GetRandomCardDataByDropTable(string dropTableID)
+    public CardData GetRandomCardDataByDropTable(string dropTableID, WeaponClass? weaponClassOverride = null)
     {
         if (TryResolveDropTableAndSpecific(dropTableID, _cardDatabase, out DropTableData dropTable, out CardData specificCard))
         {
             return specificCard;
         }
+
+        WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
 
         _filteredCommonCards.Clear();
         _filteredUncommonCards.Clear();
@@ -184,7 +186,7 @@ public class GameItemRewardManager : MonoBehaviour
             foreach (var card in _cardDatabase.Values)
             {
                 if (!IsCardObtainableInRandomPool(card)) continue;
-                if (!PassesDropTableFilter(card.cardName, card.classTypes, dropTable)) continue;
+                if (!PassesWeaponAndDropTableFilter(card.cardName, card.weaponClasses, dropTable, activeWeaponClass)) continue;
 
                 // 카드 타입 필터
                 if (dropTable != null && dropTable.allowedCardTypes != null && dropTable.allowedCardTypes.Count > 0)
@@ -218,18 +220,22 @@ public class GameItemRewardManager : MonoBehaviour
         int rareRate = dropTable != null ? dropTable.rareWeight : 0;
         int uniqueRate = dropTable != null ? dropTable.uniqueWeight : 0;
 
+        bool allowUnfilteredFallback = dropTable == null && !activeWeaponClass.HasValue;
         return PickWeightedByRarity(
             commonRate, uncommonRate, rareRate, uniqueRate,
             _filteredCommonCards, _filteredUncommonCards, _filteredRareCards, _filteredUniqueCards,
-            commonCardList, uncommonCardList, rareCardList, uniqueCardList);
+            commonCardList, uncommonCardList, rareCardList, uniqueCardList,
+            allowUnfilteredFallback);
     }
 
-    public RelicData GetRandomRelicDataByDropTable(string dropTableID)
+    public RelicData GetRandomRelicDataByDropTable(string dropTableID, WeaponClass? weaponClassOverride = null)
     {
         if (TryResolveDropTableAndSpecific(dropTableID, _relicDatabase, out DropTableData dropTable, out RelicData specificRelic))
         {
             return specificRelic;
         }
+
+        WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
 
         _filteredCommonRelics.Clear();
         _filteredRareRelics.Clear();
@@ -243,7 +249,7 @@ public class GameItemRewardManager : MonoBehaviour
             {
                 if (!IsRelicObtainableInRandomPool(relic)) continue;
                 if (_ownedRelicNameSet.Contains(relic.relicName)) continue;
-                if (!PassesDropTableFilter(relic.relicName, relic.classTypes, dropTable)) continue;
+                if (!PassesWeaponAndDropTableFilter(relic.relicName, relic.weaponClasses, dropTable, activeWeaponClass)) continue;
 
                 switch (relic.rarity)
                 {
@@ -268,10 +274,12 @@ public class GameItemRewardManager : MonoBehaviour
         int uniqueRate = dropTable != null ? dropTable.uniqueWeight : 0;
         int bossRate = dropTable != null ? dropTable.uncommonWeight : 0; // Relic의 경우 uncommonWeight를 Boss 가중치로 맵핑
 
+        bool allowUnfilteredFallback = dropTable == null && !activeWeaponClass.HasValue && _ownedRelicNameSet.Count == 0;
         return PickWeightedByRarity(
             commonRate, rareRate, uniqueRate, bossRate,
             _filteredCommonRelics, _filteredRareRelics, _filteredUniqueRelics, _filteredBossRelics,
-            commonRelicList, rareRelicList, uniqueRelicList, bossRelicList);
+            commonRelicList, rareRelicList, uniqueRelicList, bossRelicList,
+            allowUnfilteredFallback);
     }
 
     private void RefreshOwnedRelicCache()
@@ -319,31 +327,59 @@ public class GameItemRewardManager : MonoBehaviour
         return false;
     }
 
-    private static bool PassesDropTableFilter(string itemID, List<string> itemClasses, DropTableData dropTable)
+    private static WeaponClass? ResolveActiveWeaponClass(WeaponClass? weaponClassOverride)
     {
-        if (dropTable == null) return true;
-
-        // 1. 제외 아이템 필터
-        if (dropTable.excludedItemIDs != null && dropTable.excludedItemIDs.Contains(itemID))
+        if (weaponClassOverride.HasValue)
         {
-            return false;
+            return weaponClassOverride.Value;
         }
 
-        // 2. 직업 필터
-        if (dropTable.allowedClassTypes != null && dropTable.allowedClassTypes.Count > 0)
+        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
-            if (itemClasses == null) return false;
+            return GameSceneManager.instance.player.CurrentWeaponClass;
+        }
 
-            bool classMatched = false;
-            for (int i = 0; i < itemClasses.Count; i++)
+        return null;
+    }
+
+    private static bool PassesWeaponAndDropTableFilter(
+        string itemID,
+        List<WeaponClass> itemWeaponClasses,
+        DropTableData dropTable,
+        WeaponClass? activeWeaponClass)
+    {
+        if (dropTable != null)
+        {
+            // 1. 제외 아이템 필터
+            if (dropTable.excludedItemIDs != null && dropTable.excludedItemIDs.Contains(itemID))
             {
-                if (dropTable.allowedClassTypes.Contains(itemClasses[i]))
-                {
-                    classMatched = true;
-                    break;
-                }
+                return false;
             }
-            if (!classMatched) return false;
+
+            // 2. 드롭 테이블 명시적 무기군 필터 (설정 시 우선 적용)
+            if (dropTable.allowedWeaponClasses != null && dropTable.allowedWeaponClasses.Count > 0)
+            {
+                bool matchedAllowed = false;
+                for (int i = 0; i < dropTable.allowedWeaponClasses.Count; i++)
+                {
+                    WeaponClass allowed = dropTable.allowedWeaponClasses[i];
+                    if (WeaponClassUtility.MatchesWeaponClass(
+                            itemWeaponClasses,
+                            allowed,
+                            includeCommon: allowed == WeaponClass.Common))
+                    {
+                        matchedAllowed = true;
+                        break;
+                    }
+                }
+                return matchedAllowed;
+            }
+        }
+
+        // 3. 활성 플레이어 무기군 + 공용 단일 기준 필터링
+        if (activeWeaponClass.HasValue)
+        {
+            return WeaponClassUtility.MatchesWeaponClass(itemWeaponClasses, activeWeaponClass.Value, includeCommon: true);
         }
 
         return true;
@@ -364,7 +400,8 @@ public class GameItemRewardManager : MonoBehaviour
         List<T> fallback1List,
         List<T> fallback2List,
         List<T> fallback3List,
-        List<T> fallback4List) where T : class
+        List<T> fallback4List,
+        bool allowUnfilteredFallback = true) where T : class
     {
         int totalWeight = tier1Rate + tier2Rate + tier3Rate + tier4Rate;
         if (totalWeight <= 0) totalWeight = 100;
@@ -401,8 +438,8 @@ public class GameItemRewardManager : MonoBehaviour
                 ?? PickRandomFromList(tier4List);
         }
 
-        // 필터링 조건 때문에 아무 아이템도 뽑지 못했다면 전체 풀에서 폴백
-        if (picked == null)
+        // 필터링 조건이 없을 때만 전체 풀에서 폴백 (WeaponClass·제외 필터 격리 유지)
+        if (picked == null && allowUnfilteredFallback)
         {
             picked = PickRandomFromList(fallback1List)
                 ?? PickRandomFromList(fallback2List)

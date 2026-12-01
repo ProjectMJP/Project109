@@ -1,6 +1,6 @@
 cardName: "테스트 다중 지정"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "MultiEnemy"
 targetMinDistance: 1

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 public enum LookDirection
@@ -86,6 +88,115 @@ namespace GameItem.Types
 
         // 가독성 및 UI/아이템 일원화를 위한 별칭
         Card = CardChoice
+    }
+
+    /// <summary>
+    /// 5대 무기군 및 공용 분류를 정의하는 단일 클래스 기준 열거형입니다.
+    /// 기본 StarterKit과 1:1 매핑되며 보상/상점 풀·도감 필터·진엔딩 클리어 기록에 공통 적용됩니다.
+    /// </summary>
+    public enum WeaponClass
+    {
+        Common = 0,
+        Sword = 1,
+        Dagger = 2,
+        Spear = 3,
+        Gauntlet = 4,
+        Bow = 5
+    }
+
+    /// <summary>
+    /// WeaponClass 파싱, 표시 명칭 조회 및 아이템 무기군 매칭 판정을 제공하는 순수 유틸리티입니다.
+    /// </summary>
+    public static class WeaponClassUtility
+    {
+        public static readonly WeaponClass[] PlayableWeaponClasses =
+        {
+            WeaponClass.Sword,
+            WeaponClass.Dagger,
+            WeaponClass.Spear,
+            WeaponClass.Gauntlet,
+            WeaponClass.Bow
+        };
+
+        public static bool TryParse(string raw, out WeaponClass weaponClass)
+        {
+            weaponClass = WeaponClass.Common;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            string trimmed = raw.Trim();
+            if (string.Equals(trimmed, "All", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "None", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "Common", StringComparison.OrdinalIgnoreCase))
+            {
+                weaponClass = WeaponClass.Common;
+                return true;
+            }
+
+            return Enum.TryParse(trimmed, true, out weaponClass);
+        }
+
+        public static string GetDisplayName(WeaponClass weaponClass)
+        {
+            return weaponClass switch
+            {
+                WeaponClass.Sword => "검",
+                WeaponClass.Dagger => "단검",
+                WeaponClass.Spear => "창",
+                WeaponClass.Gauntlet => "권법",
+                WeaponClass.Bow => "대궁",
+                _ => "공용"
+            };
+        }
+
+        public static bool IsCommonOnly(IReadOnlyList<WeaponClass> itemClasses)
+        {
+            if (itemClasses == null || itemClasses.Count == 0)
+            {
+                return true;
+            }
+
+            for (int i = 0; i < itemClasses.Count; i++)
+            {
+                if (itemClasses[i] == WeaponClass.Common)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static bool MatchesWeaponClass(
+            IReadOnlyList<WeaponClass> itemClasses,
+            WeaponClass targetWeaponClass,
+            bool includeCommon = true)
+        {
+            if (itemClasses == null || itemClasses.Count == 0)
+            {
+                return includeCommon || targetWeaponClass == WeaponClass.Common;
+            }
+
+            for (int i = 0; i < itemClasses.Count; i++)
+            {
+                WeaponClass entry = itemClasses[i];
+                if (entry == WeaponClass.Common)
+                {
+                    if (includeCommon || targetWeaponClass == WeaponClass.Common)
+                    {
+                        return true;
+                    }
+                }
+                else if (entry == targetWeaponClass)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }
 

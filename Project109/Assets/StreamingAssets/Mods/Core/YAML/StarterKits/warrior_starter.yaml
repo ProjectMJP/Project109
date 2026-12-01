@@ -1,6 +1,6 @@
 loadoutId: "warrior_starter"
 displayName: "전투광 기본 키트"
-classType: "전투광"
+weaponClass: Sword
 startGold: 100
 baseDrawCount: 5
 isDefaultUnlocked: true

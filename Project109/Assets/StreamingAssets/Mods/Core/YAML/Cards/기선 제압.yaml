@@ -1,6 +1,6 @@
 cardName: "기선 제압"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

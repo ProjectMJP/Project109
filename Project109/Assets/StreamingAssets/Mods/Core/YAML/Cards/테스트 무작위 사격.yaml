@@ -1,6 +1,6 @@
 cardName: "테스트 무작위 사격"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "RandomEnemy"
 targetMinDistance: 1

@@ -1,6 +1,6 @@
 cardName: "최후의 격돌"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

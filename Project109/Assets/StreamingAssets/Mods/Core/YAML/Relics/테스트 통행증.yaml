@@ -1,7 +1,7 @@
 relicName: "테스트 통행증"
 displayName: "테스트 통행증"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 rarity: "Common"
 obtainSource: "TestOnly"
 upgradedRelicId: ""

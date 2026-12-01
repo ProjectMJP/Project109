@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System;
+using GameItem.Types;
 
 /// <summary>
 /// 플레이어의 영속 데이터를 관리하는 클래스.
@@ -39,12 +40,82 @@ public class Player : IDisposable
     // 유물 관리자
     public RelicManager relicManager;
 
-    // 선택된 시작 키트(무기/로드아웃)
+    // 선택된 시작 키트(무기/로드아웃) 및 대응하는 단일 무기군
     public string selectedStarterKitId { get; set; } = "warrior_starter";
+    public WeaponClass CurrentWeaponClass { get; set; } = WeaponClass.Sword;
 
-    // 해금된 시작 키트 ID 및 무기 역사 스토리 키 집합 (스토리 키 형식: "{loadoutId}#{loreIndex}")
+    // 해금된 시작 키트 ID, 무기 역사 스토리 키 및 일반 클리어 달성 무기군 집합
     public HashSet<string> unlockedStarterKitIds { get; private set; } = new HashSet<string>();
     public HashSet<string> unlockedLoreKeys { get; private set; } = new HashSet<string>();
+    public HashSet<WeaponClass> clearedWeaponClasses { get; private set; } = new HashSet<WeaponClass>();
+
+    /// <summary>
+    /// 지정한 무기군의 1회 이상 일반 클리어 기록을 등록합니다. (Common 제외)
+    /// </summary>
+    public bool MarkWeaponClassCleared(WeaponClass weaponClass)
+    {
+        if (weaponClass == WeaponClass.Common)
+        {
+            return false;
+        }
+
+        return clearedWeaponClasses.Add(weaponClass);
+    }
+
+    public bool HasClearedWeaponClass(WeaponClass weaponClass)
+    {
+        return weaponClass != WeaponClass.Common && clearedWeaponClasses.Contains(weaponClass);
+    }
+
+    public void RestoreClearedWeaponClasses(IEnumerable<string> rawValues)
+    {
+        clearedWeaponClasses.Clear();
+        if (rawValues == null) return;
+
+        foreach (string raw in rawValues)
+        {
+            if (WeaponClassUtility.TryParse(raw, out WeaponClass parsed) && parsed != WeaponClass.Common)
+            {
+                clearedWeaponClasses.Add(parsed);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 진엔딩 1단계 선행 조건(해금된 5대 무기군별 1회 이상 일반 클리어)을 충족했는지 판정합니다.
+    /// </summary>
+    public bool AreTruthKeysUnlocked()
+    {
+        HashSet<WeaponClass> requiredClasses = new HashSet<WeaponClass>();
+        if (ModLoader.Instance != null && ModLoader.Instance.StarterKitDatabase != null)
+        {
+            foreach (StarterKitData kit in ModLoader.Instance.StarterKitDatabase.Values)
+            {
+                if (kit != null && kit.weaponClass != WeaponClass.Common && IsStarterKitUnlocked(kit))
+                {
+                    requiredClasses.Add(kit.weaponClass);
+                }
+            }
+        }
+
+        if (requiredClasses.Count == 0)
+        {
+            for (int i = 0; i < WeaponClassUtility.PlayableWeaponClasses.Length; i++)
+            {
+                requiredClasses.Add(WeaponClassUtility.PlayableWeaponClasses[i]);
+            }
+        }
+
+        foreach (WeaponClass required in requiredClasses)
+        {
+            if (!clearedWeaponClasses.Contains(required))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public bool IsStarterKitUnlocked(StarterKitData kit)
     {

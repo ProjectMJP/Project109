@@ -1,6 +1,6 @@
 cardName: "지진"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Area"
 targetMinDistance: 0

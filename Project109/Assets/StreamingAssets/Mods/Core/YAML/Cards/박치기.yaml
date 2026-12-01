@@ -1,6 +1,6 @@
 cardName: "박치기"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "Enemy"
 targetMinDistance: 1

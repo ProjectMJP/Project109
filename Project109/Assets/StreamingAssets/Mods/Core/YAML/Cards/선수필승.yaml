@@ -1,6 +1,6 @@
 cardName: "선수필승"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "AreaGround"
 targetMinDistance: 1

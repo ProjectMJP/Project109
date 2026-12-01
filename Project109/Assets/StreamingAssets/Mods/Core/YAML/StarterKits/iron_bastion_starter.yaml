@@ -1,6 +1,6 @@
 loadoutId: "iron_bastion_starter"
 displayName: "강철 보루"
-classType: "전투광"
+weaponClass: Sword
 startGold: 80
 baseDrawCount: 4
 isDefaultUnlocked: false

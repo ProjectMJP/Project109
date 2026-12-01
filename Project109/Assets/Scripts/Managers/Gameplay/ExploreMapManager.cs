@@ -12,6 +12,7 @@ public class ExploreMapManager
     [Header("Map Setting")]
     public int StoreNumber = 1;
     public int RestoreNumber = 2;
+    public int ForgeNumber = 1;
     public int SecretNumber = 4;
     public int BoxNumber = 1;
     public int EliteNumber = 2;
@@ -39,7 +40,11 @@ public class ExploreMapManager
         }
     }
 
-    public void GenerateMap(int mapLength, int currentMapFloor, LocationType locationType = LocationType.Temple)
+    public void GenerateMap(
+        int mapLength,
+        int currentMapFloor,
+        LocationType locationType = LocationType.Temple,
+        bool? enableTruthKeysOverride = null)
     {
         MapData = new ExploreMapData();
 
@@ -105,7 +110,11 @@ public class ExploreMapManager
                     node.encounterData.locationType = locationType;
                     node.encounterData.encountType = EncountType.Battle;
                     floorData.nodes.Add(node);
-                    exploreNodeListInSection[sectionIndex].Add(node);
+                    // 1층은 고정 일반 전투 보장: 반구간 특수 노드 덮어쓰기 대상에서 제외
+                    if (index != 1)
+                    {
+                        exploreNodeListInSection[sectionIndex].Add(node);
+                    }
                 }
             }
         }
@@ -165,6 +174,19 @@ public class ExploreMapManager
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Elite;
+                    currentNode.isNodeChanged = true;
+                }
+            }
+
+            // 대장간/제단(강화 전담) 생성
+            for (int i = 0; i < ForgeNumber; i++)
+            {
+                if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3);
+                if (currentNode != null)
+                {
+                    currentNode.encounterData.encountType = EncountType.Forge;
+                    currentNode.encounterData.interactableDataId = "Forge_Altar_Data";
                     currentNode.isNodeChanged = true;
                 }
             }
@@ -245,10 +267,79 @@ public class ExploreMapManager
             }
         }
 
+        bool enableTruthKeys = enableTruthKeysOverride.HasValue
+            ? enableTruthKeysOverride.Value
+            : (GameSceneManager.instance != null &&
+               GameSceneManager.instance.player != null &&
+               GameSceneManager.instance.player.AreTruthKeysUnlocked());
+        if (enableTruthKeys)
+        {
+            AssignTruthKeyNodes(mapLength);
+        }
+
         SetBattleNodeData();
         SetStageVariationData();
         LinkNodes();
         InitializeNodeVisibility(mapLength);
+    }
+
+    /// <summary>
+    /// 진엔딩 열쇠 기믹이 활성화된 런에서 에메랄드(강화 엘리트) 및 사파이어(보물 상자) 열쇠 노드를 지정하고
+    /// 안개 시야를 관통하는 전역 마커 플래그(bypassFogOfWar)를 설정합니다.
+    /// </summary>
+    public void AssignTruthKeyNodes(int mapLength)
+    {
+        if (MapData == null || MapData.floors == null || MapData.floors.Count == 0)
+        {
+            return;
+        }
+
+        int midFloor = mapLength / 2;
+        List<ExploreNode> upperElites = new List<ExploreNode>();
+        List<ExploreNode> allElites = new List<ExploreNode>();
+        List<ExploreNode> allSecretBoxes = new List<ExploreNode>();
+
+        for (int f = 0; f < MapData.floors.Count; f++)
+        {
+            ExploreFloorData floorData = MapData.floors[f];
+            if (floorData == null || floorData.nodes == null) continue;
+
+            for (int n = 0; n < floorData.nodes.Count; n++)
+            {
+                ExploreNode node = floorData.nodes[n];
+                if (node == null || node.encounterData == null) continue;
+
+                if (node.encounterData.encountType == EncountType.Elite)
+                {
+                    allElites.Add(node);
+                    if (node.floor > midFloor && node.floor < mapLength - 2)
+                    {
+                        upperElites.Add(node);
+                    }
+                }
+                else if (node.encounterData.encountType == EncountType.SecretBox)
+                {
+                    allSecretBoxes.Add(node);
+                }
+            }
+        }
+
+        // 1. 에메랄드 열쇠: 후반 구간(8~12층) 강화 엘리트 우선, 없으면 전체 엘리트 중 선택
+        List<ExploreNode> emeraldCandidates = upperElites.Count > 0 ? upperElites : allElites;
+        if (emeraldCandidates.Count > 0)
+        {
+            ExploreNode emeraldNode = emeraldCandidates[Random.Range(0, emeraldCandidates.Count)];
+            emeraldNode.truthKeyType = TruthKeyType.Emerald;
+            emeraldNode.bypassFogOfWar = true;
+        }
+
+        // 2. 사파이어 열쇠: 보물 상자 노드 중 선택
+        if (allSecretBoxes.Count > 0)
+        {
+            ExploreNode sapphireNode = allSecretBoxes[Random.Range(0, allSecretBoxes.Count)];
+            sapphireNode.truthKeyType = TruthKeyType.Sapphire;
+            sapphireNode.bypassFogOfWar = true;
+        }
     }
 
     /// <summary>

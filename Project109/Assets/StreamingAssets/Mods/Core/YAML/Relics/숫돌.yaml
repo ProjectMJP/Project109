@@ -1,6 +1,6 @@
 relicName: "숫돌"
-classTypes:
-  - "All"
+weaponClasses:
+  - Common
 rarity: "Rare"
 upgradedRelicId: ""
 description: "쉼터에 입장 시 무작위 기억 1개가 강화됩니다."

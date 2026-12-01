@@ -1,6 +1,6 @@
 cardName: "테스트 전방 부채꼴"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

@@ -91,6 +91,21 @@ public class DialogueActionExecutor
         }
     }
 
+    public bool HasUpgradableCard()
+    {
+        var p = GetPlayer();
+        if (p == null || p.deck == null) return false;
+        var cards = p.deck.GetCards();
+        for (int i = 0; i < cards.Count; i++)
+        {
+            if (cards[i] != null && cards[i].CanUpgrade)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     #endregion
 
     #region Relic Control

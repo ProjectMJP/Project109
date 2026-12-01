@@ -1,6 +1,6 @@
 cardName: "테스트 곡사 포격"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "AreaGround"
 targetMinDistance: 1

@@ -1,6 +1,6 @@
 relicName: "날카로운 날"
-classTypes:
-  - "All"
+weaponClasses:
+  - Common
 rarity: "Rare"
 upgradedRelicId: ""
 description: "적 체력에 피해를 입힐 시 [effect.Bleeding] 1을 부여합니다."

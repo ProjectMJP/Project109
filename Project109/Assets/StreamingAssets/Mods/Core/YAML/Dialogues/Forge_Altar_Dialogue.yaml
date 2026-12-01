@@ -1,0 +1,30 @@
+dialogueID: Forge_Altar_Dialogue
+startNodeID: START
+nodes:
+- nodeID: START
+  speakerName: 고대의 대장간
+  lines:
+  - "꺼지지 않는 푸른 불꽃이 깃든 고대의 대장간입니다. 무기 기억을 벼려 카드를 강화할 수 있습니다."
+  choices:
+  - description: 카드 강화 (+1)
+    nextNodeID: UPGRADE_END
+    luaScript: Forge_Upgrade
+  - description: 떠난다.
+    nextNodeID: ""
+    luaScript: ""
+- nodeID: UPGRADE_END
+  speakerName: 고대의 대장간
+  lines:
+  - "모루 위로 흩어진 불꽃과 함께 카드의 힘이 한층 날카롭게 단련되었습니다."
+  choices:
+  - description: 자리를 뜬다.
+    nextNodeID: ""
+    luaScript: ""
+- nodeID: USED
+  speakerName: 고대의 대장간
+  lines:
+  - "대장간의 불꽃이 가라앉아 더 이상 단련할 수 없습니다."
+  choices:
+  - description: 자리를 뜬다.
+    nextNodeID: ""
+    luaScript: ""

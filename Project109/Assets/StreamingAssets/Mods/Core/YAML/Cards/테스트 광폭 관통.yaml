@@ -1,6 +1,6 @@
 cardName: "테스트 광폭 관통"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

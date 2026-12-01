@@ -1,6 +1,6 @@
 cardName: "땅 가르기"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

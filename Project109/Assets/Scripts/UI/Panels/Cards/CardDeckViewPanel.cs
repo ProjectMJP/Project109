@@ -14,8 +14,12 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     public enum ClassFilter
     {
         All = 0,
-        Warrior = 1,
-        Common = 2
+        Sword = 1,
+        Dagger = 2,
+        Spear = 3,
+        Gauntlet = 4,
+        Bow = 5,
+        Common = 6
     }
 
     public enum RarityFilter
@@ -350,7 +354,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     public void CycleClassFilter()
     {
-        _classFilter = (ClassFilter)(((int)_classFilter + 1) % 3);
+        _classFilter = (ClassFilter)(((int)_classFilter + 1) % 7);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
@@ -462,7 +466,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     {
         if (cardData == null) return false;
 
-        if (!MatchesClassFilter(cardData.classTypes, classFilter))
+        if (!MatchesWeaponClassFilter(cardData.weaponClasses, classFilter))
         {
             return false;
         }
@@ -509,47 +513,50 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         return true;
     }
 
-    private static bool MatchesClassFilter(List<string> classTypes, ClassFilter classFilter)
+    /// <summary>
+    /// 카드/유물의 WeaponClass 목록이 도감 무기군 필터 조건을 만족하는지 판정합니다.
+    /// </summary>
+    public static bool MatchesWeaponClassFilter(IReadOnlyList<WeaponClass> weaponClasses, ClassFilter classFilter)
     {
         switch (classFilter)
         {
             case ClassFilter.All:
                 return true;
 
-            case ClassFilter.Warrior:
-                if (classTypes == null) return false;
-                for (int i = 0; i < classTypes.Count; i++)
-                {
-                    string cls = classTypes[i];
-                    if (string.Equals(cls, "Warrior", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(cls, "TesterWarrior", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(cls, "전투광", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-                }
-                return false;
-
             case ClassFilter.Common:
-                if (classTypes == null || classTypes.Count == 0) return true;
-                bool hasNonEmptyEntry = false;
-                for (int i = 0; i < classTypes.Count; i++)
-                {
-                    string cls = classTypes[i];
-                    if (string.IsNullOrWhiteSpace(cls)) continue;
-                    hasNonEmptyEntry = true;
-                    if (string.Equals(cls, "All", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(cls, "None", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(cls, "공용", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-                }
-                return !hasNonEmptyEntry;
+                return WeaponClassUtility.IsCommonOnly(weaponClasses);
+
+            case ClassFilter.Sword:
+                return ContainsWeaponClass(weaponClasses, WeaponClass.Sword);
+
+            case ClassFilter.Dagger:
+                return ContainsWeaponClass(weaponClasses, WeaponClass.Dagger);
+
+            case ClassFilter.Spear:
+                return ContainsWeaponClass(weaponClasses, WeaponClass.Spear);
+
+            case ClassFilter.Gauntlet:
+                return ContainsWeaponClass(weaponClasses, WeaponClass.Gauntlet);
+
+            case ClassFilter.Bow:
+                return ContainsWeaponClass(weaponClasses, WeaponClass.Bow);
 
             default:
                 return true;
         }
+    }
+
+    private static bool ContainsWeaponClass(IReadOnlyList<WeaponClass> weaponClasses, WeaponClass target)
+    {
+        if (weaponClasses == null) return false;
+        for (int i = 0; i < weaponClasses.Count; i++)
+        {
+            if (weaponClasses[i] == target)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static int CompareCards(Card left, Card right, SortCriteria sortCriteria, bool isAscending)
@@ -693,13 +700,17 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         if (sortDirectionText != null) sortDirectionText.text = _isSortAscending ? "▲ 오름차순" : "▼ 내림차순";
     }
 
-    private static string GetClassFilterLabel(ClassFilter filter)
+    public static string GetClassFilterLabel(ClassFilter filter)
     {
         switch (filter)
         {
-            case ClassFilter.Warrior: return "클래스: 전투광";
-            case ClassFilter.Common: return "클래스: 공용";
-            default: return "클래스: 전체";
+            case ClassFilter.Sword: return "무기군: 검";
+            case ClassFilter.Dagger: return "무기군: 단검";
+            case ClassFilter.Spear: return "무기군: 창";
+            case ClassFilter.Gauntlet: return "무기군: 권법";
+            case ClassFilter.Bow: return "무기군: 대궁";
+            case ClassFilter.Common: return "무기군: 공용";
+            default: return "무기군: 전체";
         }
     }
 

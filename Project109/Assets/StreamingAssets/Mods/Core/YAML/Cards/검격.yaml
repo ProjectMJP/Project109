@@ -1,6 +1,6 @@
 cardName: "검격"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

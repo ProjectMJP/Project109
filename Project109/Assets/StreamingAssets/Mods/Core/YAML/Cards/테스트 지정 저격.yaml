@@ -1,6 +1,6 @@
 cardName: "테스트 지정 저격"
-classTypes:
-  - "TesterWarrior"
+weaponClasses:
+  - Gauntlet
 cardType: "Attack"
 targetType: "SingleEnemy"
 targetMinDistance: 1

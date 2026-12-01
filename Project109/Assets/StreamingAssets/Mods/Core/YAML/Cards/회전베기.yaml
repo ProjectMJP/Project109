@@ -1,7 +1,7 @@
 cardName: "회전베기"
-classTypes:
-  - "Warrior"
-  - "TesterWarrior"
+weaponClasses:
+  - Sword
+  - Gauntlet
 cardType: "Attack"
 targetType: "Area"
 targetMinDistance: 0

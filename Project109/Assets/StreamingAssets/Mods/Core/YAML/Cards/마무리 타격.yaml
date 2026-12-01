@@ -1,6 +1,6 @@
 cardName: "마무리 타격"
-classTypes:
-  - "Warrior"
+weaponClasses:
+  - Sword
 cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1

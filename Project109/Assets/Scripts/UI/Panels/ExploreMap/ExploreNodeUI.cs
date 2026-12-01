@@ -40,6 +40,10 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     private static readonly Color UnreachableNodeColor = new Color(0.32f, 0.32f, 0.35f, 0.42f);
     private static readonly Color CurrentRingColor = new Color(1f, 0.90f, 0.35f, 1f);
     private static readonly Color VisitedRingColor = new Color(0.75f, 0.75f, 0.75f, 0.75f);
+    private static readonly Color ForgeFallbackTint = new Color(1f, 0.72f, 0.35f, 1f);
+    private static readonly Color EmeraldKeyMarkerColor = new Color(0.18f, 0.90f, 0.42f, 1f);
+    private static readonly Color SapphireKeyMarkerColor = new Color(0.22f, 0.71f, 1f, 1f);
+    private static readonly Color RubyKeyMarkerColor = new Color(1f, 0.30f, 0.43f, 1f);
 
     private Image _cachedImage;
     private Image _coverImage;
@@ -47,6 +51,7 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     private Image _currentHighlightImage;
     private bool _isMoveBlocked;
     private bool _isShowingMoveBlockedTooltip;
+    private bool _usingForgeFallbackTint;
 
     public ExploreNodeVisualState CurrentVisualState { get; private set; } = ExploreNodeVisualState.FutureReachable;
 
@@ -54,6 +59,15 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     /// 현재 노드가 전투 또는 대화 제한으로 인해 이동 차단 상태인지 여부입니다.
     /// </summary>
     public bool IsMoveBlocked => _isMoveBlocked;
+
+    /// <summary>
+    /// 진엔딩 열쇠 노드의 안개 관통 전역 마커가 현재 활성화되어 있는지 여부입니다.
+    /// </summary>
+    public bool IsGlobalKeyMarkerVisible =>
+        ExploreNodeUIExtraRewardObject != null &&
+        ExploreNodeUIExtraRewardObject.activeSelf &&
+        NodeData != null &&
+        NodeData.ShouldShowGlobalMarker;
 
     public void InitExploreNodeUI(ExploreNode data)
     {
@@ -79,6 +93,7 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
 
         if (NodeData == null) return;
         
+        _usingForgeFallbackTint = false;
         string textureName = "IncountNodeTexture";
         switch (NodeData.encounterData.encountType)
         {
@@ -111,6 +126,9 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
             case EncountType.Restore:
                 textureName = "IncountNodeRestoreTexture";
                 break;
+            case EncountType.Forge:
+                textureName = "IncountNodeForgeTexture";
+                break;
             case EncountType.Store:
                 textureName = "IncountNodeStoreTexture";
                 break;
@@ -129,6 +147,13 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
         {
             image.sprite = sprite;
         }
+        else if (NodeData.encounterData.encountType == EncountType.Forge &&
+                 AssetCacheManager.instance.TryGetTexture("IncountNodeRestoreTexture", out Sprite fallbackForgeSprite))
+        {
+            // 전용 대장간 아이콘 텍스처 미등록 시 휴식 아이콘 + 앰버 틴트로 대체 표시
+            image.sprite = fallbackForgeSprite;
+            _usingForgeFallbackTint = true;
+        }
         else
         {
             Debug.LogWarning($"[ExploreNodeUI] Failed to load Addressable texture: {textureName}");
@@ -142,10 +167,24 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
         Image image = ExploreNodeUIExtraRewardObject.GetComponent<Image>();
         if (image == null) return;
 
+        if (NodeData == null) return;
+
+        if (NodeData.ShouldShowGlobalMarker)
+        {
+            if (AssetCacheManager.instance != null)
+            {
+                if (AssetCacheManager.instance.TryGetTexture("IncountNodeInsightTexture", out Sprite keySprite) ||
+                    AssetCacheManager.instance.TryGetTexture("IncountNodeHighlightTexture", out keySprite))
+                {
+                    image.sprite = keySprite;
+                }
+            }
+            image.color = ResolveKeyMarkerColor(NodeData.truthKeyType);
+            return;
+        }
+
         if (AssetCacheManager.instance == null) return;
 
-        if (NodeData == null) return;
-        
         string textureName = "IncountNodeTexture"; // default/none
         switch (NodeData.encounterData.extraEncountType)
         {
@@ -198,17 +237,21 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
             ExploreNodeUICoverObject.SetActive(false);
         }
 
-        if (NodeData != null && NodeData.encounterData.extraEncountType != ExtraEncountType.None)
+        bool showExtra = NodeData != null &&
+                         (NodeData.encounterData.extraEncountType != ExtraEncountType.None ||
+                          NodeData.ShouldShowGlobalMarker);
+        if (ExploreNodeUIExtraRewardObject != null)
         {
-            if (ExploreNodeUIExtraRewardObject != null)
+            ExploreNodeUIExtraRewardObject.SetActive(showExtra);
+            if (NodeData != null && NodeData.ShouldShowGlobalMarker)
             {
-                ExploreNodeUIExtraRewardObject.SetActive(true);
+                ExploreNodeUIExtraRewardObject.transform.SetAsLastSibling();
             }
         }
     }
 
     /// <summary>
-    /// 노드를 가립니다(안개 처리).
+    /// 노드를 가립니다(안개 처리). 단, 진엔딩 열쇠 노드는 안개 너머에도 전역 마커를 상시 노출합니다.
     /// </summary>
     public void HideNode()
     {
@@ -217,9 +260,15 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
             ExploreNodeUICoverObject.SetActive(true);
         }
 
+        bool showGlobalKeyMarker = NodeData != null && NodeData.ShouldShowGlobalMarker;
         if (ExploreNodeUIExtraRewardObject != null)
         {
-            ExploreNodeUIExtraRewardObject.SetActive(false);
+            ExploreNodeUIExtraRewardObject.SetActive(showGlobalKeyMarker);
+            if (showGlobalKeyMarker)
+            {
+                // 안개 커버 위에 전역 열쇠 마커가 시각적으로 노출되도록 최상단 형제로 배치
+                ExploreNodeUIExtraRewardObject.transform.SetAsLastSibling();
+            }
         }
     }
 
@@ -239,7 +288,7 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
         }
         if (_cachedImage != null)
         {
-            _cachedImage.color = targetColor;
+            _cachedImage.color = _usingForgeFallbackTint ? (targetColor * ForgeFallbackTint) : targetColor;
         }
 
         if (ExploreNodeUICoverObject != null)
@@ -262,7 +311,9 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
             }
             if (_extraRewardImage != null)
             {
-                _extraRewardImage.color = targetColor;
+                _extraRewardImage.color = (NodeData != null && NodeData.ShouldShowGlobalMarker)
+                    ? ResolveKeyMarkerColor(NodeData.truthKeyType)
+                    : targetColor;
             }
         }
 
@@ -297,6 +348,21 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
         if (!_isMoveBlocked)
         {
             HideMoveBlockedTooltip();
+        }
+    }
+
+    private static Color ResolveKeyMarkerColor(TruthKeyType keyType)
+    {
+        switch (keyType)
+        {
+            case TruthKeyType.Emerald:
+                return EmeraldKeyMarkerColor;
+            case TruthKeyType.Sapphire:
+                return SapphireKeyMarkerColor;
+            case TruthKeyType.Ruby:
+                return RubyKeyMarkerColor;
+            default:
+                return CurrentRingColor;
         }
     }
 
