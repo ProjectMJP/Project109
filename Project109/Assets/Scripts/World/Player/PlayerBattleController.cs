@@ -238,7 +238,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         { TargetType.SingleEnemy, new SingleEnemyTargetingStrategy() },
         { TargetType.AreaGround, new AreaGroundTargetingStrategy() },
         { TargetType.MultiEnemy, new MultiEnemyTargetingStrategy() },
-        { TargetType.Directional, new DirectionalTargetingStrategy() }
+        { TargetType.Directional, new DirectionalTargetingStrategy() },
+        { TargetType.SingleAlly, new SingleAllyTargetingStrategy() },
+        { TargetType.AllAllies, new AllAlliesTargetingStrategy() }
     };
 
     public ITargetingStrategy GetTargetingStrategy(TargetType type)

@@ -25,6 +25,7 @@ public class CardPlayAction : BattleAction
     public Vector2Int targetPosition { get; private set; }
     private int _castSessionId;
     private bool _hasResolutionScope;
+    private bool _hasCommittedCardZone;
 
     public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition)
         : base(caster)
@@ -42,19 +43,63 @@ public class CardPlayAction : BattleAction
             yield break;
         }
 
-        // 1. 카드 발동 이벤트 Payload 송출 (정산 배리어 보호)
+        // 1. 카드 발동 이벤트(BeforeUseCard) · 취소 검증(CardFlag.Cancel) · 유효 타깃 검증 및 코스트 원자 커밋
+        //    (0.4초 연출 대기 직전에 코스트를 즉시 확정 차감)
         CardInfo info = new CardInfo(caster, targets, targetPosition, card, CardFlag.Normal);
+        bool hadInitialTargets = targets != null && targets.Count > 0;
+        bool abortedBeforeCast = false;
+
         AcquireResolutionScope();
         try
         {
             CombatEventDispatcher.DispatchBeforeUseCard(caster.eventBus, info);
+
+            // BeforeUseCard 리스너가 CardFlag.Cancel을 설정하면 비용 미소모·손패 유지 상태로 즉시 중단
+            if (info.HasFlag(CardFlag.Cancel))
+            {
+                abortedBeforeCast = true;
+            }
+            else if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+            {
+                abortedBeforeCast = true;
+            }
+            else
+            {
+                FilterDeadTargets();
+
+                // 수동 대상 필수 카드에서 초기 타깃이 BeforeUseCard 도중 전원 사망하고 파괴 오브젝트도 없는 경우 비용 미소모 중단
+                if (hadInitialTargets && (targets == null || targets.Count == 0) && RequiresLiveTargetUnit() && !HasLiveDestructibleAtTargetPosition())
+                {
+                    abortedBeforeCast = true;
+                }
+            }
+
+            if (!abortedBeforeCast && card != null)
+            {
+                if (!info.cardFlags.HasFlag(CardFlag.FreeToPlay))
+                {
+                    card.SpendCosts(caster);
+                }
+
+                // 비용 지불(HP 자해 등) 도중 시전자가 사망하거나 기절(Stun)한 경우:
+                // 이미 지불한 코스트와 시전된 카드의 버림/소멸 처리는 유지하되 카드 본문·연출·AfterUseCard는 즉시 중단
+                if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+                {
+                    TryResolvePlayedCardZone(info);
+                    if (caster != null && caster.characterMove != null)
+                    {
+                        caster.characterMove.StopMoving();
+                    }
+                    abortedBeforeCast = true;
+                }
+            }
         }
         finally
         {
             ReleaseResolutionScope();
         }
 
-        if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+        if (abortedBeforeCast)
         {
             RestoreCasterState();
             yield break;
@@ -70,74 +115,45 @@ public class CardPlayAction : BattleAction
         // 3. 연출을 위한 인게임 대기 (예: 투사체 날아가는 시간, 이펙트 시작 등)
         yield return _playDelays[Mathf.Clamp(BattleManager.CurrentSpeedIndex, 0, _playDelays.Length - 1)];
 
-        // 대기 중 시전자가 사망·기절했거나 전투가 종료되었으면 즉시 중단
+        // 대기 중 시전자가 사망·기절했거나 전투가 종료되었으면 이미 커밋된 카드만 정산하고 즉시 중단
         if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
         {
+            AcquireResolutionScope();
+            try
+            {
+                TryResolvePlayedCardZone(info);
+            }
+            finally
+            {
+                ReleaseResolutionScope();
+            }
             RestoreCasterState();
             yield break;
         }
 
-        // 사망한 타겟 필터링
-        if (targets != null)
-        {
-            for (int i = targets.Count - 1; i >= 0; i--)
-            {
-                if (targets[i] == null || targets[i].isDead)
-                {
-                    targets.RemoveAt(i);
-                }
-            }
-        }
+        // 대기 중 사망한 타깃 재필터링
+        FilterDeadTargets();
 
-        // 4. 정산 배리어 진입: 비용 차감 → 카드 실행 → 카드 버림/소멸 → 돌진 이동 완료 대기까지
+        // 4. 정산 배리어 진입: 카드 실행 → 파괴 오브젝트 타격 → 카드 버림/소멸/완전제외/일회용 정산 → 돌진 이동 완료 대기까지
         //    승패 확정·Lua Dispose(BattleDeck/EffectManager/_cardPool)를 배리어 종료 시점으로 지연한다.
         AcquireResolutionScope();
 
-        if (card != null)
+        if (card != null && caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
         {
-            if (!info.cardFlags.HasFlag(CardFlag.FreeToPlay))
-            {
-                card.SpendCosts(caster);
-            }
+            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
+            Vector2Int casterCoord = caster.GetGridPosition();
+            LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
+            _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
+            card.Execute(info);
 
-            // 비용 지불 도중 시전자가 사망하거나 기절(Stun)한 경우 카드 본문 실행은 차단하되,
-            // 이미 지불한 코스트 및 아래 5단계의 시전 카드 버림/소멸은 유지한다.
-            if (caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
+            if (caster != null && !caster.isDead && !caster.IsIncapacitated())
             {
-                AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
-                Vector2Int casterCoord = caster.GetGridPosition();
-                LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
-                _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
-                card.Execute(info);
-
-                if (caster != null && !caster.isDead && !caster.IsIncapacitated())
-                {
-                    DamageDestructiblesInRange(info);
-                }
+                DamageDestructiblesInRange(info);
             }
         }
 
-        // 5. 사용 카드 손패에서 무덤/소멸로 이동 처리 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && caster != null && caster.Equals(GameSceneManager.instance.player.character))
-        {
-            var battleDeck = GameSceneManager.instance.player.battleDeck;
-            if (battleDeck != null)
-            {
-                if (card != null && !card.IsDisposed && !info.cardFlags.HasFlag(CardFlag.NoDiscard))
-                {
-                    bool isExhaustCard = card.isExhaustOnPlay || info.cardFlags.HasFlag(CardFlag.Exhaust);
-
-                    if (!info.cardFlags.HasFlag(CardFlag.NoExhaust) && isExhaustCard)
-                    {
-                        battleDeck.ExhaustCard(card, info);
-                    }
-                    else
-                    {
-                        battleDeck.DiscardCard(card, info);
-                    }
-                }
-            }
-        }
+        // 5. 사용 카드 손패에서 버림/소멸/완전제외/일회용 정산 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
+        TryResolvePlayedCardZone(info);
 
         // 시전 도중 사망/기절 시 시전자의 진행 중인 후속 이동 즉시 차단
         if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
@@ -544,6 +560,47 @@ public class CardPlayAction : BattleAction
 
         worldPos = default;
         return false;
+    }
+
+    private void FilterDeadTargets()
+    {
+        if (targets == null) return;
+        for (int i = targets.Count - 1; i >= 0; i--)
+        {
+            if (targets[i] == null || targets[i].isDead)
+            {
+                targets.RemoveAt(i);
+            }
+        }
+    }
+
+    private bool RequiresLiveTargetUnit()
+    {
+        if (card == null || card.cardData == null) return false;
+        TargetType t = card.cardData.parsedTargetType;
+        return t == TargetType.SingleEnemy || t == TargetType.SingleAlly || t == TargetType.MultiEnemy;
+    }
+
+    private bool HasLiveDestructibleAtTargetPosition()
+    {
+        if (GameMap.current == null) return false;
+        Tile targetTile = GameMap.current.GetTile(targetPosition);
+        return targetTile != null && targetTile.occupyingDestructible != null && !targetTile.occupyingDestructible.isDead;
+    }
+
+    private void TryResolvePlayedCardZone(CardInfo info)
+    {
+        if (_hasCommittedCardZone) return;
+        _hasCommittedCardZone = true;
+
+        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && caster != null && caster.Equals(GameSceneManager.instance.player.character))
+        {
+            var battleDeck = GameSceneManager.instance.player.battleDeck;
+            if (battleDeck != null && card != null && !card.IsDisposed)
+            {
+                battleDeck.ResolvePlayedCard(card, info);
+            }
+        }
     }
 
     private void RestoreCasterState()

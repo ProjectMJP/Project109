@@ -25,7 +25,19 @@ internal static class TargetingStrategyHelper
     {
         if (targetTile != null && controller != null && controller.controlledCharacter != null && controller.controlledCharacter.characterMove != null)
         {
-            controller.controlledCharacter.characterMove.LookAtTile(targetTile);
+            Tile currentTile = controller.controlledCharacter.characterMove.GetCurrentTile();
+            if (currentTile == null || currentTile != targetTile)
+            {
+                controller.controlledCharacter.characterMove.LookAtTile(targetTile);
+            }
+        }
+    }
+
+    public static void RestoreFacing(PlayerBattleController controller, LookDirection facing)
+    {
+        if (controller != null && controller.controlledCharacter != null && controller.controlledCharacter.characterMove != null)
+        {
+            controller.controlledCharacter.characterMove.SetFacingDirection(facing, true);
         }
     }
 
@@ -211,9 +223,77 @@ public class RandomEnemyTargetingStrategy : ITargetingStrategy
     }
 }
 
+/// <summary>
+/// 전장의 살아있는 모든 아군(시전자 포함) 대상 즉시 발동 전략
+/// </summary>
+public class AllAlliesTargetingStrategy : ITargetingStrategy
+{
+    public bool IsManualSelectionRequired => false;
+
+    public bool HasValidTargets(PlayerBattleController controller, Card card)
+    {
+        return controller != null && controller.TargetQuery.HasAnyLivingAlly();
+    }
+
+    public List<Character> CollectImmediateTargets(PlayerBattleController controller, Card card, Vector2Int casterPos)
+    {
+        return controller != null ? controller.TargetQuery.GetAllLivingAllies() : CardInfo.EmptyTargets;
+    }
+
+    public bool TryCollectTargetsOnTileClicked(PlayerBattleController controller, Card card, Tile targetTile, out List<Character> targets, out Vector2Int targetPos)
+    {
+        targets = CollectImmediateTargets(controller, card, targetTile != null ? targetTile.GetCoord() : Vector2Int.zero);
+        targetPos = targetTile != null ? targetTile.GetCoord() : Vector2Int.zero;
+        return true;
+    }
+}
+
 #endregion
 
 #region Manual Selection Strategies (수동 지정형 전략)
+
+/// <summary>
+/// 사거리 내 단일 아군 수동 지정 전략
+/// </summary>
+public class SingleAllyTargetingStrategy : ITargetingStrategy
+{
+    public bool IsManualSelectionRequired => true;
+
+    public bool HasValidTargets(PlayerBattleController controller, Card card)
+    {
+        if (controller == null || card == null || card.cardData == null) return false;
+        return controller.TargetQuery.HasAlliesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
+    }
+
+    public List<Character> CollectImmediateTargets(PlayerBattleController controller, Card card, Vector2Int casterPos)
+    {
+        return CardInfo.EmptyTargets;
+    }
+
+    public bool TryCollectTargetsOnTileClicked(PlayerBattleController controller, Card card, Tile targetTile, out List<Character> targets, out Vector2Int targetPos)
+    {
+        targets = new List<Character>();
+        targetPos = targetTile != null ? targetTile.GetCoord() : Vector2Int.zero;
+
+        if (targetTile == null || controller == null) return false;
+
+        TargetingStrategyHelper.GetCasterPose(controller, out _, out LookDirection prevFacing);
+        // 클릭 시 새 시선 기준으로 AoE 범위를 수집하도록 LookAtTile을 선실행
+        TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
+        TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection updatedFacing);
+        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing);
+
+        controller.TargetQuery.CollectCharactersInCoordsNonAlloc(affectedCoords, TargetType.SingleAlly, targets);
+        if (targets.Count == 0)
+        {
+            TargetingStrategyHelper.RestoreFacing(controller, prevFacing);
+            Debug.LogWarning("[SingleAllyTargetingStrategy] 아군 유닛이 위치한 타일을 선택해야 합니다.");
+            return false;
+        }
+
+        return true;
+    }
+}
 
 /// <summary>
 /// 사거리 내 단일 적 또는 파괴 가능 오브젝트 수동 지정 전략
@@ -241,8 +321,11 @@ public class SingleEnemyTargetingStrategy : ITargetingStrategy
 
         if (targetTile == null) return false;
 
-        TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection facing);
-        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, facing);
+        TargetingStrategyHelper.GetCasterPose(controller, out _, out LookDirection prevFacing);
+        // 지정형 클릭 시 반드시 시전자 6방향 회전(LookAtTile)을 선실행한 뒤 새 시선 기준으로 AoE 범위를 수집한다.
+        TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
+        TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection updatedFacing);
+        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing);
 
         targets = controller.TargetQuery.CollectCharactersInCoords(affectedCoords);
         bool hasDestructible = targetTile.occupyingDestructible != null && !targetTile.occupyingDestructible.isDead;
@@ -261,11 +344,11 @@ public class SingleEnemyTargetingStrategy : ITargetingStrategy
 
         if (targets.Count == 0 && !hasDestructible)
         {
+            TargetingStrategyHelper.RestoreFacing(controller, prevFacing);
             Debug.LogWarning("[SingleEnemyTargetingStrategy] 적 유닛 또는 파괴 가능한 오브젝트가 위치한 타일을 선택해야 합니다.");
             return false;
         }
 
-        TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
         return true;
     }
 }
@@ -294,11 +377,12 @@ public class AreaGroundTargetingStrategy : ITargetingStrategy
 
         if (targetTile == null) return false;
 
-        TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection facing);
-        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, facing);
+        // 지정형 클릭 시 반드시 시전자 6방향 회전(LookAtTile)을 선실행한 뒤 새 시선 기준으로 AoE 범위를 수집한다.
+        TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
+        TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection updatedFacing);
+        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing);
 
         targets = controller.TargetQuery.CollectCharactersInCoords(affectedCoords);
-        TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
         return true;
     }
 }

@@ -59,9 +59,24 @@ public class Card : IDescribable, ILuaOwnedResource
     public string cardName => cardData != null ? cardData.cardName : string.Empty;
 
     /// <summary>
-    /// 카드가 사용 시 무덤 대신 소멸(Exhaust)되는 태그를 보유하고 있는지 여부를 반환합니다.
+    /// 카드가 시전 후 전투 제외 + 마스터 덱 영구 제거(SingleUse) 태그를 보유하는지 여부입니다.
     /// </summary>
-    public bool isExhaustOnPlay => HasTag("Destroy") || HasTag("Single_use") || HasTag("Exhaust");
+    public bool IsSingleUse => HasTag("SingleUse") || HasTag("Single_use");
+
+    /// <summary>
+    /// 카드가 시전 후 소멸 더미에 포함되지 않고 이번 전투에서 완전 제외(Destroy)되는 태그를 보유하는지 여부입니다.
+    /// </summary>
+    public bool IsDestroyOnPlay => HasTag("Destroy");
+
+    /// <summary>
+    /// 카드가 시전 후 소멸 더미(exhaustPile)로 이동(Exhaust)되는 태그를 보유하는지 여부입니다.
+    /// </summary>
+    public bool IsExhaustOnPlay => HasTag("Exhaust");
+
+    /// <summary>
+    /// 카드가 사용 시 무덤 대신 소멸 계열(Exhaust/Destroy/SingleUse)로 처리되는 태그를 보유하고 있는지 여부를 반환합니다.
+    /// </summary>
+    public bool isExhaustOnPlay => IsExhaustOnPlay || IsDestroyOnPlay || IsSingleUse;
 
 
     // 전투 중 임시로 생성된 카드인지 여부
@@ -609,15 +624,19 @@ public class Card : IDescribable, ILuaOwnedResource
 
     /// <summary>
     /// 카드 인스턴스에 새로운 태그를 부착합니다.
+    /// Lua 스크립트가 없는 마커 태그(Exhaust, Destroy, SingleUse, Preserve 등)도 tagNames에 항상 등록합니다.
     /// </summary>
     public void AddTag(string tagName)
     {
         if (string.IsNullOrEmpty(tagName)) return;
         if (HasTag(tagName)) return;
 
+        // 빠른 조회를 위해 마커 태그도 포함하여 tagNames 해시셋에 먼저 저장
+        tagNames.Add(tagName);
+
         if (LuaManager.Instance == null) return;
 
-        // LuaManager를 통해 온디맨드로 프로토타입 획득
+        // LuaManager를 통해 온디맨드로 프로토타입 획득 (전용 Lua 스크립트가 있는 태그만 인스턴스 부착)
         var proto = LuaManager.Instance.GetCardTagPrototype(tagName);
         if (proto == null) return;
 
@@ -629,9 +648,6 @@ public class Card : IDescribable, ILuaOwnedResource
             CardTag cardTag = new CardTag(tagName, luaInstance);
             attachedTags.Add(cardTag);
             cardTag.OnAttached(this);
-
-            // 빠른 조회를 위해 tagNames 해시셋에도 이름 저장
-            tagNames.Add(tagName);
         }
     }
 

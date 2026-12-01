@@ -23,7 +23,7 @@ public class Player : IDisposable
     {
         if (battleDeck == null)
         {
-            battleDeck = new BattleDeck(character);
+            battleDeck = new BattleDeck(character, deck);
         }
         battleDeck.InitDeck(masterDeck);
     }

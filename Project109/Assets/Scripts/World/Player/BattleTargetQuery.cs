@@ -15,7 +15,7 @@ public class BattleTargetQuery
     }
 
     /// <summary>
-    /// 플레이어 기준 맨해튼 사거리 내에 살아있는 적 캐릭터가 1명 이상 존재하는지 GC 할당 없이 검사합니다.
+    /// 플레이어 기준 육각 사거리 내에 살아있는 적 캐릭터가 1명 이상 존재하는지 GC 할당 없이 검사합니다.
     /// </summary>
     public bool HasEnemiesInRange(int minDistance, int maxDistance)
     {
@@ -23,27 +23,50 @@ public class BattleTargetQuery
             ? _controlledCharacter.characterMove.GetCurrentTile()
             : null;
 
-        if (playerTile == null || RunManager.instance == null || RunManager.instance.battleManager == null)
+        if (playerTile == null)
         {
             return false;
         }
 
-        IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            ICharacterController combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, _controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (_controlledCharacter != null && !_controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            CharacterMove enemyMove = combatant.controlledCharacter.characterMove;
-            if (enemyMove != null && enemyMove.GetCurrentTile() != null)
+            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            for (int i = 0; i < combatants.Count; i++)
             {
-                int dist = Tile.GetDistance(playerTile, enemyMove.GetCurrentTile());
-                if (dist >= minDistance && dist <= maxDistance)
+                ICharacterController combatant = combatants[i];
+                if (combatant == null || combatant.controlledCharacter == null) continue;
+                if (ReferenceEquals(combatant.controlledCharacter, _controlledCharacter)) continue;
+                if (combatant.controlledCharacter.isDead) continue;
+                if (_controlledCharacter != null && !_controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
+
+                CharacterMove enemyMove = combatant.controlledCharacter.characterMove;
+                if (enemyMove != null && enemyMove.GetCurrentTile() != null)
                 {
-                    return true;
+                    int dist = Tile.GetDistance(playerTile, enemyMove.GetCurrentTile());
+                    if (dist >= minDistance && dist <= maxDistance)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        if (GameMap.current != null)
+        {
+            for (int c = 0; c < GameMap.current.mapColumn; c++)
+            {
+                for (int r = 0; r < GameMap.current.mapRow; r++)
+                {
+                    Tile tile = GameMap.current.GetTile(c, r);
+                    Character candidate = tile != null ? tile.occupyingCharacter : null;
+                    if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: false)) continue;
+
+                    int dist = Tile.GetDistance(playerTile, tile);
+                    if (dist >= minDistance && dist <= maxDistance)
+                    {
+                        return true;
+                    }
                 }
             }
         }
@@ -55,27 +78,206 @@ public class BattleTargetQuery
     /// </summary>
     public bool HasAnyLivingEnemy()
     {
-        if (RunManager.instance == null || RunManager.instance.battleManager == null)
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
+            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            for (int i = 0; i < combatants.Count; i++)
+            {
+                ICharacterController combatant = combatants[i];
+                if (combatant == null || combatant.controlledCharacter == null) continue;
+                if (ReferenceEquals(combatant.controlledCharacter, _controlledCharacter)) continue;
+                if (combatant.controlledCharacter.isDead) continue;
+                if (_controlledCharacter != null && !_controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
+
+                return true;
+            }
             return false;
         }
 
-        IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
+        if (GameMap.current != null)
         {
-            ICharacterController combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, _controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (_controlledCharacter != null && !_controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            return true;
+            for (int c = 0; c < GameMap.current.mapColumn; c++)
+            {
+                for (int r = 0; r < GameMap.current.mapRow; r++)
+                {
+                    Tile tile = GameMap.current.GetTile(c, r);
+                    Character candidate = tile != null ? tile.occupyingCharacter : null;
+                    if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget: false))
+                    {
+                        return true;
+                    }
+                }
+            }
         }
         return false;
     }
 
     /// <summary>
-    /// 플레이어 기준 맨해튼 사거리 내에 위치한 살아있는 모든 적 캐릭터 목록을 가져옵니다.
+    /// 시전자 기준 육각 사거리 내에 살아있는 아군 캐릭터가 1명 이상 존재하는지 GC 할당 없이 검사합니다.
+    /// (minDistance == 0이면 시전자 자신도 포함됩니다.)
+    /// </summary>
+    public bool HasAlliesInRange(int minDistance, int maxDistance)
+    {
+        Tile originTile = (_controlledCharacter != null && _controlledCharacter.characterMove != null)
+            ? _controlledCharacter.characterMove.GetCurrentTile()
+            : null;
+
+        if (originTile == null)
+        {
+            return false;
+        }
+
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
+        {
+            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            for (int i = 0; i < combatants.Count; i++)
+            {
+                ICharacterController combatant = combatants[i];
+                Character candidate = combatant != null ? combatant.controlledCharacter : null;
+                if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true)) continue;
+
+                Tile candidateTile = candidate.characterMove != null ? candidate.characterMove.GetCurrentTile() : null;
+                if (candidateTile != null)
+                {
+                    int dist = Tile.GetDistance(originTile, candidateTile);
+                    if (dist >= minDistance && dist <= maxDistance)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        if (GameMap.current != null)
+        {
+            for (int c = 0; c < GameMap.current.mapColumn; c++)
+            {
+                for (int r = 0; r < GameMap.current.mapRow; r++)
+                {
+                    Tile tile = GameMap.current.GetTile(c, r);
+                    Character candidate = tile != null ? tile.occupyingCharacter : null;
+                    if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true)) continue;
+
+                    int dist = Tile.GetDistance(originTile, tile);
+                    if (dist >= minDistance && dist <= maxDistance)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 시전자 기준 육각 사거리 내에 위치한 살아있는 모든 아군 캐릭터 목록을 가져옵니다.
+    /// </summary>
+    public List<Character> GetAlliesInRange(int minDistance, int maxDistance)
+    {
+        List<Character> allies = new List<Character>();
+        Tile originTile = (_controlledCharacter != null && _controlledCharacter.characterMove != null)
+            ? _controlledCharacter.characterMove.GetCurrentTile()
+            : null;
+
+        if (originTile == null) return allies;
+
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
+        {
+            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            for (int i = 0; i < combatants.Count; i++)
+            {
+                ICharacterController combatant = combatants[i];
+                Character candidate = combatant != null ? combatant.controlledCharacter : null;
+                if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true)) continue;
+
+                Tile candidateTile = candidate.characterMove != null ? candidate.characterMove.GetCurrentTile() : null;
+                if (candidateTile != null)
+                {
+                    int dist = Tile.GetDistance(originTile, candidateTile);
+                    if (dist >= minDistance && dist <= maxDistance && !ContainsCharacter(allies, candidate))
+                    {
+                        allies.Add(candidate);
+                    }
+                }
+            }
+            return allies;
+        }
+
+        if (GameMap.current != null)
+        {
+            for (int c = 0; c < GameMap.current.mapColumn; c++)
+            {
+                for (int r = 0; r < GameMap.current.mapRow; r++)
+                {
+                    Tile tile = GameMap.current.GetTile(c, r);
+                    Character candidate = tile != null ? tile.occupyingCharacter : null;
+                    if (!IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true)) continue;
+
+                    int dist = Tile.GetDistance(originTile, tile);
+                    if (dist >= minDistance && dist <= maxDistance && !ContainsCharacter(allies, candidate))
+                    {
+                        allies.Add(candidate);
+                    }
+                }
+            }
+        }
+
+        return allies;
+    }
+
+    /// <summary>
+    /// 전장에 살아있는 아군 캐릭터가 1명 이상 존재하는지 검사합니다.
+    /// </summary>
+    public bool HasAnyLivingAlly()
+    {
+        if (RunManager.instance != null && RunManager.instance.battleManager != null)
+        {
+            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            for (int i = 0; i < combatants.Count; i++)
+            {
+                ICharacterController combatant = combatants[i];
+                Character candidate = combatant != null ? combatant.controlledCharacter : null;
+                if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (GameMap.current != null)
+        {
+            for (int c = 0; c < GameMap.current.mapColumn; c++)
+            {
+                for (int r = 0; r < GameMap.current.mapRow; r++)
+                {
+                    Tile tile = GameMap.current.GetTile(c, r);
+                    Character candidate = tile != null ? tile.occupyingCharacter : null;
+                    if (IsCharacterMatchingTargetType(candidate, isFriendlyTarget: true))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return _controlledCharacter != null && !_controlledCharacter.isDead;
+    }
+
+    /// <summary>
+    /// 전장에 살아있는 모든 아군 캐릭터 목록을 반환합니다.
+    /// </summary>
+    public List<Character> GetAllLivingAllies()
+    {
+        List<Character> allies = new List<Character>();
+        CollectAllMatchingCombatants(isFriendlyTarget: true, allies);
+        return allies;
+    }
+
+    /// <summary>
+    /// 플레이어 기준 육각 사거리 내에 위치한 살아있는 모든 적 캐릭터 목록을 가져옵니다.
     /// </summary>
     public List<Character> GetEnemiesInRange(int minDistance, int maxDistance)
     {
@@ -84,30 +286,12 @@ public class BattleTargetQuery
             ? _controlledCharacter.characterMove.GetCurrentTile()
             : null;
 
-        if (playerTile == null || RunManager.instance == null || RunManager.instance.battleManager == null)
+        if (playerTile == null)
         {
             return enemies;
         }
 
-        IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
-        {
-            ICharacterController combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, _controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (_controlledCharacter != null && !_controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            CharacterMove enemyMove = combatant.controlledCharacter.characterMove;
-            if (enemyMove != null && enemyMove.GetCurrentTile() != null)
-            {
-                int dist = Tile.GetDistance(playerTile, enemyMove.GetCurrentTile());
-                if (dist >= minDistance && dist <= maxDistance)
-                {
-                    enemies.Add(combatant.controlledCharacter);
-                }
-            }
-        }
+        CollectEnemiesInRangeNonAlloc(playerTile, minDistance, maxDistance, enemies);
         return enemies;
     }
 
@@ -146,19 +330,7 @@ public class BattleTargetQuery
     public List<Character> GetAllLivingEnemies()
     {
         List<Character> enemies = new List<Character>();
-        if (RunManager.instance == null || RunManager.instance.battleManager == null) return enemies;
-
-        IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
-        for (int i = 0; i < combatants.Count; i++)
-        {
-            ICharacterController combatant = combatants[i];
-            if (combatant == null || combatant.controlledCharacter == null) continue;
-            if (ReferenceEquals(combatant.controlledCharacter, _controlledCharacter)) continue;
-            if (combatant.controlledCharacter.isDead) continue;
-            if (_controlledCharacter != null && !_controlledCharacter.IsHostileTo(combatant.controlledCharacter)) continue;
-
-            enemies.Add(combatant.controlledCharacter);
-        }
+        CollectAllMatchingCombatants(isFriendlyTarget: false, enemies);
         return enemies;
     }
 

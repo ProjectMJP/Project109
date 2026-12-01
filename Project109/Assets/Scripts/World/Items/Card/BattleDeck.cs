@@ -9,7 +9,13 @@ using UnityEngine;
 /// </summary>
 public class BattleDeck
 {
+    /// <summary>전투 손패 기본 최대 상한 (일반 드로우 중단 및 일반 임시 카드 버림패 직행 기준).</summary>
+    public const int MaxHandSize = 10;
+
+    private static int _nextTempCardRuntimeID = -50000;
+
     private readonly Character owner;
+    private readonly PlayerDeck _masterDeck;
 
     // 더미별 변경 이벤트
     public event Action OnHandChanged;
@@ -29,9 +35,10 @@ public class BattleDeck
     public IReadOnlyList<Card> discardPileList => discardPile;
     public IReadOnlyList<Card> exhaustPileList => exhaustPile;
 
-    public BattleDeck(Character owner)
+    public BattleDeck(Character owner, PlayerDeck masterDeck = null)
     {
         this.owner = owner;
+        this._masterDeck = masterDeck;
     }
 
     /// <summary>
@@ -103,12 +110,20 @@ public class BattleDeck
 
     /// <summary>
     /// 지정된 개수만큼 카드를 드로우합니다.
+    /// 손패가 상한(10장)에 도달하면 즉시 중단하며(드로우 더미 유지, IOnDrawCard 미발생),
+    /// 드로우 성공 시 반드시 hand.Add(card) 이후에 IOnDrawCard를 발행합니다.
     /// </summary>
     public void DrawCards(int count)
     {
         bool reshuffled = false;
+        bool drewAny = false;
         for (int i = 0; i < count; i++)
         {
+            if (hand.Count >= MaxHandSize)
+            {
+                break;
+            }
+
             if (drawPile.Count == 0)
             {
                 // 뽑을 카드가 없으면 묘지(버림패) -> 드로우 파일로 셔플
@@ -122,21 +137,67 @@ public class BattleDeck
             var card = drawPile[0];
             drawPile.RemoveAt(0);
 
+            hand.Add(card);
+            drewAny = true;
+
             if (owner != null)
             {
                 CombatEventDispatcher.DispatchDrawCard(owner.eventBus, card);
             }
 
-            hand.Add(card);
             AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DRAW, 0.06f);
         }
 
-        OnHandChanged?.Invoke();
-        OnDrawPileChanged?.Invoke();
+        if (drewAny)
+        {
+            OnHandChanged?.Invoke();
+        }
+        if (drewAny || reshuffled)
+        {
+            OnDrawPileChanged?.Invoke();
+        }
         if (reshuffled)
         {
             OnDiscardPileChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// 전투 중 임시 생성 카드를 손패에 추가합니다.
+    /// 손패가 10장 이상일 때 일반 임시 카드(ignoreHandLimit=false)는 버림패로 직행하고,
+    /// 필수 기믹 임시 카드(ignoreHandLimit=true)는 상한을 초과하여 손패에 추가합니다.
+    /// </summary>
+    /// <returns>손패에 추가되었으면 true, 상한 초과로 버림패로 직행했으면 false</returns>
+    public bool AddTemporaryCard(Card card, bool ignoreHandLimit = false)
+    {
+        if (card == null) return false;
+
+        card.isTemporary = true;
+        if (ignoreHandLimit || hand.Count < MaxHandSize)
+        {
+            hand.Add(card);
+            OnHandChanged?.Invoke();
+            return true;
+        }
+
+        discardPile.Add(card);
+        OnDiscardPileChanged?.Invoke();
+        return false;
+    }
+
+    /// <summary>
+    /// CardData로부터 전투 전용 임시 카드를 생성해 손패(또는 상한 초과 시 버림패)에 추가합니다.
+    /// </summary>
+    public Card CreateTemporaryCard(CardData cardData, bool ignoreHandLimit = false)
+    {
+        if (cardData == null) return null;
+
+        int tempId = System.Threading.Interlocked.Decrement(ref _nextTempCardRuntimeID);
+        Card tempCard = ModObjectFactory.CreateCard(cardData, owner, tempId, fallbackToPrototypeWithoutLuaManager: true);
+        if (tempCard == null) return null;
+
+        AddTemporaryCard(tempCard, ignoreHandLimit);
+        return tempCard;
     }
 
     /// <summary>
@@ -246,6 +307,76 @@ public class BattleDeck
         hand.Remove(card);
         OnHandChanged?.Invoke();
         OnDiscardPileChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 특정 카드를 파괴(Destroy) 처리하여 소멸 더미에 넣지 않고 이번 전투에서 완전히 제외합니다.
+    /// (마스터 덱 원본은 유지됩니다.)
+    /// </summary>
+    public void DestroyCard(Card card, CardInfo info = null)
+    {
+        EraseCard(card, info);
+    }
+
+    /// <summary>
+    /// 일회용(SingleUse) 카드를 이번 전투에서 완전 제외(소멸 더미 미포함)하고,
+    /// 마스터 덱(PlayerDeck)에서도 원본 카드를 영구 제거합니다.
+    /// </summary>
+    public void ConsumeSingleUseCard(Card card, CardInfo info = null)
+    {
+        if (card == null) return;
+
+        int masterRuntimeId = card.runtimeID;
+        bool wasTemporary = card.isTemporary;
+
+        EraseCard(card, info);
+
+        if (!wasTemporary && masterRuntimeId >= 0)
+        {
+            PlayerDeck targetMasterDeck = _masterDeck;
+            if (targetMasterDeck == null && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
+            {
+                targetMasterDeck = GameSceneManager.instance.player.deck;
+            }
+
+            if (targetMasterDeck != null)
+            {
+                targetMasterDeck.RemoveCard(masterRuntimeId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 시전 완료된 카드를 태그 및 플래그에 따라 SingleUse / Destroy / Exhaust / Discard 4갈래로 정산합니다.
+    /// </summary>
+    public void ResolvePlayedCard(Card card, CardInfo info = null)
+    {
+        if (card == null || card.IsDisposed) return;
+        if (info != null && info.cardFlags.HasFlag(CardFlag.NoDiscard)) return;
+
+        bool allowExhaust = info == null || !info.cardFlags.HasFlag(CardFlag.NoExhaust);
+        if (allowExhaust)
+        {
+            if (card.IsSingleUse)
+            {
+                ConsumeSingleUseCard(card, info);
+                return;
+            }
+
+            if (card.IsDestroyOnPlay)
+            {
+                DestroyCard(card, info);
+                return;
+            }
+
+            if (card.IsExhaustOnPlay || (info != null && info.cardFlags.HasFlag(CardFlag.Exhaust)))
+            {
+                ExhaustCard(card, info);
+                return;
+            }
+        }
+
+        DiscardCard(card, info);
     }
 
     /// <summary>
