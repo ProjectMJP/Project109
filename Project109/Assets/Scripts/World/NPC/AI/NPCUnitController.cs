@@ -206,13 +206,18 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                 ActionQueueManager.Instance.EnqueueAction(new EnemyMoveAction(controlledCharacter, moveTarget), forceEnqueue: true);
                 ActionQueueManager.Instance.EnqueueAction(new CustomCallbackAction(
                     controlledCharacter,
-                    callback: () => EndNPCTurn(),
+                    callback: () =>
+                    {
+                        OrientForMoveOnlyEarlyEnd(plannedCard);
+                        EndNPCTurn();
+                    },
                     onCanceled: () => EndNPCTurn()
                 ), forceEnqueue: true);
             }
             else
             {
                 Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 카드 '{cardId}'의 사용 조건 또는 사거리를 만족하지 못해 행동 없이 턴을 조기 종료합니다.");
+                OrientForMoveOnlyEarlyEnd(plannedCard);
                 EndNPCTurn();
             }
             return;
@@ -249,6 +254,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (plannedCard == null || plannedCard.cardData == null || !plannedCard.CanPlay(controlledCharacter))
         {
             Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 이동 후 카드 '{plannedCard?.cardName}' 사용 조건을 만족하지 못해 턴을 조기 종료합니다.");
+            OrientForMoveOnlyEarlyEnd(plannedCard);
             EndNPCTurn();
             return;
         }
@@ -261,6 +267,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (RequiresHostileTarget(plannedCard.cardData) && !IsHostileInCardRange(plannedCard.cardData, currentTileAfterMove, postMoveHostile))
         {
             Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 이동 완료 후 사거리 내 적이 없어 턴을 조기 종료합니다.");
+            OrientForMoveOnlyEarlyEnd(plannedCard);
             EndNPCTurn();
             return;
         }
@@ -307,6 +314,55 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
 
         BattleState state = RunManager.instance.battleManager.battleState;
         return state == BattleState.BattleEnd || state == BattleState.None;
+    }
+
+    /// <summary>
+    /// MoveOnly 조기 턴 종료 직전에 다음 예상 이동 1칸 방향으로 6축 회전하며,
+    /// 유효 경로가 없을 경우 최근접 적대 유닛의 타일 방향을 폴백 응시합니다.
+    /// </summary>
+    public void OrientForMoveOnlyEarlyEnd(Card plannedCard)
+    {
+        if (_isDisposed || controlledCharacter == null || controlledCharacter.isDead ||
+            controlledCharacter.IsIncapacitated() || controlledCharacter.characterMove == null)
+        {
+            return;
+        }
+
+        Character hostileTarget = FindClosestHostile();
+        GameMap gameMap = ResolveGameMap();
+        Tile currentTile = controlledCharacter.characterMove.GetCurrentTile();
+        if (currentTile == null)
+        {
+            return;
+        }
+
+        Tile lookTargetTile = null;
+        if (plannedCard != null && hostileTarget != null && gameMap != null)
+        {
+            Tile optimalDest = AIPositionPlanner.PlanOptimalPosition(controlledCharacter, hostileTarget, plannedCard, gameMap);
+            if (optimalDest != null && optimalDest != currentTile)
+            {
+                Tile nextStepTile = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, optimalDest, gameMap, moveRangeOverride: 1);
+                if (nextStepTile != null && nextStepTile != currentTile)
+                {
+                    lookTargetTile = nextStepTile;
+                }
+            }
+        }
+
+        if (lookTargetTile == null && hostileTarget != null && hostileTarget.characterMove != null)
+        {
+            Tile hostileTile = hostileTarget.characterMove.GetCurrentTile();
+            if (hostileTile != null && hostileTile != currentTile)
+            {
+                lookTargetTile = hostileTile;
+            }
+        }
+
+        if (lookTargetTile != null)
+        {
+            controlledCharacter.characterMove.LookAtTile(lookTargetTile);
+        }
     }
 
     private void EndNPCTurn()

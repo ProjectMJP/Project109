@@ -712,6 +712,8 @@ public class BattleManager : IInitializable, IDisposable
         {
             character.characterMove.OnTileChanged -= HandleCombatantTileChanged;
             character.characterMove.OnTileChanged += HandleCombatantTileChanged;
+            character.characterMove.OnFacingDirectionChanged -= HandleCombatantFacingChanged;
+            character.characterMove.OnFacingDirectionChanged += HandleCombatantFacingChanged;
         }
 
         if (character.effectManager != null)
@@ -734,6 +736,7 @@ public class BattleManager : IInitializable, IDisposable
         if (character.characterMove != null)
         {
             character.characterMove.OnTileChanged -= HandleCombatantTileChanged;
+            character.characterMove.OnFacingDirectionChanged -= HandleCombatantFacingChanged;
         }
 
         if (character.effectManager != null)
@@ -746,6 +749,17 @@ public class BattleManager : IInitializable, IDisposable
 
     private void HandleCombatantTileChanged(Character character, Tile previousTile, Tile newTile)
     {
+        RefreshAllEnemyIntents();
+        OnBattlefieldStateChanged?.Invoke();
+    }
+
+    private void HandleCombatantFacingChanged(Character character, LookDirection previousDirection, LookDirection newDirection)
+    {
+        if (character == null || character.faction != CharacterFaction.Player)
+        {
+            return;
+        }
+
         RefreshAllEnemyIntents();
         OnBattlefieldStateChanged?.Invoke();
     }

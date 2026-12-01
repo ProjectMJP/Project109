@@ -221,10 +221,14 @@ public static class CombatFacing
         return true;
     }
 
-    /// <summary>피격자가 행동 불가(기절 등)나 사망 상태가 아니어서 피격 후 회전이 가능한지 확인합니다.</summary>
+    /// <summary>
+    /// 피격자가 적(NPC)이며 행동 불가(기절 등)나 사망 상태가 아니어서 피격 후 회전이 가능한지 확인합니다.
+    /// 플레이어는 방어 시선 유지를 위해 피격 강제 회전 대상에서 제외됩니다.
+    /// </summary>
     public static bool CanRotateOnHit(Character target)
     {
         return target != null
+            && target.faction != CharacterFaction.Player
             && !target.isDead
             && target.currentState != CharacterState.Die
             && target.characterMove != null

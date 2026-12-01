@@ -16,6 +16,7 @@ public class CharacterMove
     public Character character { private set; get; }
 
     public event Action<Character, Tile, Tile> OnTileChanged;
+    public event Action<Character, LookDirection, LookDirection> OnFacingDirectionChanged;
 
     protected Tile currentTile;
     public float moveSpeed = 5f;
@@ -79,17 +80,25 @@ public class CharacterMove
 
     /// <summary>
     /// 캐릭터가 바라보는 방향을 설정하고, 필요 시 실제 3D 회전(rotation)도 업데이트합니다.
+    /// 방향이 실제로 변경된 경우 OnFacingDirectionChanged 이벤트를 발행합니다.
     /// </summary>
     public void SetFacingDirection(LookDirection direction, bool updateRotation = true)
     {
+        LookDirection previousDirection = _facingDirection;
+        bool directionChanged = previousDirection != direction;
         _facingDirection = direction;
-        if (updateRotation)
+        if (updateRotation && character != null)
         {
             Vector3 forward = GetVectorFromDirection(direction);
             if (forward != Vector3.zero)
             {
                 character.transform.rotation = Quaternion.LookRotation(forward);
             }
+        }
+
+        if (directionChanged)
+        {
+            OnFacingDirectionChanged?.Invoke(character, previousDirection, direction);
         }
     }
 
@@ -560,7 +569,7 @@ public class CharacterMove
 
             Vector3 directionVector = targetPos - this.character.transform.position;
             directionVector.y = 0f;
-            if (directionVector.sqrMagnitude > 0.0001f && !moveFlags.HasFlag(MoveFlag.Forced))
+            if (directionVector.sqrMagnitude > 0.0001f && !moveFlags.HasFlag(MoveFlag.Forced) && !moveFlags.HasFlag(MoveFlag.Teleport))
             {
                 // 이동 시작 시 논리적 바라보는 방향 업데이트 (실제 3D 회전은 아래에서 보간 처리되므로 updateRotation = false)
                 LookDirection newDirection = GetDirectionFromVector(directionVector);

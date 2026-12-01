@@ -269,12 +269,12 @@ public class FacingSystemTests
         sideEnemy.TakeDamage(new DamageInfo(flanker, sideEnemy, 10f, DamageFlag.Normal));
         Assert.AreEqual(90f, sideEnemy.curHealth, 0.001f, "후측면(±120°)은 전역 1.5배 보정 대상이 아닙니다.");
 
-        // 4. 적이 플레이어의 정후면(West)에서 East를 보는 플레이어를 공격 -> 10 * 1.5 = 15 피해 (플레이어·적 공통)
+        // 4. 적이 플레이어의 정후면(West)에서 East를 보는 플레이어를 공격 -> 10 * 1.5 = 15 피해 (플레이어·적 공통), 단 플레이어는 방어 시선 고정
         Character backstabberEnemy = CreateTestCharacter("Backstabber", CharacterFaction.Enemy, tileMap[0][2], LookDirection.East);
         player.characterMove.SetFacingDirection(LookDirection.East, true);
         player.TakeDamage(new DamageInfo(backstabberEnemy, player, 10f, DamageFlag.Normal));
         Assert.AreEqual(85f, player.curHealth, 0.001f, "적의 정후면 공격도 플레이어에게 1.5배 피해를 입혀야 합니다.");
-        Assert.AreEqual(LookDirection.West, player.characterMove.facingDirection, "플레이어도 피격 후 공격자 방향으로 돌아봐야 합니다.");
+        Assert.AreEqual(LookDirection.East, player.characterMove.facingDirection, "플레이어는 피격으로 시선이 강제 회전되지 않아야 합니다.");
     }
 
     [Test]
@@ -438,5 +438,178 @@ public class FacingSystemTests
         target.TakeDamage(new DamageInfo(caster, target, 10f, DamageFlag.Reflected));
         Assert.AreEqual(80f, target.curHealth, 0.001f);
         Assert.AreEqual(LookDirection.East, target.characterMove.facingDirection);
+    }
+
+    private sealed class StubPlayerController : ICharacterController
+    {
+        public Character controlledCharacter { get; }
+        public StubPlayerController(Character character) => controlledCharacter = character;
+        public void OnTurnStart() { }
+        public void OnTurnEnd() { }
+    }
+
+    [Test]
+    public void CompleteCastSession_RotatesEnemyOnly_PlayerKeepsDefensiveFacing()
+    {
+        GameMap gameMap = CreateTestMap(6, 6);
+        List<List<Tile>> tileMap = gameMap.GetTileMap();
+
+        Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, tileMap[1][2], LookDirection.East);
+        Character player = CreateTestCharacter("Player", CharacterFaction.Player, tileMap[2][2], LookDirection.East);
+
+        int sessionId = CombatFacing.BeginCastSession(enemy, null, new Vector2Int(1, 2), LookDirection.East, new Vector2Int(2, 2));
+        player.TakeDamage(new DamageInfo(enemy, player, 10f, DamageFlag.Normal));
+        CombatFacing.CompleteCastSession(sessionId, applyRotations: true);
+
+        Assert.AreEqual(85f, player.curHealth, 0.001f, "플레이어도 정후면 피격 시 1.5배 피해를 받아야 합니다.");
+        Assert.AreEqual(LookDirection.East, player.characterMove.facingDirection, "CompleteCastSession은 적 전용이므로 플레이어 시선은 고정되어야 합니다.");
+    }
+
+    [Test]
+    public void PlayerFacingChange_RaisesEventAndRefreshesEnemyIntentEstimatedDamage()
+    {
+        GameMap gameMap = CreateTestMap(6, 6);
+        List<List<Tile>> tileMap = gameMap.GetTileMap();
+
+        Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, tileMap[1][2], LookDirection.East);
+        Character player = CreateTestCharacter("Player", CharacterFaction.Player, tileMap[2][2], LookDirection.West);
+
+        int eventCount = 0;
+        LookDirection lastPrev = LookDirection.East;
+        LookDirection lastNext = LookDirection.East;
+        player.characterMove.OnFacingDirectionChanged += (ch, prev, next) =>
+        {
+            eventCount++;
+            lastPrev = prev;
+            lastNext = next;
+        };
+
+        CardData slashData = new CardData
+        {
+            cardName = "EnemySlash",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 1,
+            stamina = 0,
+            baseValues = new Dictionary<string, float> { { "damage", 10f } }
+        };
+
+        LuaTable aiProto = _luaEnv.DoString(@"
+            local ai = {}
+            function ai:ChooseCard(ch)
+                return 'EnemySlash'
+            end
+            return ai
+        ")[0] as LuaTable;
+        _createdLuaTables.Add(aiProto);
+
+        NPCUnitData unitData = new NPCUnitData { unitId = "TestEnemy", luaPrototype = aiProto };
+        NPCUnitController enemyController = new NPCUnitController(enemy, unitData, id => id == "EnemySlash" ? slashData : null);
+        StubPlayerController playerController = new StubPlayerController(player);
+
+        GameObject runGo = Track(new GameObject("TestRunManagerFacing"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        SetStaticAutoProperty<RunManager>("instance", runManager);
+        BattleManager bm = new BattleManager();
+        bm.Initialize();
+        typeof(RunManager).GetProperty("battleManager", BindingFlags.Instance | BindingFlags.Public).SetValue(runManager, bm);
+
+        try
+        {
+            bm.InitBattle(new List<ICharacterController> { playerController }, new List<ICharacterController> { enemyController });
+            bm.StartCombat();
+
+            // 플레이어가 West(적 방향)를 보고 있으므로 정전면 1.0x = 10
+            Assert.AreEqual(10, enemyController.CurrentIntent.estimatedValue, "정전면 대치 시 적 예상 피해는 10이어야 합니다.");
+
+            // 플레이어가 East(적에게 등을 돌림)로 시선 변경 -> 이벤트 발행 + 적 Intent 1.5x = 15 즉시 갱신
+            player.characterMove.SetFacingDirection(LookDirection.East, true);
+            Assert.AreEqual(1, eventCount, "방향 변경 시 OnFacingDirectionChanged 이벤트가 1회 발행되어야 합니다.");
+            Assert.AreEqual(LookDirection.West, lastPrev);
+            Assert.AreEqual(LookDirection.East, lastNext);
+            Assert.AreEqual(15, enemyController.CurrentIntent.estimatedValue, "플레이어가 등을 돌리면 적 Intent 예상 피해가 1.5배(15)로 즉시 갱신되어야 합니다.");
+
+            // 동일 방향 재설정 시 중복 발행 없음
+            player.characterMove.SetFacingDirection(LookDirection.East, true);
+            Assert.AreEqual(1, eventCount, "동일 방향 재설정 시 이벤트가 중복 발행되지 않아야 합니다.");
+        }
+        finally
+        {
+            bm.Dispose();
+            enemyController.Dispose();
+        }
+    }
+
+    [Test]
+    public void ForcedMove_PreservesFacingDirection()
+    {
+        GameMap gameMap = CreateTestMap(6, 6);
+        List<List<Tile>> tileMap = gameMap.GetTileMap();
+
+        Character target = CreateTestCharacter("Target", CharacterFaction.Player, tileMap[2][2], LookDirection.NorthWest);
+
+        // East 방향으로 강제 이동(넉백)되어도 기존 시선(NorthWest)을 유지해야 함
+        target.ForcedMoveInDirection(LookDirection.East, 2, 0f, null, 2.5f, out _);
+
+        Assert.AreEqual(new Vector2Int(4, 2), target.GetGridPosition());
+        Assert.AreEqual(LookDirection.NorthWest, target.characterMove.facingDirection, "강제 이동(MoveFlag.Forced) 중에는 기존 시선을 유지해야 합니다.");
+    }
+
+    [Test]
+    public void NPCMoveOnlyEarlyEnd_LooksAtNextPlannedStepOrFallsBackToHostile()
+    {
+        GameMap gameMap = CreateTestMap(7, 7);
+        List<List<Tile>> tileMap = gameMap.GetTileMap();
+
+        // 적 (1,2), 플레이어 (4,2). 바로 동쪽 (2,2)를 벽으로 막아 우회 경로(NorthEast 또는 SouthEast)를 유도
+        tileMap[2][2].terrainType = TerrainType.Wall;
+
+        Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, tileMap[1][2], LookDirection.West);
+        Character player = CreateTestCharacter("Player", CharacterFaction.Player, tileMap[4][2], LookDirection.West);
+
+        CardData meleeData = new CardData
+        {
+            cardName = "EnemyMelee",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 1,
+            stamina = 0,
+            baseValues = new Dictionary<string, float> { { "damage", 10f } }
+        };
+        Card meleeCard = new Card(meleeData, enemy, null, -1);
+        _createdCards.Add(meleeCard);
+
+        NPCUnitController enemyController = new NPCUnitController(enemy, new NPCUnitData { unitId = "Mover" }, id => meleeData);
+        try
+        {
+            // 1) 우회 경로가 존재할 때: 다음 예상 이동 1칸(NorthEast 또는 SouthEast) 방향을 응시
+            enemyController.OrientForMoveOnlyEarlyEnd(meleeCard);
+            Assert.IsTrue(
+                enemy.characterMove.facingDirection == LookDirection.NorthEast ||
+                enemy.characterMove.facingDirection == LookDirection.SouthEast,
+                $"우회 경로의 다음 1칸 방향(NE/SE)을 응시해야 합니다. 실제: {enemy.characterMove.facingDirection}");
+
+            // 2) 주변 6칸을 모두 벽으로 막아 경로 부재 상황 구성 -> 최근접 적대 유닛(East) 방향으로 폴백 응시
+            enemy.characterMove.SetFacingDirection(LookDirection.West, true);
+            foreach (LookDirection dir in Enum.GetValues(typeof(LookDirection)))
+            {
+                Vector2Int n = HexMath.GetOddRNeighbor(new Vector2Int(1, 2), dir);
+                Tile nt = gameMap.GetTile(n);
+                if (nt != null)
+                {
+                    nt.terrainType = TerrainType.Wall;
+                }
+            }
+
+            enemyController.OrientForMoveOnlyEarlyEnd(meleeCard);
+            Assert.AreEqual(LookDirection.East, enemy.characterMove.facingDirection,
+                "이동 경로가 없을 때는 최근접 적대 유닛 방향(East)을 폴백 응시해야 합니다.");
+        }
+        finally
+        {
+            enemyController.Dispose();
+        }
     }
 }
