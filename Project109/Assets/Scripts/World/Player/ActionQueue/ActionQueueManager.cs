@@ -1,5 +1,8 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 public class ActionQueueManager : MonoBehaviour
@@ -48,6 +51,7 @@ public class ActionQueueManager : MonoBehaviour
     private BattleAction _currentAction;
     private bool _isProcessing = false;
     private bool _lastNotifiedBusy = false;
+    private CancellationTokenSource _queueCts;
 
     // 선입력 최대 저장 수 제한 (너무 많은 큐가 쌓여 오조작되는 현상 예방)
     [SerializeField] private int _maxQueueSize = 4;
@@ -102,6 +106,61 @@ public class ActionQueueManager : MonoBehaviour
     public bool IsBusy => _isProcessing || _actionQueue.Count > 0;
 
     /// <summary>
+    /// 현재 대기 중인 모든 액션 처리가 끝나 큐가 유휴 상태(IsBusy == false)가 될 때까지 비동기로 대기합니다.
+    /// </summary>
+    public async UniTask WaitUntilIdleAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsBusy)
+        {
+            return;
+        }
+
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource linkedCts = null;
+        CancellationToken effectiveToken = destroyToken;
+        if (cancellationToken.CanBeCanceled)
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(destroyToken, cancellationToken);
+            effectiveToken = linkedCts.Token;
+        }
+
+        try
+        {
+            await UniTask.WaitUntil(() => this == null || !IsBusy, PlayerLoopTiming.Update, effectiveToken);
+        }
+        finally
+        {
+            if (linkedCts != null)
+            {
+                linkedCts.Dispose();
+            }
+        }
+    }
+
+    private CancellationToken GetOrCreateQueueToken()
+    {
+        if (_queueCts == null || _queueCts.IsCancellationRequested)
+        {
+            if (_queueCts != null)
+            {
+                _queueCts.Dispose();
+            }
+            _queueCts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy());
+        }
+        return _queueCts.Token;
+    }
+
+    private void CancelAndDisposeQueueCts()
+    {
+        if (_queueCts != null)
+        {
+            _queueCts.Cancel();
+            _queueCts.Dispose();
+            _queueCts = null;
+        }
+    }
+
+    /// <summary>
     /// 새로운 액션을 큐에 추가합니다. forceEnqueue가 true인 경우 큐 크기 제한을 무시합니다 (몬스터 AI 및 시스템 전용).
     /// </summary>
     public bool EnqueueAction(BattleAction action, bool forceEnqueue = false)
@@ -150,6 +209,64 @@ public class ActionQueueManager : MonoBehaviour
 
     private IEnumerator SafeExecuteAction(BattleAction action)
     {
+        if (action is AsyncBattleAction asyncAction)
+        {
+            return SafeExecuteAsyncAction(asyncAction);
+        }
+
+        return SafeExecuteCoroutineAction(action);
+    }
+
+    private IEnumerator SafeExecuteAsyncAction(AsyncBattleAction action)
+    {
+        CancellationToken queueToken = GetOrCreateQueueToken();
+        UniTask task;
+        try
+        {
+            task = action.ExecuteAsync(queueToken);
+        }
+        catch (OperationCanceledException)
+        {
+            yield break;
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[ActionQueue] 비동기 액션 초기화 중 예외 발생 ({action.GetType().Name}):\n{ex}");
+            if (action.caster != null && !action.caster.isDead && action.caster.currentState != CharacterState.Idle)
+            {
+                action.caster.currentState = CharacterState.Idle;
+            }
+            action.OnCanceled();
+            yield break;
+        }
+
+        UniTask.Awaiter awaiter = task.GetAwaiter();
+        while (!awaiter.IsCompleted)
+        {
+            yield return null;
+        }
+
+        try
+        {
+            awaiter.GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            // ClearQueue 또는 파괴에 의한 정상 취소
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[ActionQueue] 비동기 액션 실행 중 예외 발생 ({action.GetType().Name}):\n{ex}");
+            if (action.caster != null && !action.caster.isDead && action.caster.currentState != CharacterState.Idle)
+            {
+                action.caster.currentState = CharacterState.Idle;
+            }
+            action.OnCanceled();
+        }
+    }
+
+    private IEnumerator SafeExecuteCoroutineAction(BattleAction action)
+    {
         IEnumerator routine = null;
         try
         {
@@ -192,6 +309,7 @@ public class ActionQueueManager : MonoBehaviour
     /// </summary>
     public void ClearQueue(bool invokeCanceled = true)
     {
+        CancelAndDisposeQueueCts();
         if (this != null)
         {
             StopAllCoroutines();
