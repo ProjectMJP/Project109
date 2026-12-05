@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using GameItem.Types;
 using NUnit.Framework;
 using TMPro;
@@ -425,17 +427,18 @@ public class ArchitectureAuditRegressionTests
         Assert.IsFalse(cache.isLoadComplete);
 
         List<string> executionOrder = new List<string>();
-        IEnumerator StepOne(AssetCacheManager cm)
+        UniTaskCompletionSource step1Gate = new UniTaskCompletionSource();
+        async UniTask StepOne(AssetCacheManager cm, CancellationToken ct)
         {
             executionOrder.Add("step1_begin:" + ReferenceEquals(cm, cache));
-            yield return null;
+            await step1Gate.Task;
             executionOrder.Add("step1_end");
         }
 
-        IEnumerator StepTwo(AssetCacheManager cm)
+        UniTask StepTwo(AssetCacheManager cm, CancellationToken ct)
         {
             executionOrder.Add("step2:" + ReferenceEquals(cm, cache));
-            yield break;
+            return UniTask.CompletedTask;
         }
 
         AssetCacheManager completedSender = null;
@@ -446,7 +449,10 @@ public class ArchitectureAuditRegressionTests
         AssetCacheManager.OnAllDataLoadComplete += HandleCompleted;
         try
         {
-            DrainEnumerator(cache.RunPostLoadStepsAndComplete());
+            UniTask runTask = cache.RunPostLoadStepsAndCompleteAsync();
+            Assert.IsFalse(cache.isLoadComplete);
+            step1Gate.TrySetResult();
+            runTask.GetAwaiter().GetResult();
 
             CollectionAssert.AreEqual(
                 new[] { "step1_begin:True", "step1_end", "step2:True" },
@@ -473,7 +479,7 @@ public class ArchitectureAuditRegressionTests
         InvokePrivateMethod(bootGo.GetComponent<ModManager>(), "Awake");
 
         ModBootOrchestrator.RegisterBootHook();
-        DrainEnumerator(cache.RunPostLoadStepsAndComplete());
+        cache.RunPostLoadStepsAndCompleteAsync().GetAwaiter().GetResult();
 
         Assert.IsTrue(cache.isLoadComplete);
         Assert.Greater(ModLoader.Instance.CardDatabase.Count, 0, "Core 모드 카드 DB가 로드되어야 합니다.");
