@@ -1,6 +1,8 @@
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
-using System.Collections;
 
 /// <summary>
 /// 메인 메뉴(타이틀 씬)의 UI 입력 및 3개 세이브 슬롯 로직을 관리하는 컨트롤러입니다.
@@ -18,8 +20,6 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private Button[] slotButtons = new Button[3]; // 슬롯 1, 2, 3 버튼들
     [SerializeField] private Text[] slotTexts = new Text[3]; // 슬롯들의 상태 텍스트
     [SerializeField] private Button closeButton; // 슬롯 선택 창 닫기 버튼
-
-    private static readonly WaitForSeconds _initWait = new WaitForSeconds(0.1f);
 
     // 런타임 동적 빌드 Awake는 제거하고 인스펙터에서 바인딩된 컴포넌트들을 직접 사용합니다.
 
@@ -47,8 +47,8 @@ public class MainMenuController : MonoBehaviour
         }
 
 
-        // 3. 에셋 로드 완료 감지를 위한 폴링 코루틴 혹은 상태 감지
-        StartCoroutine(WaitForAssetLoadComplete());
+        // 3. 에셋 로드 완료 감지를 위한 UniTask 비동기 대기
+        WaitForAssetLoadCompleteAsync(this.GetCancellationTokenOnDestroy()).Forget();
 
         if (AudioManager.Instance != null)
         {
@@ -56,30 +56,42 @@ public class MainMenuController : MonoBehaviour
         }
     }
 
-    private IEnumerator WaitForAssetLoadComplete()
+    private async UniTaskVoid WaitForAssetLoadCompleteAsync(CancellationToken cancellationToken)
     {
-        // AssetCacheManager가 씬에 배치되었는지 확인하고 대기 (최대 2초 대기 후 없으면 스킵)
-        float maxWait = 2.0f;
-        float elapsed = 0.0f;
-        while (AssetCacheManager.instance == null && elapsed < maxWait)
+        try
         {
-            elapsed += Time.deltaTime;
-            yield return null;
-        }
-
-        // AssetCacheManager가 존재하면 데이터 로딩이 완전히 완료될 때까지 대기
-        if (AssetCacheManager.instance != null)
-        {
-            while (!AssetCacheManager.instance.isLoadComplete)
+            // AssetCacheManager가 씬에 배치되었는지 확인하고 대기 (최대 2초 대기 후 없으면 스킵)
+            float maxWait = 2.0f;
+            float elapsed = 0.0f;
+            while (AssetCacheManager.instance == null && elapsed < maxWait)
             {
-                yield return null;
+                await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
+                elapsed += Time.deltaTime;
             }
+
+            // AssetCacheManager가 존재하면 데이터 로딩이 완전히 완료될 때까지 대기
+            if (AssetCacheManager.instance != null)
+            {
+                await UniTask.WaitUntil(
+                    () => AssetCacheManager.instance == null || AssetCacheManager.instance.isLoadComplete,
+                    PlayerLoopTiming.Update,
+                    cancellationToken);
+            }
+
+            await UniTask.Delay(TimeSpan.FromSeconds(0.1f), cancellationToken: cancellationToken);
+
+            if (this == null)
+            {
+                return;
+            }
+
+            SetMenuButtonsInteractable(true);
+            RefreshSlotUI();
         }
-
-        yield return _initWait;
-
-        SetMenuButtonsInteractable(true);
-        RefreshSlotUI();
+        catch (OperationCanceledException)
+        {
+            // 씬 전환 또는 파괴에 의한 정상 취소는 무시
+        }
     }
 
     private void SetMenuButtonsInteractable(bool interactable)

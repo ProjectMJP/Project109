@@ -1,6 +1,7 @@
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.AddressableAssets.ResourceLocators;
@@ -27,11 +28,13 @@ public class ModManager : MonoBehaviour
             .Build();
     }
 
-    public IEnumerator StartModLoading()
+    public async UniTask StartModLoadingAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (AssetCacheManager.instance == null)
         {
-            yield break;
+            return;
         }
 
         if (_catalogDeserializer == null)
@@ -48,6 +51,8 @@ public class ModManager : MonoBehaviour
 
         foreach (string path in yamlPaths)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (!File.Exists(path))
             {
                 continue;
@@ -74,6 +79,8 @@ public class ModManager : MonoBehaviour
             Debug.Log($"Load {path}");
             foreach (AssetData data in catalog.modCatalog)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 if (data == null || string.IsNullOrEmpty(data.bundlePath))
                 {
                     continue;
@@ -87,7 +94,7 @@ public class ModManager : MonoBehaviour
                 }
 
                 Debug.Log($"Load {data.bundlePath}");
-                yield return AssetCacheManager.instance.LoadAllAssetsFromBundle(data.key, currentBundlePath);
+                await AssetCacheManager.instance.LoadAllAssetsFromBundleAsync(data.key, currentBundlePath, cancellationToken);
             }
 
             Debug.Log($"Load complete {path}");

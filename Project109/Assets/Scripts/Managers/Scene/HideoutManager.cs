@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
@@ -252,20 +254,23 @@ public class HideoutManager : MonoBehaviour
     /// </summary>
     public void EnterDungeon()
     {
-        Debug.Log("[HideoutManager] 던전 출격을 요청받았습니다. TransitionToDungeon을 진행합니다.");
+        EnterDungeonAsync(this.GetCancellationTokenOnDestroy()).Forget();
+    }
+
+    public async UniTask EnterDungeonAsync(CancellationToken cancellationToken = default)
+    {
+        Debug.Log("[HideoutManager] 던전 출격을 요청받았습니다. TransitionToDungeonAsync를 진행합니다.");
 
         // 최상위 GameSceneManager의 단일 출격 창구를 통해 서브씬 전환 및 던전 런 개시
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.TransitionToDungeon(() =>
-            {
-                Debug.Log("[HideoutManager] 던전 서브씬 전환 완료.");
-            });
+            await GameSceneManager.instance.TransitionToDungeonAsync(cancellationToken);
+            Debug.Log("[HideoutManager] 던전 서브씬 전환 완료.");
         }
         else if (SceneLoadManager.instance != null)
         {
             // Fallback: GameSceneManager가 없는 경우 직접 전환
-            SceneLoadManager.instance.TransitionToSubScene(dungeonSceneName);
+            await SceneLoadManager.instance.TransitionToSubSceneAsync(dungeonSceneName, cancellationToken);
         }
         else
         {

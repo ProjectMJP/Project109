@@ -1,4 +1,5 @@
 using System;
+using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -112,7 +113,7 @@ public class GameOverPanel : UIPanelBase
         // 4. 은신처 서브씬으로 복귀 전환 (패배 직후 isInDungeon=false 선커밋 상태에서도 안전 전환)
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.TransitionToHideout(forceTransition: true);
+            GameSceneManager.instance.TransitionToHideoutAsync(forceTransition: true).Forget();
         }
         else
         {

@@ -1,5 +1,6 @@
 using System;
-using System.Collections;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,7 +12,7 @@ public class ScreenFader : MonoBehaviour
 {
     [SerializeField] private Image fadeImage;
 
-    private Coroutine fadeCoroutine;
+    private CancellationTokenSource _fadeCts;
 
     private void Awake()
     {
@@ -21,72 +22,108 @@ public class ScreenFader : MonoBehaviour
         }
     }
 
+    private void OnDestroy()
+    {
+        CancelActiveFade();
+    }
+
+    private void CancelActiveFade()
+    {
+        if (_fadeCts != null)
+        {
+            _fadeCts.Cancel();
+            _fadeCts.Dispose();
+            _fadeCts = null;
+        }
+    }
+
     /// <summary>
     /// 화면을 어둡게 만듭니다 (Alpha: 0 -> 1). 화면 전환 시작 시 호출합니다.
     /// </summary>
-    public void FadeIn(float duration = 0.35f, Action onComplete = null)
+    public UniTask FadeInAsync(float duration = 0.35f, CancellationToken cancellationToken = default)
     {
         if (fadeImage == null)
         {
             Debug.LogWarning("[ScreenFader] fadeImage가 바인딩되지 않았습니다.");
-            onComplete?.Invoke();
-            return;
+            return UniTask.CompletedTask;
         }
 
-        if (fadeCoroutine != null)
-        {
-            StopCoroutine(fadeCoroutine);
-        }
+        CancelActiveFade();
 
         fadeImage.gameObject.SetActive(true);
         fadeImage.raycastTarget = true; // 암전 중 입력 차단
-        fadeCoroutine = StartCoroutine(CoFade(fadeImage.color.a, 1f, duration, onComplete));
+        return FadeCoreAsync(fadeImage.color.a, 1f, duration, hideOnComplete: false, cancellationToken);
     }
 
     /// <summary>
     /// 화면을 밝게 만듭니다 (Alpha: 1 -> 0). 화면 전환 완료 후 호출합니다.
     /// </summary>
-    public void FadeOut(float duration = 0.35f, Action onComplete = null)
+    public UniTask FadeOutAsync(float duration = 0.35f, CancellationToken cancellationToken = default)
     {
         if (fadeImage == null)
         {
             Debug.LogWarning("[ScreenFader] fadeImage가 바인딩되지 않았습니다.");
-            onComplete?.Invoke();
-            return;
+            return UniTask.CompletedTask;
         }
 
-        if (fadeCoroutine != null)
-        {
-            StopCoroutine(fadeCoroutine);
-        }
+        CancelActiveFade();
 
-        fadeCoroutine = StartCoroutine(CoFade(fadeImage.color.a, 0f, duration, () =>
-        {
-            fadeImage.raycastTarget = false;
-            fadeImage.gameObject.SetActive(false);
-            onComplete?.Invoke();
-        }));
+        return FadeCoreAsync(fadeImage.color.a, 0f, duration, hideOnComplete: true, cancellationToken);
     }
 
-    private IEnumerator CoFade(float startAlpha, float endAlpha, float duration, Action onComplete)
+    private async UniTask FadeCoreAsync(float startAlpha, float endAlpha, float duration, bool hideOnComplete, CancellationToken externalToken)
     {
-        Color color = fadeImage.color;
-        color.a = startAlpha;
-        fadeImage.color = color;
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource localCts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(destroyToken, externalToken)
+            : CancellationTokenSource.CreateLinkedTokenSource(destroyToken);
+        _fadeCts = localCts;
+        CancellationToken ct = localCts.Token;
 
-        float elapsed = 0f;
-        while (elapsed < duration)
+        try
         {
-            elapsed += Time.unscaledDeltaTime;
-            color.a = Mathf.Lerp(startAlpha, endAlpha, elapsed / duration);
+            ct.ThrowIfCancellationRequested();
+
+            Color color = fadeImage.color;
+            color.a = startAlpha;
             fadeImage.color = color;
-            yield return null;
+
+            if (duration > 0f)
+            {
+                float elapsed = 0f;
+                while (elapsed < duration)
+                {
+                    await UniTask.Yield(PlayerLoopTiming.Update, ct);
+                    if (fadeImage == null)
+                    {
+                        return;
+                    }
+
+                    elapsed += Time.unscaledDeltaTime;
+                    color.a = Mathf.Lerp(startAlpha, endAlpha, Mathf.Clamp01(elapsed / duration));
+                    fadeImage.color = color;
+                }
+            }
+
+            if (fadeImage != null)
+            {
+                color.a = endAlpha;
+                fadeImage.color = color;
+
+                if (hideOnComplete)
+                {
+                    fadeImage.raycastTarget = false;
+                    fadeImage.gameObject.SetActive(false);
+                }
+            }
         }
-
-        color.a = endAlpha;
-        fadeImage.color = color;
-
-        fadeCoroutine = null;
-        onComplete?.Invoke();
+        finally
+        {
+            if (ReferenceEquals(_fadeCts, localCts))
+            {
+                _fadeCts = null;
+            }
+            localCts.Dispose();
+        }
     }
 }

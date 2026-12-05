@@ -1,7 +1,9 @@
 using CardTypes;
+using Cysharp.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -1132,58 +1134,126 @@ public class UIManager : MonoBehaviour
     }
 
     #region Async UI & Dialog Support
-    public System.Collections.IEnumerator OpenUIAsyncCoroutine<T>(string uiName, UILayerType layerType, bool blockWorldInput, Action<T> onComplete) where T : UIPanelBase
+    /// <summary>
+    /// UI 프리팹을 비동기로 로드하여 인스턴스화하고 모달 스택에 등록합니다.
+    /// 로드 실패·취소 시에도 try-finally를 통해 _asyncLoadLockCount 입력 잠금이 안전 복구됩니다.
+    /// </summary>
+    public async UniTask<T> OpenUIAsync<T>(string uiName, UILayerType layerType = UILayerType.Normal, bool blockWorldInput = true, CancellationToken cancellationToken = default) where T : UIPanelBase
     {
-        bool acquiredPreLock = false;
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // 1. 에셋 비동기 로딩을 시작하기 전에 '선제적'으로 터치 입력 차단
-        if (blockWorldInput)
+        // 1. 캐시 풀에서 기존 인스턴스 확인 (무할당 재사용)
+        if (_cachedPanels.TryGetValue(uiName, out UIPanelBase cachedPanel) && cachedPanel != null)
         {
-            _asyncLoadLockCount++;
-            acquiredPreLock = true;
-            EvaluateWorldInputLock();
+            cachedPanel.blockWorldInput = blockWorldInput;
+            if (layerType != UILayerType.Normal)
+            {
+                cachedPanel.uiLayerType = layerType;
+            }
+            PushActiveUIPanel(cachedPanel);
+            return cachedPanel as T;
         }
 
-        // 2. 비동기 에셋 캐시 획득 및 인스턴스화
-        GameObject prefab = null;
-        yield return StartCoroutine(AssetCacheManager.instance.GetUIAsyncCoroutine(uiName, (result) => prefab = result));
-
-        if (prefab == null)
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource linkedCts = null;
+        CancellationToken effectiveToken = destroyToken;
+        if (cancellationToken.CanBeCanceled)
         {
-            Debug.LogError($"[UIManager] Failed to load UI async: {uiName}");
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(destroyToken, cancellationToken);
+            effectiveToken = linkedCts.Token;
+        }
+
+        bool acquiredPreLock = false;
+        try
+        {
+            // 2. 에셋 비동기 로딩을 시작하기 전에 '선제적'으로 터치 입력 차단
+            if (blockWorldInput)
+            {
+                _asyncLoadLockCount++;
+                acquiredPreLock = true;
+                EvaluateWorldInputLock();
+            }
+
+            if (AssetCacheManager.instance == null)
+            {
+                Debug.LogError($"[UIManager] AssetCacheManager is null while loading UI async: {uiName}");
+                return null;
+            }
+
+            // 3. 비동기 에셋 캐시 획득 및 인스턴스화
+            GameObject prefab = await AssetCacheManager.instance.GetUIAsync(uiName, effectiveToken);
+            effectiveToken.ThrowIfCancellationRequested();
+
+            if (this == null)
+            {
+                return null;
+            }
+
+            if (prefab == null)
+            {
+                Debug.LogError($"[UIManager] Failed to load UI async: {uiName}");
+                return null;
+            }
+
+            // 동시 비동기 요청으로 대기 도중 이미 캐시에 생성된 경우 재사용
+            if (_cachedPanels.TryGetValue(uiName, out UIPanelBase racedPanel) && racedPanel != null)
+            {
+                racedPanel.blockWorldInput = blockWorldInput;
+                if (layerType != UILayerType.Normal)
+                {
+                    racedPanel.uiLayerType = layerType;
+                }
+                PushActiveUIPanel(racedPanel);
+                return racedPanel as T;
+            }
+
+            UILayerType targetLayerType = layerType;
+            if (layerType == UILayerType.Normal && prefab.TryGetComponent<UIPanelBase>(out var panelPrefab))
+            {
+                targetLayerType = panelPrefab.uiLayerType;
+            }
+
+            RectTransform targetLayer = GetLayerTransform(targetLayerType);
+            GameObject uiInstance = Instantiate(prefab, targetLayer, false);
+            uiInstance.name = uiName;
+
+            T panel = uiInstance.GetComponent<T>();
+            if (panel != null)
+            {
+                panel.blockWorldInput = blockWorldInput;
+                UILayerType resolvedLayerType = layerType != UILayerType.Normal ? layerType : panel.uiLayerType;
+                panel.uiLayerType = resolvedLayerType;
+
+                RectTransform resolvedLayerRect = GetLayerTransform(resolvedLayerType);
+                if (resolvedLayerRect != null && panel.transform.parent != resolvedLayerRect)
+                {
+                    panel.transform.SetParent(resolvedLayerRect, false);
+                }
+
+                _cachedPanels[uiName] = panel;
+                PushActiveUIPanel(panel);
+            }
+            else if (uiInstance != null)
+            {
+                PushActiveUIPanel(uiInstance);
+            }
+
+            return panel;
+        }
+        finally
+        {
+            // 선제 락을 예외/취소 여부와 무관하게 안전 해제합니다.
             if (acquiredPreLock)
             {
                 _asyncLoadLockCount = Mathf.Max(0, _asyncLoadLockCount - 1);
                 EvaluateWorldInputLock();
             }
-            onComplete?.Invoke(null);
-            yield break;
+
+            if (linkedCts != null)
+            {
+                linkedCts.Dispose();
+            }
         }
-
-        RectTransform targetLayer = GetLayerTransform(layerType);
-        GameObject uiInstance = Instantiate(prefab, targetLayer, false);
-        uiInstance.name = uiName;
-
-        T panel = uiInstance.GetComponent<T>();
-        if (panel != null)
-        {
-            panel.blockWorldInput = blockWorldInput;
-            panel.uiLayerType = layerType;
-        }
-
-        if (uiInstance != null)
-        {
-            PushActiveUIPanel(uiInstance);
-        }
-
-        // 선제 락을 해제합니다.
-        if (acquiredPreLock)
-        {
-            _asyncLoadLockCount = Mathf.Max(0, _asyncLoadLockCount - 1);
-            EvaluateWorldInputLock();
-        }
-
-        onComplete?.Invoke(panel);
     }
 
     public void ShowConfirmDialog(string title, string message, Action onConfirm, Action onCancel)

@@ -1,4 +1,5 @@
-using System.Collections;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
@@ -10,37 +11,30 @@ public static class ModBootOrchestrator
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     public static void RegisterBootHook()
     {
-        AssetCacheManager.RegisterPostLoadStep(ExecuteModBootSequence);
+        AssetCacheManager.RegisterPostLoadStep(ExecuteModBootSequenceAsync);
     }
 
     /// <summary>
-    /// 에셋 캐시 완료 이후 모드 번들(ModManager)과 YAML/Lua 모드 데이터베이스(ModLoader)를 순서대로 로드합니다.
+    /// 에셋 캐시 완료 이후 모드 번들(ModManager)과 YAML/Lua 모드 데이터베이스(ModLoader)를 순서대로 비동기 로드합니다.
     /// </summary>
-    public static IEnumerator ExecuteModBootSequence(AssetCacheManager cacheManager)
+    public static async UniTask ExecuteModBootSequenceAsync(AssetCacheManager cacheManager, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (cacheManager != null)
         {
             ModManager modManager = cacheManager.GetComponent<ModManager>();
             if (modManager != null)
             {
-                if (Application.isPlaying)
-                {
-                    yield return cacheManager.StartCoroutine(modManager.StartModLoading());
-                }
-                else
-                {
-                    IEnumerator modRoutine = modManager.StartModLoading();
-                    while (modRoutine.MoveNext())
-                    {
-                        yield return modRoutine.Current;
-                    }
-                }
+                await modManager.StartModLoadingAsync(cancellationToken);
             }
             else
             {
                 Debug.LogWarning("[ModBootOrchestrator] Cannot find ModManager.");
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // YAML 기반 모드 로드 (이펙트, 유물, 카드 데이터 데이터베이스 구축)
         ModLoader.Instance.LoadAllMods();

@@ -1,5 +1,7 @@
-using System.Collections;
+using System;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
@@ -217,33 +219,50 @@ public class GameSceneManager : MonoBehaviour
     private RunSaveData _pendingOrphanSaveData;
     private SaveOrphanValidationResult _pendingOrphanReport;
 
-    private IEnumerator Start()
+    private void Start()
     {
-        SyncCameraTimeScale(BattleManager.GlobalBattleSpeed);
+        InitializeSessionAsync(this.GetCancellationTokenOnDestroy()).Forget();
+    }
 
-        if (GameItemRewardManager.instance != null && ModLoader.Instance != null)
+    private async UniTaskVoid InitializeSessionAsync(CancellationToken cancellationToken)
+    {
+        try
         {
-            GameItemRewardManager.instance.InitializeDatabases(
-                ModLoader.Instance.CardDatabase,
-                ModLoader.Instance.RelicDatabase,
-                ModLoader.Instance.DropTableDatabase);
+            SyncCameraTimeScale(BattleManager.GlobalBattleSpeed);
+
+            if (GameItemRewardManager.instance != null && ModLoader.Instance != null)
+            {
+                GameItemRewardManager.instance.InitializeDatabases(
+                    ModLoader.Instance.CardDatabase,
+                    ModLoader.Instance.RelicDatabase,
+                    ModLoader.Instance.DropTableDatabase);
+            }
+
+            // 1. 플레이어 인스턴스 비동기 초기화 (AssetReferenceGameObject 인스턴스화 및 바인딩)
+            await InitializePlayerAsync(cancellationToken);
+
+            if (cancellationToken.IsCancellationRequested || this == null)
+            {
+                return;
+            }
+
+            // 고아 ID가 감지된 경우 세이브를 자동 파기하지 않고 경고 선택 팝업을 표시한 뒤 사용자 선택 대기
+            if (_pendingOrphanReport != null && _pendingOrphanReport.HasOrphans)
+            {
+                ShowOrphanSaveRecoveryPopup();
+                return;
+            }
+
+            // 2. 세션 상주 TopHUD 생성 및 플레이어 바인딩
+            InitializeTopHUD();
+
+            // 3. 서브씬 로드 (은신처 or 던전)
+            await InitializeSubSceneAsync(cancellationToken);
         }
-
-        // 1. 플레이어 인스턴스 비동기 초기화 (AssetReferenceGameObject 인스턴스화 및 바인딩)
-        yield return InitializePlayerCoroutine();
-
-        // 고아 ID가 감지된 경우 세이브를 자동 파기하지 않고 경고 선택 팝업을 표시한 뒤 사용자 선택 대기
-        if (_pendingOrphanReport != null && _pendingOrphanReport.HasOrphans)
+        catch (OperationCanceledException)
         {
-            ShowOrphanSaveRecoveryPopup();
-            yield break;
+            // 씬 전환·오브젝트 파괴에 의한 정상 취소는 무시
         }
-
-        // 2. 세션 상주 TopHUD 생성 및 플레이어 바인딩
-        InitializeTopHUD();
-
-        // 3. 서브씬 로드 (은신처 or 던전)
-        InitializeSubScene();
     }
 
     private void ShowOrphanSaveRecoveryPopup()
@@ -302,39 +321,81 @@ public class GameSceneManager : MonoBehaviour
         _pendingSessionSaveData = sanitized;
 
         InitializeTopHUD();
-        InitializeSubScene();
+        InitializeSubSceneAsync(this.GetCancellationTokenOnDestroy()).Forget();
     }
 
     /// <summary>
-    /// AssetReferenceGameObject를 통해 플레이어 캐릭터를 인스턴스화하고 바인딩하는 비동기 코루틴입니다.
+    /// AssetReferenceGameObject를 통해 플레이어 캐릭터를 비동기 인스턴스화하고 바인딩합니다.
     /// </summary>
-    public IEnumerator InitializePlayerCoroutine()
+    public async UniTask InitializePlayerAsync(CancellationToken cancellationToken = default)
     {
-        if (player != null) yield break;
+        if (player != null) return;
 
         if (_playerCharacterReference == null || !_playerCharacterReference.RuntimeKeyIsValid())
         {
             Debug.LogError("[GameSceneManager] Player Character AssetReference가 설정되지 않았거나 유효하지 않습니다.");
-            yield break;
+            return;
         }
 
-        AsyncOperationHandle<GameObject> handle = _playerCharacterReference.InstantiateAsync(Vector3.zero, Quaternion.identity);
-        yield return handle;
-
-        if (handle.Status != AsyncOperationStatus.Succeeded)
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource linkedCts = null;
+        CancellationToken effectiveToken = destroyToken;
+        if (cancellationToken.CanBeCanceled)
         {
-            Debug.LogError($"[GameSceneManager] Player Character AssetReference 인스턴스화 실패: {handle.OperationException}");
-            yield break;
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(destroyToken, cancellationToken);
+            effectiveToken = linkedCts.Token;
         }
 
-        _spawnedPlayerObject = handle.Result;
+        GameObject spawnedObject = null;
+        try
+        {
+            AsyncOperationHandle<GameObject> handle = _playerCharacterReference.InstantiateAsync(Vector3.zero, Quaternion.identity);
+            spawnedObject = await handle.ToUniTask(cancellationToken: effectiveToken, autoReleaseWhenCanceled: true);
+        }
+        catch (OperationCanceledException)
+        {
+            if (spawnedObject != null)
+            {
+                Addressables.ReleaseInstance(spawnedObject);
+            }
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[GameSceneManager] Player Character AssetReference 인스턴스화 실패: {ex}");
+            return;
+        }
+        finally
+        {
+            if (linkedCts != null)
+            {
+                linkedCts.Dispose();
+            }
+        }
+
+        if (this == null)
+        {
+            if (spawnedObject != null)
+            {
+                Addressables.ReleaseInstance(spawnedObject);
+            }
+            return;
+        }
+
+        if (spawnedObject == null)
+        {
+            Debug.LogError("[GameSceneManager] Player Character AssetReference 인스턴스화 결과가 null입니다.");
+            return;
+        }
+
+        _spawnedPlayerObject = spawnedObject;
         _spawnedPlayerObject.name = "PlayerCharacter";
 
         Character character = _spawnedPlayerObject.GetComponent<Character>();
         if (character == null)
         {
             Debug.LogError("[GameSceneManager] 생성된 PlayerCharacter 프리팹에 Character 컴포넌트가 존재하지 않습니다.");
-            yield break;
+            return;
         }
         character.faction = CharacterFaction.Player;
 
@@ -386,9 +447,9 @@ public class GameSceneManager : MonoBehaviour
     #region SubScene Transitions
 
     /// <summary>
-    /// 세이브 데이터를 읽어 던전 내 종료 여부에 따라 적절한 서브씬(던전 또는 은신처)을 가산 로드합니다.
+    /// 세이브 데이터를 읽어 던전 내 종료 여부에 따라 적절한 서브씬(던전 또는 은신처)을 비동기 가산 로드합니다.
     /// </summary>
-    public void InitializeSubScene()
+    public async UniTask InitializeSubSceneAsync(CancellationToken cancellationToken = default)
     {
         RunSaveData saveData = _pendingSessionSaveData;
         if (saveData == null)
@@ -401,36 +462,57 @@ public class GameSceneManager : MonoBehaviour
         string targetSubScenePath = savedInDungeon ? _dungeonScenePath : _hideoutScenePath;
         isInDungeon = savedInDungeon;
 
-        if (SceneLoadManager.instance != null)
-        {
-            RunSaveData capturedSaveData = saveData;
-            SceneLoadManager.instance.LoadInitialSubScene(targetSubScenePath, () =>
-            {
-                // 던전 서브씬 로드 완료 후 앞서 로드한 런 데이터를 그대로 재사용하여 복원
-                if (isInDungeon && capturedSaveData != null && currentDungeonManager != null)
-                {
-                    SaveSystem.RestoreRunData(capturedSaveData, currentDungeonManager);
-                    currentDungeonManager.ResumeRunAfterLoad();
-                    Debug.Log($"[GameSceneManager] 서브씬 로드 완료 후 던전 런 데이터 복원 및 재개 완료 (슬롯 {currentSaveSlot})");
-                }
-                OnSceneLocationChanged?.Invoke();
-            });
-            Debug.Log($"[GameSceneManager] 세이브 데이터 검사 완료 (슬롯 {currentSaveSlot}, 던전 진입 상태: {isInDungeon}). 서브씬('{targetSubScenePath}') 로딩을 시작합니다.");
-        }
-        else
+        OnSceneLocationChanged?.Invoke();
+
+        if (SceneLoadManager.instance == null)
         {
             Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스를 찾을 수 없어 서브씬을 불러오지 못했습니다.");
+            return;
         }
 
-        OnSceneLocationChanged?.Invoke();
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource linkedCts = null;
+        CancellationToken effectiveToken = destroyToken;
+        if (cancellationToken.CanBeCanceled)
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(destroyToken, cancellationToken);
+            effectiveToken = linkedCts.Token;
+        }
+
+        try
+        {
+            Debug.Log($"[GameSceneManager] 세이브 데이터 검사 완료 (슬롯 {currentSaveSlot}, 던전 진입 상태: {isInDungeon}). 서브씬('{targetSubScenePath}') 로딩을 시작합니다.");
+            await SceneLoadManager.instance.LoadInitialSubSceneAsync(targetSubScenePath, effectiveToken);
+
+            if (effectiveToken.IsCancellationRequested || this == null)
+            {
+                return;
+            }
+
+            // 던전 서브씬 로드 완료 후 앞서 로드한 런 데이터를 그대로 재사용하여 복원
+            if (isInDungeon && saveData != null && currentDungeonManager != null)
+            {
+                SaveSystem.RestoreRunData(saveData, currentDungeonManager);
+                currentDungeonManager.ResumeRunAfterLoad();
+                Debug.Log($"[GameSceneManager] 서브씬 로드 완료 후 던전 런 데이터 복원 및 재개 완료 (슬롯 {currentSaveSlot})");
+            }
+            OnSceneLocationChanged?.Invoke();
+        }
+        finally
+        {
+            if (linkedCts != null)
+            {
+                linkedCts.Dispose();
+            }
+        }
     }
 
     public static event System.Action OnSceneLocationChanged;
 
     /// <summary>
-    /// 은신처에서 던전 서브씬으로 전환합니다. (단일 출격 창구)
+    /// 은신처에서 던전 서브씬으로 비동기 전환합니다. (단일 출격 창구)
     /// </summary>
-    public void TransitionToDungeon(System.Action onComplete = null)
+    public async UniTask TransitionToDungeonAsync(CancellationToken cancellationToken = default)
     {
         if (isInDungeon)
         {
@@ -446,26 +528,46 @@ public class GameSceneManager : MonoBehaviour
         OnSceneLocationChanged?.Invoke();
         Debug.Log($"[GameSceneManager] 던전 서브씬('{_dungeonScenePath}')으로 전환을 시작합니다.");
 
-        if (SceneLoadManager.instance != null)
-        {
-            SceneLoadManager.instance.TransitionToSubScene(_dungeonScenePath, () =>
-            {
-                // 던전 진입 세이브 저장
-                SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
-                OnSceneLocationChanged?.Invoke();
-                onComplete?.Invoke();
-            });
-        }
-        else
+        if (SceneLoadManager.instance == null)
         {
             Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+            return;
+        }
+
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource linkedCts = null;
+        CancellationToken effectiveToken = destroyToken;
+        if (cancellationToken.CanBeCanceled)
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(destroyToken, cancellationToken);
+            effectiveToken = linkedCts.Token;
+        }
+
+        try
+        {
+            await SceneLoadManager.instance.TransitionToSubSceneAsync(_dungeonScenePath, effectiveToken);
+            if (effectiveToken.IsCancellationRequested || this == null)
+            {
+                return;
+            }
+
+            // 던전 진입 세이브 저장
+            SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
+            OnSceneLocationChanged?.Invoke();
+        }
+        finally
+        {
+            if (linkedCts != null)
+            {
+                linkedCts.Dispose();
+            }
         }
     }
 
     /// <summary>
-    /// 던전에서 은신처 서브씬으로 복귀합니다. (런 종료/정산 시 단일 복귀 창구)
+    /// 던전에서 은신처 서브씬으로 비동기 복귀합니다. (런 종료/정산 시 단일 복귀 창구)
     /// </summary>
-    public void TransitionToHideout(System.Action onComplete = null, bool forceTransition = false)
+    public async UniTask TransitionToHideoutAsync(bool forceTransition = false, CancellationToken cancellationToken = default)
     {
         if (!isInDungeon && !forceTransition)
         {
@@ -481,19 +583,39 @@ public class GameSceneManager : MonoBehaviour
         OnSceneLocationChanged?.Invoke();
         Debug.Log($"[GameSceneManager] 은신처 서브씬('{_hideoutScenePath}')으로 복귀를 시작합니다.");
 
-        if (SceneLoadManager.instance != null)
-        {
-            SceneLoadManager.instance.TransitionToSubScene(_hideoutScenePath, () =>
-            {
-                // 던전에서 은신처로 복귀 시 던전 진입 플래그를 해제하고 은신처 상태로 세이브
-                SaveSystem.SaveGame(null, currentSaveSlot);
-                OnSceneLocationChanged?.Invoke();
-                onComplete?.Invoke();
-            });
-        }
-        else
+        if (SceneLoadManager.instance == null)
         {
             Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+            return;
+        }
+
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource linkedCts = null;
+        CancellationToken effectiveToken = destroyToken;
+        if (cancellationToken.CanBeCanceled)
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(destroyToken, cancellationToken);
+            effectiveToken = linkedCts.Token;
+        }
+
+        try
+        {
+            await SceneLoadManager.instance.TransitionToSubSceneAsync(_hideoutScenePath, effectiveToken);
+            if (effectiveToken.IsCancellationRequested || this == null)
+            {
+                return;
+            }
+
+            // 던전에서 은신처로 복귀 시 던전 진입 플래그를 해제하고 은신처 상태로 세이브
+            SaveSystem.SaveGame(null, currentSaveSlot);
+            OnSceneLocationChanged?.Invoke();
+        }
+        finally
+        {
+            if (linkedCts != null)
+            {
+                linkedCts.Dispose();
+            }
         }
     }
 

@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using GameItem.Types;
 using UnityEngine;
 
@@ -1141,16 +1144,35 @@ public class RunManager : MonoBehaviour
 
         if (SceneLoadManager.instance != null)
         {
-            SceneLoadManager.instance.FadeIn(0.35f, () =>
-            {
-                LoadCurrentNodeDataInMap();
-                SaveGame();
-            });
+            TransitionCurrentNodeWithFadeAsync(this.GetCancellationTokenOnDestroy()).Forget();
         }
         else
         {
             LoadCurrentNodeDataInMap();
             SaveGame();
+        }
+    }
+
+    private async UniTaskVoid TransitionCurrentNodeWithFadeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (SceneLoadManager.instance != null)
+            {
+                await SceneLoadManager.instance.FadeInAsync(0.35f, cancellationToken);
+            }
+
+            if (cancellationToken.IsCancellationRequested || this == null)
+            {
+                return;
+            }
+
+            LoadCurrentNodeDataInMap();
+            SaveGame();
+        }
+        catch (OperationCanceledException)
+        {
+            // 씬 전환 또는 파괴에 의한 정상 취소는 무시
         }
     }
 
@@ -1203,7 +1225,7 @@ public class RunManager : MonoBehaviour
 
         if (SceneLoadManager.instance != null)
         {
-            SceneLoadManager.instance.FadeOut(0.35f);
+            SceneLoadManager.instance.FadeOutAsync(0.35f).Forget();
         }
     }
 

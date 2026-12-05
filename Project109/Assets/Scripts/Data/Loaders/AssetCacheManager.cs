@@ -1,12 +1,13 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 
-public delegate IEnumerator AssetPostLoadStep(AssetCacheManager cacheManager);
+public delegate UniTask AssetPostLoadStep(AssetCacheManager cacheManager, CancellationToken cancellationToken);
 
 public struct StageMapDataBundle : IIdentifiable
 {
@@ -45,7 +46,7 @@ public class AssetCacheManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 에셋 캐시 완료 직후 순차 실행할 후속 부팅 단계(예: 모드/YAML 로딩)를 등록합니다.
+    /// 에셋 캐시 완료 직후 순차 실행할 후속 부팅 단계(예: 외부 데이터/YAML 로딩)를 등록합니다.
     /// </summary>
     public static void RegisterPostLoadStep(AssetPostLoadStep step)
     {
@@ -115,164 +116,144 @@ public class AssetCacheManager : MonoBehaviour
     public IList<AudioClip> audioList;
     private Dictionary<string, AudioClip> audioDict = new Dictionary<string, AudioClip>();
 
-    private IEnumerator Start()
+    private void Start()
     {
-        bool isMapLoaded = false;
-        bool isModelLoaded = false;
-        bool isTextureLoaded = false;
-        bool isUiLoaded = false;
-        bool isAudioLoaded = false;
+        BootAndCacheAllAsync(this.GetCancellationTokenOnDestroy()).Forget();
+    }
 
-        // 1. 맵 데이터 할당 시작
-        StartCoroutine(LoadAndCacheFromAddressableData<MapDataSO>(mapKey, (list, dict) =>
+    private async UniTaskVoid BootAndCacheAllAsync(CancellationToken cancellationToken)
+    {
+        try
         {
-            mapList = list;
-            mapDict = dict;
+            // 1. 맵/모델/텍스처/UI/오디오 Addressables 병렬 비동기 로드
+            var (mapResult, modelResult, textureResult, uiResult, audioResult) = await UniTask.WhenAll(
+                LoadAndCacheFromAddressableDataAsync<MapDataSO>(mapKey, cancellationToken),
+                LoadAndCacheGameObjectFromAddressableDataAsync(modelKey, cancellationToken),
+                LoadAndCacheTextureFromAddressableDataAsync(textureKey, cancellationToken),
+                LoadAndCacheGameObjectFromAddressableDataAsync(uiKey, cancellationToken),
+                LoadAndCacheAudioClipsOptionalAsync(audioKey, cancellationToken));
 
-            //맵 데이터를 스테이지별로 분류하여 저장
-            foreach (var mapData in list)
-            {
-                Debug.Log($"mapData : {mapData.stageName}");
-                if (!stageMapDataDict.ContainsKey(mapData.locationType.ToString()))
-                {
-                    Debug.Log($"stageMapData 추가 : {mapData.locationType.ToString()}");
-                    stageMapDataDict[mapData.locationType.ToString()] = new StageMapDataBundle
-                    {
-                        stageName = mapData.stageName,
-                        startMapDataList = new List<MapDataSO>(),
-                        battleMapDataList = new List<MapDataSO>(),
-                        eliteMapDataList = new List<MapDataSO>(),
-                        bossMapDataList = new List<MapDataSO>(),
-                        secretMapDataList = new List<MapDataSO>(),
-                        storeMapDataList = new List<MapDataSO>(),
-                        restoreMapDataList = new List<MapDataSO>(),
-                        forgeMapDataList = new List<MapDataSO>()
-                    };
-                }
-                switch (mapData.EncountType)
-                {
-                    case EncountType.None:
-                        stageMapDataDict[mapData.locationType.ToString()].startMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Battle:
-                        stageMapDataDict[mapData.locationType.ToString()].battleMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Elite:
-                        stageMapDataDict[mapData.locationType.ToString()].eliteMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Boss:
-                        stageMapDataDict[mapData.locationType.ToString()].bossMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Secret:
-                    case EncountType.SecretBox:
-                        stageMapDataDict[mapData.locationType.ToString()].secretMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Store:
-                        stageMapDataDict[mapData.locationType.ToString()].storeMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Restore:
-                        stageMapDataDict[mapData.locationType.ToString()].restoreMapDataList.Add(mapData);
-                        break;
-                    case EncountType.Forge:
-                        stageMapDataDict[mapData.locationType.ToString()].forgeMapDataList.Add(mapData);
-                        break;
-                    default:
-                        // 미분류 맵 데이터는 기본 전투 맵 풀에 추가하여 누락 방지
-                        stageMapDataDict[mapData.locationType.ToString()].battleMapDataList.Add(mapData);
-                        break;
-                }
-            }
-            isMapLoaded = true;
-        }));
+            cancellationToken.ThrowIfCancellationRequested();
 
-        // 8. 모델링 및 오브젝트 데이터 할당 시작
-        StartCoroutine(LoadAndCacheGameObjectFromAddressableData(modelKey, (list, dict) =>
+            // 맵 데이터 반영 및 스테이지별 분류 저장
+            mapList = mapResult.list;
+            mapDict = mapResult.dict ?? new Dictionary<string, MapDataSO>();
+            BuildStageMapDataDict(mapList);
+
+            // 모델링 및 오브젝트 데이터 반영
+            modelList = modelResult.list;
+            modelDict = modelResult.dict ?? new Dictionary<string, GameObject>();
+
+            // 텍스처 데이터 반영
+            textureList = textureResult.list;
+            textureDict = textureResult.dict ?? new Dictionary<string, Sprite>();
+
+            // UI 데이터 반영
+            uiList = uiResult.list;
+            uiDict = uiResult.dict ?? new Dictionary<string, GameObject>();
+
+            // 오디오 클립 데이터 반영 (라벨이 없는 환경에서도 에러 없이 통과)
+            audioList = audioResult.list;
+            audioDict = audioResult.dict ?? new Dictionary<string, AudioClip>();
+
+            await RunPostLoadStepsAndCompleteAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
         {
-            modelList = list;
-            modelDict = dict;
-            isModelLoaded = true;
-        }));
+            // 오브젝트 파괴 등으로 인한 정상 취소는 무시
+        }
+    }
 
-        // 9. 텍스처 데이터 할당 시작
-        StartCoroutine(LoadAndCacheTextureFromAddressableData(textureKey, (list, dict) =>
+    private void BuildStageMapDataDict(IList<MapDataSO> list)
+    {
+        stageMapDataDict.Clear();
+        if (list == null)
         {
-            textureList = list;
-            textureDict = dict;
-            isTextureLoaded = true;
-        }));
-
-        // 12. UI 데이터 할당 시작
-        StartCoroutine(LoadAndCacheGameObjectFromAddressableData(uiKey, (list, dict) =>
-        {
-            uiList = list;
-            uiDict = dict;
-            isUiLoaded = true;
-        }));
-
-        // 13. 오디오 클립 데이터 선택적 할당 시작 (라벨이 없는 환경에서도 에러 없이 통과)
-        StartCoroutine(LoadAndCacheAudioClipsOptional(audioKey, (list, dict) =>
-        {
-            audioList = list;
-            audioDict = dict ?? new Dictionary<string, AudioClip>();
-            isAudioLoaded = true;
-        }));
-
-        // 모든 비동기 작업이 병렬 완료될 때까지 대기
-        float waitTimer = 0f;
-        while (!(isMapLoaded &&
-                 isModelLoaded &&
-                 isTextureLoaded &&
-                 isUiLoaded &&
-                 isAudioLoaded))
-        {
-            waitTimer += Time.deltaTime;
-            if (waitTimer >= 2f)
-            {
-                Debug.Log($"[AssetCacheManager] Waiting for flags: " +
-                    $"Map={isMapLoaded}, " +
-                    $"Model={isModelLoaded}, " +
-                    $"Texture={isTextureLoaded}, " +
-                    $"UI={isUiLoaded}");
-                waitTimer = 0f;
-            }
-            yield return null;
+            return;
         }
 
-        yield return StartCoroutine(RunPostLoadStepsAndComplete());
+        // 맵 데이터를 스테이지별로 분류하여 저장
+        foreach (var mapData in list)
+        {
+            if (mapData == null)
+            {
+                continue;
+            }
+
+            Debug.Log($"mapData : {mapData.stageName}");
+            string locationKey = mapData.locationType.ToString();
+            if (!stageMapDataDict.ContainsKey(locationKey))
+            {
+                Debug.Log($"stageMapData 추가 : {locationKey}");
+                stageMapDataDict[locationKey] = new StageMapDataBundle
+                {
+                    stageName = mapData.stageName,
+                    startMapDataList = new List<MapDataSO>(),
+                    battleMapDataList = new List<MapDataSO>(),
+                    eliteMapDataList = new List<MapDataSO>(),
+                    bossMapDataList = new List<MapDataSO>(),
+                    secretMapDataList = new List<MapDataSO>(),
+                    storeMapDataList = new List<MapDataSO>(),
+                    restoreMapDataList = new List<MapDataSO>(),
+                    forgeMapDataList = new List<MapDataSO>()
+                };
+            }
+
+            switch (mapData.EncountType)
+            {
+                case EncountType.None:
+                    stageMapDataDict[locationKey].startMapDataList.Add(mapData);
+                    break;
+                case EncountType.Battle:
+                    stageMapDataDict[locationKey].battleMapDataList.Add(mapData);
+                    break;
+                case EncountType.Elite:
+                    stageMapDataDict[locationKey].eliteMapDataList.Add(mapData);
+                    break;
+                case EncountType.Boss:
+                    stageMapDataDict[locationKey].bossMapDataList.Add(mapData);
+                    break;
+                case EncountType.Secret:
+                case EncountType.SecretBox:
+                    stageMapDataDict[locationKey].secretMapDataList.Add(mapData);
+                    break;
+                case EncountType.Store:
+                    stageMapDataDict[locationKey].storeMapDataList.Add(mapData);
+                    break;
+                case EncountType.Restore:
+                    stageMapDataDict[locationKey].restoreMapDataList.Add(mapData);
+                    break;
+                case EncountType.Forge:
+                    stageMapDataDict[locationKey].forgeMapDataList.Add(mapData);
+                    break;
+                default:
+                    // 미분류 맵 데이터는 기본 전투 맵 풀에 추가하여 누락 방지
+                    stageMapDataDict[locationKey].battleMapDataList.Add(mapData);
+                    break;
+            }
+        }
     }
 
     /// <summary>
-    /// 등록된 후속 부팅 단계들을 순서대로 실행한 뒤 전체 데이터 로드 완료 상태로 전환합니다.
+    /// 등록된 후속 부팅 단계들을 순서대로 비동기 실행한 뒤 전체 데이터 로드 완료 상태로 전환합니다.
     /// </summary>
-    public IEnumerator RunPostLoadStepsAndComplete()
+    public async UniTask RunPostLoadStepsAndCompleteAsync(CancellationToken cancellationToken = default)
     {
         AssetPostLoadStep[] stepsSnapshot = _postLoadSteps.ToArray();
         for (int i = 0; i < stepsSnapshot.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             AssetPostLoadStep step = stepsSnapshot[i];
             if (step == null)
             {
                 continue;
             }
 
-            IEnumerator routine = step(this);
-            if (routine == null)
-            {
-                continue;
-            }
-
-            if (Application.isPlaying)
-            {
-                yield return StartCoroutine(routine);
-            }
-            else
-            {
-                while (routine.MoveNext())
-                {
-                    yield return routine.Current;
-                }
-            }
+            await step(this, cancellationToken);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // 데이터 로드가 정상 완료되었음을 상태 변수로 보존합니다.
         Debug.Log("All Data Load is Complete.");
@@ -280,166 +261,193 @@ public class AssetCacheManager : MonoBehaviour
         OnAllDataLoadComplete?.Invoke(this);
     }
 
-    public IEnumerator LoadAllAssetsFromBundle(string key, string bundlePath)
+    public async UniTask LoadAllAssetsFromBundleAsync(string key, string bundlePath, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!File.Exists(bundlePath))
         {
             Debug.Log($"번들 파일을 찾을 수 없습니다. {bundlePath}");
-            yield break;
+            return;
         }
 
-        //에셋 번들 로드
+        // 에셋 번들 로드
         AssetBundleCreateRequest request = AssetBundle.LoadFromFileAsync(bundlePath);
-        yield return request;
+        await request.ToUniTask(cancellationToken: cancellationToken);
 
         AssetBundle loadedAssetBundle = request.assetBundle;
         if (loadedAssetBundle == null)
         {
             Debug.LogError("에셋 번들 로드에 실패하였습니다.");
-            yield break;
+            return;
         }
 
-        //번들 내에 저장된 모든 에셋 이름 가져오기
-        string[] allAssetNames = loadedAssetBundle.GetAllAssetNames();
-
-        Debug.Log($"Find {allAssetNames.Length} Assets");
-
-        //각 에셋을 반복문으로 로드
-        foreach (string assetName in allAssetNames)
+        try
         {
-            Debug.Log($"Load: {assetName}");
+            // 번들 내에 저장된 모든 에셋 이름 가져오기
+            string[] allAssetNames = loadedAssetBundle.GetAllAssetNames();
 
-            GameObject asset = loadedAssetBundle.LoadAsset<GameObject>(assetName);
-            if (asset != null)
+            Debug.Log($"Find {allAssetNames.Length} Assets");
+
+            // 각 에셋을 반복문으로 로드
+            foreach (string assetName in allAssetNames)
             {
-                //새로운 오브젝트를 캐시에 등록
-                SetNewAssetInCache(key, asset);
-            }
-            else
-            {
-                Debug.Log($"Load falied: {assetName}");
+                cancellationToken.ThrowIfCancellationRequested();
+                Debug.Log($"Load: {assetName}");
+
+                GameObject asset = loadedAssetBundle.LoadAsset<GameObject>(assetName);
+                if (asset != null)
+                {
+                    // 새로운 오브젝트를 캐시에 등록
+                    SetNewAssetInCache(key, asset);
+                }
+                else
+                {
+                    Debug.Log($"Load falied: {assetName}");
+                }
             }
         }
-
-        loadedAssetBundle.Unload(false);
+        finally
+        {
+            loadedAssetBundle.Unload(false);
+        }
     }
 
     private void SetNewAssetInCache(string key, GameObject newObject)
     {
+        if (newObject == null)
+        {
+            return;
+        }
+
         switch (key)
         {
             case "Model":
-                Debug.Log($"Cache new Data {modelDict[newObject.name].name} -> {newObject.name}");
+                if (modelDict.TryGetValue(newObject.name, out GameObject existing) && existing != null)
+                {
+                    Debug.Log($"Cache new Data {existing.name} -> {newObject.name}");
+                }
+                else
+                {
+                    Debug.Log($"Cache new Data {newObject.name}");
+                }
                 modelDict[newObject.name] = newObject;
                 break;
         }
     }
 
     /// <summary>
-    /// Addressable 키를 통해 데이터를 비동기로 불러오고 후처리 실행
+    /// Addressable 키를 통해 데이터를 비동기로 불러오고 캐시 딕셔너리를 구성합니다.
     /// </summary>
-    IEnumerator LoadAndCacheFromAddressableData<T>(string key, Action<IList<T>, Dictionary<string, T>> onLoaded) where T : ScriptableObject, IIdentifiable
+    private async UniTask<(IList<T> list, Dictionary<string, T> dict)> LoadAndCacheFromAddressableDataAsync<T>(string key, CancellationToken cancellationToken) where T : ScriptableObject, IIdentifiable
     {
         AsyncOperationHandle<IList<T>> handle = Addressables.LoadAssetsAsync<T>(key, null);
-
-        yield return handle;
-
-        if (handle.Status == AsyncOperationStatus.Succeeded)
+        try
         {
-            //불러온 데이터 저장
-            var list = handle.Result;
-            var dict = new Dictionary<string, T>();
+            IList<T> list = await handle.ToUniTask(cancellationToken: cancellationToken, autoReleaseWhenCanceled: true);
+            Dictionary<string, T> dict = new Dictionary<string, T>();
 
-            //Dictionary에 데이터 저장
-            foreach (var item in list)
+            if (list != null)
             {
-                if (!dict.ContainsKey(item.ID))
+                // Dictionary에 데이터 저장
+                foreach (var item in list)
                 {
-                    dict[item.ID] = item;
-                    //Debug.Log($"{item.ID} Load");
+                    if (item != null && !dict.ContainsKey(item.ID))
+                    {
+                        dict[item.ID] = item;
+                    }
                 }
             }
 
             Debug.Log($"{key}, {dict.Count} item Load Complete");
-            //저장된 데이터 반환
-            onLoaded?.Invoke(list, dict);
+            return (list, dict);
         }
-        else
+        catch (OperationCanceledException)
         {
-            Debug.LogError($"{typeof(T).Name} Addressables 로드 실패");
-            onLoaded?.Invoke(null, null);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"{typeof(T).Name} Addressables 로드 실패: {ex.Message}");
+            return (null, new Dictionary<string, T>());
         }
     }
 
     /// <summary>
-    /// Addressable 키를 통해 오브젝트를 비동기로 불러오고 후처리 실행
+    /// Addressable 키를 통해 오브젝트를 비동기로 불러오고 캐시 딕셔너리를 구성합니다.
     /// </summary>
-    IEnumerator LoadAndCacheGameObjectFromAddressableData(string key, Action<IList<GameObject>, Dictionary<string, GameObject>> onLoaded)
+    private async UniTask<(IList<GameObject> list, Dictionary<string, GameObject> dict)> LoadAndCacheGameObjectFromAddressableDataAsync(string key, CancellationToken cancellationToken)
     {
         AsyncOperationHandle<IList<GameObject>> handle = Addressables.LoadAssetsAsync<GameObject>(key, null);
-
-        yield return handle;
-
-        if (handle.Status == AsyncOperationStatus.Succeeded)
+        try
         {
-            //불러온 데이터 저장
-            var list = handle.Result;
-            var dict = new Dictionary<string, GameObject>();
+            IList<GameObject> list = await handle.ToUniTask(cancellationToken: cancellationToken, autoReleaseWhenCanceled: true);
+            Dictionary<string, GameObject> dict = new Dictionary<string, GameObject>();
 
-            //Dictionary에 데이터 저장
-            foreach (var item in list)
+            if (list != null)
             {
-                if (!dict.ContainsKey(item.name))
+                // Dictionary에 데이터 저장
+                foreach (var item in list)
                 {
-                    dict[item.name] = item;
-                    Debug.Log($"{item.name} Load");
+                    if (item != null && !dict.ContainsKey(item.name))
+                    {
+                        dict[item.name] = item;
+                        Debug.Log($"{item.name} Load");
+                    }
                 }
             }
 
             Debug.Log($"{key}, {dict.Count} item Load Complete");
-            //저장된 데이터 반환
-            onLoaded?.Invoke(list, dict);
+            return (list, dict);
         }
-        else
+        catch (OperationCanceledException)
         {
-            Debug.LogError($"{key} Addressables 로드 실패");
-            onLoaded?.Invoke(null, null);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"{key} Addressables 로드 실패: {ex.Message}");
+            return (null, new Dictionary<string, GameObject>());
         }
     }
 
     /// <summary>
-    /// Addressable 키를 통해 텍스처를 비동기로 불러오고 후처리 실행
+    /// Addressable 키를 통해 텍스처를 비동기로 불러오고 스프라이트 캐시 딕셔너리를 구성합니다.
     /// </summary>
-    IEnumerator LoadAndCacheTextureFromAddressableData(string key, Action<IList<Sprite>, Dictionary<string, Sprite>> onLoaded)
+    private async UniTask<(IList<Sprite> list, Dictionary<string, Sprite> dict)> LoadAndCacheTextureFromAddressableDataAsync(string key, CancellationToken cancellationToken)
     {
         AsyncOperationHandle<IList<Texture2D>> handle = Addressables.LoadAssetsAsync<Texture2D>(key, null);
-
-        yield return handle;
-
-        if (handle.Status == AsyncOperationStatus.Succeeded)
+        try
         {
-            var list = new List<Sprite>();
-            var dict = new Dictionary<string, Sprite>();
+            IList<Texture2D> textures = await handle.ToUniTask(cancellationToken: cancellationToken, autoReleaseWhenCanceled: true);
+            List<Sprite> list = new List<Sprite>();
+            Dictionary<string, Sprite> dict = new Dictionary<string, Sprite>();
 
-            foreach (var texture in handle.Result)
+            if (textures != null)
             {
-                if (texture != null)
+                foreach (var texture in textures)
                 {
-                    Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
-                    sprite.name = texture.name;
-                    list.Add(sprite);
-                    dict[texture.name] = sprite;
+                    if (texture != null)
+                    {
+                        Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+                        sprite.name = texture.name;
+                        list.Add(sprite);
+                        dict[texture.name] = sprite;
+                    }
                 }
             }
 
             Debug.Log($"{key}, {dict.Count} item Load Complete");
-            //저장된 데이터 반환
-            onLoaded?.Invoke(list, dict);
+            return (list, dict);
         }
-        else
+        catch (OperationCanceledException)
         {
-            Debug.LogError($"{key} Addressables 로드 실패");
-            onLoaded?.Invoke(null, null);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"{key} Addressables 로드 실패: {ex.Message}");
+            return (null, new Dictionary<string, Sprite>());
         }
     }
 
@@ -456,28 +464,45 @@ public class AssetCacheManager : MonoBehaviour
         return !string.IsNullOrEmpty(name) && audioDict != null && audioDict.TryGetValue(name, out clip) && clip != null;
     }
 
-    private IEnumerator LoadAndCacheAudioClipsOptional(string key, Action<IList<AudioClip>, Dictionary<string, AudioClip>> onLoaded)
+    private async UniTask<(IList<AudioClip> list, Dictionary<string, AudioClip> dict)> LoadAndCacheAudioClipsOptionalAsync(string key, CancellationToken cancellationToken)
     {
+        bool hasLocations = false;
         var locHandle = Addressables.LoadResourceLocationsAsync(key, typeof(AudioClip));
-        yield return locHandle;
-
-        bool hasLocations = locHandle.Status == AsyncOperationStatus.Succeeded &&
-                            locHandle.Result != null &&
-                            locHandle.Result.Count > 0;
-        Addressables.Release(locHandle);
+        try
+        {
+            var locations = await locHandle.ToUniTask(cancellationToken: cancellationToken, autoReleaseWhenCanceled: true);
+            hasLocations = locations != null && locations.Count > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            hasLocations = false;
+        }
+        finally
+        {
+            if (locHandle.IsValid())
+            {
+                Addressables.Release(locHandle);
+            }
+        }
 
         if (!hasLocations)
         {
-            onLoaded?.Invoke(null, new Dictionary<string, AudioClip>());
-            yield break;
+            return (null, new Dictionary<string, AudioClip>());
         }
 
         AsyncOperationHandle<IList<AudioClip>> handle = Addressables.LoadAssetsAsync<AudioClip>(key, null);
-        yield return handle;
-
-        if (handle.Status == AsyncOperationStatus.Succeeded && handle.Result != null)
+        try
         {
-            IList<AudioClip> list = handle.Result;
+            IList<AudioClip> list = await handle.ToUniTask(cancellationToken: cancellationToken, autoReleaseWhenCanceled: true);
+            if (list == null)
+            {
+                return (null, new Dictionary<string, AudioClip>());
+            }
+
             Dictionary<string, AudioClip> dict = new Dictionary<string, AudioClip>();
             for (int i = 0; i < list.Count; i++)
             {
@@ -487,35 +512,50 @@ public class AssetCacheManager : MonoBehaviour
                     dict[item.name] = item;
                 }
             }
+
             Debug.Log($"{key}, {dict.Count} audio clip Load Complete");
-            onLoaded?.Invoke(list, dict);
+            return (list, dict);
         }
-        else
+        catch (OperationCanceledException)
         {
-            onLoaded?.Invoke(null, new Dictionary<string, AudioClip>());
+            throw;
+        }
+        catch (Exception)
+        {
+            return (null, new Dictionary<string, AudioClip>());
         }
     }
 
-    public System.Collections.IEnumerator GetUIAsyncCoroutine(string addressableKey, Action<GameObject> onLoaded)
+    /// <summary>
+    /// UI 프리팹을 캐시에서 즉시 반환하거나 Addressables에서 비동기로 로드하여 반환합니다.
+    /// </summary>
+    public async UniTask<GameObject> GetUIAsync(string addressableKey, CancellationToken cancellationToken = default)
     {
-        if (uiDict.TryGetValue(addressableKey, out GameObject cachedPrefab))
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (uiDict.TryGetValue(addressableKey, out GameObject cachedPrefab) && cachedPrefab != null)
         {
-            onLoaded?.Invoke(cachedPrefab);
-            yield break;
+            return cachedPrefab;
         }
 
         AsyncOperationHandle<GameObject> handle = Addressables.LoadAssetAsync<GameObject>(addressableKey);
-        yield return handle;
-        
-        if (handle.Status == AsyncOperationStatus.Succeeded)
+        try
         {
-            uiDict[addressableKey] = handle.Result;
-            onLoaded?.Invoke(handle.Result);
+            GameObject loaded = await handle.ToUniTask(cancellationToken: cancellationToken, autoReleaseWhenCanceled: true);
+            if (loaded != null)
+            {
+                uiDict[addressableKey] = loaded;
+            }
+            return loaded;
         }
-        else
+        catch (OperationCanceledException)
         {
-            Debug.LogError($"[AssetCacheManager] Failed to load UI async: {addressableKey}");
-            onLoaded?.Invoke(null);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[AssetCacheManager] Failed to load UI async: {addressableKey} ({ex.Message})");
+            return null;
         }
     }
 }

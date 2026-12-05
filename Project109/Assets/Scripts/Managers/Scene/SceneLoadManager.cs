@@ -1,5 +1,6 @@
 using System;
-using System.Collections;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -12,6 +13,7 @@ public class SceneLoadManager : MonoBehaviour
     public ScreenFader screenFader { get; private set; }
 
     private string currentLoadedSubScene = "";
+    private CancellationTokenSource _transitionCts;
 
     private void Awake()
     {
@@ -44,105 +46,162 @@ public class SceneLoadManager : MonoBehaviour
         }
     }
 
+    private void CancelActiveTransition()
+    {
+        if (_transitionCts != null)
+        {
+            _transitionCts.Cancel();
+            _transitionCts.Dispose();
+            _transitionCts = null;
+        }
+    }
+
+    private CancellationTokenSource BeginTransitionScope(CancellationToken externalToken)
+    {
+        CancelActiveTransition();
+        CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+        CancellationTokenSource localCts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(destroyToken, externalToken)
+            : CancellationTokenSource.CreateLinkedTokenSource(destroyToken);
+        _transitionCts = localCts;
+        return localCts;
+    }
+
+    private void EndTransitionScope(CancellationTokenSource localCts)
+    {
+        if (ReferenceEquals(_transitionCts, localCts))
+        {
+            _transitionCts = null;
+        }
+        localCts.Dispose();
+    }
+
     /// <summary>
     /// 외부 시스템에서 화면 암전이 필요할 때 호출합니다.
     /// </summary>
-    public void FadeIn(float duration = 0.35f, Action onComplete = null)
+    public UniTask FadeInAsync(float duration = 0.35f, CancellationToken cancellationToken = default)
     {
         InitializeScreenFader();
-        screenFader.FadeIn(duration, onComplete);
+        if (screenFader == null)
+        {
+            return UniTask.CompletedTask;
+        }
+        return screenFader.FadeInAsync(duration, cancellationToken);
     }
 
     /// <summary>
     /// 외부 시스템에서 화면 밝아짐이 필요할 때 호출합니다.
     /// </summary>
-    public void FadeOut(float duration = 0.35f, Action onComplete = null)
+    public UniTask FadeOutAsync(float duration = 0.35f, CancellationToken cancellationToken = default)
     {
         InitializeScreenFader();
-        screenFader.FadeOut(duration, onComplete);
+        if (screenFader == null)
+        {
+            return UniTask.CompletedTask;
+        }
+        return screenFader.FadeOutAsync(duration, cancellationToken);
     }
 
     public void LoadScene(string sceneName)
     {
-        StopAllCoroutines();
+        CancelActiveTransition();
         currentLoadedSubScene = string.Empty;
         SceneManager.LoadScene(sceneName);
     }
 
     public void LoadInGameScene()
     {
+        CancelActiveTransition();
         SceneManager.LoadScene("InGameScene");
     }
 
-    // 서브씬 전환 통합 인터페이스
-    public void TransitionToSubScene(string newSubSceneName, Action onComplete = null)
+    /// <summary>
+    /// 서브씬 전환 통합 비동기 인터페이스입니다. (암전 -> 이전 서브씬 언로드 -> 신규 서브씬 가산 로드 -> 밝아짐)
+    /// </summary>
+    public async UniTask TransitionToSubSceneAsync(string newSubSceneName, CancellationToken cancellationToken = default)
     {
-        StartCoroutine(CoTransitionSubScene(newSubSceneName, onComplete));
-    }
+        CancellationTokenSource localCts = BeginTransitionScope(cancellationToken);
+        CancellationToken ct = localCts.Token;
 
-    private IEnumerator CoTransitionSubScene(string newSubSceneName, Action onComplete)
-    {
-        // 1. ScreenFader를 통한 화면 암전 (FadeIn)
-        bool fadeDone = false;
-        FadeIn(0.5f, () => fadeDone = true);
-        yield return new WaitUntil(() => fadeDone);
-
-        // 2. 기존 로드된 서브씬이 있다면 비동기 언로드
-        if (!string.IsNullOrEmpty(currentLoadedSubScene))
+        try
         {
-            Scene prevScene = SceneManager.GetSceneByPath(currentLoadedSubScene);
-            if (prevScene.IsValid() && prevScene.isLoaded)
+            // 1. ScreenFader를 통한 화면 암전 (FadeIn)
+            await FadeInAsync(0.5f, ct);
+
+            // 2. 기존 로드된 서브씬이 있다면 비동기 언로드
+            if (!string.IsNullOrEmpty(currentLoadedSubScene))
             {
-                AsyncOperation unloadOp = SceneManager.UnloadSceneAsync(prevScene);
-                yield return unloadOp;
+                Scene prevScene = SceneManager.GetSceneByPath(currentLoadedSubScene);
+                if (prevScene.IsValid() && prevScene.isLoaded)
+                {
+                    AsyncOperation unloadOp = SceneManager.UnloadSceneAsync(prevScene);
+                    if (unloadOp != null)
+                    {
+                        await unloadOp.ToUniTask(cancellationToken: ct);
+                    }
+                }
             }
+
+            // 3. 신규 서브씬을 Additive(가산) 모드로 비동기 로드
+            AsyncOperation loadOp = SceneManager.LoadSceneAsync(newSubSceneName, LoadSceneMode.Additive);
+            if (loadOp != null)
+            {
+                await loadOp.ToUniTask(cancellationToken: ct);
+            }
+
+            // 4. 로드 완료 후, 해당 씬을 Active Scene으로 변경
+            Scene loadedScene = SceneManager.GetSceneByPath(newSubSceneName);
+            if (loadedScene.IsValid() && loadedScene.isLoaded)
+            {
+                SceneManager.SetActiveScene(loadedScene);
+            }
+
+            currentLoadedSubScene = newSubSceneName;
+
+            // 5. 화면 밝아짐 (FadeOut — 서브씬 초기화와 병렬 진행)
+            FadeOutAsync(0.5f, this.GetCancellationTokenOnDestroy()).Forget();
         }
-
-        // 3. 신규 서브씬을 Additive(가산) 모드로 비동기 로드
-        AsyncOperation loadOp = SceneManager.LoadSceneAsync(newSubSceneName, LoadSceneMode.Additive);
-        yield return loadOp;
-
-        // 4. 로드 완료 후, 해당 씬을 Active Scene으로 변경
-        Scene loadedScene = SceneManager.GetSceneByPath(newSubSceneName);
-        if (loadedScene.IsValid() && loadedScene.isLoaded)
+        finally
         {
-            SceneManager.SetActiveScene(loadedScene);
+            EndTransitionScope(localCts);
         }
-
-        currentLoadedSubScene = newSubSceneName;
-
-        // 5. 화면 밝아짐 (FadeOut)
-        FadeOut(0.5f);
-
-        onComplete?.Invoke();
     }
 
-    // 초기 서브씬 설정용 (최초 GameScene 진입 시 은신처 또는 던전 씬을 덧붙여 로드할 때 사용)
-    public void LoadInitialSubScene(string subSceneName, System.Action onComplete = null)
+    /// <summary>
+    /// 초기 서브씬 설정용 비동기 인터페이스입니다. (최초 GameScene 진입 시 은신처 또는 던전 씬을 가산 로드)
+    /// </summary>
+    public async UniTask LoadInitialSubSceneAsync(string subSceneName, CancellationToken cancellationToken = default)
     {
-        StartCoroutine(CoLoadInitialSubScene(subSceneName, onComplete));
-    }
+        CancellationTokenSource localCts = BeginTransitionScope(cancellationToken);
+        CancellationToken ct = localCts.Token;
 
-    private IEnumerator CoLoadInitialSubScene(string subSceneName, System.Action onComplete)
-    {
-        AsyncOperation loadOp = SceneManager.LoadSceneAsync(subSceneName, LoadSceneMode.Additive);
-        yield return loadOp;
-
-        Scene loadedScene = SceneManager.GetSceneByPath(subSceneName);
-        if (loadedScene.IsValid() && loadedScene.isLoaded)
+        try
         {
-            SceneManager.SetActiveScene(loadedScene);
-            currentLoadedSubScene = subSceneName;
+            AsyncOperation loadOp = SceneManager.LoadSceneAsync(subSceneName, LoadSceneMode.Additive);
+            if (loadOp != null)
+            {
+                await loadOp.ToUniTask(cancellationToken: ct);
+            }
+
+            Scene loadedScene = SceneManager.GetSceneByPath(subSceneName);
+            if (loadedScene.IsValid() && loadedScene.isLoaded)
+            {
+                SceneManager.SetActiveScene(loadedScene);
+                currentLoadedSubScene = subSceneName;
+            }
+
+            // 새로 활성화된 서브씬 내 모든 MonoBehaviour의 Start() 실행을 보장하기 위해 1프레임 대기
+            await UniTask.Yield(PlayerLoopTiming.Update, ct);
         }
-
-        // 새로 활성화된 서브씬 내 모든 MonoBehaviour의 Start() 실행을 보장하기 위해 1프레임 대기
-        yield return null;
-
-        onComplete?.Invoke();
+        finally
+        {
+            EndTransitionScope(localCts);
+        }
     }
 
     private void OnDestroy()
     {
+        CancelActiveTransition();
         if (instance == this)
         {
             instance = null;

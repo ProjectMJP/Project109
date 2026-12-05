@@ -1,3 +1,4 @@
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
@@ -56,7 +57,7 @@ public class HideoutDungeonGate : MonoBehaviour, IInteractable
         }
         else if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.TransitionToDungeon();
+            GameSceneManager.instance.TransitionToDungeonAsync().Forget();
         }
         else
         {
