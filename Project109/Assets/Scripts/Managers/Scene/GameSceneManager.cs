@@ -520,6 +520,13 @@ public class GameSceneManager : MonoBehaviour
             return;
         }
 
+        if (SceneLoadManager.instance == null)
+        {
+            Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+            return;
+        }
+
+        bool previousInDungeon = isInDungeon;
         isInDungeon = true;
         if (LuaManager.Instance != null)
         {
@@ -527,12 +534,6 @@ public class GameSceneManager : MonoBehaviour
         }
         OnSceneLocationChanged?.Invoke();
         Debug.Log($"[GameSceneManager] 던전 서브씬('{_dungeonScenePath}')으로 전환을 시작합니다.");
-
-        if (SceneLoadManager.instance == null)
-        {
-            Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
-            return;
-        }
 
         CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
         CancellationTokenSource linkedCts = null;
@@ -543,6 +544,7 @@ public class GameSceneManager : MonoBehaviour
             effectiveToken = linkedCts.Token;
         }
 
+        bool transitionSucceeded = false;
         try
         {
             await SceneLoadManager.instance.TransitionToSubSceneAsync(_dungeonScenePath, effectiveToken);
@@ -551,12 +553,20 @@ public class GameSceneManager : MonoBehaviour
                 return;
             }
 
+            transitionSucceeded = true;
+
             // 던전 진입 세이브 저장
             SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
             OnSceneLocationChanged?.Invoke();
         }
         finally
         {
+            if (!transitionSucceeded && this != null)
+            {
+                isInDungeon = previousInDungeon;
+                OnSceneLocationChanged?.Invoke();
+            }
+
             if (linkedCts != null)
             {
                 linkedCts.Dispose();
@@ -575,6 +585,13 @@ public class GameSceneManager : MonoBehaviour
             return;
         }
 
+        if (SceneLoadManager.instance == null)
+        {
+            Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+            return;
+        }
+
+        bool previousInDungeon = isInDungeon;
         isInDungeon = false;
         if (LuaManager.Instance != null)
         {
@@ -582,12 +599,6 @@ public class GameSceneManager : MonoBehaviour
         }
         OnSceneLocationChanged?.Invoke();
         Debug.Log($"[GameSceneManager] 은신처 서브씬('{_hideoutScenePath}')으로 복귀를 시작합니다.");
-
-        if (SceneLoadManager.instance == null)
-        {
-            Debug.LogError("[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
-            return;
-        }
 
         CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
         CancellationTokenSource linkedCts = null;
@@ -598,6 +609,7 @@ public class GameSceneManager : MonoBehaviour
             effectiveToken = linkedCts.Token;
         }
 
+        bool transitionSucceeded = false;
         try
         {
             await SceneLoadManager.instance.TransitionToSubSceneAsync(_hideoutScenePath, effectiveToken);
@@ -606,12 +618,20 @@ public class GameSceneManager : MonoBehaviour
                 return;
             }
 
+            transitionSucceeded = true;
+
             // 던전에서 은신처로 복귀 시 던전 진입 플래그를 해제하고 은신처 상태로 세이브
             SaveSystem.SaveGame(null, currentSaveSlot);
             OnSceneLocationChanged?.Invoke();
         }
         finally
         {
+            if (!transitionSucceeded && this != null)
+            {
+                isInDungeon = previousInDungeon;
+                OnSceneLocationChanged?.Invoke();
+            }
+
             if (linkedCts != null)
             {
                 linkedCts.Dispose();

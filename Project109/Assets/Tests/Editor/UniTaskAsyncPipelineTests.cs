@@ -37,6 +37,7 @@ public class UniTaskAsyncPipelineTests
         SetStaticAutoProperty<UIManager>("instance", null);
         SetStaticAutoProperty<SceneLoadManager>("instance", null);
         SetStaticAutoProperty<GameSceneManager>("instance", null);
+        SetStaticAutoProperty<HideoutManager>("instance", null);
     }
 
     [TearDown]
@@ -61,6 +62,7 @@ public class UniTaskAsyncPipelineTests
         SetStaticAutoProperty<UIManager>("instance", null);
         SetStaticAutoProperty<SceneLoadManager>("instance", null);
         SetStaticAutoProperty<GameSceneManager>("instance", null);
+        SetStaticAutoProperty<HideoutManager>("instance", null);
         ModBootOrchestrator.RegisterBootHook();
     }
 
@@ -221,6 +223,98 @@ public class UniTaskAsyncPipelineTests
         Assert.IsFalse(fadeImage.gameObject.activeSelf);
         Assert.IsFalse(fadeImage.raycastTarget);
         Assert.AreEqual(0f, fadeImage.color.a, 0.001f);
+
+        // 사전 취소된 토큰으로 FadeInAsync 호출 시 오버레이를 켜지 않고 즉시 취소되어야 함
+        using (CancellationTokenSource canceledCts = new CancellationTokenSource())
+        {
+            canceledCts.Cancel();
+            Assert.Throws<OperationCanceledException>(() =>
+            {
+                fader.FadeInAsync(0.5f, canceledCts.Token).GetAwaiter().GetResult();
+            });
+        }
+        Assert.IsFalse(fadeImage.gameObject.activeSelf);
+        Assert.IsFalse(fadeImage.raycastTarget);
+
+        // HideImmediate 호출 시 암전 상태가 즉시 해제되어야 함
+        fader.FadeInAsync(0f).GetAwaiter().GetResult();
+        Assert.IsTrue(fadeImage.gameObject.activeSelf);
+        fader.HideImmediate();
+        Assert.IsFalse(fadeImage.gameObject.activeSelf);
+        Assert.IsFalse(fadeImage.raycastTarget);
+        Assert.AreEqual(0f, fadeImage.color.a, 0.001f);
+    }
+
+    [Test]
+    public void HideoutManager_EnterDungeon_DoesNotCancelSubSceneTransitionWhenHideoutManagerDestroyed()
+    {
+        SceneLoadManager sceneLoadManager = CreateTestSceneLoadManager(out Image fadeImage);
+
+        GameObject gameSceneGo = Track(new GameObject("TestGameSceneManager"));
+        GameSceneManager gameSceneManager = gameSceneGo.AddComponent<GameSceneManager>();
+        InvokePrivateMethod(gameSceneManager, "Awake");
+
+        GameObject hideoutGo = Track(new GameObject("TestHideoutManager"));
+        HideoutManager hideoutManager = hideoutGo.AddComponent<HideoutManager>();
+        InvokePrivateMethod(hideoutManager, "Awake");
+
+        hideoutManager.EnterDungeon();
+
+        CancellationTokenSource activeTransitionCts = GetPrivateField<CancellationTokenSource>(sceneLoadManager, "_transitionCts");
+        Assert.IsNotNull(activeTransitionCts, "던전 전환 시작 시 SceneLoadManager의 전환 스코프가 활성화되어야 합니다.");
+        Assert.IsFalse(activeTransitionCts.IsCancellationRequested, "전환 시작 직후에는 취소 상태가 아니어야 합니다.");
+        Assert.IsTrue(fadeImage.gameObject.activeSelf, "서브씬 전환 시작 시 FadeIn 암전이 개시되어야 합니다.");
+
+        // HideoutScene 언로드로 HideoutManager가 파괴되어도 상주 매니저의 던전 전환 스코프가 자가 취소되면 안 됨
+        UnityEngine.Object.DestroyImmediate(hideoutGo);
+
+        CancellationTokenSource ctsAfterHideoutDestroy = GetPrivateField<CancellationTokenSource>(sceneLoadManager, "_transitionCts");
+        Assert.AreSame(activeTransitionCts, ctsAfterHideoutDestroy, "HideoutManager 파괴로 인해 진행 중인 서브씬 전환 스코프가 종료되면 안 됩니다.");
+        Assert.IsFalse(ctsAfterHideoutDestroy.IsCancellationRequested, "HideoutManager 파괴 시 던전 서브씬 전환 토큰이 취소되면 DungeonScene 로딩이 중단됩니다.");
+        Assert.IsTrue(gameSceneManager.isInDungeon, "전환 진행 중에는 isInDungeon 상태가 유지되어야 합니다.");
+
+        // 테스트 종료 전 진행 중인 전환 스코프 정리
+        InvokePrivateMethod(sceneLoadManager, "CancelActiveTransition");
+        sceneLoadManager.screenFader.HideImmediate();
+    }
+
+    [Test]
+    public void GameSceneManager_TransitionToDungeonAsync_PreCanceledTokenRollsBackStateAndHidesFader()
+    {
+        SceneLoadManager sceneLoadManager = CreateTestSceneLoadManager(out Image fadeImage);
+        sceneLoadManager.screenFader.FadeInAsync(0f).GetAwaiter().GetResult();
+        Assert.IsTrue(fadeImage.gameObject.activeSelf);
+
+        GameObject gameSceneGo = Track(new GameObject("TestGameSceneManagerCancel"));
+        GameSceneManager gameSceneManager = gameSceneGo.AddComponent<GameSceneManager>();
+        InvokePrivateMethod(gameSceneManager, "Awake");
+
+        using (CancellationTokenSource canceledCts = new CancellationTokenSource())
+        {
+            canceledCts.Cancel();
+            Assert.Throws<OperationCanceledException>(() =>
+            {
+                gameSceneManager.TransitionToDungeonAsync(canceledCts.Token).GetAwaiter().GetResult();
+            });
+        }
+
+        Assert.IsFalse(gameSceneManager.isInDungeon, "서브씬 전환이 취소되면 isInDungeon 플래그가 이전 상태로 복구되어야 합니다.");
+        Assert.IsFalse(fadeImage.gameObject.activeSelf, "서브씬 전환이 취소되면 화면 암전 오버레이가 고착되지 않고 해제되어야 합니다.");
+        Assert.IsFalse(fadeImage.raycastTarget);
+        Assert.AreEqual(0f, fadeImage.color.a, 0.001f);
+    }
+
+    [Test]
+    public void GameSceneManager_TransitionToDungeonAsync_MissingSceneLoadManagerDoesNotFlipInDungeon()
+    {
+        GameObject gameSceneGo = Track(new GameObject("TestGameSceneManagerNoLoader"));
+        GameSceneManager gameSceneManager = gameSceneGo.AddComponent<GameSceneManager>();
+        InvokePrivateMethod(gameSceneManager, "Awake");
+
+        LogAssert.Expect(LogType.Error, "[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+        gameSceneManager.TransitionToDungeonAsync().GetAwaiter().GetResult();
+
+        Assert.IsFalse(gameSceneManager.isInDungeon, "SceneLoadManager가 없는 실패 경로에서는 isInDungeon이 true로 고정되면 안 됩니다.");
     }
 
     [Test]
@@ -323,6 +417,26 @@ public class UniTaskAsyncPipelineTests
         Assert.IsTrue(caughtCancelException, "실행 중이던 AsyncBattleAction이 OperationCanceledException으로 즉시 중단되어야 합니다.");
         Assert.IsTrue(onCanceledInvoked, "ClearQueue(invokeCanceled: true) 호출 시 OnCanceled 콜백이 실행되어야 합니다.");
         Assert.IsFalse(aq.IsBusy);
+    }
+
+    private SceneLoadManager CreateTestSceneLoadManager(out Image fadeImage)
+    {
+        GameObject loaderGo = Track(new GameObject("TestSceneLoadManager"));
+        SceneLoadManager loader = loaderGo.AddComponent<SceneLoadManager>();
+
+        GameObject faderGo = Track(new GameObject("TestScreenFader"));
+        faderGo.transform.SetParent(loaderGo.transform, false);
+        ScreenFader fader = faderGo.AddComponent<ScreenFader>();
+
+        GameObject imgGo = Track(new GameObject("FadeImage", typeof(RectTransform)));
+        imgGo.transform.SetParent(faderGo.transform, false);
+        fadeImage = imgGo.AddComponent<Image>();
+        fadeImage.color = new Color(0f, 0f, 0f, 0f);
+        SetPrivateField(fader, "fadeImage", fadeImage);
+        InvokePrivateMethod(fader, "Awake");
+
+        InvokePrivateMethod(loader, "Awake");
+        return loader;
     }
 
     private UIManager CreateTestUIManager()

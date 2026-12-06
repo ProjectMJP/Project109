@@ -38,6 +38,23 @@ public class ScreenFader : MonoBehaviour
     }
 
     /// <summary>
+    /// 진행 중인 페이드를 취소하고 암전 오버레이를 즉시 해제합니다.
+    /// </summary>
+    public void HideImmediate()
+    {
+        CancelActiveFade();
+
+        if (fadeImage != null)
+        {
+            Color color = fadeImage.color;
+            color.a = 0f;
+            fadeImage.color = color;
+            fadeImage.raycastTarget = false;
+            fadeImage.gameObject.SetActive(false);
+        }
+    }
+
+    /// <summary>
     /// 화면을 어둡게 만듭니다 (Alpha: 0 -> 1). 화면 전환 시작 시 호출합니다.
     /// </summary>
     public UniTask FadeInAsync(float duration = 0.35f, CancellationToken cancellationToken = default)
@@ -46,6 +63,11 @@ public class ScreenFader : MonoBehaviour
         {
             Debug.LogWarning("[ScreenFader] fadeImage가 바인딩되지 않았습니다.");
             return UniTask.CompletedTask;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return UniTask.FromCanceled(cancellationToken);
         }
 
         CancelActiveFade();
@@ -64,6 +86,11 @@ public class ScreenFader : MonoBehaviour
         {
             Debug.LogWarning("[ScreenFader] fadeImage가 바인딩되지 않았습니다.");
             return UniTask.CompletedTask;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return UniTask.FromCanceled(cancellationToken);
         }
 
         CancelActiveFade();

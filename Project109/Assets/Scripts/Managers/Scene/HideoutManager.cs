@@ -254,9 +254,15 @@ public class HideoutManager : MonoBehaviour
     /// </summary>
     public void EnterDungeon()
     {
-        EnterDungeonAsync(this.GetCancellationTokenOnDestroy()).Forget();
+        // HideoutManager는 HideoutScene 언로드 시 함께 파괴되므로, 자신의 Destroy 토큰을 전달하면
+        // 서브씬 전환 도중 자가 취소가 발생한다. 상주 매니저(GameSceneManager / SceneLoadManager)의 수명을 따르도록 기본 토큰을 사용한다.
+        EnterDungeonAsync().Forget();
     }
 
+    /// <summary>
+    /// 던전 서브씬 전환을 비동기로 요청합니다.
+    /// 호출자는 언로드 대상 서브씬(HideoutScene) 소속 오브젝트의 Destroy 토큰을 전달하지 않도록 주의합니다.
+    /// </summary>
     public async UniTask EnterDungeonAsync(CancellationToken cancellationToken = default)
     {
         Debug.Log("[HideoutManager] 던전 출격을 요청받았습니다. TransitionToDungeonAsync를 진행합니다.");

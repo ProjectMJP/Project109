@@ -105,6 +105,10 @@ public class SceneLoadManager : MonoBehaviour
     public void LoadScene(string sceneName)
     {
         CancelActiveTransition();
+        if (screenFader != null)
+        {
+            screenFader.HideImmediate();
+        }
         currentLoadedSubScene = string.Empty;
         SceneManager.LoadScene(sceneName);
     }
@@ -112,6 +116,10 @@ public class SceneLoadManager : MonoBehaviour
     public void LoadInGameScene()
     {
         CancelActiveTransition();
+        if (screenFader != null)
+        {
+            screenFader.HideImmediate();
+        }
         SceneManager.LoadScene("InGameScene");
     }
 
@@ -122,10 +130,12 @@ public class SceneLoadManager : MonoBehaviour
     {
         CancellationTokenSource localCts = BeginTransitionScope(cancellationToken);
         CancellationToken ct = localCts.Token;
+        bool fadeInStarted = false;
 
         try
         {
             // 1. ScreenFader를 통한 화면 암전 (FadeIn)
+            fadeInStarted = true;
             await FadeInAsync(0.5f, ct);
 
             // 2. 기존 로드된 서브씬이 있다면 비동기 언로드
@@ -140,6 +150,7 @@ public class SceneLoadManager : MonoBehaviour
                         await unloadOp.ToUniTask(cancellationToken: ct);
                     }
                 }
+                currentLoadedSubScene = string.Empty;
             }
 
             // 3. 신규 서브씬을 Additive(가산) 모드로 비동기 로드
@@ -160,6 +171,15 @@ public class SceneLoadManager : MonoBehaviour
 
             // 5. 화면 밝아짐 (FadeOut — 서브씬 초기화와 병렬 진행)
             FadeOutAsync(0.5f, this.GetCancellationTokenOnDestroy()).Forget();
+        }
+        catch
+        {
+            // 새 전환이 현재 스코프를 대체하지 않았고 매니저가 살아있는 상태에서 중단되었다면 암전 고착을 즉시 해제
+            if (fadeInStarted && ReferenceEquals(_transitionCts, localCts) && this != null && screenFader != null)
+            {
+                screenFader.HideImmediate();
+            }
+            throw;
         }
         finally
         {
