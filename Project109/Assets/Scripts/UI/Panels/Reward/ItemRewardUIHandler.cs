@@ -235,18 +235,25 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
                 {
                     if (selected == null || selected.Count == 0 || selected[0] == null) return;
                     Card chosenCard = selected[0];
-                    if (CardMasteryManager.instance != null)
+                    if (UIManager.instance != null && chosenCard.CanApplyMastery)
                     {
-                        CardMasteryManager.instance.ProcessMasteryUpgrade(chosenCard, (card, masteryId) =>
+                        CardMasteryUpgradePanel masteryPanel = UIManager.instance.OpenUI<CardMasteryUpgradePanel>(
+                            UIConstants.PANEL_MASTERY_UPGRADE,
+                            UILayerType.Popup,
+                            true);
+                        if (masteryPanel != null)
                         {
-                            if (RunManager.instance != null && RunManager.instance.TryClaimMasterySlotReward(entryId, card, masteryId))
+                            masteryPanel.CreateMasteryChoices(chosenCard, (card, masteryId) =>
                             {
-                                if (_ownerPanel != null)
+                                if (RunManager.instance != null && RunManager.instance.TryClaimMasterySlotReward(entryId, card, masteryId))
                                 {
-                                    _ownerPanel.NotifyRewardClaimed();
+                                    if (_ownerPanel != null)
+                                    {
+                                        _ownerPanel.NotifyRewardClaimed();
+                                    }
                                 }
-                            }
-                        });
+                            });
+                        }
                     }
                 },
                 confirmLabel: "개조 선택");

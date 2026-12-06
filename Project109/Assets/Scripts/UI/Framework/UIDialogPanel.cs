@@ -74,13 +74,19 @@ public class UIDialogPanel : UIPanelBase
 
     private void OnConfirmClicked()
     {
-        _onConfirm?.Invoke();
+        Action callback = _onConfirm;
+        _onConfirm = null;
+        _onCancel = null;
         Close();
+        callback?.Invoke();
     }
 
     private void OnCancelClicked()
     {
-        _onCancel?.Invoke();
+        Action callback = _onCancel;
+        _onConfirm = null;
+        _onCancel = null;
         Close();
+        callback?.Invoke();
     }
 }

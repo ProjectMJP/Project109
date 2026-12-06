@@ -31,6 +31,16 @@ public class DialogueUI : UIPanelBase, IPointerClickHandler
 
     public bool IsTyping => _typingCoroutine != null;
 
+    protected override void OnDisable()
+    {
+        if (_typingCoroutine != null)
+        {
+            StopCoroutine(_typingCoroutine);
+            _typingCoroutine = null;
+        }
+        base.OnDisable();
+    }
+
     private void OnDestroy()
     {
         OnAdvanceRequested = null;

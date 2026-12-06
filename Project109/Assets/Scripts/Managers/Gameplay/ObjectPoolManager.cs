@@ -53,7 +53,10 @@ public class ObjectPoolManager : MonoBehaviour
         if (_instance == null)
         {
             _instance = this;
-            DontDestroyOnLoad(this.gameObject);
+            if (Application.isPlaying)
+            {
+                DontDestroyOnLoad(this.gameObject);
+            }
             EnsurePoolInitialized();
         }
         else if (_instance != this)

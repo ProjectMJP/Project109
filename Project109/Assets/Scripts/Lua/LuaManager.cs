@@ -366,7 +366,7 @@ public class LuaManager : MonoBehaviour
         if (_instance == null)
         {
             _instance = this;
-            if (transform.parent == null)
+            if (Application.isPlaying && transform.parent == null)
             {
                 DontDestroyOnLoad(gameObject);
             }

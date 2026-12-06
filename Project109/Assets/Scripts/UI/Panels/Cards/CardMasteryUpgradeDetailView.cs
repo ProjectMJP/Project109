@@ -32,9 +32,16 @@ public class CardMasteryUpgradeDetailView : MonoBehaviour
 
     public void StartUpgradeCards()
     {
-        if (selectedCardInstance != null && CardMasteryManager.instance != null && selectedCardInstance.CanApplyMastery)
+        if (selectedCardInstance != null && UIManager.instance != null && selectedCardInstance.CanApplyMastery)
         {
-            CardMasteryManager.instance.ProcessMasteryUpgrade(selectedCardInstance);
+            CardMasteryUpgradePanel masteryPanel = UIManager.instance.OpenUI<CardMasteryUpgradePanel>(
+                UIConstants.PANEL_MASTERY_UPGRADE,
+                UILayerType.Popup,
+                true);
+            if (masteryPanel != null)
+            {
+                masteryPanel.CreateMasteryChoices(selectedCardInstance);
+            }
         }
 
         UIPanelBase parentPanel = GetComponentInParent<UIPanelBase>();

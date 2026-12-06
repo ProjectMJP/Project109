@@ -8,6 +8,13 @@ public class PlayerInputController : MonoBehaviour
     private static PlayerInputController _instance;
     private static bool _isShuttingDown = false;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        _instance = null;
+        _isShuttingDown = false;
+    }
+
     /// <summary>
     /// 지연 생성(Lazy Instantiation)을 유발하지 않고 현재 활성 인스턴스가 존재하는지 확인합니다.
     /// OnDisable / OnDestroy / Dispose 등 해제 시점에 안전하게 구독 해제할 때 사용합니다.

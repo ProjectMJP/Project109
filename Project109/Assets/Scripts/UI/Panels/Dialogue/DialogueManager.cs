@@ -576,6 +576,10 @@ public class DialogueManager : MonoBehaviour
                 CancelPausedChoice();
             }
         }
+        else
+        {
+            CancelPausedChoice();
+        }
     }
 
     public void OverrideNextNode(string nodeID) => luaNextNodeOverride = nodeID;

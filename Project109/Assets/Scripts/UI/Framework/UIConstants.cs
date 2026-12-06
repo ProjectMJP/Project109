@@ -31,6 +31,7 @@ public static class UIConstants
     public const string PANEL_CARD_REWARD = "CardRewardCanvas";
     public const string PANEL_UPGRADE_CARD_DECK = "UpgradeCardDeckCanvas";
     public const string PANEL_ERASE_CARD_DECK = "EraseCardDeckCanvas";
+    public const string PANEL_MASTERY_UPGRADE = "MasteryUpgradeCanvas";
     public const string PANEL_BATTLE_NOTICE = "UIBattleNotice";
     public const string PANEL_GAME_OVER = "GameOverPanel";
     public const string PANEL_STARTER_KIT_SHOWCASE = "StarterKitShowcasePanel";

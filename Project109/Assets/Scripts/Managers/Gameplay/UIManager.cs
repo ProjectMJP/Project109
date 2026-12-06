@@ -162,6 +162,10 @@ public class UIManager : MonoBehaviour
 
         if (instance == this)
         {
+            if (PlayerInputController.HasInstance)
+            {
+                PlayerInputController.instance.IsWorldInputBlocked = false;
+            }
             instance = null;
         }
     }
@@ -263,8 +267,11 @@ public class UIManager : MonoBehaviour
 
             if (!topPanel.CanCloseByCancel)
             {
-                _popupStack.Pop();
-                continue;
+                // 강제 모달(GameOverPanel, CardMasteryUpgradePanel 등)이 최상단에 떠 있을 때는
+                // 스택에서 무단 제거하지 않고 ESC 입력을 소비하여 하위로 관통(PauseMenu 중첩 오픈 등)을 차단한다.
+                _lastCancelConsumedFrame = Time.frameCount;
+                topPanel.OnCancelInput();
+                return true;
             }
 
             _lastCancelConsumedFrame = Time.frameCount;
@@ -940,14 +947,15 @@ public class UIManager : MonoBehaviour
 
         panel.transform.SetAsLastSibling();
 
-        // Normal 또는 Popup 레이어이면서 닫기 가능(또는 활성 대화창)인 경우에만 모달 스택으로 관리
+        // Normal 또는 Popup 레이어이면서 입력을 차단하거나 닫기 가능(또는 활성 대화창)인 패널을 모달 스택으로 관리
         if ((panel.uiLayerType == UILayerType.Normal || panel.uiLayerType == UILayerType.Popup) &&
-            (panel.CanCloseByCancel || panel is DialogueUI))
+            (panel.blockWorldInput || panel.CanCloseByCancel || panel is DialogueUI))
         {
-            if (!_popupStack.Contains(panel))
+            if (_popupStack.Contains(panel))
             {
-                _popupStack.Push(panel);
+                RemovePanelFromStack(panel);
             }
+            _popupStack.Push(panel);
             Debug.Log($"[UIManager] Pushed Modal Popup: {panel.name}. Stack Count: {_popupStack.Count}");
         }
 
@@ -983,7 +991,14 @@ public class UIManager : MonoBehaviour
         if (panel.DestroyOnClose)
         {
             _cachedPanels.Remove(panel.name);
-            Destroy(panel.gameObject);
+            if (Application.isPlaying)
+            {
+                Destroy(panel.gameObject);
+            }
+            else
+            {
+                DestroyImmediate(panel.gameObject);
+            }
             Debug.Log($"[UIManager] Destroyed 1-time panel: {panel.name}. Stack Count: {_popupStack.Count}");
         }
         else
@@ -1029,11 +1044,20 @@ public class UIManager : MonoBehaviour
             if (panel != null)
             {
                 RemovePanelFromStack(panel);
+                panel.OnClose();
                 if (panel.gameObject != null)
                 {
-                    Destroy(panel.gameObject);
+                    if (Application.isPlaying)
+                    {
+                        Destroy(panel.gameObject);
+                    }
+                    else
+                    {
+                        DestroyImmediate(panel.gameObject);
+                    }
                 }
             }
+            EvaluateWorldInputLock();
         }
     }
 
@@ -1066,9 +1090,17 @@ public class UIManager : MonoBehaviour
     /// </summary>
     private void EvaluateWorldInputLock()
     {
-        if (PlayerInputController.instance != null)
+        bool shouldBlock = this != null && IsWorldInputBlocked;
+        if (shouldBlock)
         {
-            PlayerInputController.instance.IsWorldInputBlocked = IsWorldInputBlocked;
+            if (PlayerInputController.instance != null)
+            {
+                PlayerInputController.instance.IsWorldInputBlocked = true;
+            }
+        }
+        else if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.IsWorldInputBlocked = false;
         }
     }
 
