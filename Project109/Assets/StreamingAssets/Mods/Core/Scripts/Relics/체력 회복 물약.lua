@@ -13,7 +13,7 @@ end
 function relic:OnAfterTakeDamage(info)
     if info.target ~= self.owner.character then return end
     local character = self.owner.character
-    if character == nil or self.base.Counter <= 0 then return end
+    if character == nil or character.isDead or self.base.Counter <= 0 then return end
     if character.curHealthRate < 0.20 then
         self.base.Counter = 0
         local healAmount = math.floor(character.curCharacterStat.maxHealth * 0.3)

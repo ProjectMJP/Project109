@@ -3,9 +3,9 @@ function card:OnInit(cardBase, owner)
     self.base = cardBase
 end
 function card:GetDescription(cardBase, template)
-    local baseDamage = cardBase:GetBaseFormattedValue("damage")
-    local vulnerable = cardBase:GetBaseFormattedValue("vulnerable")
-    local weak = cardBase:GetBaseFormattedValue("weak")
+    local baseDamage = cardBase:GetFormattedValue("damage")
+    local vulnerable = cardBase:GetFormattedValue("vulnerable")
+    local weak = cardBase:GetFormattedValue("weak")
     return (template:gsub("{damage}", tostring(baseDamage))
                     :gsub("{vulnerable}", tostring(vulnerable))
                     :gsub("{weak}", tostring(weak)))
@@ -13,9 +13,9 @@ end
 function card:Execute(cardInfo)
     local caster = cardInfo.caster
     if cardInfo.targets ~= nil then
-        local baseDamage = self.base:GetBaseValue("damage")
-        local vulnerable = self.base:GetBaseValue("vulnerable")
-        local weak = self.base:GetBaseValue("weak")
+        local baseDamage = self.base:GetEffectiveValue("damage")
+        local vulnerable = self.base:GetEffectiveValue("vulnerable")
+        local weak = self.base:GetEffectiveValue("weak")
         for i = 0, cardInfo.targets.Count - 1 do
             local target = cardInfo.targets[i]
             target:TakeDamage(caster, baseDamage)

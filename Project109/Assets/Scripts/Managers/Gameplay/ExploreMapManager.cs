@@ -57,7 +57,9 @@ public class ExploreMapManager
 
         if (ModLoader.Instance != null)
         {
-            eventItemPicker = new RandomItemPicker<InteractableData>(ModLoader.Instance.GetRandomInteractablesForFloor(currentMapFloor));
+            List<InteractableData> candidates = ModLoader.Instance.GetRandomInteractablesForFloor(currentMapFloor);
+            List<InteractableData> secretPool = FilterSecretEventPool(candidates);
+            eventItemPicker = new RandomItemPicker<InteractableData>(secretPool.Count > 0 ? secretPool : candidates);
         }
         else
         {
@@ -801,6 +803,31 @@ public class ExploreMapManager
     public void RestoreMapData(ExploreMapData data)
     {
         MapData = data;
+    }
+
+    private static readonly HashSet<string> NonRandomSecretInteractableIds = new HashSet<string>(System.StringComparer.Ordinal)
+    {
+        "Region_Start_Shrine_Data",
+        "Restore_Bonfire_Data",
+        "Forge_Altar_Data",
+        "Insight_Event_Data",
+        "Event_Test_Data"
+    };
+
+    private static List<InteractableData> FilterSecretEventPool(List<InteractableData> candidates)
+    {
+        List<InteractableData> filtered = new List<InteractableData>();
+        if (candidates == null) return filtered;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            InteractableData data = candidates[i];
+            if (data == null || string.IsNullOrEmpty(data.ID)) continue;
+            if (NonRandomSecretInteractableIds.Contains(data.ID)) continue;
+            filtered.Add(data);
+        }
+
+        return filtered;
     }
 
     /// <summary>

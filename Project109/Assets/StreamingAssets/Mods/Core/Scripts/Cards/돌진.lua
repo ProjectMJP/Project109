@@ -5,7 +5,7 @@ function card:OnInit(cardBase, owner)
 end
 
 function card:GetDescription(cardBase, template)
-    local baseDamage = cardBase:GetBaseFormattedValue("damage")
+    local baseDamage = cardBase:GetFormattedValue("damage")
     local collisionDmg = math.floor(baseDamage * 0.5)
     return (template:gsub("{damage}", tostring(baseDamage)):gsub("{collisionDamage}", tostring(collisionDmg)))
 end
@@ -14,7 +14,7 @@ function card:Execute(cardInfo)
     local caster = cardInfo.caster
     if cardInfo.targets ~= nil and cardInfo.targets.Count > 0 then
         local target = cardInfo.targets[0]
-        local baseDamage = self.base:GetBaseValue("damage")
+        local baseDamage = self.base:GetEffectiveValue("damage")
 
         -- 1. 시전자가 적 방향으로 돌진하며, 반쯤 이동했을 때 타격 및 밀치기 발동
         caster:DashTo(target, function()

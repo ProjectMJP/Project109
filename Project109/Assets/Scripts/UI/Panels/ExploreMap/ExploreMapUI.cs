@@ -54,13 +54,13 @@ public class ExploreMapUI : UIPanelBase
         if (RunManager.instance == null || RunManager.instance.exploreMapManager == null) return;
 
         ExploreMapManager mapManager = RunManager.instance.exploreMapManager;
-        int currentFloor = RunManager.instance.currentExploreMapFloor;
+        int currentStageLevel = Mathf.Max(1, RunManager.instance.currentStageLevel);
 
         // SaveSystem 등을 통해 이미 맵 데이터가 있다면 GenerateMap을 생략할 수 있습니다. 
         // 일단 여기서는 맵 데이터가 비어있으면 생성하도록 합니다.
         if (mapManager.MapData == null || mapManager.MapData.floors == null || mapManager.MapData.floors.Count == 0)
         {
-            mapManager.GenerateMap(mapLength, currentFloor);
+            mapManager.GenerateMap(mapLength, currentStageLevel);
         }
 
         ExploreMapData mapData = mapManager.MapData;

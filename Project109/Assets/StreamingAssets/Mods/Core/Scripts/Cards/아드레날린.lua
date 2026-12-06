@@ -5,7 +5,7 @@ function card:OnInit(cardBase, owner)
 end
 
 function card:GetDescription(cardBase, template)
-    local bonusRegen = cardBase:GetBaseFormattedValue("bonusRegen")
+    local bonusRegen = cardBase:GetFormattedValue("bonusRegen")
     return (template:gsub("{bonusRegen}", tostring(bonusRegen)))
 end
 

@@ -138,8 +138,9 @@ public class DialogueActionExecutor
             var relics = p.relicManager.GetRelics();
             if (index >= 0 && index < relics.Count)
             {
-                p.RemoveRelic(relics[index].Data.relicName);
-                Debug.Log($"[DialogueActionExecutor] index {index} 번의 유물('{relics[index].Data.relicName}')이 제거되었습니다.");
+                string removedRelicName = relics[index].Data != null ? relics[index].Data.relicName : string.Empty;
+                p.RemoveRelic(removedRelicName);
+                Debug.Log($"[DialogueActionExecutor] index {index} 번의 유물('{removedRelicName}')이 제거되었습니다.");
             }
         }
     }

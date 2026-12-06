@@ -12,6 +12,7 @@ namespace EventStructs
         NoTargetEvents = 1 << 2,  // 피격자의 콜백 이벤트 (취약/가시 반사 등) 무발생
         Reflected = 1 << 3,       // 가시/반사 데미지 (독립 비트 — 재반사·방향 보정·피격 회전 차단)
         Collision = 1 << 4,       // 넉백 벽/유닛 충돌 데미지 (독립 비트 — 실드 상쇄, 힘·취약·정후면·가시·피격 회전 제외)
+        Preview = 1 << 5,         // 마우스 호버/인텐트 예상 피해 시뮬레이션 전용 (1회성 유물·버프 카운터 소모 차단)
 
         // --- 조합 프리셋(Presets) ---
         NoEvents = NoCasterEvents | NoTargetEvents,                       // 비공격성 지속피해 등 (실드 상쇄, 공격/피격 이벤트 제외)

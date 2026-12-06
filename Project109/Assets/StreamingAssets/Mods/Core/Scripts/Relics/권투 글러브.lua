@@ -11,11 +11,14 @@ function relic:OnBattleStart()
 end
 
 function relic:OnBeforeDealDamage(info)
-    if info.caster ~= self.owner.character then return end
+    if info.caster ~= self.owner.character then return info end
     if self.base.Counter > 0 then
-        self.base.Counter = 0
+        if not info:HasFlag(EventStructs.DamageFlag.Preview) then
+            self.base.Counter = 0
+        end
         info.baseDamageAmount = info.baseDamageAmount + 10
     end
+    return info
 end
 
 return relic

@@ -39,7 +39,7 @@ public class RewardChest : InteractableObject
             return;
         }
 
-        if (!_sessionRegistered)
+        if (!_sessionRegistered && !isUsed)
         {
             RunManager.instance.PopulateRewardDataToSession(activeRewardData, 0);
             _sessionRegistered = true;

@@ -12,15 +12,15 @@ function card:OnAfterUseCard(cardInfo)
     end
 end
 function card:GetDescription(cardBase, template)
-    local baseDamage = cardBase:GetBaseFormattedValue("damage")
-    local bonus = cardBase:GetBaseFormattedValue("bonus")
+    local baseDamage = cardBase:GetFormattedValue("damage")
+    local bonus = cardBase:GetFormattedValue("bonus")
     return (template:gsub("{damage}", tostring(baseDamage)):gsub("{bonus}", tostring(bonus)))
 end
 function card:Execute(cardInfo)
     local caster = cardInfo.caster
     if cardInfo.targets ~= nil and cardInfo.targets.Count > 0 then
-        local baseDamage = self.base:GetBaseValue("damage")
-        local bonus = self.base:GetBaseValue("bonus")
+        local baseDamage = self.base:GetEffectiveValue("damage")
+        local bonus = self.base:GetEffectiveValue("bonus")
         local playedCount = self.cardsPlayedThisTurn or 0
         local totalDamage = baseDamage + (playedCount * bonus)
         for i = 0, cardInfo.targets.Count - 1 do

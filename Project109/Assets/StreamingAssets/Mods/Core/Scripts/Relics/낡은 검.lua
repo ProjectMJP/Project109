@@ -6,7 +6,10 @@ function relic:OnInit(relicBase, owner)
 end
 
 function relic:OnBeforeDealDamage(info)
-    if info.caster ~= self.owner.character then return end
+    if info.caster ~= self.owner.character then return info end
+    if info.caster == nil or info.target == nil or info.caster.characterMove == nil or info.target.characterMove == nil then
+        return info
+    end
     local cTile = info.caster.characterMove:GetCurrentTile()
     local tTile = info.target.characterMove:GetCurrentTile()
     if cTile ~= nil and tTile ~= nil then
@@ -14,6 +17,7 @@ function relic:OnBeforeDealDamage(info)
             info.baseDamageAmount = info.baseDamageAmount + 2
         end
     end
+    return info
 end
 
 return relic

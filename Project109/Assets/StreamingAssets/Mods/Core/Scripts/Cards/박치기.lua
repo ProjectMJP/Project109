@@ -5,7 +5,7 @@ function card:OnInit(cardBase, owner)
 end
 
 function card:GetDescription(cardBase, template)
-    local baseDamage = cardBase:GetBaseFormattedValue("damage")
+    local baseDamage = cardBase:GetFormattedValue("damage")
     return (template:gsub("{damage}", tostring(baseDamage)))
 end
 
@@ -13,7 +13,7 @@ function card:Execute(cardInfo)
     local caster = cardInfo.caster
     if cardInfo.targets ~= nil and cardInfo.targets.Count > 0 then
         local target = cardInfo.targets[0]
-        local baseDamage = self.base:GetBaseValue("damage")
+        local baseDamage = self.base:GetEffectiveValue("damage")
 
         -- 1. 적의 앞 칸으로 돌진 이동 후 반쯤 이동한 시점에 충돌 타격
         caster:DashTo(target, function()

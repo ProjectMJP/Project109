@@ -90,6 +90,7 @@ namespace EventStructs
         public bool IsFrontArc() => HexMath.IsFacingZoneMatch(facingHitRelation, FacingZone.FrontArc);
         public bool IsBackArc() => HexMath.IsFacingZoneMatch(facingHitRelation, FacingZone.BackArc);
         public bool MatchesFacingZone(FacingZone zone) => HexMath.IsFacingZoneMatch(facingHitRelation, zone);
+        public bool HasFlag(DamageFlag flag) => (damageFlags & flag) == flag;
     }
 
     /// <summary>

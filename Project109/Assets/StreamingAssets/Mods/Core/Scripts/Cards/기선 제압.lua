@@ -19,8 +19,8 @@ function card:OnAfterUseCard(cardInfo)
 end
 
 function card:GetDescription(cardBase, template)
-    local baseDamage = cardBase:GetBaseFormattedValue("damage")
-    local vanguardBonus = cardBase:GetBaseFormattedValue("vanguardBonus")
+    local baseDamage = cardBase:GetFormattedValue("damage")
+    local vanguardBonus = cardBase:GetFormattedValue("vanguardBonus")
     local collisionDmg = math.floor((baseDamage + vanguardBonus) * 0.5)
     return (template:gsub("{damage}", tostring(baseDamage))
                     :gsub("{vanguardBonus}", tostring(vanguardBonus))
@@ -31,8 +31,8 @@ function card:Execute(cardInfo)
     local caster = cardInfo.caster
     if cardInfo.targets ~= nil and cardInfo.targets.Count > 0 then
         local target = cardInfo.targets[0]
-        local baseDamage = self.base:GetBaseValue("damage")
-        local vanguardBonus = self.base:GetBaseValue("vanguardBonus")
+        local baseDamage = self.base:GetEffectiveValue("damage")
+        local vanguardBonus = self.base:GetEffectiveValue("vanguardBonus")
 
         -- 선봉대: 이번 턴에 사용된 카드가 없을 때 발동
         local isFirst = (self.cardsPlayedThisTurn or 0) <= 0

@@ -384,7 +384,7 @@ public static class CombatFacing
             out Vector2Int originCoord,
             out LookDirection travelDir);
 
-        DamageInfo simInfo = new DamageInfo(caster, target, baseDamage, DamageFlag.Normal);
+        DamageInfo simInfo = new DamageInfo(caster, target, baseDamage, DamageFlag.Preview);
         if (mode == FacingOriginMode.TravelDirection)
         {
             simInfo.SetIncomingTravelDirection(travelDir);

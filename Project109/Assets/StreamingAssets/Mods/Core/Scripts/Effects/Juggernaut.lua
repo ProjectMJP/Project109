@@ -1,14 +1,23 @@
 local effect = {}
 
+local MODIFIER_SOURCE_ID = "Effect_Juggernaut_MoveLock"
+
 function effect:OnInit(effectBase)
     self.base = effectBase
-    self.origMoveRange = 3
 end
 
 function effect:OnAdded(effectInstance, caster, target, stack, duration)
-    if target ~= nil and target.curCharacterStat ~= nil then
-        self.origMoveRange = target.curCharacterStat.moveRange
-        target.curCharacterStat.moveRange = 0
+    if target ~= nil then
+        target:AddOrRefreshStatModifier(
+            MODIFIER_SOURCE_ID,
+            EventStructs.StatModifierTarget.MoveRange,
+            EventStructs.StatModifierOp.Percent,
+            -1,
+            EventStructs.StatModifierLifetime.Permanent,
+            0,
+            true
+        )
+        target.curMoveRange = 0
     end
 end
 
@@ -39,8 +48,8 @@ function effect:OnAfterUseCard(cardInfo)
 end
 
 function effect:OnRemoved()
-    if self.base ~= nil and self.base.target ~= nil and self.base.target.curCharacterStat ~= nil then
-        self.base.target.curCharacterStat.moveRange = self.origMoveRange or 3
+    if self.base ~= nil and self.base.target ~= nil then
+        self.base.target:RemoveStatModifier(MODIFIER_SOURCE_ID)
     end
 end
 
