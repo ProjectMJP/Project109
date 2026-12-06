@@ -138,22 +138,25 @@ public class EffectManager : IDisposable
                 current.elapsedSinceLastTick -= Effect.tickInterval;
             }
 
-            // OnTick 실행 중 대상이 사망했거나 이펙트 컬렉션이 초기화/수정된 경우 안전 탈출
+            // OnTick 실행 중 대상이 사망했거나 이펙트 컬렉션이 초기화/수정된 경우 안전 탈출 및 인덱스 재동기화
             if (target != null && target.isDead) break;
-            if (i >= effects.Count || effects[i] != current) continue;
+            int currentIndex = effects.IndexOf(current);
+            if (currentIndex < 0) continue;
+            i = currentIndex;
 
             current.currentDuration -= deltaTime;
             if (current.currentDuration <= 0f)
             {
                 current.OnTimeOut();
-                if (i < effects.Count && effects[i] == current)
+                int postTimeoutIndex = effects.IndexOf(current);
+                if (postTimeoutIndex >= 0)
                 {
+                    i = postTimeoutIndex;
                     if (current.currentStack <= 0)
                     {
-                        Effect removedEffect = effects[i];
-                        removedEffect.OnRemoved();
-                        effects.RemoveAt(i);
-                        OnEffectRemoved?.Invoke(removedEffect);
+                        effects.RemoveAt(postTimeoutIndex);
+                        current.OnRemoved();
+                        OnEffectRemoved?.Invoke(current);
                     }
                     else
                     {

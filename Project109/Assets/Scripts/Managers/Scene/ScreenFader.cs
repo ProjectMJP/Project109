@@ -144,6 +144,19 @@ public class ScreenFader : MonoBehaviour
                 }
             }
         }
+        catch (OperationCanceledException)
+        {
+            // FadeOut 도중 외부 토큰으로 취소되었고 새 페이드가 대체하지 않은 경우 입력 차단 오버레이 잔존 방지
+            if (hideOnComplete && ReferenceEquals(_fadeCts, localCts) && fadeImage != null)
+            {
+                Color color = fadeImage.color;
+                color.a = 0f;
+                fadeImage.color = color;
+                fadeImage.raycastTarget = false;
+                fadeImage.gameObject.SetActive(false);
+            }
+            throw;
+        }
         finally
         {
             if (ReferenceEquals(_fadeCts, localCts))

@@ -309,10 +309,18 @@ public class StageManager : IInitializable, System.IDisposable
             }
         }
 
-        // 맵 상태 설정 자동화 (이미 클리어된 전투 노드는 비전투 탐색 상태 유지)
+        // 맵 상태 설정 자동화 (이미 클리어된 전투 노드는 비전투 탐색 상태 유지, 스폰된 적이 0명이면 전투 소프트락 방지)
         if (EncountType.IsCombat() && !isNodeCleared)
         {
-            currentMapState = MapState.Battle;
+            if (currentEnemyControllers != null && currentEnemyControllers.Count > 0)
+            {
+                currentMapState = MapState.Battle;
+            }
+            else
+            {
+                Debug.LogError($"[StageManager] 전투 노드({EncountType})에 스폰된 적이 0명입니다. 영구 전투 소프트락을 방지하기 위해 MapState.None으로 전환합니다.");
+                currentMapState = MapState.None;
+            }
         }
         else if (EncountType == EncountType.Secret)
         {

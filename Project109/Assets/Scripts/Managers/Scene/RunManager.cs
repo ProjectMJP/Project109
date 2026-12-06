@@ -98,6 +98,7 @@ public class RunManager : MonoBehaviour
 
     public ShopNPC ActiveNodeShopNPC { get; private set; }
     private ActiveShopSaveData _restoredShopState;
+    private bool _isNodeTransitioning;
     public bool CanReopenCurrentNodeShop => ActiveNodeShopNPC != null && ActiveNodeShopNPC.gameObject != null && ActiveNodeShopNPC.gameObject.activeInHierarchy;
 
     public void SetActiveNodeShop(ShopNPC shopNpc)
@@ -237,6 +238,7 @@ public class RunManager : MonoBehaviour
     {
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
+        _isNodeTransitioning = false;
         CloseNodeRewardAndShopPanels();
         ClearPendingRewards(notify: false);
 
@@ -988,6 +990,7 @@ public class RunManager : MonoBehaviour
 
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
+        _isNodeTransitioning = false;
         ClearPendingRewards(notify: false);
     }
 
@@ -1088,6 +1091,11 @@ public class RunManager : MonoBehaviour
     public void MoveToNode(ExploreNodeUI nextNodeUI)
     {
         if (nextNodeUI == null || nextNodeUI.NodeData == null) return;
+        if (_isNodeTransitioning)
+        {
+            Debug.LogWarning("[RunManager] 노드 이동 전환이 이미 진행 중이므로 중복 요청을 무시합니다.");
+            return;
+        }
 
         if (!CanMoveToNextNode(out string blockReason))
         {
@@ -1103,6 +1111,7 @@ public class RunManager : MonoBehaviour
 
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
+        _isNodeTransitioning = false;
         CloseNodeRewardAndShopPanels();
         ClearPendingRewards(notify: false);
 
@@ -1144,6 +1153,7 @@ public class RunManager : MonoBehaviour
 
         if (SceneLoadManager.instance != null)
         {
+            _isNodeTransitioning = true;
             TransitionCurrentNodeWithFadeAsync(this.GetCancellationTokenOnDestroy()).Forget();
         }
         else
@@ -1155,6 +1165,7 @@ public class RunManager : MonoBehaviour
 
     private async UniTaskVoid TransitionCurrentNodeWithFadeAsync(CancellationToken cancellationToken)
     {
+        bool fadeOutTriggered = false;
         try
         {
             if (SceneLoadManager.instance != null)
@@ -1168,11 +1179,27 @@ public class RunManager : MonoBehaviour
             }
 
             LoadCurrentNodeDataInMap();
+            fadeOutTriggered = true;
             SaveGame();
         }
         catch (OperationCanceledException)
         {
             // 씬 전환 또는 파괴에 의한 정상 취소는 무시
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+        }
+        finally
+        {
+            _isNodeTransitioning = false;
+            if (!fadeOutTriggered &&
+                SceneLoadManager.instance != null &&
+                !SceneLoadManager.instance.IsTransitionActive &&
+                SceneLoadManager.instance.screenFader != null)
+            {
+                SceneLoadManager.instance.screenFader.HideImmediate();
+            }
         }
     }
 

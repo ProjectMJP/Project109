@@ -44,12 +44,22 @@ public class DamageIndicatorManager : MonoBehaviour
     {
         Character.OnCharacterDamagedIndicator += HandleCharacterDamaged;
         Character.OnCharacterHealedIndicator += HandleCharacterHealed;
+        DestructibleObject.OnAnyDamagedIndicator += HandleDestructibleDamaged;
     }
 
     private void OnDisable()
     {
         Character.OnCharacterDamagedIndicator -= HandleCharacterDamaged;
         Character.OnCharacterHealedIndicator -= HandleCharacterHealed;
+        DestructibleObject.OnAnyDamagedIndicator -= HandleDestructibleDamaged;
+    }
+
+    private void OnDestroy()
+    {
+        if (_instance == this)
+        {
+            _instance = null;
+        }
     }
 
     private void HandleCharacterDamaged(Character character, float amount, DamageFlag flags)
@@ -57,6 +67,14 @@ public class DamageIndicatorManager : MonoBehaviour
         if (character != null)
         {
             ShowIndicator(character.transform.position, amount, flags);
+        }
+    }
+
+    private void HandleDestructibleDamaged(DestructibleObject destructible, float amount, DamageFlag flags)
+    {
+        if (destructible != null)
+        {
+            ShowIndicator(destructible.transform.position, amount, flags);
         }
     }
 

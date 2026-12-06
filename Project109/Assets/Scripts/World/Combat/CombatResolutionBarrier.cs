@@ -50,6 +50,9 @@ public static class CombatResolutionBarrier
     /// <summary>현재 FIFO 반응 큐에서 꺼낸 연쇄 반응을 실행 중인지 여부입니다.</summary>
     public static bool IsExecutingReaction => _isExecutingReaction;
 
+    /// <summary>현재 FIFO 반응 큐에 대기 중인 연쇄 반응이 있는지 여부입니다.</summary>
+    public static bool HasPendingReactions => _reactionQueue.Count > 0;
+
     /// <summary>현재 배리어에서 누적 실행된 연쇄 반응 횟수입니다.</summary>
     public static int ExecutedReactionCountInScope => _reactionCountInScope;
 
@@ -70,6 +73,18 @@ public static class CombatResolutionBarrier
         {
             _activeHost = null;
             _onHostBarrierFlush = null;
+
+            // 전투 강제 중단(ClearQueue(invokeCanceled: false) 등)으로 미해제된 배리어 깊이가 다음 전투로 누수되지 않도록 초기화
+            if (!_isFlushingHost)
+            {
+                _scopeDepth = 0;
+                _damageExecutionDepth = 0;
+                _reactionCountInScope = 0;
+                _isDraining = false;
+                _isExecutingReaction = false;
+                _reactionCapLogged = false;
+                _reactionQueue.Clear();
+            }
         }
     }
 

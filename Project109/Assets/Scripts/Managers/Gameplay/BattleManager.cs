@@ -341,23 +341,37 @@ public class BattleManager : IInitializable, IDisposable
     {
         if (battleState != BattleState.Intro) return;
 
-        // BattleStart 이벤트 (플레이어 우선) - 실제 전투 개시 시점에 호출
-        foreach (var combatant in playerTeam)
+        battleState = BattleState.Combat;
+
+        // BattleStart 이벤트 (플레이어 우선) - 배리어 + 스냅샷 순회로 Lua 콜백 중 조기 Dispose 및 컬렉션 변조 예외 차단
+        CombatResolutionBarrier.BeginScope();
+        try
         {
-            if (combatant != null && combatant.controlledCharacter != null && combatant.controlledCharacter.eventBus != null)
+            List<ICharacterController> startOrder = new List<ICharacterController>(playerTeam.Count + enemyTeam.Count);
+            startOrder.AddRange(playerTeam);
+            startOrder.AddRange(enemyTeam);
+
+            for (int i = 0; i < startOrder.Count; i++)
             {
-                CombatEventDispatcher.DispatchBattleStart(combatant.controlledCharacter.eventBus);
+                ICharacterController combatant = startOrder[i];
+                if (combatant != null && combatant.controlledCharacter != null &&
+                    !combatant.controlledCharacter.isDead &&
+                    combatant.controlledCharacter.eventBus != null)
+                {
+                    CombatEventDispatcher.DispatchBattleStart(combatant.controlledCharacter.eventBus);
+                }
             }
         }
-        foreach (var combatant in enemyTeam)
+        finally
         {
-            if (combatant != null && combatant.controlledCharacter != null && combatant.controlledCharacter.eventBus != null)
-            {
-                CombatEventDispatcher.DispatchBattleStart(combatant.controlledCharacter.eventBus);
-            }
+            CombatResolutionBarrier.EndScope();
         }
 
-        battleState = BattleState.Combat;
+        if (battleState == BattleState.BattleEnd || battleState == BattleState.None)
+        {
+            return;
+        }
+
         RefreshAllEnemyIntents();
         OnTimelineDirty?.Invoke();
         OnBattlefieldStateChanged?.Invoke();
@@ -658,9 +672,21 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         OnTurnStarted?.Invoke(controller);
-        controller.OnTurnStart();
-        OnTimelineDirty?.Invoke();
-        OnBattlefieldStateChanged?.Invoke();
+        CombatResolutionBarrier.BeginScope();
+        try
+        {
+            controller.OnTurnStart();
+        }
+        finally
+        {
+            CombatResolutionBarrier.EndScope();
+        }
+
+        if (battleState != BattleState.BattleEnd && battleState != BattleState.None)
+        {
+            OnTimelineDirty?.Invoke();
+            OnBattlefieldStateChanged?.Invoke();
+        }
     }
 
     /// <summary>
@@ -680,45 +706,57 @@ public class BattleManager : IInitializable, IDisposable
 
         ICharacterController endingController = currentTurnController;
         Character endingCharacter = endingController.controlledCharacter;
-        // 1. 턴 종료 스태미나 변동량 선계산 (OnTurnEnd에서 버프/유물이 제거·초기화되기 전에 실행)
-        EventStructs.TurnEndStaminaInfo turnEndInfo = endingCharacter != null
-            ? endingCharacter.CalculateTurnEndStamina()
-            : default;
 
-        // 2. 턴 종료 이벤트 실행 (버프 스택 감소/제거, 덱 버리기 등)
-        endingController.OnTurnEnd();
-
-        if (battleState == BattleState.BattleEnd)
+        CombatResolutionBarrier.BeginScope();
+        try
         {
+            // 1. 턴 종료 스태미나 변동량 선계산 (OnTurnEnd에서 버프/유물이 제거·초기화되기 전에 실행)
+            EventStructs.TurnEndStaminaInfo turnEndInfo = endingCharacter != null
+                ? endingCharacter.CalculateTurnEndStamina()
+                : default;
+
+            // 2. 턴 종료 이벤트 실행 (버프 스택 감소/제거, 덱 버리기 등 — 배리어 내 실행으로 Lua 콜스택 조기 Dispose 차단)
+            endingController.OnTurnEnd();
+
+            if (battleState == BattleState.BattleEnd)
+            {
+                currentTurnController = null;
+                OnTimelineDirty?.Invoke();
+                OnBattlefieldStateChanged?.Invoke();
+                return;
+            }
+
+            // 3. 선계산 결과 커밋 및 UntilTurnEnd 스탯 모디파이어 만료 처리
+            if (endingCharacter != null)
+            {
+                endingCharacter.CommitTurnEndStamina(in turnEndInfo);
+            }
+            // 실드 지속시간 차감은 다음 턴 시작(StartTurn) 시점으로 이관됨
+
             currentTurnController = null;
+            battleState = BattleState.Combat;
+
+            // 4. 이월 정산으로 즉시 curStamina >= maxStamina 달성 시 동기 재귀 호출 없이 대기 큐 최상단 삽입 (연속 턴 우선권 무제한)
+            if (endingCharacter != null &&
+                !endingCharacter.isDead &&
+                !endingCharacter.IsIncapacitated() &&
+                endingCharacter.curCharacterStat != null &&
+                endingCharacter.curStamina >= endingCharacter.curCharacterStat.maxStamina)
+            {
+                EnqueueTurnReady(endingController, isConsecutivePriority: true);
+            }
+        }
+        finally
+        {
+            CombatResolutionBarrier.EndScope();
+        }
+
+        if (battleState != BattleState.BattleEnd && battleState != BattleState.None)
+        {
+            RefreshAllEnemyIntents();
             OnTimelineDirty?.Invoke();
             OnBattlefieldStateChanged?.Invoke();
-            return;
         }
-
-        // 3. 선계산 결과 커밋 및 UntilTurnEnd 스탯 모디파이어 만료 처리
-        if (endingCharacter != null)
-        {
-            endingCharacter.CommitTurnEndStamina(in turnEndInfo);
-        }
-        // 실드 지속시간 차감은 다음 턴 시작(StartTurn) 시점으로 이관됨
-
-        currentTurnController = null;
-        battleState = BattleState.Combat;
-
-        // 4. 이월 정산으로 즉시 curStamina >= maxStamina 달성 시 동기 재귀 호출 없이 대기 큐 최상단 삽입 (연속 턴 우선권 무제한)
-        if (endingCharacter != null &&
-            !endingCharacter.isDead &&
-            !endingCharacter.IsIncapacitated() &&
-            endingCharacter.curCharacterStat != null &&
-            endingCharacter.curStamina >= endingCharacter.curCharacterStat.maxStamina)
-        {
-            EnqueueTurnReady(endingController, isConsecutivePriority: true);
-        }
-
-        RefreshAllEnemyIntents();
-        OnTimelineDirty?.Invoke();
-        OnBattlefieldStateChanged?.Invoke();
     }
 
     #region Enemy Intent Synchronization
@@ -953,100 +991,117 @@ public class BattleManager : IInitializable, IDisposable
     /// </summary>
     private void FlushResolutionBarrier()
     {
-        // ① 배리어 내 잔여 FIFO 연쇄 반응 큐 순차 정산 (상한 64회)
-        CombatResolutionBarrier.DrainReactions();
+        const int maxFlushPasses = 16;
+        bool stateMutated = false;
 
-        if (battleState == BattleState.BattleEnd || battleState == BattleState.None)
+        for (int pass = 0; pass < maxFlushPasses; pass++)
         {
-            _pendingDeadCharacters.Clear();
-            _postResolutionHooks.Clear();
+            // ① 배리어 내 잔여 FIFO 연쇄 반응 큐 순차 정산 (상한 64회)
+            CombatResolutionBarrier.DrainReactions();
+
+            if (battleState == BattleState.BattleEnd || battleState == BattleState.None)
+            {
+                _pendingDeadCharacters.Clear();
+                _postResolutionHooks.Clear();
+                _pendingStunTurnInterruption = null;
+                return;
+            }
+
+            if (_pendingDeadCharacters.Count == 0 && _postResolutionHooks.Count == 0 && _pendingStunTurnInterruption == null)
+            {
+                break;
+            }
+
+            stateMutated = true;
+
+            // 승리 시에도 마지막 적의 전리품 골드가 누락되지 않도록 지연 사망 적의 골드를 선집계한다.
+            for (int i = 0; i < _pendingDeadCharacters.Count; i++)
+            {
+                Character deadChar = _pendingDeadCharacters[i];
+                if (deadChar != null && deadChar.faction == CharacterFaction.Enemy)
+                {
+                    AccumulateEnemyDeathGold(deadChar);
+                }
+            }
+
+            // ② 승패 판정 — 플레이어 본체 사망 = 패배 최우선 > 적 전멸 = 승리
+            bool isDefeat = EvaluateDefeatCondition();
+            bool isVictory = !isDefeat && EvaluateVictoryCondition();
+
+            if (isDefeat)
+            {
+                _pendingDeadCharacters.Clear();
+                _postResolutionHooks.Clear();
+                _pendingStunTurnInterruption = null;
+                CombatFacing.ClearActiveCastSession();
+                LoseBattle();
+                return;
+            }
+
+            if (isVictory)
+            {
+                _pendingDeadCharacters.Clear();
+                _postResolutionHooks.Clear();
+                _pendingStunTurnInterruption = null;
+                CombatFacing.ClearActiveCastSession();
+                WinBattle();
+                return;
+            }
+
+            // ③ 전투 속행 시: 지연 사망자 정리(비활성화 및 _cardPool/EffectManager Lua Dispose)
+            bool hadDeadCharacters = _pendingDeadCharacters.Count > 0;
+            if (hadDeadCharacters)
+            {
+                _flushDeadCharactersBuffer.Clear();
+                _flushDeadCharactersBuffer.AddRange(_pendingDeadCharacters);
+                _pendingDeadCharacters.Clear();
+
+                for (int i = 0; i < _flushDeadCharactersBuffer.Count; i++)
+                {
+                    FinalizeDeadCombatant(_flushDeadCharactersBuffer[i]);
+                }
+                _flushDeadCharactersBuffer.Clear();
+            }
+
+            // 사망 또는 턴 도중 기절한 캐릭터가 현재 턴 소유자일 경우 진행 중 액션 중단 후 턴 강제 종료
+            ICharacterController pendingStunController = _pendingStunTurnInterruption;
             _pendingStunTurnInterruption = null;
-            return;
-        }
 
-        if (_pendingDeadCharacters.Count == 0 && _postResolutionHooks.Count == 0 && _pendingStunTurnInterruption == null)
-        {
-            return;
-        }
-
-        // 승리 시에도 마지막 적의 전리품 골드가 누락되지 않도록 지연 사망 적의 골드를 선집계한다.
-        for (int i = 0; i < _pendingDeadCharacters.Count; i++)
-        {
-            Character deadChar = _pendingDeadCharacters[i];
-            if (deadChar != null && deadChar.faction == CharacterFaction.Enemy)
+            if (currentTurnController != null &&
+                (currentTurnController.controlledCharacter == null || currentTurnController.controlledCharacter.isDead))
             {
-                AccumulateEnemyDeathGold(deadChar);
+                EndTurn();
+            }
+            else if (pendingStunController != null && ReferenceEquals(currentTurnController, pendingStunController))
+            {
+                InterruptCurrentTurnByStun(pendingStunController);
+            }
+
+            // 보스 페이즈 전환 등 전투 속행 시점 후속 훅 삽입 실행
+            while (_postResolutionHooks.Count > 0 && battleState != BattleState.BattleEnd && battleState != BattleState.None)
+            {
+                Action hook = _postResolutionHooks.Dequeue();
+                try
+                {
+                    hook?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[BattleManager] 배리어 후속 훅 실행 중 예외 발생:\n{ex}");
+                }
+            }
+
+            // EndTurn / 기절 턴 중단 / 보스 페이즈 훅 실행 중 추가 사망·연쇄 반응이 적재되지 않았다면 정산 완료
+            if (!CombatResolutionBarrier.HasPendingReactions &&
+                _pendingDeadCharacters.Count == 0 &&
+                _postResolutionHooks.Count == 0 &&
+                _pendingStunTurnInterruption == null)
+            {
+                break;
             }
         }
 
-        // ② 승패 판정 — 플레이어 본체 사망 = 패배 최우선 > 적 전멸 = 승리
-        bool isDefeat = EvaluateDefeatCondition();
-        bool isVictory = !isDefeat && EvaluateVictoryCondition();
-
-        if (isDefeat)
-        {
-            _pendingDeadCharacters.Clear();
-            _postResolutionHooks.Clear();
-            _pendingStunTurnInterruption = null;
-            CombatFacing.ClearActiveCastSession();
-            LoseBattle();
-            return;
-        }
-
-        if (isVictory)
-        {
-            _pendingDeadCharacters.Clear();
-            _postResolutionHooks.Clear();
-            _pendingStunTurnInterruption = null;
-            CombatFacing.ClearActiveCastSession();
-            WinBattle();
-            return;
-        }
-
-        // ③ 전투 속행 시: 지연 사망자 정리(비활성화 및 _cardPool/EffectManager Lua Dispose)
-        bool hadDeadCharacters = _pendingDeadCharacters.Count > 0;
-        if (hadDeadCharacters)
-        {
-            _flushDeadCharactersBuffer.Clear();
-            _flushDeadCharactersBuffer.AddRange(_pendingDeadCharacters);
-            _pendingDeadCharacters.Clear();
-
-            for (int i = 0; i < _flushDeadCharactersBuffer.Count; i++)
-            {
-                FinalizeDeadCombatant(_flushDeadCharactersBuffer[i]);
-            }
-            _flushDeadCharactersBuffer.Clear();
-        }
-
-        // 사망 또는 턴 도중 기절한 캐릭터가 현재 턴 소유자일 경우 진행 중 액션 중단 후 턴 강제 종료
-        ICharacterController pendingStunController = _pendingStunTurnInterruption;
-        _pendingStunTurnInterruption = null;
-
-        if (currentTurnController != null &&
-            (currentTurnController.controlledCharacter == null || currentTurnController.controlledCharacter.isDead))
-        {
-            EndTurn();
-        }
-        else if (pendingStunController != null && ReferenceEquals(currentTurnController, pendingStunController))
-        {
-            InterruptCurrentTurnByStun(pendingStunController);
-        }
-
-        // 보스 페이즈 전환 등 전투 속행 시점 후속 훅 삽입 실행
-        while (_postResolutionHooks.Count > 0 && battleState != BattleState.BattleEnd && battleState != BattleState.None)
-        {
-            Action hook = _postResolutionHooks.Dequeue();
-            try
-            {
-                hook?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError($"[BattleManager] 배리어 후속 훅 실행 중 예외 발생:\n{ex}");
-            }
-        }
-
-        if (battleState != BattleState.BattleEnd && battleState != BattleState.None)
+        if (stateMutated && battleState != BattleState.BattleEnd && battleState != BattleState.None)
         {
             RefreshAllEnemyIntents();
             OnTimelineDirty?.Invoke();
@@ -1164,7 +1219,7 @@ public class BattleManager : IInitializable, IDisposable
         if (battleState == BattleState.BattleEnd) return;
         battleState = BattleState.BattleEnd;
 
-        if (ActionQueueManager.Instance != null)
+        if (ActionQueueManager.HasInstance && ActionQueueManager.Instance != null)
         {
             ActionQueueManager.Instance.ClearQueue();
         }
@@ -1182,7 +1237,7 @@ public class BattleManager : IInitializable, IDisposable
         if (battleState == BattleState.BattleEnd) return;
         battleState = BattleState.BattleEnd;
 
-        if (ActionQueueManager.Instance != null)
+        if (ActionQueueManager.HasInstance && ActionQueueManager.Instance != null)
         {
             ActionQueueManager.Instance.ClearQueue();
         }

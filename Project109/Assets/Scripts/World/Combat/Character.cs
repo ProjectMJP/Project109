@@ -1242,6 +1242,7 @@ public class Character : MonoBehaviour, IDamageable
             }
 
             // 2. 동기 논리 스텝 시뮬레이션: 1칸씩 전진하며 점유 즉시 확정 및 타일 위험 요소(함정 → 장판 FIFO) 발동
+            DestructibleObject collidedDestructible = null;
             Vector2Int currentCoord = startCoord;
             for (int step = 1; step <= distance; step++)
             {
@@ -1250,6 +1251,11 @@ public class Character : MonoBehaviour, IDamageable
                 // 벽, 장애물, 맵 바깥 충돌 검사
                 if (GameMap.current.IsWallOrOutside(nextCoord.x, nextCoord.y))
                 {
+                    Tile blockedTile = GameMap.current.GetTile(nextCoord);
+                    if (blockedTile != null && blockedTile.occupyingDestructible != null && !blockedTile.occupyingDestructible.isDead)
+                    {
+                        collidedDestructible = blockedTile.occupyingDestructible;
+                    }
                     isCollided = true;
                     break;
                 }
@@ -1308,9 +1314,16 @@ public class Character : MonoBehaviour, IDamageable
                 else
                 {
                     int wallCollisionDamage = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * WallCollisionDamageRatio));
-                    if (wallCollisionDamage > 0 && !isDead)
+                    if (wallCollisionDamage > 0)
                     {
-                        TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision));
+                        if (!isDead)
+                        {
+                            TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision));
+                        }
+                        if (collidedDestructible != null && !collidedDestructible.isDead)
+                        {
+                            collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision));
+                        }
                     }
                 }
             }

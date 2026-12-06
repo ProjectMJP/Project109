@@ -15,6 +15,9 @@ public class SceneLoadManager : MonoBehaviour
     private string currentLoadedSubScene = "";
     private CancellationTokenSource _transitionCts;
 
+    /// <summary>현재 서브씬 전환(TransitionToSubSceneAsync / LoadInitialSubSceneAsync)이 진행 중인지 여부입니다.</summary>
+    public bool IsTransitionActive => _transitionCts != null;
+
     private void Awake()
     {
         if (instance == null)

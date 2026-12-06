@@ -30,6 +30,9 @@ public class DestructibleObject : MonoBehaviour, IDamageable
     /// <summary>오브젝트의 피격 시 체력 변경 이벤트</summary>
     public event Action<DestructibleObject, float> OnHealthChanged;
 
+    /// <summary>UI 계층(DamageIndicatorManager)이 구독하는 전역 파괴 오브젝트 피해 표시 이벤트 (L2→L4 역참조 차단)</summary>
+    public static event Action<DestructibleObject, float, DamageFlag> OnAnyDamagedIndicator;
+
     private Tile _occupiedTile;
     public Tile occupiedTile => _occupiedTile;
 
@@ -84,11 +87,8 @@ public class DestructibleObject : MonoBehaviour, IDamageable
 
         OnHealthChanged?.Invoke(this, _curHealth);
 
-        // 데미지 플로팅 텍스트 표시
-        if (DamageIndicatorManager.Instance != null)
-        {
-            DamageIndicatorManager.Instance.ShowIndicator(transform.position, damage, info.damageFlags);
-        }
+        // 데미지 플로팅 텍스트 표시 (이벤트로 UI 계층에 위임)
+        OnAnyDamagedIndicator?.Invoke(this, damage, info.damageFlags);
 
         if (isDead)
         {

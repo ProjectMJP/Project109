@@ -137,40 +137,44 @@ public class CardPlayAction : BattleAction
         // 4. 정산 배리어 진입: 카드 실행 → 파괴 오브젝트 타격 → 카드 버림/소멸/완전제외/일회용 정산 → 돌진 이동 완료 대기까지
         //    승패 확정·Lua Dispose(BattleDeck/EffectManager/_cardPool)를 배리어 종료 시점으로 지연한다.
         AcquireResolutionScope();
-
-        if (card != null && caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
+        try
         {
-            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
-            Vector2Int casterCoord = caster.GetGridPosition();
-            LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
-            _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
-            card.Execute(info);
-
-            if (caster != null && !caster.isDead && !caster.IsIncapacitated())
+            if (card != null && caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
             {
-                DamageDestructiblesInRange(info);
+                AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
+                Vector2Int casterCoord = caster.GetGridPosition();
+                LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
+                _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
+                card.Execute(info);
+
+                if (caster != null && !caster.isDead && !caster.IsIncapacitated())
+                {
+                    DamageDestructiblesInRange(info);
+                }
+            }
+
+            // 5. 사용 카드 손패에서 버림/소멸/완전제외/일회용 정산 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
+            TryResolvePlayedCardZone(info);
+
+            // 시전 도중 사망/기절 시 시전자의 진행 중인 후속 이동 즉시 차단
+            if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
+            {
+                caster.characterMove.StopMoving();
+            }
+
+            // 시전자(돌진/도약 등) 및 강제 이동 중인 모든 대상의 3D 시각 연출이 완료될 때까지 대기 (최대 3초 타임아웃 가드)
+            yield return WaitForActiveMovementVisualsRoutine(includeCasterMove: true);
+
+            if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
+            {
+                caster.characterMove.StopMoving();
             }
         }
-
-        // 5. 사용 카드 손패에서 버림/소멸/완전제외/일회용 정산 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
-        TryResolvePlayedCardZone(info);
-
-        // 시전 도중 사망/기절 시 시전자의 진행 중인 후속 이동 즉시 차단
-        if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
+        finally
         {
-            caster.characterMove.StopMoving();
+            // 배리어 종료: ① FIFO 반응 큐 → ② 패배 최우선 승패 판정(종료 시 일괄 Dispose) → ③ 전투 속행 시 사망 적 정리
+            ReleaseResolutionScope();
         }
-
-        // 시전자(돌진/도약 등) 및 강제 이동 중인 모든 대상의 3D 시각 연출이 완료될 때까지 대기 (최대 3초 타임아웃 가드)
-        yield return WaitForActiveMovementVisualsRoutine(includeCasterMove: true);
-
-        if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
-        {
-            caster.characterMove.StopMoving();
-        }
-
-        // 배리어 종료: ① FIFO 반응 큐 → ② 패배 최우선 승패 판정(종료 시 일괄 Dispose) → ③ 전투 속행 시 사망 적 정리
-        ReleaseResolutionScope();
 
         // 배리어 확정 결과 전투가 종료되었으면 AfterUseCard 및 피격 회전을 생략하고 즉시 종료
         if (IsBattleEnded())
@@ -247,11 +251,7 @@ public class CardPlayAction : BattleAction
     {
         if (GameMap.current == null || card == null || card.cardData == null) return;
 
-        float baseDmg = 0f;
-        if (card.cardData.baseValues != null && card.cardData.baseValues.TryGetValue("damage", out float dmgVal))
-        {
-            baseDmg = dmgVal;
-        }
+        float baseDmg = card.GetEffectiveValue("damage");
 
         if (baseDmg <= 0f) return;
 
