@@ -828,10 +828,6 @@ public class GameMap : MonoBehaviour
 
     #region 카드 효과 범위 타일 제어 (Effect Area Tiles)
 
-    [Header("Effect Area Tiles")]
-    [SerializeField] private EffectAreaTile effectAreaTile;
-    [SerializeField] private EffectAreaTile additionalEffectAreaTile;
-
     /// <summary>
     /// 지정된 캐릭터의 현재 타일 그리드 좌표를 가져옵니다.
     /// </summary>
@@ -1087,33 +1083,6 @@ public class GameMap : MonoBehaviour
         {
             ShowCardRange(originCoord, newCardData);
         }
-
-        // 2. 레거시 3D 스튜디오(CardDetailUI 호환용) 업데이트 유지
-        if (effectAreaTile != null)
-        {
-            effectAreaTile.ClearAllTiles();
-            SetEffectAreaFromTargetDistance(newCardData.parsedTargetType,
-                                            newCardData.targetMinDistance,
-                                            newCardData.targetMaxDistance,
-                                            AreaIndicatorChannel.TargetTile);
-        }
-
-        if (newCardData.additionalEffectAreaList != null && additionalEffectAreaTile != null)
-        {
-            additionalEffectAreaTile.ClearAllTiles();
-            foreach (EffectArea additionalEffectArea in newCardData.additionalEffectAreaList)
-            {
-                if (additionalEffectArea == null ||
-                    additionalEffectArea.areaType == "Pattern")
-                {
-                    continue;
-                }
-                SetEffectAreaFromShapeGenerator(additionalEffectArea.areaType,
-                                                Mathf.Abs(newCardData.targetMaxDistance - newCardData.targetMinDistance),
-                                                additionalEffectArea.distance,
-                                                AreaIndicatorChannel.AdditionalEffectTile);
-            }
-        }
     }
 
     /// <summary>
@@ -1132,33 +1101,8 @@ public class GameMap : MonoBehaviour
     /// </summary>
     public void ClearEffectAreaTiles()
     {
-        // 1. 월드 맵 하이라이트 클리어
+        // 월드 맵 하이라이트 클리어
         ClearCardRange();
-
-        // 2. 레거시 3D 스튜디오 타일 클리어
-        if (effectAreaTile != null)
-        {
-            effectAreaTile.ClearAllTiles();
-        }
-
-        if (additionalEffectAreaTile != null)
-        {
-            additionalEffectAreaTile.ClearAllTiles();
-        }
-    }
-
-    public void SetEffectAreaFromTargetDistance(TargetType parsedTargetType, int minDistance, int maxDistance, AreaIndicatorChannel type)
-    {
-        if (effectAreaTile == null) return;
-
-        effectAreaTile.SetTileFromTargetDistance(parsedTargetType, minDistance, maxDistance, type);
-    }
-
-    public void SetEffectAreaFromShapeGenerator(string shapeName, int shapeLength, int radius, AreaIndicatorChannel type)
-    {
-        if (additionalEffectAreaTile == null) return;
-
-        additionalEffectAreaTile.SetTileFromShapeGenerator(shapeName, shapeLength, radius, type);
     }
 
     #endregion

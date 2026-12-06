@@ -109,7 +109,6 @@ public class RunSaveData
     public int playerShopCardRemovalCount;
 
     public float playerCurHealth;
-    public float playerMaxHealth;
     public CharacterStat playerCharacterStat; // 플레이어 전체 스탯 데이터 (영구 업그레이드 포함)
 
     public bool isInDungeon; // 현재 던전 진행 중인지 여부 (은신처/던전 판정용)
@@ -321,7 +320,6 @@ public static class SaveSystem
             {
                 CharacterStat permanentStat = player.character.baseCharacterStat ?? player.character.curCharacterStat;
                 data.playerCurHealth = player.character.curHealth;
-                data.playerMaxHealth = permanentStat != null ? permanentStat.maxHealth : 100f;
                 data.playerCharacterStat = permanentStat;
             }
 
@@ -1146,13 +1144,6 @@ public static class SaveSystem
         if (data.playerCharacterStat != null)
         {
             player.character.InitializeStat(CloneCharacterStat(data.playerCharacterStat));
-        }
-        else
-        {
-            // 구버전 세이브 호환: 프리팹 기본 스탯 복제 및 최대 체력 반영
-            CharacterStat baseStat = CloneCharacterStat(player.character.baseCharacterStat ?? player.character.curCharacterStat);
-            if (data.playerMaxHealth > 0f) baseStat.maxHealth = data.playerMaxHealth;
-            player.character.InitializeStat(baseStat);
         }
 
         // 3. 덱 및 개별 카드 성장 상태 복원 (인스턴스별 독립 upgradeLevel + appliedMasteryId)

@@ -27,12 +27,6 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
-  - m_GUID: 0d469a0903396c345903f5f398836881
-    m_Address: EffectAreaBackground
-    m_ReadOnly: 0
-    m_SerializedLabels:
-    - UI
-    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 10713bca69e6f92469e1fa67d195e6bc
     m_Address: BattleTimelinePanel
     m_ReadOnly: 0

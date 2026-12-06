@@ -116,16 +116,6 @@ public class SceneLoadManager : MonoBehaviour
         SceneManager.LoadScene(sceneName);
     }
 
-    public void LoadInGameScene()
-    {
-        CancelActiveTransition();
-        if (screenFader != null)
-        {
-            screenFader.HideImmediate();
-        }
-        SceneManager.LoadScene("InGameScene");
-    }
-
     /// <summary>
     /// 서브씬 전환 통합 비동기 인터페이스입니다. (암전 -> 이전 서브씬 언로드 -> 신규 서브씬 가산 로드 -> 밝아짐)
     /// </summary>

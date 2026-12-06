@@ -3,7 +3,7 @@ weaponClasses:
   - Sword
   - Gauntlet
 cardType: "Attack"
-targetType: "Area"
+targetType: "AreaSelf"
 targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
