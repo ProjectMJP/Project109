@@ -462,7 +462,7 @@ public class TileThreeLayerAndForcedMoveTests
 
         LoadCardIntoLookup("몬스터 강타");
         LoadCardIntoLookup("방어");
-        NPCUnitData goblinData = LoadEnemyData("Goblin");
+        NPCUnitData enemyData = LoadEnemyData("SkeletonWarrior");
 
         // 5x1 좁은 외길 구성: Player(0,0) - Destructible(1,0) - Enemy(2,0)
         // 장애물이 가로막고 있어 Enemy는 Player에게 도달/공격할 수 없음 -> 장애물 파괴 시 즉시 이동/공격 Intent로 갱신되어야 함
@@ -476,7 +476,7 @@ public class TileThreeLayerAndForcedMoveTests
         typeof(RunManager).GetProperty("battleManager", BindingFlags.Instance | BindingFlags.Public)?.SetValue(runManager, _battleManager);
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(0, 0), maxHp: 60f, moveRange: 3);
-        Character enemyChar = CreateTestCharacter("Goblin", CharacterFaction.Enemy, map.GetTile(2, 0), maxHp: 40f, moveRange: 2);
+        Character enemyChar = CreateTestCharacter("SkeletonWarrior", CharacterFaction.Enemy, map.GetTile(2, 0), maxHp: 40f, moveRange: 2);
 
         // (1,0)에 파괴 오브젝트 배치
         GameObject crateGo = Track(new GameObject("DestructibleCrate"));
@@ -486,7 +486,7 @@ public class TileThreeLayerAndForcedMoveTests
         Assert.AreEqual(TerrainType.Obstacle, map.GetTile(1, 0).terrainType);
 
         StubPlayerController playerCtrl = new StubPlayerController(playerChar);
-        NPCUnitController enemyCtrl = new NPCUnitController(enemyChar, goblinData, cardId =>
+        NPCUnitController enemyCtrl = new NPCUnitController(enemyChar, enemyData, cardId =>
             _cardDatabase.TryGetValue(cardId, out CardData cd) ? cd : null);
         _createdNpcControllers.Add(enemyCtrl);
 

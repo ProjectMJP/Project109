@@ -48,6 +48,7 @@ public class PauseMenuTimeFreezeTests
         TooltipManager.SetTooltipEnabled(true);
 
         SetStaticAutoProperty<UIManager>("instance", null);
+        SetStaticAutoProperty<AssetCacheManager>("instance", null);
         SetStaticField<TooltipManager>("instance", null);
         SetStaticField<PlayerInputController>("_instance", null);
         SetStaticField<PlayerInputController>("_isShuttingDown", false);
@@ -66,6 +67,7 @@ public class PauseMenuTimeFreezeTests
         TooltipManager.SetTooltipEnabled(true);
 
         SetStaticAutoProperty<UIManager>("instance", null);
+        SetStaticAutoProperty<AssetCacheManager>("instance", null);
         SetStaticField<TooltipManager>("instance", null);
         SetStaticField<PlayerInputController>("_instance", null);
         SetStaticField<PlayerInputController>("_isShuttingDown", false);

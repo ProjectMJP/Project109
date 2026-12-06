@@ -13,11 +13,13 @@ public class MoveModeContinuousTests
     private sealed class SyncMoveCanceler : IOnBeforeMove
     {
         public bool ShouldCancel { get; set; }
+        public Action OnBeforeMoveAction { get; set; }
         public int CallCount { get; private set; }
 
         public void OnBeforeMove(ref MoveInfo info)
         {
             CallCount++;
+            OnBeforeMoveAction?.Invoke();
             if (ShouldCancel)
             {
                 info.isCanceled = true;
@@ -310,11 +312,24 @@ public class MoveModeContinuousTests
         InvokePrivateMethod(controller, "HandleGlobalClick", screenPos);
     }
 
-    private static void CompleteSimulatedMove(Character character, Tile destinationTile)
+    private static void CompleteSimulatedMove(Character character, params Tile[] stepTiles)
     {
         character.characterMove.StopMoving();
-        character.characterMove.SetCurrentTile(destinationTile);
-        character.transform.position = destinationTile.transform.position;
+        Tile lastTile = null;
+        if (stepTiles != null)
+        {
+            for (int i = 0; i < stepTiles.Length; i++)
+            {
+                Tile step = stepTiles[i];
+                if (step == null) continue;
+                character.characterMove.StepToTile(step, MoveFlag.Normal, triggerTileHazards: false, consumeMoveRange: true);
+                lastTile = step;
+            }
+        }
+        if (lastTile != null)
+        {
+            character.transform.position = lastTile.transform.position;
+        }
         character.currentState = CharacterState.Idle;
     }
 
@@ -380,19 +395,17 @@ public class MoveModeContinuousTests
         Assert.IsTrue(playerMove.canMoveTiles.Contains(gameMap.GetTile(0, 0)), "초기 위치 (1,1)에서 거리 2인 (0,0)은 이동 가능해야 합니다.");
         Assert.IsFalse(playerMove.canMoveTiles.Contains(startTile));
 
-        // 1칸 이동 (1,1) -> (2,1), 남은 이동력 2
+        // 1칸 이동 (1,1) -> (2,1), 스텝 도착 전에는 curMoveRange가 사전 일괄 차감되지 않고 하이라이트만 정리됨
         ClickTile(controller, cam, firstDest);
         int tokenAfterFirstMove = GetPrivateField<int>(controller, "_moveRequestToken");
 
         // 이동 중에는 기존 타일 하이라이트만 정리되고 이동 모드와 UI는 유지되어야 함
-        Assert.AreEqual(2, playerChar.curMoveRange);
+        Assert.AreEqual(3, playerChar.curMoveRange, "스텝 단위 이동력 차감 규약에 따라 첫 스텝 도착 전에는 curMoveRange가 유지되어야 합니다.");
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         Assert.AreEqual(PlayerControlState.Move, controller.controlState);
         Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
-        Assert.AreEqual("2", drawCountText.text);
-        Assert.AreEqual("2", moveCountText.text);
 
-        // (2,1) 도착 및 이동 완료 콜백 실행
+        // (2,1) 도착 및 이동 완료 콜백 실행 (스텝 도착 시 1칸 차감 -> 남은 이동력 2)
         CompleteSimulatedMove(playerChar, firstDest);
         controller.HandleBattleMoveCompleted(tokenAfterFirstMove);
 
@@ -440,17 +453,18 @@ public class MoveModeContinuousTests
         battleUI.SwitchToMoveMode();
         Assert.IsTrue(playerMove.canMoveTiles.Contains(destTile));
 
-        // 3칸 전부 소모하는 이동 시작
+        // 3칸 전부 소모하는 이동 시작 (1,1) -> (2,1) -> (3,1) -> (4,1)
         ClickTile(controller, cam, destTile);
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
-        Assert.AreEqual(0, playerChar.curMoveRange);
+        Assert.AreEqual(3, playerChar.curMoveRange, "스텝 도착 전에는 curMoveRange가 사전 차감되지 않아야 합니다.");
         Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual("0", drawCountText.text);
 
-        // 도착 완료 후 잔여 이동력 0 -> 자동으로 Normal 및 Hand 모드 복귀
-        CompleteSimulatedMove(playerChar, destTile);
+        // 3스텝 도착 완료 후 잔여 이동력 0 -> 자동으로 Normal 및 Hand 모드 복귀
+        CompleteSimulatedMove(playerChar, gameMap.GetTile(2, 1), gameMap.GetTile(3, 1), destTile);
         controller.HandleBattleMoveCompleted(moveToken);
 
+        Assert.AreEqual(0, playerChar.curMoveRange);
+        Assert.AreEqual("0", drawCountText.text);
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
@@ -476,10 +490,10 @@ public class MoveModeContinuousTests
         battleUI.SwitchToMoveMode();
         Assert.IsTrue(playerMove.canMoveTiles.Contains(cornerDest));
 
-        // 모서리 (0,0)으로 1칸 이동 (잔여 이동력 2)
+        // 모서리 (0,0)으로 1칸 이동 (스텝 도착 시 잔여 이동력 2)
         ClickTile(controller, cam, cornerDest);
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
-        Assert.AreEqual(2, playerChar.curMoveRange);
+        Assert.AreEqual(3, playerChar.curMoveRange);
 
         // 도착 시점 직전 (1,0) 타일도 벽/유닛으로 막혀 (0,0)이 완전히 고립된 상황 구성
         CompleteSimulatedMove(playerChar, cornerDest);
@@ -704,15 +718,18 @@ public class MoveModeContinuousTests
 
             ClickTile(controller, cam, destTile);
 
-            // curMoveRange가 2로 남았고 동기 완료 후 CheckCanMoveTiles가 ClearCanMoveTiles 이후 실행되므로 타일이 살아 있어야 함
-            Assert.AreEqual(2, playerChar.curMoveRange);
+            // BeforeMove 취소로 0칸 이동 동기 완료되었으므로 curMoveRange는 3 그대로 보존되고,
+            // 동기 완료 후 CheckCanMoveTiles가 ClearCanMoveTiles 이후 실행되므로 타일이 살아 있어야 함
+            Assert.AreEqual(3, playerChar.curMoveRange, "BeforeMove로 이동이 취소(0칸 이동)되면 curMoveRange가 차감되지 않아야 합니다.");
             Assert.AreEqual(PlayerControlState.Move, controller.controlState);
             Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
             Assert.IsTrue(playerMove.canMoveTiles.Count > 0, "동기 완료 콜백이 ClearCanMoveTiles() 이후 실행되어 새 이동 가능 타일이 유지되어야 합니다.");
 
             // 3. 남은 이동력 0이 되는 동기 완료 시에는 자동으로 Normal / Hand 복귀해야 함
             playerChar.curMoveRange = 1;
+            syncCanceler.OnBeforeMoveAction = () => playerChar.curMoveRange = 0;
             ClickTile(controller, cam, destTile);
+            syncCanceler.OnBeforeMoveAction = null;
 
             Assert.AreEqual(0, playerChar.curMoveRange);
             Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
