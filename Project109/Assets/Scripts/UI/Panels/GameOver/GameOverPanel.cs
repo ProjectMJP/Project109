@@ -1,5 +1,3 @@
-using System;
-using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -73,18 +71,6 @@ public class GameOverPanel : UIPanelBase
         }
     }
 
-    private void RestorePlayerCharacterState()
-    {
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.character != null)
-        {
-            Character character = GameSceneManager.instance.player.character;
-            character.isDead = false;
-            character.currentState = CharacterState.Idle;
-            character.curHealth = character.maxHealth;
-            character.ResetCharacterForBattle(true);
-        }
-    }
-
     private void OnReturnToHideoutClicked()
     {
         if (_isActionProcessing) return;
@@ -93,27 +79,11 @@ public class GameOverPanel : UIPanelBase
         if (returnToHideoutButton != null) returnToHideoutButton.interactable = false;
         if (returnToTitleButton != null) returnToTitleButton.interactable = false;
 
-        // 1. 캐릭터 사망 상태 복구 (체력 최대치 회복 및 전투 상태 클리어)
-        RestorePlayerCharacterState();
-
-        // 2. 던전 런 진행도 초기화 및 은신처 무장 기본 상태 복구
-        if (RunManager.instance != null)
-        {
-            RunManager.instance.ResetRunProgress();
-        }
-
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
-        {
-            SaveSystem.InitializeDefaultPlayer(GameSceneManager.instance.player);
-        }
-
-        // 3. 팝업 닫기
         Close();
 
-        // 4. 은신처 서브씬으로 복귀 전환 (패배 직후 isInDungeon=false 선커밋 상태에서도 안전 전환)
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.TransitionToHideoutAsync(forceTransition: true).Forget();
+            GameSceneManager.instance.ReturnToHideoutAfterGameOver();
         }
         else
         {
@@ -129,24 +99,13 @@ public class GameOverPanel : UIPanelBase
         if (returnToHideoutButton != null) returnToHideoutButton.interactable = false;
         if (returnToTitleButton != null) returnToTitleButton.interactable = false;
 
-        // 1. 캐릭터 사망 상태 복구
-        RestorePlayerCharacterState();
-
-        // 2. 던전 런 진행도 초기화 및 사망 던전 세이브 덮어쓰기 (재진입 악용 차단)
-        if (RunManager.instance != null)
-        {
-            RunManager.instance.ResetRunProgress();
-        }
+        Close();
 
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.FinalizeDefeatedRunState(saveImmediately: true);
+            GameSceneManager.instance.ReturnToTitleAfterGameOver();
         }
-
-        Close();
-
-        // 2. 타이틀 씬으로 이동
-        if (SceneLoadManager.instance != null)
+        else if (SceneLoadManager.instance != null)
         {
             SceneLoadManager.instance.LoadScene("MainMenu");
         }

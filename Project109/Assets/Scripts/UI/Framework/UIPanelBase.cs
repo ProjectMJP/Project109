@@ -64,6 +64,7 @@ public abstract class UIPanelBase : MonoBehaviour
         }
         else
         {
+            OnClose();
             gameObject.SetActive(false);
         }
     }

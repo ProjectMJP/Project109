@@ -66,7 +66,7 @@ public class MainMenuController : MonoBehaviour
             while (AssetCacheManager.instance == null && elapsed < maxWait)
             {
                 await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
             }
 
             // AssetCacheManager가 존재하면 데이터 로딩이 완전히 완료될 때까지 대기
@@ -78,7 +78,7 @@ public class MainMenuController : MonoBehaviour
                     cancellationToken);
             }
 
-            await UniTask.Delay(TimeSpan.FromSeconds(0.1f), cancellationToken: cancellationToken);
+            await UniTask.Delay(TimeSpan.FromSeconds(0.1f), ignoreTimeScale: true, cancellationToken: cancellationToken);
 
             if (this == null)
             {

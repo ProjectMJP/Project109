@@ -1266,4 +1266,53 @@ public class RunManager : MonoBehaviour
         currentStage.GenerateStage(loc, EncountType.Battle, playerChar, null, nodeData);
         OnMapStateChanged(MapState.Battle);
     }
+
+    /// <summary>
+    /// 망각의 샘(회복) 선택 시 플레이어 체력을 비율만큼 회복하고 노드 완료 및 자동 저장을 수행합니다.
+    /// </summary>
+    public bool ExecuteRestoreHeal(float healRatio = 0.3f)
+    {
+        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
+        if (player == null || player.character == null)
+        {
+            return false;
+        }
+
+        float maxHp = player.character.maxHealth;
+        int healAmount = Mathf.RoundToInt(maxHp * healRatio);
+        player.character.TakeHeal(new EventStructs.HealInfo(null, player.character, healAmount, EventStructs.HealFlag.Normal));
+        Debug.Log($"[RunManager] 망각의 샘 회복: +{healAmount} (Current: {player.character.curHealth}/{player.character.maxHealth})");
+
+        MarkRestoreNodeCompletedAndSave();
+        return true;
+    }
+
+    /// <summary>
+    /// 망각의 샘(카드 제거) 선택 시 지정된 카드를 덱에서 제거하고 노드 완료 및 자동 저장을 수행합니다.
+    /// </summary>
+    public bool ExecuteRestoreEraseCard(int cardRuntimeId)
+    {
+        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
+        if (player == null || player.deck == null)
+        {
+            return false;
+        }
+
+        player.deck.RemoveCard(cardRuntimeId);
+        MarkRestoreNodeCompletedAndSave();
+        return true;
+    }
+
+    private void MarkRestoreNodeCompletedAndSave()
+    {
+        if (currentExploreNode != null)
+        {
+            currentExploreNode.isCleared = true;
+        }
+
+        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+        {
+            SaveGame();
+        }
+    }
 }

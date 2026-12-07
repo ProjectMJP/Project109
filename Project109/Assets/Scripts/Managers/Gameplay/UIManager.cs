@@ -188,12 +188,23 @@ public class UIManager : MonoBehaviour
         }
     }
 
+    private Camera _cachedMainCamera;
+
     private void LateUpdate()
     {
         if (activeWorldUIs.Count > 1)
         {
-            SortWorldUILayersByRotatedDepth(Camera.main);
+            SortWorldUILayersByRotatedDepth(GetCachedMainCamera());
         }
+    }
+
+    private Camera GetCachedMainCamera()
+    {
+        if (_cachedMainCamera == null || !_cachedMainCamera.isActiveAndEnabled)
+        {
+            _cachedMainCamera = Camera.main;
+        }
+        return _cachedMainCamera;
     }
 
     private void SubscribeCancelEvent()

@@ -295,7 +295,7 @@ public class DialogueManager : MonoBehaviour
         isDialoguePaused = true;
         if (dialogueUI != null && dialogueUI.gameObject.activeSelf)
         {
-            dialogueUI.gameObject.SetActive(false);
+            dialogueUI.Close();
         }
     }
 

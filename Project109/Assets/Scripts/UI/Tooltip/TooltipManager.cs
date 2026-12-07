@@ -116,6 +116,9 @@ public class TooltipManager : MonoBehaviour
 
     // 고정 배치 타겟 임시 보관 및 진입 사분면 잠금 상태
     private RectTransform currentTargetRect;
+    private RectTransform _cachedTargetCanvasSource;
+    private Canvas _cachedTargetCanvas;
+    private Camera _cachedMainCamera;
     private TooltipPlacementMode _currentPlacementMode = TooltipPlacementMode.AutoQuadrant;
     private readonly List<TooltipData> _cachedTooltips = new List<TooltipData>(4);
     private bool _hasActiveTooltipRequest = false;
@@ -533,6 +536,8 @@ public class TooltipManager : MonoBehaviour
         _hasActiveTooltipRequest = false;
         ClearCurrentPanels();
         currentTargetRect = null;
+        _cachedTargetCanvasSource = null;
+        _cachedTargetCanvas = null;
         _currentPlacementMode = TooltipPlacementMode.AutoQuadrant;
         _hasLockedQuadrant = false;
         gameObject.SetActive(false);
@@ -579,8 +584,13 @@ public class TooltipManager : MonoBehaviour
     {
         if (target == null) return null;
 
-        Canvas targetCanvas = target.GetComponentInParent<Canvas>();
-        return ResolveCanvasEventCamera(targetCanvas);
+        if (_cachedTargetCanvasSource != target || _cachedTargetCanvas == null)
+        {
+            _cachedTargetCanvasSource = target;
+            _cachedTargetCanvas = target.GetComponentInParent<Canvas>();
+        }
+
+        return ResolveCanvasEventCamera(_cachedTargetCanvas);
     }
 
     /// <summary>
@@ -593,7 +603,16 @@ public class TooltipManager : MonoBehaviour
         Canvas rootCanvas = targetCanvas.rootCanvas != null ? targetCanvas.rootCanvas : targetCanvas;
         if (rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay) return null;
 
-        return rootCanvas.worldCamera != null ? rootCanvas.worldCamera : Camera.main;
+        if (rootCanvas.worldCamera != null)
+        {
+            return rootCanvas.worldCamera;
+        }
+
+        if (_cachedMainCamera == null || !_cachedMainCamera.isActiveAndEnabled)
+        {
+            _cachedMainCamera = Camera.main;
+        }
+        return _cachedMainCamera;
     }
 
     private bool TryGetParentCanvasRect(out RectTransform canvasRect)

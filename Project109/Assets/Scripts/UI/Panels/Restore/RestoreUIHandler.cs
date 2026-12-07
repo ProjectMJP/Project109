@@ -48,10 +48,9 @@ public class RestoreUIHandler : UIPanelBase
                     targetSelectCount: 1,
                     onConfirm: selected =>
                     {
-                        if (selected != null && selected.Count > 0 && selected[0] != null)
+                        if (selected != null && selected.Count > 0 && selected[0] != null && RunManager.instance != null)
                         {
-                            player.deck.RemoveCard(selected[0].runtimeID);
-                            MarkRestoreNodeCompletedAndSave();
+                            RunManager.instance.ExecuteRestoreEraseCard(selected[0].runtimeID);
                         }
                     },
                     confirmLabel: "망각하기");
@@ -63,33 +62,12 @@ public class RestoreUIHandler : UIPanelBase
 
     public void HealHP()
     {
-        // 플레이어의 체력 회복 (최대 체력의 30%)
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        if (player != null && player.character != null)
+        if (RunManager.instance != null)
         {
-            float maxHp = player.character.maxHealth;
-            int healAmount = Mathf.RoundToInt(maxHp * 0.3f);
-            player.character.TakeHeal(new EventStructs.HealInfo(null, player.character, healAmount, EventStructs.HealFlag.Normal));
-            Debug.Log($"[RestoreUIHandler] Player Hp Healed: +{healAmount} (Current: {player.character.curHealth}/{player.character.maxHealth})");
-            MarkRestoreNodeCompletedAndSave();
+            RunManager.instance.ExecuteRestoreHeal(0.3f);
         }
 
         Close();
-    }
-
-    private static void MarkRestoreNodeCompletedAndSave()
-    {
-        if (RunManager.instance == null) return;
-
-        if (RunManager.instance.currentExploreNode != null)
-        {
-            RunManager.instance.currentExploreNode.isCleared = true;
-        }
-
-        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
-        {
-            RunManager.instance.SaveGame();
-        }
     }
 
 

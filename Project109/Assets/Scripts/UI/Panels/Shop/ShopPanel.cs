@@ -513,118 +513,60 @@ public class ShopPanel : UIPanelBase
 
     private void PurchaseCard(CardData cardData, int slotIndex)
     {
-        if (_boundShop != null)
+        if (_boundShop == null)
         {
-            if (_boundShop.TryPurchaseCard(slotIndex, out string failMessage))
-            {
-                HideFeedback();
-                if (cardList != null && slotIndex >= 0 && slotIndex < cardList.Count && cardList[slotIndex] != null)
-                {
-                    cardList[slotIndex].OnCardClick.RemoveAllListeners();
-                    ApplySlotSoldState(cardList[slotIndex], isSold: true, isCardSlot: true);
-                }
-
-                RefreshActiveSlotPrices();
-                RefreshRerollUI();
-            }
-            else
-            {
-                ShowFeedback(failMessage);
-                Debug.LogWarning($"[ShopPanel] {failMessage}");
-            }
-            return;
-        }
-
-        if (cardData == null) return;
-
-        Player player = ResolveFallbackPlayer();
-        if (player == null || player.playerStat == null || player.deck == null)
-        {
-            ShowFeedback("상점 또는 플레이어 정보가 연결되지 않았습니다.");
-            return;
-        }
-
-        int price = GetCardPrice(cardData, player);
-        if (player.playerStat.InGameCurrencyGold < price)
-        {
-            string msg = $"골드가 부족합니다! (필요: {price}G, 보유: {player.playerStat.InGameCurrencyGold}G)";
+            const string msg = "상점 정보가 연결되지 않았습니다.";
             ShowFeedback(msg);
-            Debug.LogWarning($"[ShopPanel] {msg}");
+            Debug.LogError($"[ShopPanel] {msg} (PurchaseCard)", this);
             return;
         }
 
-        HideFeedback();
-        player.playerStat.InGameCurrencyGold -= price;
-        player.deck.AddCard(cardData);
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_SHOP_PURCHASE, 0.04f);
-        Debug.Log($"[ShopPanel] {cardData.cardName} 카드를 {price}골드에 구매했습니다.");
-
-        if (cardList != null && slotIndex >= 0 && slotIndex < cardList.Count && cardList[slotIndex] != null)
+        if (_boundShop.TryPurchaseCard(slotIndex, out string failMessage))
         {
-            cardList[slotIndex].OnCardClick.RemoveAllListeners();
-            ApplySlotSoldState(cardList[slotIndex], isSold: true, isCardSlot: true);
-        }
+            HideFeedback();
+            if (cardList != null && slotIndex >= 0 && slotIndex < cardList.Count && cardList[slotIndex] != null)
+            {
+                cardList[slotIndex].OnCardClick.RemoveAllListeners();
+                ApplySlotSoldState(cardList[slotIndex], isSold: true, isCardSlot: true);
+            }
 
-        RefreshActiveSlotPrices();
-        RefreshRerollUI();
+            RefreshActiveSlotPrices();
+            RefreshRerollUI();
+        }
+        else
+        {
+            ShowFeedback(failMessage);
+            Debug.LogWarning($"[ShopPanel] {failMessage}");
+        }
     }
 
     private void PurchaseRelic(RelicData relicData, int slotIndex)
     {
-        if (_boundShop != null)
+        if (_boundShop == null)
         {
-            if (_boundShop.TryPurchaseRelic(slotIndex, out string failMessage))
-            {
-                HideFeedback();
-                if (relicList != null && slotIndex >= 0 && slotIndex < relicList.Count && relicList[slotIndex] != null)
-                {
-                    relicList[slotIndex].OnRelicClick.RemoveAllListeners();
-                    ApplySlotSoldState(relicList[slotIndex], isSold: true, isCardSlot: false);
-                }
-
-                RefreshActiveSlotPrices();
-                RefreshRerollUI();
-            }
-            else
-            {
-                ShowFeedback(failMessage);
-                Debug.LogWarning($"[ShopPanel] {failMessage}");
-            }
-            return;
-        }
-
-        if (relicData == null) return;
-
-        Player player = ResolveFallbackPlayer();
-        if (player == null || player.playerStat == null || player.relicManager == null)
-        {
-            ShowFeedback("상점 또는 플레이어 정보가 연결되지 않았습니다.");
-            return;
-        }
-
-        int price = GetRelicPrice(relicData, player);
-        if (player.playerStat.InGameCurrencyGold < price)
-        {
-            string msg = $"골드가 부족합니다! (필요: {price}G, 보유: {player.playerStat.InGameCurrencyGold}G)";
+            const string msg = "상점 정보가 연결되지 않았습니다.";
             ShowFeedback(msg);
-            Debug.LogWarning($"[ShopPanel] {msg}");
+            Debug.LogError($"[ShopPanel] {msg} (PurchaseRelic)", this);
             return;
         }
 
-        HideFeedback();
-        player.playerStat.InGameCurrencyGold -= price;
-        player.AddRelic(relicData.relicName);
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_SHOP_PURCHASE, 0.04f);
-        Debug.Log($"[ShopPanel] {relicData.relicName} 유물을 {price}골드에 구매했습니다.");
-
-        if (relicList != null && slotIndex >= 0 && slotIndex < relicList.Count && relicList[slotIndex] != null)
+        if (_boundShop.TryPurchaseRelic(slotIndex, out string failMessage))
         {
-            relicList[slotIndex].OnRelicClick.RemoveAllListeners();
-            ApplySlotSoldState(relicList[slotIndex], isSold: true, isCardSlot: false);
-        }
+            HideFeedback();
+            if (relicList != null && slotIndex >= 0 && slotIndex < relicList.Count && relicList[slotIndex] != null)
+            {
+                relicList[slotIndex].OnRelicClick.RemoveAllListeners();
+                ApplySlotSoldState(relicList[slotIndex], isSold: true, isCardSlot: false);
+            }
 
-        RefreshActiveSlotPrices();
-        RefreshRerollUI();
+            RefreshActiveSlotPrices();
+            RefreshRerollUI();
+        }
+        else
+        {
+            ShowFeedback(failMessage);
+            Debug.LogWarning($"[ShopPanel] {failMessage}");
+        }
     }
 
     public void OnRerollClicked()

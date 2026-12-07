@@ -671,6 +671,87 @@ public class GameSceneManager : MonoBehaviour
 
         OnSceneLocationChanged?.Invoke();
     }
+
+    /// <summary>
+    /// 플레이어 캐릭터의 사망/전투 상태를 복구하고 체력을 최대치로 회복합니다.
+    /// </summary>
+    public void RestorePlayerCharacterState()
+    {
+        if (player != null && player.character != null)
+        {
+            Character character = player.character;
+            character.isDead = false;
+            character.currentState = CharacterState.Idle;
+            character.curHealth = character.maxHealth;
+            character.ResetCharacterForBattle(true);
+        }
+    }
+
+    /// <summary>
+    /// 게임 오버 후 플레이어·런 상태를 초기화하고 은신처로 복귀 전환합니다.
+    /// </summary>
+    public void ReturnToHideoutAfterGameOver()
+    {
+        RestorePlayerCharacterState();
+
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.ResetRunProgress();
+        }
+
+        if (player != null)
+        {
+            SaveSystem.InitializeDefaultPlayer(player);
+        }
+
+        TransitionToHideoutAsync(forceTransition: true).Forget();
+    }
+
+    /// <summary>
+    /// 게임 오버 후 플레이어·런 상태를 초기화하고 패배 세이브를 확정한 뒤 타이틀 씬으로 이동합니다.
+    /// </summary>
+    public void ReturnToTitleAfterGameOver()
+    {
+        RestorePlayerCharacterState();
+
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.ResetRunProgress();
+        }
+
+        FinalizeDefeatedRunState(saveImmediately: true);
+        LoadMainMenuScene();
+    }
+
+    /// <summary>
+    /// 일시정지 메뉴에서 생존 상태의 진행 상황을 안전 저장한 뒤 타이틀 씬으로 이동합니다.
+    /// </summary>
+    public void SaveAndReturnToTitle()
+    {
+        bool isPlayerDead = player != null &&
+                            player.character != null &&
+                            player.character.isDead;
+
+        if (!isPlayerDead)
+        {
+            RunManager activeRun = isInDungeon ? RunManager.instance : null;
+            SaveSystem.SaveGame(activeRun, currentSaveSlot);
+        }
+
+        LoadMainMenuScene();
+    }
+
+    private static void LoadMainMenuScene()
+    {
+        if (SceneLoadManager.instance != null)
+        {
+            SceneLoadManager.instance.LoadScene("MainMenu");
+        }
+        else
+        {
+            UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+        }
+    }
     #endregion
 }
 

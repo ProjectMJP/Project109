@@ -26,6 +26,8 @@ public class DialogueUI : UIPanelBase, IPointerClickHandler
 
     private Coroutine _typingCoroutine;
     private string _fullDescriptionText = string.Empty;
+    private WaitForSeconds _cachedTypewriterWait;
+    private float _cachedTypewriterDelay = -1f;
 
     public event Action OnAdvanceRequested;
 
@@ -89,13 +91,17 @@ public class DialogueUI : UIPanelBase, IPointerClickHandler
         description.maxVisibleCharacters = 0;
 
         float delay = 1f / Mathf.Max(1f, charactersPerSecond);
-        var wait = new WaitForSeconds(delay);
+        if (_cachedTypewriterWait == null || !Mathf.Approximately(_cachedTypewriterDelay, delay))
+        {
+            _cachedTypewriterDelay = delay;
+            _cachedTypewriterWait = new WaitForSeconds(delay);
+        }
 
         int totalChars = text.Length;
         for (int i = 1; i <= totalChars; i++)
         {
             description.maxVisibleCharacters = i;
-            yield return wait;
+            yield return _cachedTypewriterWait;
         }
 
         _typingCoroutine = null;

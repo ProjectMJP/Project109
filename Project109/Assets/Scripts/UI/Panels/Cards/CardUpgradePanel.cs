@@ -39,6 +39,11 @@ public class CardUpgradePanel : UIPanelBase
 
     private void OnDestroy()
     {
+        ClearAllCardUIs();
+    }
+
+    private void ClearAllCardUIs()
+    {
         foreach (GameObject uiObject in activeCardUIs.Values)
         {
             if (uiObject == null) continue;
@@ -76,20 +81,7 @@ public class CardUpgradePanel : UIPanelBase
 
     private void RefreshAllCardUIs()
     {
-        foreach (GameObject cardUIObject in activeCardUIs.Values)
-        {
-            if (cardUIObject == null) continue;
-
-            if (ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
-            {
-                ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
-            }
-            else
-            {
-                Destroy(cardUIObject);
-            }
-        }
-        activeCardUIs.Clear();
+        ClearAllCardUIs();
 
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
@@ -134,9 +126,9 @@ public class CardUpgradePanel : UIPanelBase
         upgradeCardCheckHandler.OnCardCheckUI(card);
     }
 
-    protected override void OnDisable()
+    public override void OnClose()
     {
-        base.OnDisable();
+        ClearAllCardUIs();
 
         Action completedCallback = _onUpgradeCompleted;
         Action canceledCallback = _onCanceled;
@@ -145,6 +137,8 @@ public class CardUpgradePanel : UIPanelBase
         _onUpgradeCompleted = null;
         _onCanceled = null;
         _upgradeCompletedThisOpen = false;
+
+        base.OnClose();
 
         if (wasCompleted)
         {
