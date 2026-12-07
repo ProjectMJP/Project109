@@ -18,11 +18,40 @@ public enum PlayerControlState
 /// </summary>
 public class PlayerBattleController : ICharacterController, IOnBattleEnd, System.IDisposable
 {
-    private BattleUIPanel _battleUI;
-    private BattleTimelinePanel _timelineUI;
-    private BattleSideUnitHUDPanel _sideUnitHUD;
-    public BattleUIPanel battleUI => _battleUI;
-    public BattleHandPanel handUI => _battleUI != null ? _battleUI.HandPanel : null;
+    /// <summary>
+    /// 플레이어 턴 활성 상태가 변경되었을 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action<bool> OnTurnActiveChanged;
+
+    /// <summary>
+    /// 전투 UI에 손패 모드로의 전환을 요청할 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action OnHandModeRequested;
+
+    /// <summary>
+    /// 전투 UI에 이동 모드로의 전환을 요청할 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action OnMoveModeRequested;
+
+    /// <summary>
+    /// 단축키 등으로 전투 UI 모드 토글을 요청할 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action OnToggleModeRequested;
+
+    /// <summary>
+    /// 이동력 스탯 UI 갱신이 필요할 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action OnMoveStatsRefreshRequested;
+
+    /// <summary>
+    /// 턴 행동 버튼(턴 종료/모드 전환 등) 활성 상태 갱신이 필요할 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action OnActionInteractableRefreshRequested;
+
+    /// <summary>
+    /// 손패 카드의 사용 가능 여부 표시 갱신이 필요할 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action OnCardPlayabilityRefreshRequested;
 
     /// <summary>
     /// 카드 시전 시도가 사전 조건 또는 사거리 검증에서 거부되었을 때 발행되는 이벤트입니다.
@@ -305,27 +334,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         if (UIManager.instance != null)
         {
-            _battleUI = UIManager.instance.GetOrSpawnBattleUI();
-            if (_battleUI != null)
-            {
-                _battleUI.BindPlayer(player, this);
-                _battleUI.SwitchToHandMode();
-                _battleUI.SetTurnActive(false);
-            }
-
-            _timelineUI = UIManager.instance.GetOrSpawnBattleTimelineUI();
-            if (_timelineUI != null)
-            {
-                _timelineUI.BindBattle(RunManager.instance != null ? RunManager.instance.battleManager : null);
-                _timelineUI.Open();
-            }
-
-            _sideUnitHUD = UIManager.instance.GetOrSpawnBattleSideUnitHUD();
-            if (_sideUnitHUD != null)
-            {
-                _sideUnitHUD.BindBattle(RunManager.instance != null ? RunManager.instance.battleManager : null);
-                _sideUnitHUD.Open();
-            }
+            BattleManager battleManager = RunManager.instance != null ? RunManager.instance.battleManager : null;
+            UIManager.instance.OpenBattleHUD(player, this, battleManager);
         }
 
         if (_controlledCharacter != null)
@@ -368,25 +378,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             _controlledCharacter.OnCharacterStateChanged -= HandleControlledCharacterStateChanged;
         }
 
-        if (_battleUI != null)
+        if (UIManager.instance != null)
         {
-            _battleUI.SetTurnActive(false);
-            _battleUI.Close();
-            _battleUI = null;
-        }
-
-        if (_timelineUI != null)
-        {
-            _timelineUI.BindBattle(null);
-            _timelineUI.Close();
-            _timelineUI = null;
-        }
-
-        if (_sideUnitHUD != null)
-        {
-            _sideUnitHUD.BindBattle(null);
-            _sideUnitHUD.Close();
-            _sideUnitHUD = null;
+            UIManager.instance.CloseBattleHUD();
         }
 
         if (player != null)
@@ -429,10 +423,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         if (RunManager.instance != null && RunManager.instance.battleManager != null
             && !ReferenceEquals(RunManager.instance.battleManager.currentTurnController, this))
         {
-            if (_battleUI != null)
-            {
-                _battleUI.SetTurnActive(false);
-            }
+            OnTurnActiveChanged?.Invoke(false);
             return;
         }
 
@@ -468,12 +459,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         _targetingPreviewer.ResetHoverCache();
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
-        if (_battleUI != null)
-        {
-            _battleUI.SwitchToHandMode();
-            _battleUI.SetTurnActive(true);
-            _battleUI.RefreshMoveStats();
-        }
+        OnHandModeRequested?.Invoke();
+        OnTurnActiveChanged?.Invoke(true);
+        OnMoveStatsRefreshRequested?.Invoke();
     }
 
     /// <summary>
@@ -516,18 +504,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     private void HandleControlledCharacterStateChanged(Character character, CharacterState state)
     {
-        if (_battleUI != null)
-        {
-            _battleUI.RefreshActionInteractableState();
-        }
+        OnActionInteractableRefreshRequested?.Invoke();
     }
 
     private void HandleActionQueueBusyChanged(bool isBusy)
     {
-        if (_battleUI != null)
-        {
-            _battleUI.RefreshActionInteractableState();
-        }
+        OnActionInteractableRefreshRequested?.Invoke();
     }
 
     public void OnTurnEnd()
@@ -574,10 +556,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         NotifyTargetingStateChanged(null);
         ResetTargetingCameraZoomIfActive();
 
-        if (_battleUI != null)
-        {
-            _battleUI.SetTurnActive(false);
-        }
+        OnTurnActiveChanged?.Invoke(false);
     }
 
     /// <summary>
@@ -621,10 +600,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
         controlState = PlayerControlState.Normal;
 
-        if (_battleUI != null)
-        {
-            _battleUI.SetTurnActive(false);
-        }
+        OnTurnActiveChanged?.Invoke(false);
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
@@ -930,9 +906,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         SetKeyboardSelectedCard(null);
 
-        if (_battleUI != null)
+        if (OnToggleModeRequested != null)
         {
-            _battleUI.ToggleMode();
+            OnToggleModeRequested.Invoke();
         }
         else if (controlState == PlayerControlState.Move)
         {
@@ -1020,14 +996,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         controlState = PlayerControlState.Normal;
         NotifyTargetingStateChanged(null);
-        if (_battleUI != null && _battleUI.currentMode != BattleUIMode.Hand)
-        {
-            _battleUI.SwitchToHandMode();
-        }
-        if (_battleUI != null)
-        {
-            _battleUI.RefreshCardPlayability();
-        }
+        OnHandModeRequested?.Invoke();
+        OnCardPlayabilityRefreshRequested?.Invoke();
     }
 
     /// <summary>
@@ -1038,14 +1008,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         if (!CanPerformPlayerTurnAction())
         {
             Debug.LogWarning("[PlayerBattleController] 현재 플레이어가 행동 가능한 턴 상태가 아니므로 이동 모드로 전환할 수 없습니다.");
-            if (_battleUI != null)
-            {
-                if (_battleUI.currentMode != BattleUIMode.Hand)
-                {
-                    _battleUI.SwitchToHandMode();
-                }
-                _battleUI.RefreshActionInteractableState();
-            }
+            OnHandModeRequested?.Invoke();
+            OnActionInteractableRefreshRequested?.Invoke();
             return false;
         }
 
@@ -1064,10 +1028,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         playerMove.CheckCanMoveTiles();
         controlState = PlayerControlState.Move;
 
-        if (_battleUI != null && _battleUI.currentMode != BattleUIMode.Move)
-        {
-            _battleUI.SwitchToMoveMode();
-        }
+        OnMoveModeRequested?.Invoke();
 
         if (PlayerInputController.HasInstance && !PlayerInputController.instance.IsPointerHoverBlocked)
         {
@@ -1087,10 +1048,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        if (_battleUI != null)
-        {
-            _battleUI.RefreshMoveStats();
-        }
+        OnMoveStatsRefreshRequested?.Invoke();
 
         bool isBattleActiveAndPlayerTurn = true;
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
@@ -1114,10 +1072,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             playerMove.CheckCanMoveTiles();
             if (playerMove.canMoveTiles != null && playerMove.canMoveTiles.Count > 0)
             {
-                if (_battleUI != null)
-                {
-                    _battleUI.RefreshMoveStats();
-                }
+                OnMoveStatsRefreshRequested?.Invoke();
                 return;
             }
         }
@@ -1127,14 +1082,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             playerMove.ClearCanMoveTiles();
         }
         controlState = PlayerControlState.Normal;
-        if (_battleUI != null && _battleUI.currentMode != BattleUIMode.Hand)
-        {
-            _battleUI.SwitchToHandMode();
-        }
-        if (_battleUI != null)
-        {
-            _battleUI.RefreshCardPlayability();
-        }
+        OnHandModeRequested?.Invoke();
+        OnCardPlayabilityRefreshRequested?.Invoke();
     }
 
     /// <summary>
@@ -1464,10 +1413,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                         }))
                         {
                             playerMove.ClearCanMoveTiles();
-                            if (_battleUI != null)
-                            {
-                                _battleUI.RefreshMoveStats();
-                            }
+                            OnMoveStatsRefreshRequested?.Invoke();
 
                             postStartReady = true;
                             if (pendingSyncCompletion)

@@ -202,18 +202,7 @@ public class WorldUIDepthAndRotatedYOrderTests
 
     private static void RegisterMeta(UIManager uiManager, Component comp, int typeOrder)
     {
-        FieldInfo field = typeof(UIManager).GetField("_worldUIMetaByTransform", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.IsNotNull(field);
-        object dict = field.GetValue(uiManager);
-
-        System.Type metaType = typeof(UIManager).GetNestedType("WorldUISortMeta", BindingFlags.NonPublic);
-        Assert.IsNotNull(metaType);
-        object meta = System.Activator.CreateInstance(metaType);
-        metaType.GetField("component").SetValue(meta, comp);
-        metaType.GetField("followUI").SetValue(meta, comp as IWorldFollowUI);
-        metaType.GetField("typeOrder").SetValue(meta, typeOrder);
-
-        MethodInfo setItem = dict.GetType().GetMethod("set_Item");
-        setItem.Invoke(dict, new object[] { comp.transform, meta });
+        Assert.IsNotNull(uiManager.WorldUIRender);
+        uiManager.WorldUIRender.RegisterWorldUIMeta(comp, typeOrder);
     }
 }

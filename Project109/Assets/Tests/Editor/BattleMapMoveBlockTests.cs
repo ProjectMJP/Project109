@@ -367,7 +367,6 @@ public class BattleMapMoveBlockTests
         InvokePrivateMethod(handPanel, "OnEnable");
         InvokePrivateMethod(movePanel, "OnEnable");
 
-        SetPrivateField(controller, "_battleUI", battleUI);
         battleUI.BindPlayer(player, controller);
         battleUIGo.SetActive(true);
         return battleUI;
@@ -394,9 +393,6 @@ public class BattleMapMoveBlockTests
         InvokePrivateMethod(sideHud, "Awake");
         sideHud.BindBattle(battleManager);
         sideHud.Open();
-
-        SetPrivateField(controller, "_timelineUI", timelineUI);
-        SetPrivateField(controller, "_sideUnitHUD", sideHud);
 
         return (timelineUI, sideHud);
     }
@@ -691,7 +687,7 @@ public class BattleMapMoveBlockTests
         extraInst.Dispose();
         Assert.AreEqual(0, player.playerStat.BattleMapLockBypassCount);
 
-        // 2. SaveSystem.ApplyStarterKit() / RestorePlayerData()가 ClearRelics() 후 BattleMapLockBypassCount를 0으로 리셋하는지 검증
+        // 2. StarterKitService.ApplyStarterKit() / RestorePlayerData()가 ClearRelics() 후 BattleMapLockBypassCount를 0으로 리셋하는지 검증
         player.playerStat.BattleMapLockBypassCount = 3; // 누적 드리프트 시뮬레이션
         StarterKitData emptyKit = new StarterKitData
         {
@@ -700,7 +696,7 @@ public class BattleMapMoveBlockTests
             baseDrawCount = 5,
             startRelics = new List<string>()
         };
-        Assert.IsTrue(SaveSystem.ApplyStarterKit(player, emptyKit));
+        Assert.IsTrue(StarterKitService.ApplyStarterKit(player, emptyKit));
         Assert.AreEqual(0, player.playerStat.BattleMapLockBypassCount, "ApplyStarterKit은 유물 재장착 전 BattleMapLockBypassCount를 0으로 초기화해야 합니다.");
 
         player.playerStat.BattleMapLockBypassCount = 2;
@@ -748,6 +744,9 @@ public class BattleMapMoveBlockTests
         var (runManager, battleManager, stageManager) = CreateTestRunContext(player, gameMap);
         PlayerBattleController battleController = runManager.playerBattleController;
 
+        GameObject uiMgrGo = Track(new GameObject("TestUIManager"));
+        UIManager uiManager = uiMgrGo.AddComponent<UIManager>();
+
         BattleUIPanel battleUI = CreateTestBattleUI(player, battleController);
         var (timelineUI, sideHud) = CreateTestAuxBattleUIs(battleManager, battleController);
 
@@ -757,9 +756,6 @@ public class BattleMapMoveBlockTests
             new List<ICharacterController> { battleController },
             new List<ICharacterController> { enemyController });
         battleController.OnBattleStart();
-        SetPrivateField(battleController, "_battleUI", battleUI);
-        SetPrivateField(battleController, "_timelineUI", timelineUI);
-        SetPrivateField(battleController, "_sideUnitHUD", sideHud);
 
         stageManager.currentMapState = MapState.Battle;
         battleManager.RequestTurnStart(playerChar);
@@ -793,7 +789,10 @@ public class BattleMapMoveBlockTests
         Assert.IsTrue(ActionQueueManager.Instance.IsBusy);
 
         // 2. CleanupActiveBattleForForcedMove() 호출 검증
+        SetStaticAutoProperty<UIManager>("instance", uiManager);
+        uiManager.RegisterActiveBattleHUD(battleUI, timelineUI, sideHud);
         runManager.CleanupActiveBattleForForcedMove();
+        SetStaticAutoProperty<UIManager>("instance", null);
 
         Assert.AreEqual(BattleState.None, battleManager.battleState);
         Assert.AreEqual(MapState.None, stageManager.currentMapState);
@@ -818,9 +817,6 @@ public class BattleMapMoveBlockTests
             new List<ICharacterController> { battleController },
             new List<ICharacterController> { new StubEnemyController(enemyChar) });
         battleController.OnBattleStart();
-        SetPrivateField(battleController, "_battleUI", battleUI);
-        SetPrivateField(battleController, "_timelineUI", timelineUI);
-        SetPrivateField(battleController, "_sideUnitHUD", sideHud);
         battleUI.gameObject.SetActive(true);
         timelineUI.gameObject.SetActive(true);
         sideHud.gameObject.SetActive(true);
@@ -835,7 +831,10 @@ public class BattleMapMoveBlockTests
         Assert.AreEqual(1, GetEventSubscriberCount(inputCtrl, "OnPointerHoverEvent"));
         Assert.AreEqual(1, GetEventSubscriberCount(inputCtrl, "OnCancelEvent"));
 
+        SetStaticAutoProperty<UIManager>("instance", uiManager);
+        uiManager.RegisterActiveBattleHUD(battleUI, timelineUI, sideHud);
         battleController.OnBattleEnd();
+        SetStaticAutoProperty<UIManager>("instance", null);
         Assert.AreEqual(PlayerControlState.Normal, battleController.controlState);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         Assert.AreEqual(1, GetEventSubscriberCount(inputCtrl, "OnTouchClickEvent"));
@@ -850,11 +849,12 @@ public class BattleMapMoveBlockTests
             new List<ICharacterController> { battleController },
             new List<ICharacterController> { new StubEnemyController(enemyChar) });
         battleController.OnBattleStart();
-        SetPrivateField(battleController, "_battleUI", battleUI);
         battleUI.gameObject.SetActive(true);
         stageManager.currentMapState = MapState.Battle;
         battleManager.RequestTurnStart(playerChar);
         battleController.EnablePlayerMove();
+        SetStaticAutoProperty<UIManager>("instance", uiManager);
+        uiManager.RegisterActiveBattleHUD(battleUI);
 
         ExploreMapData mapData = CreateTwoFloorMapData();
         runManager.exploreMapManager.RestoreMapData(mapData);

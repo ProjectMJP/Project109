@@ -161,11 +161,7 @@ public class BattleUIPanel : UIPanelBase
             cancelTargetingButton.onClick.AddListener(HandleCancelTargetingClicked);
         }
 
-        if (_controller != null)
-        {
-            _controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
-            _controller.OnTargetingStateChanged += HandleTargetingStateChanged;
-        }
+        SubscribeControllerEvents(_controller);
 
         if (_boundCharacter != null)
         {
@@ -213,10 +209,7 @@ public class BattleUIPanel : UIPanelBase
             cancelTargetingButton.onClick.RemoveListener(HandleCancelTargetingClicked);
         }
 
-        if (_controller != null)
-        {
-            _controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
-        }
+        UnsubscribeControllerEvents(_controller);
 
         if (_boundCharacter != null)
         {
@@ -236,14 +229,62 @@ public class BattleUIPanel : UIPanelBase
     {
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleShowHotkeyHintsChanged;
 
-        if (_controller != null)
-        {
-            _controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
-        }
+        UnsubscribeControllerEvents(_controller);
 
         if (_boundCharacter != null)
         {
             _boundCharacter.OnCharacterStaminaChanged -= HandlePlayerStaminaChanged;
+        }
+    }
+
+    private void SubscribeControllerEvents(PlayerBattleController controller)
+    {
+        if (controller == null)
+        {
+            return;
+        }
+
+        UnsubscribeControllerEvents(controller);
+        controller.OnTargetingStateChanged += HandleTargetingStateChanged;
+        controller.OnTurnActiveChanged += SetTurnActive;
+        controller.OnHandModeRequested += HandleHandModeRequested;
+        controller.OnMoveModeRequested += HandleMoveModeRequested;
+        controller.OnToggleModeRequested += ToggleMode;
+        controller.OnMoveStatsRefreshRequested += RefreshMoveStats;
+        controller.OnActionInteractableRefreshRequested += RefreshActionInteractableState;
+        controller.OnCardPlayabilityRefreshRequested += RefreshCardPlayability;
+    }
+
+    private void UnsubscribeControllerEvents(PlayerBattleController controller)
+    {
+        if (controller == null)
+        {
+            return;
+        }
+
+        controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
+        controller.OnTurnActiveChanged -= SetTurnActive;
+        controller.OnHandModeRequested -= HandleHandModeRequested;
+        controller.OnMoveModeRequested -= HandleMoveModeRequested;
+        controller.OnToggleModeRequested -= ToggleMode;
+        controller.OnMoveStatsRefreshRequested -= RefreshMoveStats;
+        controller.OnActionInteractableRefreshRequested -= RefreshActionInteractableState;
+        controller.OnCardPlayabilityRefreshRequested -= RefreshCardPlayability;
+    }
+
+    private void HandleHandModeRequested()
+    {
+        if (currentMode != BattleUIMode.Hand)
+        {
+            SwitchToHandMode();
+        }
+    }
+
+    private void HandleMoveModeRequested()
+    {
+        if (currentMode != BattleUIMode.Move)
+        {
+            SwitchToMoveMode();
         }
     }
 
@@ -560,10 +601,7 @@ public class BattleUIPanel : UIPanelBase
     /// </summary>
     public void BindPlayer(Player player, PlayerBattleController controller)
     {
-        if (_controller != null)
-        {
-            _controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
-        }
+        UnsubscribeControllerEvents(_controller);
 
         if (_boundCharacter != null)
         {
@@ -576,11 +614,7 @@ public class BattleUIPanel : UIPanelBase
         _isTurnActive = _controller != null && _controller.IsPlayerTurnActive();
         _isEndTurnHovered = false;
 
-        if (_controller != null)
-        {
-            _controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
-            _controller.OnTargetingStateChanged += HandleTargetingStateChanged;
-        }
+        SubscribeControllerEvents(_controller);
 
         if (_boundCharacter != null)
         {

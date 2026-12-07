@@ -229,7 +229,6 @@ public class BattleTurnInputGuardTests
 
         // OnBattleStart()의 실제 이벤트 구독(CharacterStateChanged, ActionQueueBusy) 연결 후 UI 바인딩
         controller.OnBattleStart();
-        SetPrivateField(controller, "_battleUI", battleUI);
         battleUI.BindPlayer(player, controller);
         battleUI.SwitchToHandMode();
         battleUI.SetTurnActive(false);

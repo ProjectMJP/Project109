@@ -46,6 +46,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         if (Instance == null || Instance == this)
         {
             Instance = this;
+            SubscribeTargetingPreviewEvents();
         }
         else
         {
@@ -70,6 +71,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     protected override void OnEnable()
     {
         base.OnEnable();
+        SubscribeTargetingPreviewEvents();
         if (_battleManager != null)
         {
             SubscribeBattleEvents();
@@ -79,6 +81,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
 
     protected override void OnDisable()
     {
+        UnsubscribeTargetingPreviewEvents();
         ClearAllHoverState();
         UnsubscribeBattleEvents();
         base.OnDisable();
@@ -86,6 +89,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
 
     private void OnDestroy()
     {
+        UnsubscribeTargetingPreviewEvents();
         ClearAllHoverState();
         ReturnAllCardsToPool();
         UnsubscribeBattleEvents();
@@ -95,6 +99,42 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         {
             Instance = null;
         }
+    }
+
+    private void SubscribeTargetingPreviewEvents()
+    {
+        BattleTargetingPreviewer.OnExternalTargetingTargetsChanged -= HandleExternalTargetingTargetsChanged;
+        BattleTargetingPreviewer.OnExternalTargetingTargetsChanged += HandleExternalTargetingTargetsChanged;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared -= HandleTargetingPreviewCleared;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared += HandleTargetingPreviewCleared;
+    }
+
+    private void UnsubscribeTargetingPreviewEvents()
+    {
+        BattleTargetingPreviewer.OnExternalTargetingTargetsChanged -= HandleExternalTargetingTargetsChanged;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared -= HandleTargetingPreviewCleared;
+    }
+
+    private void HandleExternalTargetingTargetsChanged(IReadOnlyList<Character> targets)
+    {
+        if (this == null)
+        {
+            UnsubscribeTargetingPreviewEvents();
+            return;
+        }
+
+        SetExternalTargetingCharacters(targets);
+    }
+
+    private void HandleTargetingPreviewCleared()
+    {
+        if (this == null)
+        {
+            UnsubscribeTargetingPreviewEvents();
+            return;
+        }
+
+        SetExternalTargetingCharacters(null);
     }
 
     public override void OnOpen()

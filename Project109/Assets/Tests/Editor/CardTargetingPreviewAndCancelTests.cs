@@ -430,7 +430,6 @@ public class CardTargetingPreviewAndCancelTests
         InvokePrivateMethod(battleUI.MovePanel, "OnEnable");
 
         controller.OnBattleStart();
-        SetPrivateField(controller, "_battleUI", battleUI);
         battleUI.BindPlayer(player, controller);
         battleUI.SetTurnActive(true);
 

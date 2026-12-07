@@ -75,6 +75,7 @@ public class BattleTimelinePanel : UIPanelBase
         if (Instance == null || Instance == this)
         {
             Instance = this;
+            SubscribeTargetingPreviewEvents();
         }
         else
         {
@@ -101,10 +102,12 @@ public class BattleTimelinePanel : UIPanelBase
             SubscribeBattleEvents();
             MarkDirty();
         }
+        SubscribeTargetingPreviewEvents();
     }
 
     protected override void OnDisable()
     {
+        UnsubscribeTargetingPreviewEvents();
         UnsubscribePointerHoverEvents();
         ClearAllHoverState();
         CancelAllSlotMotions();
@@ -114,6 +117,7 @@ public class BattleTimelinePanel : UIPanelBase
 
     private void OnDestroy()
     {
+        UnsubscribeTargetingPreviewEvents();
         UnsubscribePointerHoverEvents();
         ClearAllHoverState();
         CancelAllSlotMotions();
@@ -124,6 +128,43 @@ public class BattleTimelinePanel : UIPanelBase
         {
             Instance = null;
         }
+    }
+
+    private void SubscribeTargetingPreviewEvents()
+    {
+        BattleTargetingPreviewer.OnTimelineTargetingPreviewRequested -= HandleTargetingPreviewRequested;
+        BattleTargetingPreviewer.OnTimelineTargetingPreviewRequested += HandleTargetingPreviewRequested;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared -= HandleTargetingPreviewCleared;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared += HandleTargetingPreviewCleared;
+    }
+
+    private void UnsubscribeTargetingPreviewEvents()
+    {
+        BattleTargetingPreviewer.OnTimelineTargetingPreviewRequested -= HandleTargetingPreviewRequested;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared -= HandleTargetingPreviewCleared;
+    }
+
+    private bool HandleTargetingPreviewRequested(IReadOnlyList<Character> targets, Card card)
+    {
+        if (this == null)
+        {
+            UnsubscribeTargetingPreviewEvents();
+            return false;
+        }
+
+        SetTargetingHoverCharacters(targets, card);
+        return true;
+    }
+
+    private void HandleTargetingPreviewCleared()
+    {
+        if (this == null)
+        {
+            UnsubscribeTargetingPreviewEvents();
+            return;
+        }
+
+        ClearTargetingHoverPreview();
     }
 
     public override void OnOpen()

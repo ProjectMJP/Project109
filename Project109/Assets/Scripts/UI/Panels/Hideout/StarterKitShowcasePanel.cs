@@ -237,7 +237,7 @@ public class StarterKitShowcasePanel : UIPanelBase
                 return;
             }
 
-            if (SaveSystem.TryEquipStarterKit(player, kitData))
+            if (StarterKitService.TryEquipStarterKit(player, kitData))
             {
                 RefreshSlotStatesOnly(player);
                 ShowStatusMessage($"'{kitData.LocalizedDisplayName}' 무장을 장착했습니다.", isError: false);
@@ -245,7 +245,7 @@ public class StarterKitShowcasePanel : UIPanelBase
             return;
         }
 
-        if (SaveSystem.TryUnlockAndEquipStarterKit(player, kitData, out string failReason))
+        if (StarterKitService.TryUnlockAndEquipStarterKit(player, kitData, out string failReason))
         {
             UpdateShardBalanceText(player);
             RefreshSlotStatesOnly(player);

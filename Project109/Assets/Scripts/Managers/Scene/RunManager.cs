@@ -93,8 +93,16 @@ public class RunManager : MonoBehaviour
     [Header("Pending Node Reward Session")]
     public PendingRewardSession pendingRewardSession = new PendingRewardSession();
 
-    public bool HasPendingRewards => pendingRewardSession != null && pendingRewardSession.HasPendingRewards;
-    public int PendingRewardCount => pendingRewardSession != null ? pendingRewardSession.Count : 0;
+    private PendingRewardCoordinator _rewardCoordinator;
+    public PendingRewardCoordinator RewardCoordinator => _rewardCoordinator ??= new PendingRewardCoordinator(
+        getOrCreateSession: () => pendingRewardSession ?? (pendingRewardSession = new PendingRewardSession()),
+        getSession: () => pendingRewardSession,
+        getCurrentNode: () => currentExploreNode,
+        notifyNodeContextChanged: NotifyNodeContextChanged,
+        saveGame: SaveGame);
+
+    public bool HasPendingRewards => RewardCoordinator.HasPendingRewards;
+    public int PendingRewardCount => RewardCoordinator.PendingRewardCount;
 
     public ShopNPC ActiveNodeShopNPC { get; private set; }
     private ActiveShopSaveData _restoredShopState;
@@ -407,458 +415,47 @@ public class RunManager : MonoBehaviour
 
     #region Battle Event Handlers
 
-    #region Pending Reward Session
+    #region Pending Reward Session (PendingRewardCoordinator 위임)
 
     public void NotifyNodeContextChanged()
     {
         OnNodeContextChanged?.Invoke();
     }
 
-    public int GetDefaultCardChoiceCount()
-    {
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        if (player != null && player.playerStat != null && player.playerStat.RewardCardCount > 0)
-        {
-            return player.playerStat.RewardCardCount;
-        }
-        return 3;
-    }
+    public int GetDefaultCardChoiceCount() => RewardCoordinator.GetDefaultCardChoiceCount();
 
-    public void ClearPendingRewards(bool notify = true)
-    {
-        pendingRewardSession?.Clear();
-        if (notify)
-        {
-            NotifyNodeContextChanged();
-        }
-    }
+    public void ClearPendingRewards(bool notify = true) => RewardCoordinator.ClearPendingRewards(notify);
 
-    public List<PendingRewardEntry> ExportPendingRewardsForSave()
-    {
-        return pendingRewardSession != null
-            ? pendingRewardSession.ExportEntriesCopy()
-            : new List<PendingRewardEntry>();
-    }
+    public List<PendingRewardEntry> ExportPendingRewardsForSave() => RewardCoordinator.ExportPendingRewardsForSave();
 
-    public void RestorePendingRewardsFromSave(List<PendingRewardEntry> savedEntries)
-    {
-        if (pendingRewardSession == null)
-        {
-            pendingRewardSession = new PendingRewardSession();
-        }
-        pendingRewardSession.ReplaceEntries(savedEntries);
-        NotifyNodeContextChanged();
-    }
+    public void RestorePendingRewardsFromSave(List<PendingRewardEntry> savedEntries) => RewardCoordinator.RestorePendingRewardsFromSave(savedEntries);
 
     /// <summary>
     /// 엘리트 몬스터 격파 시 확정 보장 보상을 결정합니다 (희귀 유물 또는 희귀 특수 개조 슬롯 개방).
     /// 덱에 개조 가능한 카드가 없으면 희귀 유물을 확정 지급합니다.
     /// </summary>
     public static RewardType DetermineEliteGuaranteedRewardType(bool hasEligibleMasteryCard, float roll01)
-    {
-        if (hasEligibleMasteryCard && roll01 >= 0.5f)
-        {
-            return RewardType.MasterySlot;
-        }
-        return RewardType.Relic;
-    }
+        => PendingRewardCoordinator.DetermineEliteGuaranteedRewardType(hasEligibleMasteryCard, roll01);
 
-    private bool HasAnyMasteryEligibleCardInDeck()
-    {
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        if (player == null || player.deck == null) return false;
+    public void PopulateBattleVictoryRewards(int bonusGold = 0) => RewardCoordinator.PopulateBattleVictoryRewards(bonusGold);
 
-        IReadOnlyList<Card> cards = player.deck.GetCards();
-        for (int i = 0; i < cards.Count; i++)
-        {
-            if (cards[i] != null && cards[i].CanApplyMastery)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public void PopulateBattleVictoryRewards(int bonusGold = 0)
-    {
-        if (pendingRewardSession == null)
-        {
-            pendingRewardSession = new PendingRewardSession();
-        }
-
-        int totalGold = 0;
-        int baseMemorySharp = 0;
-        bool grantDefaultCardChoice = false;
-        bool grantRareCardChoice = false;
-        bool grantRelic = false;
-
-        if (currentExploreNode != null && currentExploreNode.encounterData != null)
-        {
-            switch (currentExploreNode.encounterData.encountType)
-            {
-                case EncountType.Battle:
-                    totalGold = 60;
-                    baseMemorySharp = 2;
-                    grantDefaultCardChoice = true;
-                    if (currentExploreNode.encounterData.battleExtraRewardType == BattleExtraRewardType.Card)
-                    {
-                        grantRareCardChoice = true;
-                    }
-                    else if (currentExploreNode.encounterData.battleExtraRewardType == BattleExtraRewardType.Relic)
-                    {
-                        grantRelic = true;
-                    }
-                    else if (currentExploreNode.encounterData.battleExtraRewardType == BattleExtraRewardType.Gold)
-                    {
-                        totalGold += UnityEngine.Random.Range(100, 151);
-                    }
-                    break;
-
-                case EncountType.Elite:
-                    totalGold = 80;
-                    baseMemorySharp = 5;
-                    grantDefaultCardChoice = true;
-                    // 엘리트 확정 보장: 희귀 유물(Rare_Relic_Table) 또는 희귀 특수 개조 슬롯 개방(MasterySlot)
-                    RewardType eliteGuaranteed = DetermineEliteGuaranteedRewardType(HasAnyMasteryEligibleCardInDeck(), UnityEngine.Random.value);
-                    if (eliteGuaranteed == RewardType.MasterySlot)
-                    {
-                        pendingRewardSession.AddMasterySlotReward();
-                    }
-                    else
-                    {
-                        pendingRewardSession.AddRelicReward("Rare_Relic_Table");
-                    }
-                    break;
-
-                case EncountType.Boss:
-                    totalGold = 150;
-                    baseMemorySharp = 10;
-                    grantDefaultCardChoice = true;
-                    break;
-            }
-        }
-        else
-        {
-            totalGold = 60;
-            baseMemorySharp = 2;
-            grantDefaultCardChoice = true;
-        }
-
-        totalGold += bonusGold;
-
-        int cardChoiceCount = GetDefaultCardChoiceCount();
-        if (totalGold > 0)
-        {
-            pendingRewardSession.AddGoldReward(totalGold);
-        }
-        if (baseMemorySharp > 0)
-        {
-            pendingRewardSession.AddMemoryShardReward(baseMemorySharp);
-        }
-        if (grantDefaultCardChoice)
-        {
-            pendingRewardSession.AddCardChoiceReward("Default_Card_Table", cardChoiceCount);
-        }
-        if (grantRareCardChoice)
-        {
-            pendingRewardSession.AddCardChoiceReward("Rare_Card_Table", cardChoiceCount);
-        }
-        if (grantRelic)
-        {
-            pendingRewardSession.AddRelicReward("Default_Relic_Table");
-        }
-
-        PreRollPendingEntries();
-        NotifyNodeContextChanged();
-    }
-
-    public void PopulateRewardDataToSession(RewardData rewardData, int bonusGold = 0)
-    {
-        if (pendingRewardSession == null)
-        {
-            pendingRewardSession = new PendingRewardSession();
-        }
-
-        if (rewardData != null && rewardData.rewards != null && rewardData.rewards.Count > 0)
-        {
-            int remainingBonusGold = bonusGold;
-            for (int i = 0; i < rewardData.rewards.Count; i++)
-            {
-                RewardItemConfig rewardConfig = rewardData.rewards[i];
-                if (rewardConfig == null) continue;
-
-                int value = 0;
-                if (rewardConfig.minValue > 0 || rewardConfig.maxValue > 0)
-                {
-                    int minVal = rewardConfig.minValue;
-                    int maxVal = Mathf.Max(minVal, rewardConfig.maxValue);
-                    value = UnityEngine.Random.Range(minVal, maxVal + 1);
-                }
-
-                switch (rewardConfig.rewardType)
-                {
-                    case RewardType.Gold:
-                        int goldAmount = value + remainingBonusGold;
-                        remainingBonusGold = 0;
-                        if (goldAmount > 0)
-                        {
-                            pendingRewardSession.AddGoldReward(goldAmount);
-                        }
-                        break;
-
-                    case RewardType.MemorySharp:
-                        if (value > 0)
-                        {
-                            pendingRewardSession.AddMemoryShardReward(value);
-                        }
-                        break;
-
-                    case RewardType.CardChoice:
-                        pendingRewardSession.AddCardChoiceReward(
-                            rewardConfig.referenceID,
-                            value > 1 ? value : GetDefaultCardChoiceCount());
-                        break;
-
-                    case RewardType.Relic:
-                        int relicCount = value > 0 ? value : 1;
-                        for (int r = 0; r < relicCount; r++)
-                        {
-                            pendingRewardSession.AddRelicReward(rewardConfig.referenceID);
-                        }
-                        break;
-
-                    case RewardType.SpecificCard:
-                        pendingRewardSession.AddEntry(RewardType.SpecificCard, rewardConfig.referenceID, 1);
-                        break;
-
-                    case RewardType.SpecificRelic:
-                        pendingRewardSession.AddEntry(RewardType.SpecificRelic, rewardConfig.referenceID, 1);
-                        break;
-                }
-            }
-
-            if (remainingBonusGold > 0)
-            {
-                pendingRewardSession.AddGoldReward(remainingBonusGold);
-            }
-        }
-        else if (currentExploreNode != null && currentExploreNode.encounterData != null &&
-                 currentExploreNode.encounterData.encountType != EncountType.SecretBox)
-        {
-            PopulateBattleVictoryRewards(bonusGold);
-            return;
-        }
-        else
-        {
-            pendingRewardSession.AddGoldReward(60 + bonusGold);
-            pendingRewardSession.AddMemoryShardReward(3);
-            pendingRewardSession.AddCardChoiceReward("Default_Card_Table", GetDefaultCardChoiceCount());
-            pendingRewardSession.AddRelicReward("Default_Relic_Table");
-        }
-
-        PreRollPendingEntries();
-        NotifyNodeContextChanged();
-    }
+    public void PopulateRewardDataToSession(RewardData rewardData, int bonusGold = 0) => RewardCoordinator.PopulateRewardDataToSession(rewardData, bonusGold);
 
     public PendingRewardEntry AddSingleRewardToSession(RewardType rewardType, string referenceID, int amount = 1)
-    {
-        if (pendingRewardSession == null)
-        {
-            pendingRewardSession = new PendingRewardSession();
-        }
+        => RewardCoordinator.AddSingleRewardToSession(rewardType, referenceID, amount);
 
-        RewardType normalizedType = rewardType == RewardType.Card ? RewardType.CardChoice : rewardType;
-        PendingRewardEntry createdEntry = null;
-
-        switch (normalizedType)
-        {
-            case RewardType.Gold:
-                pendingRewardSession.AddGoldReward(amount);
-                break;
-
-            case RewardType.MemorySharp:
-                pendingRewardSession.AddMemoryShardReward(amount);
-                break;
-
-            case RewardType.CardChoice:
-                int choiceCount = amount > 1 ? amount : GetDefaultCardChoiceCount();
-                createdEntry = pendingRewardSession.AddCardChoiceReward(referenceID, choiceCount);
-                break;
-
-            case RewardType.Relic:
-                createdEntry = pendingRewardSession.AddRelicReward(referenceID);
-                break;
-
-            default:
-                createdEntry = pendingRewardSession.AddEntry(normalizedType, referenceID, amount);
-                break;
-        }
-
-        PreRollPendingEntries();
-        NotifyNodeContextChanged();
-        return createdEntry;
-    }
-
-    public RewardListUIHandler OpenPendingRewardUI()
-    {
-        if (!HasPendingRewards || UIManager.instance == null)
-        {
-            return null;
-        }
-
-        RewardListUIHandler panel = UIManager.instance.OpenUI<RewardListUIHandler>(UIConstants.PANEL_REWARD_LIST, UILayerType.Normal);
-        if (panel != null)
-        {
-            panel.RefreshFromSession();
-        }
-        NotifyNodeContextChanged();
-        return panel;
-    }
+    public RewardListUIHandler OpenPendingRewardUI() => RewardCoordinator.OpenPendingRewardUI();
 
     public bool TryClaimPendingReward(string entryId, CardData selectedCard = null, RelicData resolvedRelic = null)
-    {
-        PendingRewardEntry entry = pendingRewardSession != null ? pendingRewardSession.FindEntry(entryId) : null;
-        if (entry == null)
-        {
-            return false;
-        }
-
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        RewardType normalizedType = entry.rewardType == RewardType.Card ? RewardType.CardChoice : entry.rewardType;
-
-        switch (normalizedType)
-        {
-            case RewardType.Gold:
-                if (player == null || player.playerStat == null) return false;
-                player.playerStat.InGameCurrencyGold += entry.amount;
-                break;
-
-            case RewardType.MemorySharp:
-                if (player == null || player.playerStat == null) return false;
-                player.playerStat.InGameCurrencyMemorySharp += entry.amount;
-                break;
-
-            case RewardType.CardChoice:
-            case RewardType.SpecificCard:
-                if (selectedCard == null || player == null || player.deck == null) return false;
-                player.deck.AddCard(selectedCard);
-                break;
-
-            case RewardType.Relic:
-            case RewardType.SpecificRelic:
-                if (player == null) return false;
-                RelicData relicToGrant = resolvedRelic;
-                if (relicToGrant == null && GameItemRewardManager.instance != null)
-                {
-                    relicToGrant = GameItemRewardManager.instance.ResolveOrRollRelicForEntry(entry);
-                }
-                if (relicToGrant == null && !string.IsNullOrEmpty(entry.rolledRelicName) && GameItemRewardManager.instance != null)
-                {
-                    relicToGrant = GameItemRewardManager.instance.GetRelicDataByName(entry.rolledRelicName);
-                }
-                if (relicToGrant == null) return false;
-                player.AddRelic(relicToGrant.relicName);
-                break;
-
-            default:
-                return false;
-        }
-
-        pendingRewardSession.RemoveEntry(entryId);
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_REWARD_CLAIM, 0.04f);
-
-        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
-        {
-            SaveGame();
-        }
-
-        NotifyNodeContextChanged();
-        return true;
-    }
+        => RewardCoordinator.TryClaimPendingReward(entryId, selectedCard, resolvedRelic);
 
     /// <summary>
     /// 미수령 희귀 특수 개조 슬롯 보상을 지정한 카드와 개조 분기로 수령 확정합니다.
     /// </summary>
     public bool TryClaimMasterySlotReward(string entryId, Card targetCard, string masteryId)
-    {
-        PendingRewardEntry entry = pendingRewardSession != null ? pendingRewardSession.FindEntry(entryId) : null;
-        if (entry == null || entry.rewardType != RewardType.MasterySlot)
-        {
-            return false;
-        }
+        => RewardCoordinator.TryClaimMasterySlotReward(entryId, targetCard, masteryId);
 
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        if (player == null || player.deck == null || targetCard == null)
-        {
-            return false;
-        }
-
-        if (!player.deck.ApplyMastery(targetCard, masteryId))
-        {
-            return false;
-        }
-
-        pendingRewardSession.RemoveEntry(entryId);
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_REWARD_CLAIM, 0.04f);
-
-        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
-        {
-            SaveGame();
-        }
-
-        NotifyNodeContextChanged();
-        return true;
-    }
-
-    public void CloseNodeRewardAndShopPanels()
-    {
-        if (UIManager.instance == null)
-        {
-            return;
-        }
-
-        CardRewardPanel cardRewardPanel = UIManager.instance.GetUI<CardRewardPanel>(UIConstants.PANEL_CARD_REWARD);
-        if (cardRewardPanel != null && cardRewardPanel.gameObject.activeSelf)
-        {
-            UIManager.instance.CloseUI(cardRewardPanel);
-        }
-
-        RewardListUIHandler rewardListPanel = UIManager.instance.GetUI<RewardListUIHandler>(UIConstants.PANEL_REWARD_LIST);
-        if (rewardListPanel != null && rewardListPanel.gameObject.activeSelf)
-        {
-            UIManager.instance.CloseUI(rewardListPanel);
-        }
-
-        ShopPanel shopPanel = UIManager.instance.GetUI<ShopPanel>(UIConstants.PANEL_SHOP_NPC);
-        if (shopPanel != null && shopPanel.gameObject.activeSelf)
-        {
-            UIManager.instance.CloseUI(shopPanel);
-        }
-    }
-
-    private void PreRollPendingEntries()
-    {
-        if (pendingRewardSession == null || pendingRewardSession.entries == null || GameItemRewardManager.instance == null)
-        {
-            return;
-        }
-
-        int defaultChoiceCount = GetDefaultCardChoiceCount();
-        for (int i = 0; i < pendingRewardSession.entries.Count; i++)
-        {
-            PendingRewardEntry entry = pendingRewardSession.entries[i];
-            if (entry == null) continue;
-
-            if (entry.rewardType == RewardType.CardChoice || entry.rewardType == RewardType.Card || entry.rewardType == RewardType.SpecificCard)
-            {
-                GameItemRewardManager.instance.ResolveOrRollCardsForEntry(entry, defaultChoiceCount);
-            }
-            else if (entry.rewardType == RewardType.Relic || entry.rewardType == RewardType.SpecificRelic)
-            {
-                GameItemRewardManager.instance.ResolveOrRollRelicForEntry(entry);
-            }
-        }
-    }
+    public void CloseNodeRewardAndShopPanels() => RewardCoordinator.CloseNodeRewardAndShopPanels();
 
     #endregion
 
@@ -996,6 +593,11 @@ public class RunManager : MonoBehaviour
 
     void OnDestroy()
     {
+        if (instance != null && instance != this)
+        {
+            return;
+        }
+
         LuaManager.OnBeforeLuaEnvDispose -= CleanupRunManagers;
         CleanupRunManagers();
 

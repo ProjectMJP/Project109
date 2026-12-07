@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using CardTypes;
 using EventStructs;
@@ -20,6 +21,22 @@ public class BattleTargetingPreviewer
     private readonly List<Character> _appliedWorldTargetingHighlights = new List<Character>(8);
     private readonly List<Character> _appliedDamagePreviewTargets = new List<Character>(8);
     private readonly List<Character> _immediateHoverPreviewBuffer = new List<Character>(8);
+
+    /// <summary>
+    /// 타임라인 패널 등 L4 UI가 타깃팅 하이라이트를 위임 처리할 때 구독하는 브릿지 이벤트입니다.
+    /// 핸들러가 true를 반환하면 월드 폴백 하이라이트 갱신을 생략합니다.
+    /// </summary>
+    public static event Func<IReadOnlyList<Character>, Card, bool> OnTimelineTargetingPreviewRequested;
+
+    /// <summary>
+    /// 타임라인 위임이 없을 때 사이드 HUD 등 외부 UI에 타깃팅 대상 목록을 전달하는 이벤트입니다.
+    /// </summary>
+    public static event Action<IReadOnlyList<Character>> OnExternalTargetingTargetsChanged;
+
+    /// <summary>
+    /// 모든 타깃팅 하이라이트 프리뷰가 초기화될 때 발행되는 이벤트입니다.
+    /// </summary>
+    public static event Action OnTargetingPreviewCleared;
 
     public IReadOnlyList<Character> TargetingPreviewBuffer => _targetingPreviewBuffer;
 
@@ -222,17 +239,13 @@ public class BattleTargetingPreviewer
     /// </summary>
     public void ApplyTargetingHighlights(IReadOnlyList<Character> targets, Card card)
     {
-        if (BattleTimelinePanel.Instance != null)
+        if (InvokeTimelineTargetingPreview(targets, card))
         {
             ClearFallbackWorldTargetingHighlights();
-            BattleTimelinePanel.Instance.SetTargetingHoverCharacters(targets, card);
             return;
         }
 
-        if (BattleSideUnitHUDPanel.Instance != null)
-        {
-            BattleSideUnitHUDPanel.Instance.SetExternalTargetingCharacters(targets);
-        }
+        OnExternalTargetingTargetsChanged?.Invoke(targets);
 
         for (int i = _appliedWorldTargetingHighlights.Count - 1; i >= 0; i--)
         {
@@ -264,6 +277,26 @@ public class BattleTargetingPreviewer
     /// <summary>
     /// 모든 타깃팅 피격 예정 하이라이트(타임라인, 사이드 HUD, 3D 월드/WorldUI)와 호버 캐시를 초기화합니다.
     /// </summary>
+    private static bool InvokeTimelineTargetingPreview(IReadOnlyList<Character> targets, Card card)
+    {
+        Func<IReadOnlyList<Character>, Card, bool> handlers = OnTimelineTargetingPreviewRequested;
+        if (handlers == null)
+        {
+            return false;
+        }
+
+        bool handled = false;
+        Delegate[] invocationList = handlers.GetInvocationList();
+        for (int i = 0; i < invocationList.Length; i++)
+        {
+            if (invocationList[i] is Func<IReadOnlyList<Character>, Card, bool> fn && fn(targets, card))
+            {
+                handled = true;
+            }
+        }
+        return handled;
+    }
+
     public void ClearTargetingHighlights()
     {
         _targetingPreviewBuffer.Clear();
@@ -273,15 +306,7 @@ public class BattleTargetingPreviewer
         ClearDamagePreviews();
         ClearFallbackWorldTargetingHighlights();
 
-        if (BattleTimelinePanel.Instance != null)
-        {
-            BattleTimelinePanel.Instance.ClearTargetingHoverPreview();
-        }
-
-        if (BattleSideUnitHUDPanel.Instance != null)
-        {
-            BattleSideUnitHUDPanel.Instance.SetExternalTargetingCharacters(null);
-        }
+        OnTargetingPreviewCleared?.Invoke();
 
         CharacterUIController.ClearAllTargetingHighlights();
     }

@@ -274,7 +274,6 @@ public class MoveModeContinuousTests
         InvokePrivateMethod(handPanel, "OnEnable");
         InvokePrivateMethod(movePanel, "OnEnable");
 
-        SetPrivateField(controller, "_battleUI", battleUI);
         battleUI.BindPlayer(player, controller);
 
         return (battleUI, handPanel, movePanel, drawCountText, moveCountText);

@@ -467,7 +467,6 @@ public class CardPlayabilityAndBattleHotkeysTests
 
         PlayerBattleController controller = new PlayerBattleController(player);
         _createdControllers.Add(controller);
-        SetPrivateField(controller, "_battleUI", battleUI);
 
         var (_, battleManager) = CreateRunWithBattle(controller, enemyChar);
         battleUI.BindPlayer(player, controller);
@@ -658,7 +657,6 @@ public class CardPlayabilityAndBattleHotkeysTests
 
         PlayerBattleController controller = new PlayerBattleController(player);
         _createdControllers.Add(controller);
-        SetPrivateField(controller, "_battleUI", battleUI);
         CreateRunWithBattle(controller, enemyChar);
         battleUI.BindPlayer(player, controller);
 

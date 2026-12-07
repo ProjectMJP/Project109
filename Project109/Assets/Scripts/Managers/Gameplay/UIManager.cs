@@ -140,24 +140,22 @@ public class UIManager : MonoBehaviour
     private void OnEnable()
     {
         SubscribeCancelEvent();
-        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
-        RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+        WorldUIRender.Enable();
     }
 
     private void OnDisable()
     {
         UnsubscribeCancelEvent();
-        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        _worldUIRenderController?.Disable();
     }
 
     private void OnDestroy()
     {
         UnsubscribeCancelEvent();
-        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
-        if (_obstacleDepthClearPass != null)
+        if (_worldUIRenderController != null)
         {
-            _obstacleDepthClearPass.Dispose();
-            _obstacleDepthClearPass = null;
+            _worldUIRenderController.Dispose();
+            _worldUIRenderController = null;
         }
 
         if (instance == this)
@@ -192,9 +190,9 @@ public class UIManager : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (activeWorldUIs.Count > 1)
+        if (_worldUIRenderController != null && _worldUIRenderController.ActiveCount > 1)
         {
-            SortWorldUILayersByRotatedDepth(GetCachedMainCamera());
+            _worldUIRenderController.SortWorldUILayersByRotatedDepth(GetCachedMainCamera());
         }
     }
 
@@ -474,397 +472,43 @@ public class UIManager : MonoBehaviour
         }
     }
 
-    private struct WorldUISortMeta
-    {
-        public Component component;
-        public IWorldFollowUI followUI;
-        public int typeOrder;
-    }
+    private WorldUIRenderController _worldUIRenderController;
+    public WorldUIRenderController WorldUIRender => _worldUIRenderController ??= new WorldUIRenderController(
+        getWorldUILayer: () => worldUILayer,
+        getWorldDepthUILayer: () => worldDepthUILayer,
+        getWorldLayerRect: () => _worldLayerRect,
+        getFallbackParent: () => transform,
+        logContext: this);
 
-    private struct WorldUISortEntry
-    {
-        public Transform child;
-        public float rotatedDepth;
-        public int typeOrder;
-        public bool isHighlighted;
-        public int originalIndex;
-    }
-
-    private static readonly Comparison<WorldUISortEntry> WorldUISortComparison = CompareWorldUISortEntries;
-
-    private readonly List<Component> activeWorldUIs = new List<Component>();
-    private readonly Dictionary<Transform, WorldUISortMeta> _worldUIMetaByTransform = new Dictionary<Transform, WorldUISortMeta>();
-    private readonly HashSet<Component> _highlightedWorldUIs = new HashSet<Component>();
-    private readonly List<WorldUISortEntry> _worldUISortBuffer = new List<WorldUISortEntry>(32);
-    private Canvas _worldDepthUILayer;
-    private ObstacleDepthClearRenderPass _obstacleDepthClearPass;
-    private int _cachedWorldUiLayer = -1;
-    private int _cachedWorldDepthLayer = -1;
-
-    #region World UI Factory & Lifecycle
-
-    private void OnBeginCameraRendering(ScriptableRenderContext context, Camera cam)
-    {
-        if (cam == null || (cam.cameraType != CameraType.Game && cam.cameraType != CameraType.SceneView))
-        {
-            return;
-        }
-
-        if (!HasActiveDepthWorldUI())
-        {
-            return;
-        }
-
-        UniversalAdditionalCameraData cameraData = cam.GetUniversalAdditionalCameraData();
-        if (cameraData == null || cameraData.renderType != CameraRenderType.Base || cameraData.scriptableRenderer == null)
-        {
-            return;
-        }
-
-        if (_obstacleDepthClearPass == null)
-        {
-            _obstacleDepthClearPass = new ObstacleDepthClearRenderPass();
-        }
-
-        if (_obstacleDepthClearPass.IsReady)
-        {
-            cameraData.scriptableRenderer.EnqueuePass(_obstacleDepthClearPass);
-        }
-    }
-
-    private bool HasActiveDepthWorldUI()
-    {
-        if (_worldDepthUILayer == null)
-        {
-            return false;
-        }
-
-        Transform depthParent = _worldDepthUILayer.transform;
-        int childCount = depthParent.childCount;
-        for (int i = 0; i < childCount; i++)
-        {
-            Transform child = depthParent.GetChild(i);
-            if (child != null && child.gameObject.activeInHierarchy)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    #region World UI Factory & Lifecycle (WorldUIRenderController 위임)
 
     /// <summary>
     /// 월드 UI의 호버·타깃팅 강조 상태를 등록합니다. 강조된 UI는 회전 Y-Order 정렬 시 최상단에 배치됩니다.
     /// </summary>
     public void SetWorldUIHighlighted(Component uiComponent, bool highlighted)
-    {
-        if (uiComponent == null)
-        {
-            return;
-        }
-
-        if (highlighted)
-        {
-            _highlightedWorldUIs.Add(uiComponent);
-        }
-        else
-        {
-            _highlightedWorldUIs.Remove(uiComponent);
-        }
-    }
+        => WorldUIRender.SetWorldUIHighlighted(uiComponent, highlighted);
 
     /// <summary>
     /// 카메라 회전에 맞춘 수평 전방 벡터(camForwardXZ) 내적 기준으로
     /// WorldUILayer 및 WorldDepthUILayer의 활성 월드 UI를 회전 Y-Order(멀리 있는 유닛 → 가까운 유닛 순)로 정렬합니다.
-    /// 실제 순서 변경이 발생한 경우에만 SetSiblingIndex를 호출하여 정지 상태의 캔버스 리빌드를 방지합니다.
     /// </summary>
     public void SortWorldUILayersByRotatedDepth(Camera cam)
-    {
-        if (cam == null)
-        {
-            return;
-        }
-
-        Vector3 camForward = cam.transform.forward;
-        Vector3 sortAxis = new Vector3(camForward.x, 0f, camForward.z);
-        if (sortAxis.sqrMagnitude < 0.0001f)
-        {
-            sortAxis = camForward;
-        }
-        else
-        {
-            sortAxis.Normalize();
-        }
-
-        if (worldUILayer != null)
-        {
-            SortLayerChildrenByRotatedDepth(worldUILayer.transform, sortAxis);
-        }
-
-        if (_worldDepthUILayer != null)
-        {
-            SortLayerChildrenByRotatedDepth(_worldDepthUILayer.transform, sortAxis);
-        }
-    }
-
-    private void SortLayerChildrenByRotatedDepth(Transform layerTransform, Vector3 sortAxis)
-    {
-        if (layerTransform == null)
-        {
-            return;
-        }
-
-        int childCount = layerTransform.childCount;
-        if (childCount <= 1)
-        {
-            return;
-        }
-
-        _worldUISortBuffer.Clear();
-        for (int i = 0; i < childCount; i++)
-        {
-            Transform child = layerTransform.GetChild(i);
-            if (child == null)
-            {
-                continue;
-            }
-
-            Vector3 refPos = child.position;
-            int typeOrder = 1;
-            bool isHighlighted = false;
-
-            if (_worldUIMetaByTransform.TryGetValue(child, out WorldUISortMeta meta))
-            {
-                if (meta.followUI != null && meta.followUI.TargetTransform != null)
-                {
-                    refPos = meta.followUI.TargetTransform.position;
-                }
-                typeOrder = meta.typeOrder;
-                isHighlighted = meta.component != null && _highlightedWorldUIs.Contains(meta.component);
-            }
-
-            _worldUISortBuffer.Add(new WorldUISortEntry
-            {
-                child = child,
-                rotatedDepth = Vector3.Dot(refPos, sortAxis),
-                typeOrder = typeOrder,
-                isHighlighted = isHighlighted,
-                originalIndex = i
-            });
-        }
-
-        if (_worldUISortBuffer.Count <= 1)
-        {
-            return;
-        }
-
-        _worldUISortBuffer.Sort(WorldUISortComparison);
-
-        for (int i = 0; i < _worldUISortBuffer.Count; i++)
-        {
-            Transform child = _worldUISortBuffer[i].child;
-            if (child != null && child.GetSiblingIndex() != i)
-            {
-                child.SetSiblingIndex(i);
-            }
-        }
-    }
-
-    private static int CompareWorldUISortEntries(WorldUISortEntry a, WorldUISortEntry b)
-    {
-        if (a.isHighlighted != b.isHighlighted)
-        {
-            return a.isHighlighted ? 1 : -1;
-        }
-
-        // 내림차순: 카메라 수평 전방 벡터 방향(화면 위쪽/먼 유닛)이 먼저, 가까운 유닛이 나중에 그려짐
-        const float depthEpsilon = 0.0005f;
-        float depthDiff = b.rotatedDepth - a.rotatedDepth;
-        if (depthDiff > depthEpsilon) return 1;
-        if (depthDiff < -depthEpsilon) return -1;
-
-        int typeCmp = a.typeOrder.CompareTo(b.typeOrder);
-        if (typeCmp != 0)
-        {
-            return typeCmp;
-        }
-
-        return a.originalIndex.CompareTo(b.originalIndex);
-    }
-
-    private static int ResolveWorldUITypeOrder(Component uiComponent)
-    {
-        if (uiComponent is CharacterEffectListUI) return 0;
-        if (uiComponent is CharacterStatusBarUI) return 1;
-        if (uiComponent is CharacterIntentUI) return 2;
-        return 1;
-    }
-
-    private int GetWorldUIOverlayLayer()
-    {
-        if (_cachedWorldUiLayer < 0)
-        {
-            _cachedWorldUiLayer = LayerMask.NameToLayer("WorldUI");
-        }
-        return _cachedWorldUiLayer;
-    }
-
-    private int GetWorldUIDepthLayer()
-    {
-        if (_cachedWorldDepthLayer < 0)
-        {
-            _cachedWorldDepthLayer = LayerMask.NameToLayer(ObstacleDepthClearRenderPass.WorldDepthUILayerName);
-            if (_cachedWorldDepthLayer < 0)
-            {
-                _cachedWorldDepthLayer = LayerMask.NameToLayer("UI");
-            }
-            if (_cachedWorldDepthLayer < 0)
-            {
-                _cachedWorldDepthLayer = 0;
-            }
-        }
-        return _cachedWorldDepthLayer;
-    }
-
-    /// <summary>
-    /// 3D 깊이 테스트(Main Camera)를 적용받는 월드 공간 UI 전용 캔버스를 지연 확보합니다.
-    /// UGUI는 가장 가까운 상위 Canvas의 레이어로 배치를 렌더링하므로, Overlay용 worldUILayer와 분리해 관리합니다.
-    /// </summary>
-    private Canvas EnsureWorldDepthUILayer()
-    {
-        if (_worldDepthUILayer != null)
-        {
-            return _worldDepthUILayer;
-        }
-
-        if (worldDepthUILayer != null)
-        {
-            _worldDepthUILayer = worldDepthUILayer;
-            return _worldDepthUILayer;
-        }
-
-        if (worldUILayer != null && worldUILayer.transform.parent != null)
-        {
-            Transform existing = worldUILayer.transform.parent.Find("WorldDepthUILayer");
-            if (existing != null)
-            {
-                _worldDepthUILayer = existing.GetComponent<Canvas>();
-                if (_worldDepthUILayer != null)
-                {
-                    return _worldDepthUILayer;
-                }
-            }
-        }
-
-        Debug.LogError("[UIManager] worldDepthUILayer가 바인딩되지 않았습니다! UIManager.prefab 설정을 확인하세요.", this);
-        return null;
-    }
+        => WorldUIRender.SortWorldUILayersByRotatedDepth(cam);
 
     /// <summary>
     /// 개별 월드 UI의 렌더링 모드를 Overlay(WorldUICamera, 3D 통과) 또는 DepthTest(Main Camera, 3D 깊이 가림)로 전환합니다.
     /// </summary>
     public void SetWorldUIOverlay(Component uiComponent, bool useOverlay)
-    {
-        if (uiComponent == null || uiComponent.gameObject == null)
-        {
-            return;
-        }
-
-        Transform targetParent = useOverlay
-            ? (worldUILayer != null ? worldUILayer.transform : null)
-            : (EnsureWorldDepthUILayer() != null ? _worldDepthUILayer.transform : null);
-
-        int targetLayer = useOverlay ? GetWorldUIOverlayLayer() : GetWorldUIDepthLayer();
-
-        if (targetParent != null && uiComponent.transform.parent != targetParent)
-        {
-            uiComponent.transform.SetParent(targetParent, worldPositionStays: true);
-            uiComponent.transform.localScale = Vector3.one;
-        }
-
-        if (targetLayer >= 0 && uiComponent.gameObject.layer != targetLayer)
-        {
-            SetLayerRecursively(uiComponent.gameObject, targetLayer);
-        }
-
-        if (useOverlay)
-        {
-            uiComponent.transform.SetAsLastSibling();
-        }
-    }
+        => WorldUIRender.SetWorldUIOverlay(uiComponent, useOverlay);
 
     public static void SetLayerRecursively(GameObject obj, int newLayer)
-    {
-        if (obj == null || newLayer < 0) return;
-        obj.layer = newLayer;
-        foreach (Transform child in obj.transform)
-        {
-            if (child != null)
-            {
-                SetLayerRecursively(child.gameObject, newLayer);
-            }
-        }
-    }
+        => WorldUIRenderController.SetLayerRecursively(obj, newLayer);
 
-    /// <summary>
-    /// 캐릭터의 머리 위 상태바(CharacterStatusBarUI)를 World UI Layer 하위에 생성하여 반환합니다.
-    /// </summary>
     /// <summary>
     /// 월드 UI 레이어에 지정한 프리팹을 생성하고 공통 설정(레이어, 스케일, 추적 타깃, 활성 목록 등록)을 적용합니다.
     /// </summary>
     public T CreateWorldUI<T>(string prefabKey, Transform target, Vector3 offset) where T : Component
-    {
-        if (string.IsNullOrEmpty(prefabKey))
-        {
-            Debug.LogError("[UIManager] CreateWorldUI에 전달된 prefabKey가 비어 있습니다.");
-            return null;
-        }
-
-        Transform parentTransform = (_worldLayerRect != null) ? _worldLayerRect : ((worldUILayer != null) ? worldUILayer.transform : transform);
-        GameObject prefab = null;
-
-        if (AssetCacheManager.instance != null)
-        {
-            AssetCacheManager.instance.TryGetUI(prefabKey, out prefab);
-        }
-
-        if (prefab == null)
-        {
-            Debug.LogError($"[UIManager] 필수 프리팹({prefabKey})이 AssetCacheManager에 로드되지 않았습니다.");
-            return null;
-        }
-
-        string targetName = target != null ? target.name : "Target";
-        GameObject go = Instantiate(prefab, parentTransform);
-        go.name = $"{typeof(T).Name}_{targetName}";
-        SetLayerRecursively(go, LayerMask.NameToLayer("WorldUI"));
-
-        T uiComponent = go.GetComponent<T>();
-        if (uiComponent == null)
-        {
-            Debug.LogError($"[UIManager] 프리팹({prefabKey})에 {typeof(T).Name} 컴포넌트가 누락되어 있습니다!");
-            Destroy(go);
-            return null;
-        }
-
-        // World Space 캔버스의 scale이 0.01f이므로 자식 UI의 기본 scale을 (1, 1, 1)로 보장합니다.
-        uiComponent.transform.localScale = Vector3.one;
-        IWorldFollowUI followUI = uiComponent as IWorldFollowUI;
-        if (followUI != null)
-        {
-            followUI.SetTarget(target, offset);
-        }
-
-        _worldUIMetaByTransform[go.transform] = new WorldUISortMeta
-        {
-            component = uiComponent,
-            followUI = followUI,
-            typeOrder = ResolveWorldUITypeOrder(uiComponent)
-        };
-
-        activeWorldUIs.Add(uiComponent);
-        return uiComponent;
-    }
+        => WorldUIRender.CreateWorldUI<T>(prefabKey, target, offset);
 
     public CharacterStatusBarUI CreateStatusBarUI(Transform target, Vector3 offset)
     {
@@ -891,55 +535,13 @@ public class UIManager : MonoBehaviour
     /// 지정된 월드 UI 컴포넌트를 관리 목록에서 제거하고 안전하게 파괴합니다.
     /// </summary>
     public void ReleaseWorldUI(Component uiComponent)
-    {
-        if (uiComponent == null) return;
-
-        activeWorldUIs.Remove(uiComponent);
-        _highlightedWorldUIs.Remove(uiComponent);
-        if (uiComponent.transform != null)
-        {
-            _worldUIMetaByTransform.Remove(uiComponent.transform);
-        }
-        if (uiComponent.gameObject != null)
-        {
-            Destroy(uiComponent.gameObject);
-        }
-    }
+        => WorldUIRender.ReleaseWorldUI(uiComponent);
 
     /// <summary>
     /// World UI Layer에 생성된 모든 월드 공간 UI 객체를 제거합니다.
     /// </summary>
     public void ClearWorldUILayer()
-    {
-        for (int i = activeWorldUIs.Count - 1; i >= 0; i--)
-        {
-            if (activeWorldUIs[i] != null && activeWorldUIs[i].gameObject != null)
-            {
-                Destroy(activeWorldUIs[i].gameObject);
-            }
-        }
-        activeWorldUIs.Clear();
-        _worldUIMetaByTransform.Clear();
-        _highlightedWorldUIs.Clear();
-
-        if (worldUILayer != null)
-        {
-            Transform parent = worldUILayer.transform;
-            for (int i = parent.childCount - 1; i >= 0; i--)
-            {
-                Destroy(parent.GetChild(i).gameObject);
-            }
-        }
-
-        if (_worldDepthUILayer != null)
-        {
-            Transform depthParent = _worldDepthUILayer.transform;
-            for (int i = depthParent.childCount - 1; i >= 0; i--)
-            {
-                Destroy(depthParent.GetChild(i).gameObject);
-            }
-        }
-    }
+        => WorldUIRender.ClearWorldUILayer();
 
     #endregion
 
@@ -1323,6 +925,76 @@ public class UIManager : MonoBehaviour
         else
         {
             Debug.LogError($"[UIManager] ConfirmDialog 프리팹('{UIConstants.PANEL_CONFIRM_DIALOG}')을 캐시에서 찾을 수 없어 다이얼로그를 표시하지 못했습니다.");
+        }
+    }
+
+    private BattleUIPanel _activeBattleUI;
+    private BattleTimelinePanel _activeTimelineUI;
+    private BattleSideUnitHUDPanel _activeSideUnitHUD;
+
+    /// <summary>
+    /// 전투 시작 시 BattleUIPanel, BattleTimelinePanel, BattleSideUnitHUDPanel을 열고 바인딩하는 L3 브릿지입니다.
+    /// </summary>
+    public void OpenBattleHUD(Player player, PlayerBattleController controller, BattleManager battleManager)
+    {
+        _activeBattleUI = GetOrSpawnBattleUI();
+        if (_activeBattleUI != null)
+        {
+            _activeBattleUI.BindPlayer(player, controller);
+            _activeBattleUI.SwitchToHandMode();
+            _activeBattleUI.SetTurnActive(false);
+        }
+
+        _activeTimelineUI = GetOrSpawnBattleTimelineUI();
+        if (_activeTimelineUI != null)
+        {
+            _activeTimelineUI.BindBattle(battleManager);
+            _activeTimelineUI.Open();
+        }
+
+        _activeSideUnitHUD = GetOrSpawnBattleSideUnitHUD();
+        if (_activeSideUnitHUD != null)
+        {
+            _activeSideUnitHUD.BindBattle(battleManager);
+            _activeSideUnitHUD.Open();
+        }
+    }
+
+    /// <summary>
+    /// 테스트 또는 외부에서 이미 생성된 전투 HUD 패널을 활성 전투 HUD로 등록합니다.
+    /// </summary>
+    public void RegisterActiveBattleHUD(BattleUIPanel battleUI, BattleTimelinePanel timelineUI = null, BattleSideUnitHUDPanel sideUnitHUD = null)
+    {
+        _activeBattleUI = battleUI;
+        _activeTimelineUI = timelineUI;
+        _activeSideUnitHUD = sideUnitHUD;
+    }
+
+    /// <summary>
+    /// 전투 종료 시 활성화된 모든 전투 HUD 패널을 언바인딩하고 닫는 L3 브릿지입니다.
+    /// </summary>
+    public void CloseBattleHUD()
+    {
+        if (_activeBattleUI != null)
+        {
+            _activeBattleUI.SetTurnActive(false);
+            _activeBattleUI.BindPlayer(null, null);
+            _activeBattleUI.Close();
+            _activeBattleUI = null;
+        }
+
+        if (_activeTimelineUI != null)
+        {
+            _activeTimelineUI.BindBattle(null);
+            _activeTimelineUI.Close();
+            _activeTimelineUI = null;
+        }
+
+        if (_activeSideUnitHUD != null)
+        {
+            _activeSideUnitHUD.BindBattle(null);
+            _activeSideUnitHUD.Close();
+            _activeSideUnitHUD = null;
         }
     }
 
