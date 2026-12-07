@@ -217,46 +217,37 @@ public class ActionQueueManager : MonoBehaviour
         return SafeExecuteCoroutineAction(action);
     }
 
-    private IEnumerator SafeExecuteAsyncAction(AsyncBattleAction action)
+    private static async UniTask<Exception> ExecuteAndCaptureAsync(AsyncBattleAction action, CancellationToken cancellationToken)
     {
-        CancellationToken queueToken = GetOrCreateQueueToken();
-        UniTask task;
         try
         {
-            task = action.ExecuteAsync(queueToken);
+            await action.ExecuteAsync(cancellationToken);
+            return null;
         }
         catch (OperationCanceledException)
         {
-            yield break;
+            return null;
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
-            Debug.LogError($"[ActionQueue] 비동기 액션 초기화 중 예외 발생 ({action.GetType().Name}):\n{ex}");
-            if (action.caster != null && !action.caster.isDead && action.caster.currentState != CharacterState.Idle)
-            {
-                action.caster.currentState = CharacterState.Idle;
-            }
-            action.OnCanceled();
-            yield break;
+            return ex;
         }
+    }
 
-        UniTask.Awaiter awaiter = task.GetAwaiter();
+    private IEnumerator SafeExecuteAsyncAction(AsyncBattleAction action)
+    {
+        CancellationToken queueToken = GetOrCreateQueueToken();
+        UniTask<Exception> wrappedTask = ExecuteAndCaptureAsync(action, queueToken);
+        UniTask<Exception>.Awaiter awaiter = wrappedTask.GetAwaiter();
         while (!awaiter.IsCompleted)
         {
             yield return null;
         }
 
-        try
+        Exception capturedEx = awaiter.GetResult();
+        if (capturedEx != null)
         {
-            awaiter.GetResult();
-        }
-        catch (OperationCanceledException)
-        {
-            // ClearQueue 또는 파괴에 의한 정상 취소
-        }
-        catch (System.Exception ex)
-        {
-            Debug.LogError($"[ActionQueue] 비동기 액션 실행 중 예외 발생 ({action.GetType().Name}):\n{ex}");
+            Debug.LogError($"[ActionQueue] 비동기 액션 실행 중 예외 발생 ({action.GetType().Name}):\n{capturedEx}");
             if (action.caster != null && !action.caster.isDead && action.caster.currentState != CharacterState.Idle)
             {
                 action.caster.currentState = CharacterState.Idle;

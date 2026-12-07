@@ -273,7 +273,31 @@ public class AssetCacheManager : MonoBehaviour
 
         // 에셋 번들 로드
         AssetBundleCreateRequest request = AssetBundle.LoadFromFileAsync(bundlePath);
-        await request.ToUniTask(cancellationToken: cancellationToken);
+        try
+        {
+            await request.ToUniTask(cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            if (request.isDone)
+            {
+                if (request.assetBundle != null)
+                {
+                    request.assetBundle.Unload(false);
+                }
+            }
+            else
+            {
+                request.completed += op =>
+                {
+                    if (op is AssetBundleCreateRequest completedRequest && completedRequest.assetBundle != null)
+                    {
+                        completedRequest.assetBundle.Unload(false);
+                    }
+                };
+            }
+            throw;
+        }
 
         AssetBundle loadedAssetBundle = request.assetBundle;
         if (loadedAssetBundle == null)

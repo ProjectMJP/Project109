@@ -21,6 +21,8 @@ public class HideoutManager : MonoBehaviour
     public GameMap currentGameMap { get; private set; }
     public PlayerExploreController playerExploreController { get; private set; }
 
+    private const float PlayerSetupTimeoutSeconds = 10f;
+
     private List<GameObject> _spawnedObjects = new List<GameObject>();
     private Vector2Int _playerSpawnCellCoord = Vector2Int.zero;
 
@@ -47,6 +49,11 @@ public class HideoutManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (instance != null && instance != this)
+        {
+            return;
+        }
+
         ClearHideoutStage();
         if (instance == this)
         {
@@ -82,7 +89,7 @@ public class HideoutManager : MonoBehaviour
 
         // 2. 바닥 타일 생성
         currentGameMap.TileCreateByMapData(_hideoutMapData);
-        if (PlayerInputController.HasInstance)
+        if (PlayerInputController.instance != null)
         {
             PlayerInputController.instance.SetCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);
         }
@@ -160,18 +167,31 @@ public class HideoutManager : MonoBehaviour
         if (player == null || player.character == null)
         {
             Debug.Log("[HideoutManager] 세션 플레이어가 아직 준비되지 않았습니다. 플레이어 생성 완료를 대기합니다.");
-            StartCoroutine(CoWaitAndSetupPlayer(spawnCoord));
+            WaitAndSetupPlayerAsync(spawnCoord, this.GetCancellationTokenOnDestroy()).Forget();
             return;
         }
 
         ApplyPlayerSetup(player, spawnCoord);
     }
 
-    private System.Collections.IEnumerator CoWaitAndSetupPlayer(Vector2Int spawnCoord)
+    private async UniTaskVoid WaitAndSetupPlayerAsync(Vector2Int spawnCoord, CancellationToken cancellationToken)
     {
+        float deadline = Time.unscaledTime + PlayerSetupTimeoutSeconds;
+
         while (GameSceneManager.instance == null || GameSceneManager.instance.player == null || GameSceneManager.instance.player.character == null)
         {
-            yield return null;
+            if (Time.unscaledTime >= deadline)
+            {
+                Debug.LogError($"[HideoutManager] 세션 플레이어 초기화 대기가 타임아웃({PlayerSetupTimeoutSeconds:0.#}초)을 초과했습니다.");
+                return;
+            }
+
+            await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
+        }
+
+        if (cancellationToken.IsCancellationRequested || this == null)
+        {
+            return;
         }
 
         ApplyPlayerSetup(GameSceneManager.instance.player, spawnCoord);

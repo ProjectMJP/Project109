@@ -189,7 +189,7 @@ public class StageManager : IInitializable, System.IDisposable
 
         // 1. 바닥 타일 및 이동 인디케이터 생성 (기존 타일/자식 정리 후 새로 생성)
         currentGameMap.TileCreateByMapData(currentMapData);
-        if (PlayerInputController.HasInstance)
+        if (PlayerInputController.instance != null)
         {
             PlayerInputController.instance.SetCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);
         }
