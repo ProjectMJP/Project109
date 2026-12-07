@@ -157,6 +157,26 @@ public class BattleWorldPicker
     }
 
     /// <summary>
+    /// 화면 스크린 좌표 아래에 위치한 살아있는 캐릭터를 3D 콜라이더 우선, 미스 시 타일 점유자 폴백으로 조회합니다.
+    /// </summary>
+    public Character PickHoveredWorldCharacter(Vector2 screenPos)
+    {
+        Character direct = TryGetCharacterFromScreenPosition(screenPos, fallbackTile: null, filterTargetType: null);
+        if (direct != null)
+        {
+            return direct;
+        }
+
+        Tile hoveredTile = GetTileFromScreenPosition(screenPos);
+        if (hoveredTile != null && hoveredTile.occupyingCharacter != null && !hoveredTile.occupyingCharacter.isDead)
+        {
+            return hoveredTile.occupyingCharacter;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 타깃팅 모드 중 35도 경사 카메라에서 3D 캐릭터 콜라이더를 우선 감지하고, 단일/아군 지정형 카드의 경우 해당 캐릭터 타일로 좌표를 보정합니다.
     /// </summary>
     public Tile ResolveTargetingTileWithCharacterSnap(Vector2 screenPos, Tile rayTile, TargetType targetType, out Character directChar)

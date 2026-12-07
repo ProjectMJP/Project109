@@ -12,8 +12,6 @@ using UnityEngine.UI;
 /// </summary>
 public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
 {
-    private const int FallbackEmblemSize = 32;
-
     private static readonly Color ColorBorderPlayerTeam = new Color(0.28f, 0.62f, 1f, 1f);
     private static readonly Color ColorBgPlayerTeam = new Color(0.11f, 0.17f, 0.28f, 0.92f);
 
@@ -25,9 +23,6 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
     private static readonly Color ColorPortraitPlayer = new Color(0.45f, 0.82f, 1f, 0.92f);
     private static readonly Color ColorPortraitEnemy = new Color(1f, 0.48f, 0.45f, 0.92f);
-
-    private static Sprite _playerEmblemSprite;
-    private static Sprite _enemyEmblemSprite;
 
     [Header("Card Frame References")]
     [SerializeField] private Image backgroundImage;
@@ -681,170 +676,15 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     {
         if (nameText != null)
         {
-            nameText.text = ResolveDisplayName();
+            nameText.text = BattleUnitPortraitProvider.ResolveDisplayName(_boundController, _boundCharacter);
         }
 
-        if (portraitImage == null) return;
-
-        Sprite resolvedPortrait = null;
-        if (AssetCacheManager.instance != null)
-        {
-            if (_boundController is NPCUnitController npc && npc.unitData != null && !string.IsNullOrEmpty(npc.unitData.unitId))
-            {
-                if (!AssetCacheManager.instance.TryGetTexture("Portrait_" + npc.unitData.unitId, out resolvedPortrait))
-                {
-                    AssetCacheManager.instance.TryGetTexture(npc.unitData.unitId, out resolvedPortrait);
-                }
-            }
-            else if (_boundCharacter != null && _boundCharacter.faction == CharacterFaction.Player)
-            {
-                AssetCacheManager.instance.TryGetTexture("Portrait_Player", out resolvedPortrait);
-            }
-        }
-
-        if (resolvedPortrait != null)
-        {
-            portraitImage.sprite = resolvedPortrait;
-            portraitImage.color = Color.white;
-        }
-        else
-        {
-            portraitImage.sprite = GetOrCreateFallbackEmblem(_isPlayerSide);
-            portraitImage.color = _isPlayerSide ? ColorPortraitPlayer : ColorPortraitEnemy;
-        }
-    }
-
-    private string ResolveDisplayName()
-    {
-        if (_boundController is NPCUnitController npc && npc.unitData != null)
-        {
-            if (!string.IsNullOrEmpty(npc.unitData.LocalizedName))
-            {
-                return npc.unitData.LocalizedName;
-            }
-            if (!string.IsNullOrEmpty(npc.unitData.unitId))
-            {
-                return npc.unitData.unitId;
-            }
-        }
-
-        if (_boundCharacter != null)
-        {
-            if (_boundCharacter.faction == CharacterFaction.Player)
-            {
-                return "플레이어";
-            }
-
-            string rawName = _boundCharacter.name;
-            if (!string.IsNullOrEmpty(rawName))
-            {
-                return rawName.Replace("(Clone)", string.Empty).Trim();
-            }
-        }
-
-        return "유닛";
-    }
-
-    private static Sprite GetOrCreateFallbackEmblem(bool isPlayerSide)
-    {
-        if (isPlayerSide)
-        {
-            if (_playerEmblemSprite == null)
-            {
-                _playerEmblemSprite = CreateEmblemSprite(isPlayer: true);
-            }
-            return _playerEmblemSprite;
-        }
-
-        if (_enemyEmblemSprite == null)
-        {
-            _enemyEmblemSprite = CreateEmblemSprite(isPlayer: false);
-        }
-        return _enemyEmblemSprite;
-    }
-
-    private static Sprite CreateEmblemSprite(bool isPlayer)
-    {
-        bool[] mask = new bool[FallbackEmblemSize * FallbackEmblemSize];
-        for (int y = 0; y < FallbackEmblemSize; y++)
-        {
-            for (int x = 0; x < FallbackEmblemSize; x++)
-            {
-                float dx = x - 15.5f;
-                if (isPlayer)
-                {
-                    bool head = (dx * dx + (y - 20f) * (y - 20f)) <= 34f;
-                    bool shoulders = y >= 5 && y <= 14 && Mathf.Abs(dx) <= (9.5f - (14f - y) * 0.2f);
-                    mask[y * FallbackEmblemSize + x] = head || shoulders;
-                }
-                else
-                {
-                    bool cranium = (dx * dx + (y - 18f) * (y - 18f)) <= 46f;
-                    bool jaw = y >= 6 && y <= 13 && Mathf.Abs(dx) <= 4.5f;
-                    bool leftHorn = y >= 21 && y <= 27 && Mathf.Abs(x - (10f - (y - 21f) * 0.5f)) <= 1.4f;
-                    bool rightHorn = y >= 21 && y <= 27 && Mathf.Abs(x - (21f + (y - 21f) * 0.5f)) <= 1.4f;
-                    mask[y * FallbackEmblemSize + x] = cranium || jaw || leftHorn || rightHorn;
-                }
-            }
-        }
-
-        Color[] pixels = new Color[FallbackEmblemSize * FallbackEmblemSize];
-        Color outline = new Color(0.08f, 0.09f, 0.12f, 0.9f);
-        for (int y = 0; y < FallbackEmblemSize; y++)
-        {
-            for (int x = 0; x < FallbackEmblemSize; x++)
-            {
-                int idx = y * FallbackEmblemSize + x;
-                if (mask[idx])
-                {
-                    pixels[idx] = Color.white;
-                }
-                else if (HasNeighbor(mask, x, y))
-                {
-                    pixels[idx] = outline;
-                }
-                else
-                {
-                    pixels[idx] = Color.clear;
-                }
-            }
-        }
-
-        Texture2D tex = new Texture2D(FallbackEmblemSize, FallbackEmblemSize, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-            hideFlags = HideFlags.HideAndDontSave,
-            name = isPlayer ? "SideCardEmblem_Player" : "SideCardEmblem_Enemy"
-        };
-        tex.SetPixels(pixels);
-        tex.Apply(false, true);
-
-        Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, FallbackEmblemSize, FallbackEmblemSize), new Vector2(0.5f, 0.5f), 100f);
-        sprite.hideFlags = HideFlags.HideAndDontSave;
-        sprite.name = tex.name;
-        return sprite;
-    }
-
-    private static bool HasNeighbor(bool[] mask, int x, int y)
-    {
-        for (int oy = -1; oy <= 1; oy++)
-        {
-            int ny = y + oy;
-            if (ny < 0 || ny >= FallbackEmblemSize) continue;
-
-            for (int ox = -1; ox <= 1; ox++)
-            {
-                if (ox == 0 && oy == 0) continue;
-                int nx = x + ox;
-                if (nx < 0 || nx >= FallbackEmblemSize) continue;
-
-                if (mask[ny * FallbackEmblemSize + nx])
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
+        Color fallbackTint = _isPlayerSide ? ColorPortraitPlayer : ColorPortraitEnemy;
+        BattleUnitPortraitProvider.ApplyPortraitVisual(
+            portraitImage,
+            _boundController,
+            _boundCharacter,
+            _isPlayerSide,
+            fallbackTint);
     }
 }

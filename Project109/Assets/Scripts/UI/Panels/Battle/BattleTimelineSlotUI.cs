@@ -11,8 +11,6 @@ using UnityEngine.UI;
 /// </summary>
 public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
 {
-    private const int FallbackEmblemSize = 32;
-
     private static readonly Color ColorBorderCurrentTurn = new Color(1f, 0.82f, 0.22f, 1f);
     private static readonly Color ColorBgCurrentTurn = new Color(0.25f, 0.20f, 0.09f, 0.96f);
 
@@ -31,9 +29,6 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private static readonly Color ColorPortraitPlayer = new Color(0.45f, 0.82f, 1f, 0.92f);
     private static readonly Color ColorPortraitEnemy = new Color(1f, 0.48f, 0.45f, 0.92f);
     private static readonly Color ColorPortraitPredicted = new Color(0.45f, 0.95f, 1f, 0.92f);
-
-    private static Sprite _playerEmblemSprite;
-    private static Sprite _enemyEmblemSprite;
 
     [Header("Slot UI References")]
     [SerializeField] private CanvasGroup canvasGroup;
@@ -222,13 +217,21 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
         }
 
         // 3. 유닛 이름 및 초상화
-        string unitName = ResolveDisplayName(in entry);
+        string unitName = BattleUnitPortraitProvider.ResolveDisplayName(entry.controller, entry.character);
         if (nameLabelText != null)
         {
             nameLabelText.text = entry.isPredictedNextTurn ? "내 다음" : unitName;
         }
 
-        ApplyPortraitVisual(in entry);
+        Color fallbackTint = entry.isPredictedNextTurn
+            ? ColorPortraitPredicted
+            : (entry.isPlayerTeam ? ColorPortraitPlayer : ColorPortraitEnemy);
+        BattleUnitPortraitProvider.ApplyPortraitVisual(
+            portraitImage,
+            entry.controller,
+            entry.character,
+            entry.isPlayerTeam,
+            fallbackTint);
 
         // 4. 기절 배지 및 시간 텍스트
         if (stunBadgeObj != null)
@@ -400,7 +403,7 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
             return;
         }
 
-        string unitName = ResolveDisplayName(in _boundEntry);
+        string unitName = BattleUnitPortraitProvider.ResolveDisplayName(_boundEntry.controller, _boundEntry.character);
         string header;
         if (_boundEntry.isCurrentTurn)
         {
@@ -581,76 +584,6 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
         intentBadgeObj.SetActive(false);
     }
 
-    private void ApplyPortraitVisual(in TimelineEntry entry)
-    {
-        if (portraitImage == null) return;
-
-        Sprite resolvedPortrait = null;
-        if (AssetCacheManager.instance != null)
-        {
-            if (entry.controller is NPCUnitController npc && npc.unitData != null && !string.IsNullOrEmpty(npc.unitData.unitId))
-            {
-                if (!AssetCacheManager.instance.TryGetTexture("Portrait_" + npc.unitData.unitId, out resolvedPortrait))
-                {
-                    AssetCacheManager.instance.TryGetTexture(npc.unitData.unitId, out resolvedPortrait);
-                }
-            }
-            else if (entry.character != null && entry.character.faction == CharacterFaction.Player)
-            {
-                AssetCacheManager.instance.TryGetTexture("Portrait_Player", out resolvedPortrait);
-            }
-        }
-
-        if (resolvedPortrait != null)
-        {
-            portraitImage.sprite = resolvedPortrait;
-            portraitImage.color = Color.white;
-        }
-        else
-        {
-            portraitImage.sprite = GetOrCreateFallbackEmblem(entry.isPlayerTeam);
-            if (entry.isPredictedNextTurn)
-            {
-                portraitImage.color = ColorPortraitPredicted;
-            }
-            else
-            {
-                portraitImage.color = entry.isPlayerTeam ? ColorPortraitPlayer : ColorPortraitEnemy;
-            }
-        }
-    }
-
-    private static string ResolveDisplayName(in TimelineEntry entry)
-    {
-        if (entry.controller is NPCUnitController npc && npc.unitData != null)
-        {
-            if (!string.IsNullOrEmpty(npc.unitData.LocalizedName))
-            {
-                return npc.unitData.LocalizedName;
-            }
-            if (!string.IsNullOrEmpty(npc.unitData.unitId))
-            {
-                return npc.unitData.unitId;
-            }
-        }
-
-        if (entry.character != null)
-        {
-            if (entry.character.faction == CharacterFaction.Player)
-            {
-                return "플레이어";
-            }
-
-            string rawName = entry.character.name;
-            if (!string.IsNullOrEmpty(rawName))
-            {
-                return rawName.Replace("(Clone)", string.Empty).Trim();
-            }
-        }
-
-        return "유닛";
-    }
-
     private static float ResolveEffectiveMaxStamina(Character unit, bool excludeUntilTurnEnd)
     {
         if (unit == null) return 100f;
@@ -663,7 +596,7 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
                 unit.StatModifiers,
                 atFutureTime: 0f,
                 excludeUntilTurnEnd: true,
-                minClamp: 1f);
+                minClamp: Character.MinMaxStamina);
         }
 
         if (unit.curCharacterStat != null && unit.curCharacterStat.maxStamina > 0f)
@@ -672,110 +605,5 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
         }
 
         return 100f;
-    }
-
-    private static Sprite GetOrCreateFallbackEmblem(bool isPlayerTeam)
-    {
-        if (isPlayerTeam)
-        {
-            if (_playerEmblemSprite == null)
-            {
-                _playerEmblemSprite = CreateEmblemSprite(isPlayer: true);
-            }
-            return _playerEmblemSprite;
-        }
-
-        if (_enemyEmblemSprite == null)
-        {
-            _enemyEmblemSprite = CreateEmblemSprite(isPlayer: false);
-        }
-        return _enemyEmblemSprite;
-    }
-
-    private static Sprite CreateEmblemSprite(bool isPlayer)
-    {
-        bool[] mask = new bool[FallbackEmblemSize * FallbackEmblemSize];
-        for (int y = 0; y < FallbackEmblemSize; y++)
-        {
-            for (int x = 0; x < FallbackEmblemSize; x++)
-            {
-                float dx = x - 15.5f;
-                float dy = y - 15.5f;
-                if (isPlayer)
-                {
-                    // 아군 방패/투구 문양 실루엣
-                    bool head = (dx * dx + (y - 20f) * (y - 20f)) <= 34f;
-                    bool shoulders = y >= 5 && y <= 14 && Mathf.Abs(dx) <= (9.5f - (14f - y) * 0.2f);
-                    mask[y * FallbackEmblemSize + x] = head || shoulders;
-                }
-                else
-                {
-                    // 적군 해골/뿔 문양 실루엣
-                    bool cranium = (dx * dx + (y - 18f) * (y - 18f)) <= 46f;
-                    bool jaw = y >= 6 && y <= 13 && Mathf.Abs(dx) <= 4.5f;
-                    bool leftHorn = y >= 21 && y <= 27 && Mathf.Abs(x - (10f - (y - 21f) * 0.5f)) <= 1.4f;
-                    bool rightHorn = y >= 21 && y <= 27 && Mathf.Abs(x - (21f + (y - 21f) * 0.5f)) <= 1.4f;
-                    mask[y * FallbackEmblemSize + x] = cranium || jaw || leftHorn || rightHorn;
-                }
-            }
-        }
-
-        Color[] pixels = new Color[FallbackEmblemSize * FallbackEmblemSize];
-        Color outline = new Color(0.08f, 0.09f, 0.12f, 0.9f);
-        for (int y = 0; y < FallbackEmblemSize; y++)
-        {
-            for (int x = 0; x < FallbackEmblemSize; x++)
-            {
-                int idx = y * FallbackEmblemSize + x;
-                if (mask[idx])
-                {
-                    pixels[idx] = Color.white;
-                }
-                else if (HasNeighbor(mask, x, y))
-                {
-                    pixels[idx] = outline;
-                }
-                else
-                {
-                    pixels[idx] = Color.clear;
-                }
-            }
-        }
-
-        Texture2D tex = new Texture2D(FallbackEmblemSize, FallbackEmblemSize, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-            hideFlags = HideFlags.HideAndDontSave,
-            name = isPlayer ? "TimelineEmblem_Player" : "TimelineEmblem_Enemy"
-        };
-        tex.SetPixels(pixels);
-        tex.Apply(false, true);
-
-        Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, FallbackEmblemSize, FallbackEmblemSize), new Vector2(0.5f, 0.5f), 100f);
-        sprite.hideFlags = HideFlags.HideAndDontSave;
-        sprite.name = tex.name;
-        return sprite;
-    }
-
-    private static bool HasNeighbor(bool[] mask, int x, int y)
-    {
-        for (int oy = -1; oy <= 1; oy++)
-        {
-            for (int ox = -1; ox <= 1; ox++)
-            {
-                if (ox == 0 && oy == 0) continue;
-                int nx = x + ox;
-                int ny = y + oy;
-                if (nx >= 0 && nx < FallbackEmblemSize && ny >= 0 && ny < FallbackEmblemSize)
-                {
-                    if (mask[ny * FallbackEmblemSize + nx])
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 }

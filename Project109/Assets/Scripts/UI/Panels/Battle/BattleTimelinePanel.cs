@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
-using CardTypes;
 using LitMotion;
 using LitMotion.Extensions;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 
 /// <summary>
 /// 전투 화면 상단 중앙에 살아있는 전투원의 다음 행동 순서와 플레이어 다음 차례를 표시하고,
@@ -42,14 +39,15 @@ public class BattleTimelinePanel : UIPanelBase
     private readonly List<SlotInstance> _slotPool = new List<SlotInstance>(16);
     private readonly List<Character> _subscribedCharacters = new List<Character>(16);
     private readonly List<Character> _desiredCharacters = new List<Character>(16);
-    private readonly HashSet<Vector2Int> _aoeCoordScratch = new HashSet<Vector2Int>();
     private readonly List<Character> _targetingHighlightedCharacters = new List<Character>(8);
     private readonly List<Character> _lastTargetingWorldChars = new List<Character>(8);
     private readonly List<Character> _targetingScratch = new List<Character>(8);
     private readonly List<Character> _singleTargetingScratch = new List<Character>(1);
+    private readonly TimelinePreviewBuilder _previewBuilder = new TimelinePreviewBuilder();
 
     private BattleManager _battleManager;
     private bool _isEventsSubscribed;
+    private bool _isPointerHoverSubscribed;
     private bool _isDirty;
 
     // 호버 및 미리보기 상태
@@ -65,14 +63,6 @@ public class BattleTimelinePanel : UIPanelBase
 
     private BattleTimelineSlotUI _ghostSlotUI;
     private BattleTimelineSlotUI _secondaryGhostSlotUI;
-
-    // Update 핫패스 LayerMask 및 레이캐스트 Collider→Component 캐시
-    private int _characterLayerMask;
-    private int _tileLayerMask;
-    private Collider _cachedCharHitCollider;
-    private Character _cachedCharHitResult;
-    private Collider _cachedTileHitCollider;
-    private Tile _cachedTileHitResult;
 
     public override bool DestroyOnClose => false;
     public override bool CanCloseByCancel => false;
@@ -92,9 +82,6 @@ public class BattleTimelinePanel : UIPanelBase
             return;
         }
 
-        _characterLayerMask = LayerMask.GetMask("Player", "Enemy");
-        _tileLayerMask = LayerMask.GetMask("Tile");
-
         if (slotContainer == null)
         {
             Debug.LogError("[BattleTimelinePanel] slotContainer가 바인딩되지 않았습니다! BattleTimelinePanel 프리팹 설정을 확인하세요.", this);
@@ -108,6 +95,7 @@ public class BattleTimelinePanel : UIPanelBase
     protected override void OnEnable()
     {
         base.OnEnable();
+        SubscribePointerHoverEvents();
         if (_battleManager != null)
         {
             SubscribeBattleEvents();
@@ -117,6 +105,7 @@ public class BattleTimelinePanel : UIPanelBase
 
     protected override void OnDisable()
     {
+        UnsubscribePointerHoverEvents();
         ClearAllHoverState();
         CancelAllSlotMotions();
         UnsubscribeBattleEvents();
@@ -125,6 +114,7 @@ public class BattleTimelinePanel : UIPanelBase
 
     private void OnDestroy()
     {
+        UnsubscribePointerHoverEvents();
         ClearAllHoverState();
         CancelAllSlotMotions();
         UnsubscribeBattleEvents();
@@ -139,6 +129,7 @@ public class BattleTimelinePanel : UIPanelBase
     public override void OnOpen()
     {
         base.OnOpen();
+        SubscribePointerHoverEvents();
         if (_battleManager != null)
         {
             SubscribeBattleEvents();
@@ -148,6 +139,7 @@ public class BattleTimelinePanel : UIPanelBase
 
     public override void OnClose()
     {
+        UnsubscribePointerHoverEvents();
         ClearAllHoverState();
         ReturnAllSlotsToPool();
         UnsubscribeBattleEvents();
@@ -358,6 +350,17 @@ public class BattleTimelinePanel : UIPanelBase
     }
 
     /// <summary>
+    /// 월드 포인터 호버로 감지된 캐릭터를 타임라인 슬롯 하이라이트에 반영합니다.
+    /// </summary>
+    public void SetWorldHoverCharacter(Character target)
+    {
+        Character validTarget = (target != null && !target.isDead) ? target : null;
+        if (_worldHoveredCharacter == validTarget) return;
+        _worldHoveredCharacter = validTarget;
+        RefreshSlotHighlights();
+    }
+
+    /// <summary>
     /// 타임라인 슬롯 자체에 포인터가 진입했을 때 호버 하이라이트 상태를 동기화합니다.
     /// </summary>
     public void NotifySlotPointerEnter(BattleTimelineSlotUI slot)
@@ -380,7 +383,7 @@ public class BattleTimelinePanel : UIPanelBase
 
     private void Update()
     {
-        // 1. 턴 종료 버튼 호버 시 예측 슬롯 사인파 점멸 (0.5f <-> 1.0f)
+        // 턴 종료 버튼 호버 시 예측 슬롯 사인파 점멸 (0.5f <-> 1.0f)
         if (_isEndTurnHovered)
         {
             float pulse = Mathf.Lerp(0.5f, 1.0f, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f));
@@ -391,14 +394,6 @@ public class BattleTimelinePanel : UIPanelBase
                     _activeSlots[i].ui.SetPulseAlpha(pulse);
                 }
             }
-        }
-
-        // 2. 월드 유닛 마우스 오버 감지 -> 매칭 타임라인 슬롯 하이라이트
-        Character detectedWorldChar = DetectHoveredWorldCharacter();
-        if (detectedWorldChar != _worldHoveredCharacter)
-        {
-            _worldHoveredCharacter = detectedWorldChar;
-            RefreshSlotHighlights();
         }
     }
 
@@ -411,69 +406,56 @@ public class BattleTimelinePanel : UIPanelBase
         }
     }
 
-    private Character DetectHoveredWorldCharacter()
+    private void SubscribePointerHoverEvents()
+    {
+        if (_isPointerHoverSubscribed || !PlayerInputController.HasInstance)
+        {
+            return;
+        }
+
+        PlayerInputController.instance.OnWorldPointerHoverEvent -= HandleWorldPointerHover;
+        PlayerInputController.instance.OnWorldPointerHoverEvent += HandleWorldPointerHover;
+        PlayerInputController.instance.OnPointerHoverExitEvent -= HandleWorldPointerHoverExit;
+        PlayerInputController.instance.OnPointerHoverExitEvent += HandleWorldPointerHoverExit;
+        _isPointerHoverSubscribed = true;
+    }
+
+    private void UnsubscribePointerHoverEvents()
+    {
+        if (!_isPointerHoverSubscribed)
+        {
+            return;
+        }
+
+        if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.OnWorldPointerHoverEvent -= HandleWorldPointerHover;
+            PlayerInputController.instance.OnPointerHoverExitEvent -= HandleWorldPointerHoverExit;
+        }
+
+        _isPointerHoverSubscribed = false;
+    }
+
+    private void HandleWorldPointerHover(Vector2 screenPos)
     {
         if (_battleManager == null)
         {
-            return null;
+            SetWorldHoverCharacter(null);
+            return;
         }
 
-        Camera mainCam = Camera.main;
-        if (mainCam == null)
+        Character detected = null;
+        if (RunManager.instance != null && RunManager.instance.playerBattleController != null)
         {
-            return null;
+            detected = RunManager.instance.playerBattleController.WorldPicker.PickHoveredWorldCharacter(screenPos);
         }
 
-        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
-        {
-            return null;
-        }
+        SetWorldHoverCharacter(detected);
+    }
 
-        Vector2 screenPos;
-        if (Mouse.current != null)
-        {
-            screenPos = Mouse.current.position.ReadValue();
-        }
-        else if (Pointer.current != null)
-        {
-            screenPos = Pointer.current.position.ReadValue();
-        }
-        else
-        {
-            return null;
-        }
-
-        Ray ray = mainCam.ScreenPointToRay(screenPos);
-
-        if (_characterLayerMask != 0 && Physics.Raycast(ray, out RaycastHit charHit, 10000f, _characterLayerMask, QueryTriggerInteraction.Collide))
-        {
-            if (charHit.collider != _cachedCharHitCollider)
-            {
-                _cachedCharHitCollider = charHit.collider;
-                _cachedCharHitResult = charHit.collider != null ? charHit.collider.GetComponentInParent<Character>() : null;
-            }
-
-            if (_cachedCharHitResult != null && !_cachedCharHitResult.isDead)
-            {
-                return _cachedCharHitResult;
-            }
-        }
-
-        if (_tileLayerMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000f, _tileLayerMask, QueryTriggerInteraction.Collide))
-        {
-            if (tileHit.collider != _cachedTileHitCollider)
-            {
-                _cachedTileHitCollider = tileHit.collider;
-                _cachedTileHitResult = tileHit.collider != null ? tileHit.collider.GetComponentInParent<Tile>() : null;
-            }
-
-            if (_cachedTileHitResult != null && _cachedTileHitResult.occupyingCharacter != null && !_cachedTileHitResult.occupyingCharacter.isDead)
-            {
-                return _cachedTileHitResult.occupyingCharacter;
-            }
-        }
-
-        return null;
+    private void HandleWorldPointerHoverExit()
+    {
+        SetWorldHoverCharacter(null);
     }
 
     private void RebuildTimeline()
@@ -762,7 +744,11 @@ public class BattleTimelinePanel : UIPanelBase
             return;
         }
 
-        _currentPreview = BuildPreviewRequest(activeCard, playerChar, explicitTarget);
+        _currentPreview = _previewBuilder.BuildPreviewRequest(
+            activeCard,
+            playerChar,
+            explicitTarget,
+            _battleManager.GetAllCombatants());
         if (!_currentPreview.hasPreview)
         {
             HideGhostSlots();
@@ -885,207 +871,6 @@ public class BattleTimelinePanel : UIPanelBase
         return true;
     }
 
-    private TimelinePreviewRequest BuildPreviewRequest(Card card, Character playerChar, Character explicitTarget)
-    {
-        if (card == null || playerChar == null)
-        {
-            return TimelinePreviewRequest.None;
-        }
-
-        TimelinePreviewRequest request = new TimelinePreviewRequest
-        {
-            hasPreview = true,
-            casterStaminaSpent = Mathf.Max(0, card.currentCost),
-            targetCharacter = null,
-            targetStaminaDelta = 0f,
-            targetRegenFlatDelta = 0f,
-            targetRegenPercentDelta = 0f,
-            targetRegenDuration = 0f,
-            targetGrantsStun = false,
-        };
-
-        CardData data = card.cardData;
-        if (data == null)
-        {
-            return request;
-        }
-
-        Character resolvedTarget = ResolvePreviewTargetCharacter(card, playerChar, explicitTarget);
-        float bonusRegen = card.GetEffectiveValue("bonusRegen");
-        float bonusRegenPercent = card.GetEffectiveValue("bonusRegenPercent");
-        float staminaLoss = card.GetEffectiveValue("staminaLoss");
-        bool grantsStun = DoesCardGrantStun(card, data);
-
-        if ((bonusRegen > 0f || bonusRegenPercent > 0f) && data.parsedTargetType == TargetType.Self)
-        {
-            request.targetCharacter = playerChar;
-            request.targetRegenFlatDelta = bonusRegen;
-            request.targetRegenPercentDelta = bonusRegenPercent;
-
-            float duration = card.GetEffectiveValue("duration");
-            if (duration <= 0f)
-            {
-                duration = TryParseSecondsFromDescription(data.description, 10f);
-            }
-            request.targetRegenDuration = duration;
-        }
-
-        if (resolvedTarget != null && resolvedTarget != playerChar)
-        {
-            if (staminaLoss > 0f)
-            {
-                request.targetCharacter = resolvedTarget;
-                request.targetStaminaDelta = -staminaLoss;
-            }
-
-            if (grantsStun)
-            {
-                request.targetCharacter = resolvedTarget;
-                request.targetGrantsStun = true;
-            }
-        }
-        else if (resolvedTarget == playerChar && grantsStun)
-        {
-            request.targetCharacter = playerChar;
-            request.targetGrantsStun = true;
-        }
-
-        return request;
-    }
-
-    private Character ResolvePreviewTargetCharacter(Card card, Character playerChar, Character explicitTarget)
-    {
-        if (explicitTarget != null && !explicitTarget.isDead)
-        {
-            return explicitTarget;
-        }
-
-        if (card == null || card.cardData == null || _battleManager == null)
-        {
-            return null;
-        }
-
-        TargetType targetType = card.cardData.parsedTargetType;
-        if (targetType == TargetType.Self)
-        {
-            return playerChar;
-        }
-
-        IReadOnlyList<ICharacterController> combatants = _battleManager.GetAllCombatants();
-        if (targetType == TargetType.AllEnemies)
-        {
-            for (int i = 0; i < combatants.Count; i++)
-            {
-                Character c = combatants[i]?.controlledCharacter;
-                if (c != null && !c.isDead && playerChar.IsHostileTo(c))
-                {
-                    return c;
-                }
-            }
-            return null;
-        }
-
-        if (targetType == TargetType.AreaSelf || targetType == TargetType.Directional)
-        {
-            Tile playerTile = playerChar.characterMove != null ? playerChar.characterMove.GetCurrentTile() : null;
-            if (playerTile == null) return null;
-
-            if (GameMap.current != null && card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0)
-            {
-                LookDirection facing = playerChar.characterMove != null ? playerChar.characterMove.facingDirection : LookDirection.East;
-                Vector2Int originCoord = playerTile.GetCoord();
-                List<Vector2Int> coords = GameMap.current.CalculateCardAoECoords(originCoord, originCoord, card.cardData, facing);
-
-                _aoeCoordScratch.Clear();
-                if (coords != null)
-                {
-                    for (int i = 0; i < coords.Count; i++)
-                    {
-                        _aoeCoordScratch.Add(coords[i]);
-                    }
-                }
-                if (targetType == TargetType.AreaSelf)
-                {
-                    _aoeCoordScratch.Add(originCoord);
-                }
-
-                for (int i = 0; i < combatants.Count; i++)
-                {
-                    Character c = combatants[i]?.controlledCharacter;
-                    if (c == null || c.isDead || !playerChar.IsHostileTo(c)) continue;
-                    Tile enemyTile = c.characterMove != null ? c.characterMove.GetCurrentTile() : null;
-                    if (enemyTile != null && _aoeCoordScratch.Contains(enemyTile.GetCoord()))
-                    {
-                        return c;
-                    }
-                }
-                return null;
-            }
-
-            if (targetType == TargetType.AreaSelf)
-            {
-                int minDist = card.cardData.targetMinDistance;
-                int maxDist = card.cardData.targetMaxDistance;
-                for (int i = 0; i < combatants.Count; i++)
-                {
-                    Character c = combatants[i]?.controlledCharacter;
-                    if (c == null || c.isDead || !playerChar.IsHostileTo(c)) continue;
-                    Tile enemyTile = c.characterMove != null ? c.characterMove.GetCurrentTile() : null;
-                    if (enemyTile != null)
-                    {
-                        int dist = Tile.GetDistance(playerTile, enemyTile);
-                        if (dist >= minDist && dist <= maxDist)
-                        {
-                            return c;
-                        }
-                    }
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static bool DoesCardGrantStun(Card card, CardData data)
-    {
-        if (card.GetEffectiveValue("stun") > 0f ||
-            card.GetEffectiveValue("stunStack") > 0f ||
-            card.GetEffectiveValue("stunTurns") > 0f)
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrEmpty(data.description) &&
-            data.description.IndexOf("[effect.stun]", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static float TryParseSecondsFromDescription(string desc, float fallbackSeconds)
-    {
-        if (string.IsNullOrEmpty(desc)) return fallbackSeconds;
-
-        int secIdx = desc.IndexOf('초');
-        if (secIdx <= 0) return fallbackSeconds;
-
-        int start = secIdx - 1;
-        while (start >= 0 && (char.IsDigit(desc[start]) || desc[start] == '.'))
-        {
-            start--;
-        }
-        start++;
-
-        if (start < secIdx && float.TryParse(desc.Substring(start, secIdx - start), out float parsed) && parsed > 0f)
-        {
-            return parsed;
-        }
-
-        return fallbackSeconds;
-    }
-
     private static bool TryFindEntry(List<TimelineEntry> entries, Character targetChar, bool isPredictedNextTurn, out int foundIndex, out TimelineEntry foundEntry)
     {
         for (int i = 0; i < entries.Count; i++)
@@ -1115,10 +900,6 @@ public class BattleTimelinePanel : UIPanelBase
         _worldHoveredCharacter = null;
         _externalHoveredCharacter = null;
         _uiHoveredSlot = null;
-        _cachedCharHitCollider = null;
-        _cachedCharHitResult = null;
-        _cachedTileHitCollider = null;
-        _cachedTileHitResult = null;
         _currentPreview = TimelinePreviewRequest.None;
 
         if (_lastFocusedWorldChar != null)
