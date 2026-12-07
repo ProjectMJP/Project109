@@ -22,69 +22,54 @@ public class InteractableObject : MonoBehaviour, IInteractable
     }
 
     /// <summary>
-    /// 스폰된 베이스 오브젝트에 상호작용 타입에 맞는 컴포넌트를 구성하고 데이터를 초기화합니다.
-    /// 기본 Normal 타입일 경우 프리팹에 부착된 기존 InteractableObject 컴포넌트를 그대로 재사용합니다.
+    /// 상호작용 타입에 대응하는 정적 프리팹 Addressables 키를 반환합니다.
     /// </summary>
-    public static InteractableObject ConfigureOnGameObject(GameObject target, CardTypes.InteractableType type, InteractableData eventData)
+    public static string GetPrefabAddress(CardTypes.InteractableType type)
     {
-        if (target == null) return null;
-
-        InteractableObject existing = target.GetComponent<InteractableObject>();
-        InteractableObject instance = null;
-
         switch (type)
         {
             case CardTypes.InteractableType.Chest:
-                if (existing != null && !(existing is RewardChest))
-                {
-                    DestroyImmediate(existing);
-                }
-                instance = target.GetComponent<RewardChest>();
-                if (instance == null)
-                {
-                    instance = target.AddComponent<RewardChest>();
-                }
-                break;
-
+                return "EventObject_Chest";
             case CardTypes.InteractableType.Shop:
-                if (existing != null && !(existing is ShopNPC))
-                {
-                    DestroyImmediate(existing);
-                }
-                instance = target.GetComponent<ShopNPC>();
-                if (instance == null)
-                {
-                    instance = target.AddComponent<ShopNPC>();
-                }
-                break;
-
+                return "EventObject_Shop";
             case CardTypes.InteractableType.RestoreBonfire:
-                if (existing != null && !(existing is RestoreBonfire))
-                {
-                    DestroyImmediate(existing);
-                }
-                instance = target.GetComponent<RestoreBonfire>();
-                if (instance == null)
-                {
-                    instance = target.AddComponent<RestoreBonfire>();
-                }
-                break;
-
+                return "EventObject_RestoreBonfire";
             default:
-                if (existing != null && existing.GetType() != typeof(InteractableObject))
-                {
-                    DestroyImmediate(existing);
-                    existing = null;
-                }
-                instance = existing != null ? existing : target.AddComponent<InteractableObject>();
+                return "EventObject";
+        }
+    }
+
+    /// <summary>
+    /// 정적 프리팹으로 스폰된 오브젝트에 기대 타입의 InteractableObject 컴포넌트가 부착되어 있는지 검증(Fail-Fast)하고 데이터를 초기화합니다.
+    /// </summary>
+    public static InteractableObject InitializeSpawned(GameObject target, CardTypes.InteractableType type, InteractableData eventData)
+    {
+        if (target == null) return null;
+
+        InteractableObject instance = null;
+        switch (type)
+        {
+            case CardTypes.InteractableType.Chest:
+                instance = target.GetComponent<RewardChest>();
+                break;
+            case CardTypes.InteractableType.Shop:
+                instance = target.GetComponent<ShopNPC>();
+                break;
+            case CardTypes.InteractableType.RestoreBonfire:
+                instance = target.GetComponent<RestoreBonfire>();
+                break;
+            default:
+                instance = target.GetComponent<InteractableObject>();
                 break;
         }
 
-        if (instance != null)
+        if (instance == null)
         {
-            instance.SetInteractableData(eventData);
+            Debug.LogError($"[InteractableObject] 스폰된 프리팹 '{target.name}'에 기대 타입({type}) 컴포넌트가 누락되었습니다! 프리팹 구성을 확인하세요.", target);
+            return null;
         }
 
+        instance.SetInteractableData(eventData);
         return instance;
     }
 

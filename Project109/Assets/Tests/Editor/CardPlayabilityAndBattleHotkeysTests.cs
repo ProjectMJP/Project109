@@ -443,6 +443,8 @@ public class CardPlayabilityAndBattleHotkeysTests
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
         SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnGo.GetComponent<Button>());
+        SetPrivateField(battleUI, "endTurnHotkeyBadgeObject", endTurnBadgeGo);
+        SetPrivateField(battleUI, "endTurnHotkeyBadgeText", endTurnBadgeTextGo.GetComponent<TextMeshProUGUI>());
 
         InvokePrivateMethod(handPanel, "Awake");
         InvokePrivateMethod(movePanel, "Awake");
@@ -619,6 +621,8 @@ public class CardPlayabilityAndBattleHotkeysTests
 
         SetPrivateField(handPanel, "switchToMoveModeButton", modeSwitchBtnGo.GetComponent<Button>());
         SetPrivateField(handPanel, "modeSwitchButtonText", modeSwitchText);
+        SetPrivateField(handPanel, "modeSwitchHotkeyBadgeObject", modeBadgeGo);
+        SetPrivateField(handPanel, "modeSwitchHotkeyBadgeText", modeBadgeTextGo.GetComponent<TextMeshProUGUI>());
 
         GameObject moveGo = Track(new GameObject("BattleMovePanel", typeof(RectTransform)));
         moveGo.transform.SetParent(battleUIGo.transform, false);
@@ -642,6 +646,8 @@ public class CardPlayabilityAndBattleHotkeysTests
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
         SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnGo.GetComponent<Button>());
+        SetPrivateField(battleUI, "endTurnHotkeyBadgeObject", endBadgeGo);
+        SetPrivateField(battleUI, "endTurnHotkeyBadgeText", endBadgeTextGo.GetComponent<TextMeshProUGUI>());
 
         InvokePrivateMethod(handPanel, "Awake");
         InvokePrivateMethod(movePanel, "Awake");

@@ -139,15 +139,6 @@ public class RewardListUIHandler : UIPanelBase
 
     private void EnsureCloseButtonBound()
     {
-        if (closeButton == null)
-        {
-            Transform closeTransform = transform.Find("CloseUI Button");
-            if (closeTransform != null)
-            {
-                closeButton = closeTransform.GetComponent<Button>();
-            }
-        }
-
         if (closeButton != null)
         {
             closeButton.onClick.RemoveListener(Close);

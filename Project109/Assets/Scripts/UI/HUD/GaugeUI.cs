@@ -59,7 +59,6 @@ public class GaugeUI : MonoBehaviour
         }
 
         EnsureGaugeTextResolved();
-        EnsureDamagePreviewOverlayResolved();
         ClearDamagePreview();
     }
 
@@ -74,18 +73,6 @@ public class GaugeUI : MonoBehaviour
         Color c = _activePreviewBaseColor;
         c.a = _activePreviewBaseColor.a * Mathf.Lerp(0.55f, 1.0f, pulse);
         damagePreviewOverlayImage.color = c;
-    }
-
-    private void EnsureDamagePreviewOverlayResolved()
-    {
-        if (damagePreviewOverlayImage == null)
-        {
-            Transform tr = transform.Find("DamagePreviewFill");
-            if (tr != null)
-            {
-                damagePreviewOverlayImage = tr.GetComponent<Image>();
-            }
-        }
     }
 
     private void EnsureGaugeTextResolved()
@@ -260,7 +247,6 @@ public class GaugeUI : MonoBehaviour
             out shieldDamageInt,
             out isLethal);
 
-        EnsureDamagePreviewOverlayResolved();
 
         _isLethalPreview = isLethal;
         _previewStartRate = remainingRate;
@@ -302,7 +288,6 @@ public class GaugeUI : MonoBehaviour
         _previewStartRate = 0f;
         _previewEndRate = 0f;
 
-        EnsureDamagePreviewOverlayResolved();
         if (damagePreviewOverlayImage != null)
         {
             damagePreviewOverlayImage.gameObject.SetActive(false);

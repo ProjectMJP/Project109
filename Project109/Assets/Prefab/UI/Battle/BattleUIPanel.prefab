@@ -3433,6 +3433,10 @@ PrefabInstance:
       propertyPath: bIsCardHighlight
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 8738879886526210552, guid: 7bf842e38fdd34c45a527b95f26c8f4f, type: 3}
+      propertyPath: staminaBackgroundRect
+      value: 
+      objectReference: {fileID: 5582834827784607917}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -3449,6 +3453,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2b329e4534f3a8a4f833c39e9e06100b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!224 &5582834827784607917 stripped
+RectTransform:
+  m_CorrespondingSourceObject: {fileID: 622534935563862011, guid: 7bf842e38fdd34c45a527b95f26c8f4f, type: 3}
+  m_PrefabInstance: {fileID: 5033201993935103830}
+  m_PrefabAsset: {fileID: 0}
 --- !u!224 &7190423269203657421 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 2742698040176174491, guid: 7bf842e38fdd34c45a527b95f26c8f4f, type: 3}

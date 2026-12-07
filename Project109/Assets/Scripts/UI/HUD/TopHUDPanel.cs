@@ -398,26 +398,9 @@ public class TopHUDPanel : UIPanelBase
 
     private void EnsureNodeReopenButtonBound()
     {
-        if (nodeReopenButton == null)
-        {
-            Transform btnTransform = transform.Find("NodeReopenButton");
-            if (btnTransform != null)
-            {
-                nodeReopenButton = btnTransform.GetComponent<Button>();
-            }
-        }
-
         if (nodeReopenButton != null && nodeReopenButtonText == null)
         {
-            Transform labelTransform = nodeReopenButton.transform.Find("Label");
-            if (labelTransform != null)
-            {
-                nodeReopenButtonText = labelTransform.GetComponent<TextMeshProUGUI>();
-            }
-            else
-            {
-                nodeReopenButtonText = nodeReopenButton.GetComponentInChildren<TextMeshProUGUI>(true);
-            }
+            nodeReopenButtonText = nodeReopenButton.GetComponentInChildren<TextMeshProUGUI>(true);
         }
 
         if (nodeReopenButton != null)
@@ -545,43 +528,6 @@ public class TopHUDPanel : UIPanelBase
 
     private void EnsureTierLayoutReferences()
     {
-        Transform hudPanel = transform.Find("HUDPanel");
-        if (hudPanel == null)
-        {
-            return;
-        }
-
-        if (locationFloorText == null)
-        {
-            Transform locTr = hudPanel.Find("LocationFloorText");
-            if (locTr != null)
-            {
-                locationFloorText = locTr.GetComponent<TextMeshProUGUI>();
-            }
-        }
-
-        if (pauseMenuButton == null)
-        {
-            Transform pauseTr = hudPanel.Find("PauseMenuButton");
-            if (pauseTr != null)
-            {
-                pauseMenuButton = pauseTr.GetComponent<Button>();
-            }
-        }
-
-        if (speedToggleButton == null)
-        {
-            Transform speedTr = hudPanel.Find("SpeedToggleButton");
-            if (speedTr == null)
-            {
-                speedTr = hudPanel.Find("TooltipToggleButton");
-            }
-            if (speedTr != null)
-            {
-                speedToggleButton = speedTr.GetComponent<Button>();
-            }
-        }
-
         if (speedToggleButton != null)
         {
             if (speedToggleText == null)

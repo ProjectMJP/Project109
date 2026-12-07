@@ -551,15 +551,6 @@ public class BattleUIPanel : UIPanelBase
             _endTurnButtonText.text = _baseEndTurnButtonLabel;
         }
 
-        if (endTurnHotkeyBadgeObject == null && endTurnButton != null)
-        {
-            Transform existing = endTurnButton.transform.Find("HotkeyHintBadge");
-            if (existing != null)
-            {
-                endTurnHotkeyBadgeObject = existing.gameObject;
-            }
-        }
-
         if (endTurnHotkeyBadgeText == null && endTurnHotkeyBadgeObject != null)
         {
             endTurnHotkeyBadgeText = endTurnHotkeyBadgeObject.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);

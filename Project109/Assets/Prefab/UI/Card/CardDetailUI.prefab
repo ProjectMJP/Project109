@@ -618,6 +618,21 @@ MonoBehaviour:
   enableZoom: 0
   zoomScale: 1.1
   zoomYOffset: 90
+  hoverMotionDuration: 0.12
+  hoverMotionEase: 8
+  usePlayGesture: 0
+  playDragThresholdY: 140
+  doubleClickInterval: 0.32
+  playableGlowObject: {fileID: 0}
+  dimOverlayImage: {fileID: 0}
+  hotkeyHintBadgeObject: {fileID: 0}
+  hotkeyHintText: {fileID: 0}
+  staminaBackgroundRect: {fileID: 1872935211576334385}
+  playableGlowColor: {r: 0.35, g: 0.88, b: 1, a: 0.65}
+  playableGlowThickness: 5.5
+  insufficientStaminaColor: {r: 1, g: 0.34, b: 0.32, a: 1}
+  unplayableDimColor: {r: 0.05, g: 0.06, b: 0.09, a: 0.48}
+  insufficientStaminaDimColor: {r: 0.05, g: 0.06, b: 0.09, a: 0.32}
 --- !u!1 &4722754566036442750
 GameObject:
   m_ObjectHideFlags: 0

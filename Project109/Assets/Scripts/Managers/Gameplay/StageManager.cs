@@ -400,7 +400,8 @@ public class StageManager : IInitializable, System.IDisposable
         TrapObject trap = spawnedObj.GetComponent<TrapObject>();
         if (trap == null)
         {
-            trap = spawnedObj.AddComponent<TrapObject>();
+            Debug.LogError($"[StageManager] 함정 프리팹 '{spawnedObj.name}'에 TrapObject 컴포넌트가 누락되었습니다! 프리팹 구성을 확인하세요.", spawnedObj);
+            return;
         }
 
         if (!ReferenceEquals(tile.occupyingTrap, trap))
@@ -495,21 +496,23 @@ public class StageManager : IInitializable, System.IDisposable
 
         Vector3 worldPos = mapData.CellToWorld(cell.position);
 
+        InteractableType resolvedType = InteractableData.ResolveType(EncountType, eventData);
+        string prefabAddress = InteractableObject.GetPrefabAddress(resolvedType);
+
         GameObject basePrefab = null;
         if (AssetCacheManager.instance != null)
         {
-            AssetCacheManager.instance.TryGetModel("EventObject", out basePrefab);
+            AssetCacheManager.instance.TryGetModel(prefabAddress, out basePrefab);
         }
 
         if (basePrefab == null)
         {
-            Debug.LogError("[StageManager] EventObject 프리팹을 Addressables 캐시에서 찾을 수 없습니다!");
+            Debug.LogError($"[StageManager] '{prefabAddress}' 프리팹을 Addressables 캐시에서 찾을 수 없습니다! (InteractableType: {resolvedType})");
             return;
         }
 
         GameObject spawned = UnityEngine.Object.Instantiate(basePrefab, worldPos, Quaternion.identity);
-        InteractableType resolvedType = InteractableData.ResolveType(EncountType, eventData);
-        InteractableObject newNPC = InteractableObject.ConfigureOnGameObject(spawned, resolvedType, eventData);
+        InteractableObject newNPC = InteractableObject.InitializeSpawned(spawned, resolvedType, eventData);
 
         if (newNPC != null)
         {

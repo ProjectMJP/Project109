@@ -100,45 +100,9 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     private void ResolveComponentReferences()
     {
-        if (contentTransform == null)
-        {
-            Transform content = transform.Find("CardList/Viewport/Content");
-            if (content != null)
-            {
-                contentTransform = content;
-            }
-        }
-
-        if (titleText == null)
-        {
-            Transform titleTr = transform.Find("TitleText");
-            if (titleTr != null)
-            {
-                titleText = titleTr.GetComponent<TextMeshProUGUI>();
-            }
-        }
-
-        if (confirmButton == null)
-        {
-            Transform confirmTr = transform.Find("ConfirmButton");
-            if (confirmTr != null)
-            {
-                confirmButton = confirmTr.GetComponent<Button>();
-            }
-        }
-
         if (confirmButton != null && confirmButtonText == null)
         {
             confirmButtonText = confirmButton.GetComponentInChildren<TextMeshProUGUI>();
-        }
-
-        if (closeButton == null)
-        {
-            Transform closeTr = transform.Find("CloseUI Button");
-            if (closeTr != null)
-            {
-                closeButton = closeTr.GetComponent<Button>();
-            }
         }
     }
 

@@ -50,6 +50,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     [SerializeField] private Image dimOverlayImage;
     [SerializeField] private GameObject hotkeyHintBadgeObject;
     [SerializeField] private TextMeshProUGUI hotkeyHintText;
+    [SerializeField] private RectTransform staminaBackgroundRect;
     [SerializeField] private Color playableGlowColor = new Color(0.35f, 0.88f, 1f, 0.65f);
     [SerializeField] private float playableGlowThickness = 5.5f;
     [SerializeField] private Color insufficientStaminaColor = new Color(1f, 0.34f, 0.32f, 1f);
@@ -1009,47 +1010,19 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
     private void EnsurePlayableGlowObject()
     {
-        if (playableGlowObject != null)
-        {
-            return;
-        }
-
-        Transform existing = transform.Find("PlayableGlow");
-        if (existing != null)
-        {
-            playableGlowObject = existing.gameObject;
-        }
+        // playableGlowObject는 프리팹 [SerializeField]로 정적 바인딩됩니다.
     }
 
     private void EnsureDimOverlayImage()
     {
         if (dimOverlayImage != null)
         {
-            return;
-        }
-
-        Transform existing = transform.Find("DimOverlay");
-        if (existing != null)
-        {
-            dimOverlayImage = existing.GetComponent<Image>();
-            if (dimOverlayImage != null)
-            {
-                dimOverlayImage.raycastTarget = false;
-            }
+            dimOverlayImage.raycastTarget = false;
         }
     }
 
     private void EnsureHotkeyHintUI()
     {
-        if (hotkeyHintBadgeObject == null)
-        {
-            Transform existing = transform.Find("HotkeyHintBadge");
-            if (existing != null)
-            {
-                hotkeyHintBadgeObject = existing.gameObject;
-            }
-        }
-
         if (hotkeyHintBadgeObject == null)
         {
             return;
@@ -1058,8 +1031,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (!_hasAppliedHotkeyBadgeLayout)
         {
             RectTransform badgeRect = hotkeyHintBadgeObject.GetComponent<RectTransform>();
-            RectTransform staminaBgRect = transform.Find("StaminaBackground") as RectTransform;
-            HotkeyHintSettings.ApplyCardHotkeyBadgeLayout(badgeRect, staminaBgRect);
+            HotkeyHintSettings.ApplyCardHotkeyBadgeLayout(badgeRect, staminaBackgroundRect);
             _hasAppliedHotkeyBadgeLayout = true;
         }
 

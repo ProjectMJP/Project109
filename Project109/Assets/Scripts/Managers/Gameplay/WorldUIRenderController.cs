@@ -343,20 +343,6 @@ public sealed class WorldUIRenderController : IDisposable
             return _resolvedWorldDepthUILayer;
         }
 
-        Canvas worldUILayer = _getWorldUILayer();
-        if (worldUILayer != null && worldUILayer.transform.parent != null)
-        {
-            Transform existing = worldUILayer.transform.parent.Find("WorldDepthUILayer");
-            if (existing != null)
-            {
-                _resolvedWorldDepthUILayer = existing.GetComponent<Canvas>();
-                if (_resolvedWorldDepthUILayer != null)
-                {
-                    return _resolvedWorldDepthUILayer;
-                }
-            }
-        }
-
         Debug.LogError("[WorldUIRenderController] worldDepthUILayer가 바인딩되지 않았습니다! UIManager.prefab 설정을 확인하세요.", _logContext);
         return null;
     }

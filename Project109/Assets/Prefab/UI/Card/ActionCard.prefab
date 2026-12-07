@@ -84,6 +84,7 @@ MonoBehaviour:
   dimOverlayImage: {fileID: 6264898452840536328}
   hotkeyHintBadgeObject: {fileID: 7300164295497099985}
   hotkeyHintText: {fileID: 5355886546855243064}
+  staminaBackgroundRect: {fileID: 622534935563862011}
   playableGlowColor: {r: 0.35, g: 0.88, b: 1, a: 0.58}
   playableGlowThickness: 3.5
   insufficientStaminaColor: {r: 1, g: 0.34, b: 0.32, a: 1}

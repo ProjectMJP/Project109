@@ -233,15 +233,6 @@ public class BattleHandPanel : UIPanelBase
     {
         bool showHints = HotkeyHintSettings.ShowHotkeyHints;
 
-        if (modeSwitchHotkeyBadgeObject == null && switchToMoveModeButton != null)
-        {
-            Transform existing = switchToMoveModeButton.transform.Find("HotkeyHintBadge");
-            if (existing != null)
-            {
-                modeSwitchHotkeyBadgeObject = existing.gameObject;
-            }
-        }
-
         if (modeSwitchHotkeyBadgeText == null && modeSwitchHotkeyBadgeObject != null)
         {
             modeSwitchHotkeyBadgeText = modeSwitchHotkeyBadgeObject.GetComponentInChildren<TextMeshProUGUI>(true);
@@ -684,15 +675,6 @@ public class BattleHandPanel : UIPanelBase
         if (unplayableFeedbackRect != null && unplayableFeedbackText != null && unplayableFeedbackCanvasGroup != null)
         {
             return;
-        }
-
-        if (unplayableFeedbackRect == null)
-        {
-            Transform existing = transform.Find("UnplayableFeedback");
-            if (existing != null)
-            {
-                unplayableFeedbackRect = existing as RectTransform;
-            }
         }
 
         if (unplayableFeedbackRect == null)
