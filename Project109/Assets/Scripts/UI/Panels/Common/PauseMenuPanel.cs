@@ -1,10 +1,8 @@
-using GameItem.Types;
 using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using XLua;
 
 /// <summary>
 /// ESC 또는 TopHUD 일시정지 버튼으로 호출되는 공용 시스템 메뉴 패널입니다.
@@ -20,29 +18,6 @@ public class PauseMenuPanel : UIPanelBase
         Main,
         Settings,
         RelicCompendium
-    }
-
-    public enum RelicRarityFilter
-    {
-        All = 0,
-        Common = 1,
-        Rare = 2,
-        Unique = 3,
-        Boss = 4
-    }
-
-    public enum RelicObtainSourceFilter
-    {
-        All = 0,
-        Standard = 1,
-        BossOnly = 2,
-        EventOnly = 3
-    }
-
-    public enum RelicSortCriteria
-    {
-        Rarity = 0,
-        Name = 1
     }
 
     [Header("Window Layout")]
@@ -99,8 +74,6 @@ public class PauseMenuPanel : UIPanelBase
     [SerializeField] private Button relicSortDirectionButton;
     [SerializeField] private TextMeshProUGUI relicSortDirectionText;
 
-    private readonly List<Card> _cachedCompendiumCards = new List<Card>();
-    private readonly List<RelicData> _allCompendiumRelics = new List<RelicData>();
     private readonly List<RelicData> _filteredCompendiumRelics = new List<RelicData>();
     private readonly List<GameObject> _spawnedRelicRows = new List<GameObject>();
 
@@ -109,23 +82,22 @@ public class PauseMenuPanel : UIPanelBase
     private bool _relicFilterListenersBound;
     private bool _isTransitioning;
     private bool _isSyncingSettingsUI;
-    private bool _relicListBuilt;
     private bool _isTimePaused;
     private float _timeScaleBeforePause = 1f;
 
-    private RelicRarityFilter _relicRarityFilter = RelicRarityFilter.All;
-    private RelicObtainSourceFilter _relicObtainSourceFilter = RelicObtainSourceFilter.All;
-    private RelicSortCriteria _relicSortCriteria = RelicSortCriteria.Rarity;
+    private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
+    private CompendiumRelicObtainSourceFilter _relicObtainSourceFilter = CompendiumRelicObtainSourceFilter.All;
+    private CompendiumRelicSortCriteria _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
     private bool _isRelicSortAscending = true;
 
-    public RelicRarityFilter CurrentRelicRarityFilter => _relicRarityFilter;
-    public RelicObtainSourceFilter CurrentRelicObtainSourceFilter => _relicObtainSourceFilter;
-    public RelicSortCriteria CurrentRelicSortCriteria => _relicSortCriteria;
+    public CompendiumRelicRarityFilter CurrentRelicRarityFilter => _relicRarityFilter;
+    public CompendiumRelicObtainSourceFilter CurrentRelicObtainSourceFilter => _relicObtainSourceFilter;
+    public CompendiumRelicSortCriteria CurrentRelicSortCriteria => _relicSortCriteria;
     public bool IsRelicSortAscending => _isRelicSortAscending;
-    public int TotalCompendiumRelicCount => _allCompendiumRelics.Count;
+    public int TotalCompendiumRelicCount => CompendiumCatalogService.GetRelics().Count;
     public int DisplayedRelicCount => _filteredCompendiumRelics.Count;
     public IReadOnlyList<RelicData> CurrentDisplayedRelics => _filteredCompendiumRelics;
-    public IReadOnlyList<Card> CachedCompendiumCards => _cachedCompendiumCards;
+    public IReadOnlyList<Card> CachedCompendiumCards => CompendiumCatalogService.CachedCards;
 
     public override bool CanCloseByCancel => true;
     public override bool DestroyOnClose => false;
@@ -158,8 +130,6 @@ public class PauseMenuPanel : UIPanelBase
         ValidateRequiredReferences();
         BindListeners();
         BindRelicFilterSortListeners();
-        LuaManager.OnBeforeLuaEnvDispose -= DisposeCompendiumCards;
-        LuaManager.OnBeforeLuaEnvDispose += DisposeCompendiumCards;
     }
 
     protected override void OnEnable()
@@ -185,16 +155,12 @@ public class PauseMenuPanel : UIPanelBase
     private void OnDestroy()
     {
         RestoreGameTime(forceFallbackIfZero: false);
-        LuaManager.OnBeforeLuaEnvDispose -= DisposeCompendiumCards;
         TooltipManager.OnTooltipEnabledChanged -= HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
         UnbindListeners();
         UnbindRelicFilterSortListeners();
-        DisposeCompendiumCards();
         ClearSpawnedRelicRows();
-        _allCompendiumRelics.Clear();
         _filteredCompendiumRelics.Clear();
-        _relicListBuilt = false;
     }
 
     public override void Open()
@@ -391,8 +357,8 @@ public class PauseMenuPanel : UIPanelBase
             return;
         }
 
-        EnsureCompendiumCardsBuilt();
-        if (_cachedCompendiumCards.Count == 0)
+        IReadOnlyList<Card> compendiumCards = CompendiumCatalogService.GetCards();
+        if (compendiumCards.Count == 0)
         {
             ShowStatusMessage("표시할 카드 도감 데이터가 없습니다.");
             return;
@@ -413,7 +379,7 @@ public class PauseMenuPanel : UIPanelBase
             UIManager.instance.PushActiveUIPanel(deckPanel);
         }
 
-        deckPanel.OpenCompendium("카드 도감", _cachedCompendiumCards, onCancel: RestoreOpenedDeckPanelIfClosed);
+        deckPanel.OpenCompendium("카드 도감", compendiumCards, onCancel: RestoreOpenedDeckPanelIfClosed);
     }
 
     private void OnRelicCompendiumClicked()
@@ -460,28 +426,17 @@ public class PauseMenuPanel : UIPanelBase
             returnToTitleButton.interactable = false;
         }
 
-        // 1. 진행 상황 안전 저장 (사망 직후 상태는 덮어쓰지 않음)
-        if (GameSceneManager.instance != null)
-        {
-            bool isPlayerDead = GameSceneManager.instance.player != null &&
-                                GameSceneManager.instance.player.character != null &&
-                                GameSceneManager.instance.player.character.isDead;
-
-            if (!isPlayerDead)
-            {
-                int saveSlot = GameSceneManager.instance.currentSaveSlot;
-                RunManager activeRun = GameSceneManager.instance.isInDungeon ? RunManager.instance : null;
-                SaveSystem.SaveGame(activeRun, saveSlot);
-            }
-        }
-
-        // 2. 시간 배율 복원 및 팝업 닫기
+        // 1. 시간 배율 복원 및 팝업 닫기
         RestoreGameTime(forceFallbackIfZero: true);
         CloseOpenedDeckPanelIfNeeded();
         Close();
 
-        // 3. 타이틀 씬(MainMenu)으로 전환 (GameOverPanel.OnReturnToTitleClicked 규약과 동일)
-        if (SceneLoadManager.instance != null)
+        // 2. 안전 저장 및 타이틀 씬 전환은 GameSceneManager 커맨드에 위임
+        if (GameSceneManager.instance != null)
+        {
+            GameSceneManager.instance.SaveAndReturnToTitle();
+        }
+        else if (SceneLoadManager.instance != null)
         {
             SceneLoadManager.instance.LoadScene("MainMenu");
         }
@@ -773,92 +728,29 @@ public class PauseMenuPanel : UIPanelBase
         }
     }
 
-    public void EnsureCompendiumCardsBuilt()
-    {
-        if (_cachedCompendiumCards.Count > 0)
-        {
-            return;
-        }
-
-        if (ModLoader.Instance == null || ModLoader.Instance.CardDatabase == null)
-        {
-            Debug.LogWarning("[PauseMenuPanel] ModLoader.CardDatabase가 로드되지 않아 카드 도감을 구성할 수 없습니다.");
-            return;
-        }
-
-        List<CardData> sortedCards = new List<CardData>(ModLoader.Instance.CardDatabase.Count);
-        foreach (CardData cardData in ModLoader.Instance.CardDatabase.Values)
-        {
-            if (cardData != null && cardData.obtainSource != ItemObtainSource.TestOnly)
-            {
-                sortedCards.Add(cardData);
-            }
-        }
-
-        sortedCards.Sort(CompareCardDataForCompendium);
-
-        for (int i = 0; i < sortedCards.Count; i++)
-        {
-            Card tempCard = ModObjectFactory.CreateCard(sortedCards[i], null, -(i + 1));
-            if (tempCard != null)
-            {
-                _cachedCompendiumCards.Add(tempCard);
-            }
-        }
-    }
-
-    private void DisposeCompendiumCards()
-    {
-        for (int i = 0; i < _cachedCompendiumCards.Count; i++)
-        {
-            if (_cachedCompendiumCards[i] != null)
-            {
-                _cachedCompendiumCards[i].Dispose();
-            }
-        }
-        _cachedCompendiumCards.Clear();
-    }
-
     public void EnsureRelicCompendiumBuilt()
     {
-        if (!_relicListBuilt)
-        {
-            _allCompendiumRelics.Clear();
-
-            if (ModLoader.Instance != null && ModLoader.Instance.RelicDatabase != null)
-            {
-                foreach (RelicData relicData in ModLoader.Instance.RelicDatabase.Values)
-                {
-                    if (relicData != null && relicData.obtainSource != ItemObtainSource.TestOnly)
-                    {
-                        _allCompendiumRelics.Add(relicData);
-                    }
-                }
-            }
-
-            _relicListBuilt = true;
-        }
-
+        CompendiumCatalogService.GetRelics();
         RefreshRelicCompendiumList();
     }
 
     public void CycleRelicRarityFilter()
     {
-        _relicRarityFilter = (RelicRarityFilter)(((int)_relicRarityFilter + 1) % 5);
+        _relicRarityFilter = (CompendiumRelicRarityFilter)(((int)_relicRarityFilter + 1) % 5);
         UpdateRelicFilterSortControlBarUI();
         RefreshRelicCompendiumList();
     }
 
     public void CycleRelicObtainSourceFilter()
     {
-        _relicObtainSourceFilter = (RelicObtainSourceFilter)(((int)_relicObtainSourceFilter + 1) % 4);
+        _relicObtainSourceFilter = (CompendiumRelicObtainSourceFilter)(((int)_relicObtainSourceFilter + 1) % 4);
         UpdateRelicFilterSortControlBarUI();
         RefreshRelicCompendiumList();
     }
 
     public void CycleRelicSortCriteria()
     {
-        _relicSortCriteria = (RelicSortCriteria)(((int)_relicSortCriteria + 1) % 2);
+        _relicSortCriteria = (CompendiumRelicSortCriteria)(((int)_relicSortCriteria + 1) % 2);
         UpdateRelicFilterSortControlBarUI();
         RefreshRelicCompendiumList();
     }
@@ -870,135 +762,13 @@ public class PauseMenuPanel : UIPanelBase
         RefreshRelicCompendiumList();
     }
 
-    /// <summary>
-    /// 유물 목록에 도감 필터(TestOnly 기본 제외 + 무기군 필터 포함)와 정렬을 순수하게 적용한 새 리스트를 반환합니다.
-    /// </summary>
-    public static List<RelicData> FilterAndSortRelics(
-        IEnumerable<RelicData> sourceRelics,
-        RelicRarityFilter rarityFilter,
-        RelicObtainSourceFilter obtainSourceFilter,
-        RelicSortCriteria sortCriteria,
-        bool isAscending,
-        CardDeckViewPanel.ClassFilter classFilter = CardDeckViewPanel.ClassFilter.All)
-    {
-        List<RelicData> result = new List<RelicData>();
-        FilterAndSortRelicsInto(sourceRelics, result, rarityFilter, obtainSourceFilter, sortCriteria, isAscending, classFilter);
-        return result;
-    }
-
-    /// <summary>
-    /// 유물 목록에 도감 필터와 정렬을 적용하여 지정된 출력 리스트에 채웁니다.
-    /// </summary>
-    public static void FilterAndSortRelicsInto(
-        IEnumerable<RelicData> sourceRelics,
-        List<RelicData> outputRelics,
-        RelicRarityFilter rarityFilter,
-        RelicObtainSourceFilter obtainSourceFilter,
-        RelicSortCriteria sortCriteria,
-        bool isAscending,
-        CardDeckViewPanel.ClassFilter classFilter = CardDeckViewPanel.ClassFilter.All)
-    {
-        if (outputRelics == null) return;
-        outputRelics.Clear();
-
-        if (sourceRelics == null) return;
-
-        foreach (RelicData relic in sourceRelics)
-        {
-            if (MatchesRelicCompendiumFilters(relic, rarityFilter, obtainSourceFilter, classFilter))
-            {
-                outputRelics.Add(relic);
-            }
-        }
-
-        outputRelics.Sort((left, right) => CompareRelics(left, right, sortCriteria, isAscending));
-    }
-
-    public static bool MatchesRelicCompendiumFilters(
-        RelicData relicData,
-        RelicRarityFilter rarityFilter,
-        RelicObtainSourceFilter obtainSourceFilter,
-        CardDeckViewPanel.ClassFilter classFilter = CardDeckViewPanel.ClassFilter.All)
-    {
-        if (relicData == null) return false;
-        if (relicData.obtainSource == ItemObtainSource.TestOnly) return false;
-
-        if (!CardDeckViewPanel.MatchesWeaponClassFilter(relicData.weaponClasses, classFilter))
-        {
-            return false;
-        }
-
-        switch (rarityFilter)
-        {
-            case RelicRarityFilter.Common:
-                if (relicData.rarity != RelicRarity.Common) return false;
-                break;
-            case RelicRarityFilter.Rare:
-                if (relicData.rarity != RelicRarity.Rare) return false;
-                break;
-            case RelicRarityFilter.Unique:
-                if (relicData.rarity != RelicRarity.Unique) return false;
-                break;
-            case RelicRarityFilter.Boss:
-                if (relicData.rarity != RelicRarity.Boss) return false;
-                break;
-        }
-
-        switch (obtainSourceFilter)
-        {
-            case RelicObtainSourceFilter.Standard:
-                if (relicData.obtainSource != ItemObtainSource.Standard) return false;
-                break;
-            case RelicObtainSourceFilter.BossOnly:
-                if (relicData.obtainSource != ItemObtainSource.BossOnly) return false;
-                break;
-            case RelicObtainSourceFilter.EventOnly:
-                if (relicData.obtainSource != ItemObtainSource.EventOnly) return false;
-                break;
-        }
-
-        return true;
-    }
-
-    public static int CompareRelics(RelicData left, RelicData right, RelicSortCriteria sortCriteria, bool isAscending)
-    {
-        if (ReferenceEquals(left, right)) return 0;
-        if (left == null) return -1;
-        if (right == null) return 1;
-
-        string leftName = !string.IsNullOrEmpty(left.LocalizedName) ? left.LocalizedName : left.relicName;
-        string rightName = !string.IsNullOrEmpty(right.LocalizedName) ? right.LocalizedName : right.relicName;
-
-        int primaryCompare;
-        if (sortCriteria == RelicSortCriteria.Name)
-        {
-            primaryCompare = string.Compare(leftName, rightName, StringComparison.Ordinal);
-        }
-        else
-        {
-            primaryCompare = left.rarity.CompareTo(right.rarity);
-        }
-
-        if (primaryCompare != 0)
-        {
-            return isAscending ? primaryCompare : -primaryCompare;
-        }
-
-        int rarityTie = left.rarity.CompareTo(right.rarity);
-        if (rarityTie != 0) return rarityTie;
-
-        int nameTie = string.Compare(leftName, rightName, StringComparison.Ordinal);
-        if (nameTie != 0) return nameTie;
-
-        return string.Compare(left.relicName, right.relicName, StringComparison.Ordinal);
-    }
-
     private void RefreshRelicCompendiumList()
     {
         ClearSpawnedRelicRows();
 
-        FilterAndSortRelicsInto(
-            _allCompendiumRelics,
+        IReadOnlyList<RelicData> allRelics = CompendiumCatalogService.GetRelics();
+        CompendiumCatalogService.FilterAndSortRelicsInto(
+            allRelics,
             _filteredCompendiumRelics,
             _relicRarityFilter,
             _relicObtainSourceFilter,
@@ -1007,7 +777,7 @@ public class PauseMenuPanel : UIPanelBase
 
         if (relicCountText != null)
         {
-            relicCountText.text = $"표시 중인 유물: {_filteredCompendiumRelics.Count} / 전체 {_allCompendiumRelics.Count}종";
+            relicCountText.text = $"표시 중인 유물: {_filteredCompendiumRelics.Count} / 전체 {allRelics.Count}종";
         }
 
         if (relicListContent == null)
@@ -1046,9 +816,9 @@ public class PauseMenuPanel : UIPanelBase
 
     private void ResetRelicFilterAndSortState()
     {
-        _relicRarityFilter = RelicRarityFilter.All;
-        _relicObtainSourceFilter = RelicObtainSourceFilter.All;
-        _relicSortCriteria = RelicSortCriteria.Rarity;
+        _relicRarityFilter = CompendiumRelicRarityFilter.All;
+        _relicObtainSourceFilter = CompendiumRelicObtainSourceFilter.All;
+        _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
         _isRelicSortAscending = true;
     }
 
@@ -1078,38 +848,10 @@ public class PauseMenuPanel : UIPanelBase
 
     private void UpdateRelicFilterSortControlBarUI()
     {
-        if (relicRarityFilterText != null) relicRarityFilterText.text = GetRelicRarityFilterLabel(_relicRarityFilter);
-        if (relicObtainSourceFilterText != null) relicObtainSourceFilterText.text = GetRelicObtainSourceFilterLabel(_relicObtainSourceFilter);
-        if (relicSortCriteriaText != null) relicSortCriteriaText.text = GetRelicSortCriteriaLabel(_relicSortCriteria);
+        if (relicRarityFilterText != null) relicRarityFilterText.text = CompendiumCatalogService.GetRelicRarityFilterLabel(_relicRarityFilter);
+        if (relicObtainSourceFilterText != null) relicObtainSourceFilterText.text = CompendiumCatalogService.GetRelicObtainSourceFilterLabel(_relicObtainSourceFilter);
+        if (relicSortCriteriaText != null) relicSortCriteriaText.text = CompendiumCatalogService.GetRelicSortCriteriaLabel(_relicSortCriteria);
         if (relicSortDirectionText != null) relicSortDirectionText.text = _isRelicSortAscending ? "▲ 오름차순" : "▼ 내림차순";
-    }
-
-    private static string GetRelicRarityFilterLabel(RelicRarityFilter filter)
-    {
-        switch (filter)
-        {
-            case RelicRarityFilter.Common: return "등급: Common";
-            case RelicRarityFilter.Rare: return "등급: Rare";
-            case RelicRarityFilter.Unique: return "등급: Unique";
-            case RelicRarityFilter.Boss: return "등급: Boss";
-            default: return "등급: 전체";
-        }
-    }
-
-    private static string GetRelicObtainSourceFilterLabel(RelicObtainSourceFilter filter)
-    {
-        switch (filter)
-        {
-            case RelicObtainSourceFilter.Standard: return "획득처: 일반(Standard)";
-            case RelicObtainSourceFilter.BossOnly: return "획득처: 보스(BossOnly)";
-            case RelicObtainSourceFilter.EventOnly: return "획득처: 이벤트(EventOnly)";
-            default: return "획득처: 전체";
-        }
-    }
-
-    private static string GetRelicSortCriteriaLabel(RelicSortCriteria criteria)
-    {
-        return criteria == RelicSortCriteria.Name ? "정렬: 이름순" : "정렬: 등급순";
     }
 
     private static void DestroyOrImmediate(GameObject target)
@@ -1123,29 +865,6 @@ public class PauseMenuPanel : UIPanelBase
         {
             DestroyImmediate(target);
         }
-    }
-
-    private static int CompareCardDataForCompendium(CardData left, CardData right)
-    {
-        int rarityCompare = left.rarity.CompareTo(right.rarity);
-        if (rarityCompare != 0)
-        {
-            return rarityCompare;
-        }
-
-        int costCompare = left.stamina.CompareTo(right.stamina);
-        if (costCompare != 0)
-        {
-            return costCompare;
-        }
-
-        int nameCompare = string.Compare(left.LocalizedName, right.LocalizedName, StringComparison.Ordinal);
-        if (nameCompare != 0)
-        {
-            return nameCompare;
-        }
-
-        return string.Compare(left.cardName, right.cardName, StringComparison.Ordinal);
     }
 
     private void ShowStatusMessage(string message)

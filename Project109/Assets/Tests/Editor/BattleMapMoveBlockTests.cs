@@ -1183,11 +1183,11 @@ public class BattleMapMoveBlockTests
 
         // 일반 보상 풀 및 도감 필터에서 TestOnly 제외 확인
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(passRelic));
-        var compendiumRelics = PauseMenuPanel.FilterAndSortRelics(
+        var compendiumRelics = CompendiumCatalogService.FilterAndSortRelics(
             new[] { passRelic },
-            PauseMenuPanel.RelicRarityFilter.All,
-            PauseMenuPanel.RelicObtainSourceFilter.All,
-            PauseMenuPanel.RelicSortCriteria.Name,
+            CompendiumRelicRarityFilter.All,
+            CompendiumRelicObtainSourceFilter.All,
+            CompendiumRelicSortCriteria.Name,
             true);
         Assert.AreEqual(0, compendiumRelics.Count);
 

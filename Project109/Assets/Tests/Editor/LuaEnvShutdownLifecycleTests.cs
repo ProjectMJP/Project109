@@ -176,14 +176,12 @@ public class LuaEnvShutdownLifecycleTests
             _ = ModObjectFactory.GetCardDescription(cardData);
         }
 
-        // 2. PauseMenuPanel 카드 도감 캐시 구축
-        pausePanel.EnsureCompendiumCardsBuilt();
+        // 2. 통합 도감 서비스(CompendiumCatalogService) 카드 캐시 구축
+        CompendiumCatalogService.InvalidateCache();
+        Assert.Greater(CompendiumCatalogService.GetCards().Count, 0);
         Assert.Greater(pausePanel.CachedCompendiumCards.Count, 0);
 
-        // 3. HideoutFacilityObject 카드 도감 캐시 구축
-        InvokePrivateMethod(facility, "EnsureCompendiumCardsBuilt");
-
-        // 4. StarterKitShowcasePanel 미리보기 카드 구축
+        // 3. StarterKitShowcasePanel 미리보기 카드 구축
         foreach (StarterKitData kit in ModLoader.Instance.StarterKitDatabase.Values)
         {
             InvokePrivateMethod(showcase, "BuildPreviewCards", kit);

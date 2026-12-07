@@ -320,70 +320,70 @@ public class CompendiumAndObtainSourceTests
         var source = new List<Card> { swordCommonAttack, gauntletRareSkill, commonUncommonAttack, emptyClassUniqueSkill };
 
         // 무기군 필터: 검(Sword) vs 권법(Gauntlet) vs 공용(Common/빈 목록)
-        var swordOnly = CardDeckViewPanel.FilterAndSortCards(
+        var swordOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CardDeckViewPanel.ClassFilter.Sword,
-            CardDeckViewPanel.RarityFilter.All,
-            CardDeckViewPanel.TypeFilter.All,
-            CardDeckViewPanel.ObtainSourceFilter.All,
-            CardDeckViewPanel.SortCriteria.Rarity, true);
+            CompendiumClassFilter.Sword,
+            CompendiumCardRarityFilter.All,
+            CompendiumCardTypeFilter.All,
+            CompendiumCardObtainSourceFilter.All,
+            CompendiumCardSortCriteria.Rarity, true);
         CollectionAssert.AreEqual(new[] { swordCommonAttack }, swordOnly);
 
-        var gauntletOnly = CardDeckViewPanel.FilterAndSortCards(
+        var gauntletOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CardDeckViewPanel.ClassFilter.Gauntlet,
-            CardDeckViewPanel.RarityFilter.All,
-            CardDeckViewPanel.TypeFilter.All,
-            CardDeckViewPanel.ObtainSourceFilter.All,
-            CardDeckViewPanel.SortCriteria.Rarity, true);
+            CompendiumClassFilter.Gauntlet,
+            CompendiumCardRarityFilter.All,
+            CompendiumCardTypeFilter.All,
+            CompendiumCardObtainSourceFilter.All,
+            CompendiumCardSortCriteria.Rarity, true);
         CollectionAssert.AreEqual(new[] { gauntletRareSkill }, gauntletOnly);
 
-        var commonOnly = CardDeckViewPanel.FilterAndSortCards(
+        var commonOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CardDeckViewPanel.ClassFilter.Common,
-            CardDeckViewPanel.RarityFilter.All,
-            CardDeckViewPanel.TypeFilter.All,
-            CardDeckViewPanel.ObtainSourceFilter.All,
-            CardDeckViewPanel.SortCriteria.Rarity, true);
+            CompendiumClassFilter.Common,
+            CompendiumCardRarityFilter.All,
+            CompendiumCardTypeFilter.All,
+            CompendiumCardObtainSourceFilter.All,
+            CompendiumCardSortCriteria.Rarity, true);
         CollectionAssert.AreEqual(new[] { commonUncommonAttack, emptyClassUniqueSkill }, commonOnly);
 
         // 타입 필터: Attack vs Skill
-        var skillOnly = CardDeckViewPanel.FilterAndSortCards(
+        var skillOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CardDeckViewPanel.ClassFilter.All,
-            CardDeckViewPanel.RarityFilter.All,
-            CardDeckViewPanel.TypeFilter.Skill,
-            CardDeckViewPanel.ObtainSourceFilter.All,
-            CardDeckViewPanel.SortCriteria.Cost, true);
+            CompendiumClassFilter.All,
+            CompendiumCardRarityFilter.All,
+            CompendiumCardTypeFilter.Skill,
+            CompendiumCardObtainSourceFilter.All,
+            CompendiumCardSortCriteria.Cost, true);
         CollectionAssert.AreEqual(new[] { emptyClassUniqueSkill, gauntletRareSkill }, skillOnly);
 
         // 등급 & 획득처 복합 필터
-        var eventUncommon = CardDeckViewPanel.FilterAndSortCards(
+        var eventUncommon = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CardDeckViewPanel.ClassFilter.All,
-            CardDeckViewPanel.RarityFilter.Uncommon,
-            CardDeckViewPanel.TypeFilter.All,
-            CardDeckViewPanel.ObtainSourceFilter.EventOnly,
-            CardDeckViewPanel.SortCriteria.Rarity, true);
+            CompendiumClassFilter.All,
+            CompendiumCardRarityFilter.Uncommon,
+            CompendiumCardTypeFilter.All,
+            CompendiumCardObtainSourceFilter.EventOnly,
+            CompendiumCardSortCriteria.Rarity, true);
         CollectionAssert.AreEqual(new[] { commonUncommonAttack }, eventUncommon);
 
         // 정렬: 코스트 내림차순 & 이름 내림차순
-        var byCostDesc = CardDeckViewPanel.FilterAndSortCards(
+        var byCostDesc = CompendiumCatalogService.FilterAndSortCards(
             source, false,
-            CardDeckViewPanel.ClassFilter.Sword, // applyCompendiumFilters == false 이므로 무시되어야 함
-            CardDeckViewPanel.RarityFilter.Rare,
-            CardDeckViewPanel.TypeFilter.Skill,
-            CardDeckViewPanel.ObtainSourceFilter.Starter,
-            CardDeckViewPanel.SortCriteria.Cost, false);
+            CompendiumClassFilter.Sword, // applyCompendiumFilters == false 이므로 무시되어야 함
+            CompendiumCardRarityFilter.Rare,
+            CompendiumCardTypeFilter.Skill,
+            CompendiumCardObtainSourceFilter.Starter,
+            CompendiumCardSortCriteria.Cost, false);
         CollectionAssert.AreEqual(new[] { commonUncommonAttack, swordCommonAttack, gauntletRareSkill, emptyClassUniqueSkill }, byCostDesc);
 
-        var byNameAsc = CardDeckViewPanel.FilterAndSortCards(
+        var byNameAsc = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CardDeckViewPanel.ClassFilter.All,
-            CardDeckViewPanel.RarityFilter.All,
-            CardDeckViewPanel.TypeFilter.All,
-            CardDeckViewPanel.ObtainSourceFilter.All,
-            CardDeckViewPanel.SortCriteria.Name, true);
+            CompendiumClassFilter.All,
+            CompendiumCardRarityFilter.All,
+            CompendiumCardTypeFilter.All,
+            CompendiumCardObtainSourceFilter.All,
+            CompendiumCardSortCriteria.Name, true);
         CollectionAssert.AreEqual(new[] { swordCommonAttack, commonUncommonAttack, gauntletRareSkill, emptyClassUniqueSkill }, byNameAsc);
     }
 
@@ -422,7 +422,7 @@ public class CompendiumAndObtainSourceTests
         // 무기군 필터 순환: 전체 -> 검(c1) -> 단검(0) -> 창(0) -> 권법(0) -> 대궁(0) -> 공용(c2)
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         classBtn.onClick.Invoke();
-        Assert.AreEqual(CardDeckViewPanel.ClassFilter.Sword, panel.CurrentClassFilter);
+        Assert.AreEqual(CompendiumClassFilter.Sword, panel.CurrentClassFilter);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreSame(c1, panel.CurrentDisplayedCards[0]);
 
@@ -433,7 +433,7 @@ public class CompendiumAndObtainSourceTests
         }
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         classBtn.onClick.Invoke();
-        Assert.AreEqual(CardDeckViewPanel.ClassFilter.Common, panel.CurrentClassFilter);
+        Assert.AreEqual(CompendiumClassFilter.Common, panel.CurrentClassFilter);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreSame(c2, panel.CurrentDisplayedCards[0]);
 
@@ -442,8 +442,8 @@ public class CompendiumAndObtainSourceTests
         panel.Open("전체 덱", cards, CardViewMode.ViewOnly);
 
         Assert.IsFalse(panel.IsCompendiumMode);
-        Assert.AreEqual(CardDeckViewPanel.ClassFilter.All, panel.CurrentClassFilter);
-        Assert.AreEqual(CardDeckViewPanel.SortCriteria.Rarity, panel.CurrentSortCriteria);
+        Assert.AreEqual(CompendiumClassFilter.All, panel.CurrentClassFilter);
+        Assert.AreEqual(CompendiumCardSortCriteria.Rarity, panel.CurrentSortCriteria);
         Assert.IsTrue(panel.IsSortAscending);
         Assert.IsFalse(classBtn.gameObject.activeSelf);
         Assert.IsFalse(rarityBtn.gameObject.activeSelf);
@@ -455,7 +455,7 @@ public class CompendiumAndObtainSourceTests
         // 일반 덱에서도 정렬 기준 변경이 즉시 동작해야 합니다.
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         sortBtn.onClick.Invoke();
-        Assert.AreEqual(CardDeckViewPanel.SortCriteria.Cost, panel.CurrentSortCriteria);
+        Assert.AreEqual(CompendiumCardSortCriteria.Cost, panel.CurrentSortCriteria);
         CollectionAssert.AreEqual(new[] { c2, c1 }, panel.CurrentDisplayedCards);
     }
 
@@ -479,20 +479,22 @@ public class CompendiumAndObtainSourceTests
         ModLoader.Instance.RelicDatabase[rBoss.relicName] = rBoss;
         ModLoader.Instance.RelicDatabase[rTestOnly.relicName] = rTestOnly;
 
+        CompendiumCatalogService.InvalidateCache();
+
         // 순수 유물 필터/정렬 검증
-        var filteredBoss = PauseMenuPanel.FilterAndSortRelics(
+        var filteredBoss = CompendiumCatalogService.FilterAndSortRelics(
             ModLoader.Instance.RelicDatabase.Values,
-            PauseMenuPanel.RelicRarityFilter.Boss,
-            PauseMenuPanel.RelicObtainSourceFilter.BossOnly,
-            PauseMenuPanel.RelicSortCriteria.Name,
+            CompendiumRelicRarityFilter.Boss,
+            CompendiumRelicObtainSourceFilter.BossOnly,
+            CompendiumRelicSortCriteria.Name,
             true);
         CollectionAssert.AreEqual(new[] { rBoss }, filteredBoss);
 
-        var allWithoutTest = PauseMenuPanel.FilterAndSortRelics(
+        var allWithoutTest = CompendiumCatalogService.FilterAndSortRelics(
             ModLoader.Instance.RelicDatabase.Values,
-            PauseMenuPanel.RelicRarityFilter.All,
-            PauseMenuPanel.RelicObtainSourceFilter.All,
-            PauseMenuPanel.RelicSortCriteria.Name,
+            CompendiumRelicRarityFilter.All,
+            CompendiumRelicObtainSourceFilter.All,
+            CompendiumRelicSortCriteria.Name,
             false);
         CollectionAssert.AreEqual(new[] { rBoss, rRareEvt, rCommonStd }, allWithoutTest);
 
@@ -504,7 +506,8 @@ public class CompendiumAndObtainSourceTests
         Assert.IsNotNull(pausePanel);
         pausePanel.OnOpen();
 
-        pausePanel.EnsureCompendiumCardsBuilt();
+        IReadOnlyList<Card> compendiumCards = CompendiumCatalogService.GetCards();
+        Assert.AreEqual(2, compendiumCards.Count);
         Assert.AreEqual(2, pausePanel.CachedCompendiumCards.Count);
         for (int i = 0; i < pausePanel.CachedCompendiumCards.Count; i++)
         {
@@ -525,7 +528,7 @@ public class CompendiumAndObtainSourceTests
 
         // 등급 필터: All -> Common
         relicRarityBtn.onClick.Invoke();
-        Assert.AreEqual(PauseMenuPanel.RelicRarityFilter.Common, pausePanel.CurrentRelicRarityFilter);
+        Assert.AreEqual(CompendiumRelicRarityFilter.Common, pausePanel.CurrentRelicRarityFilter);
         Assert.AreEqual(1, pausePanel.DisplayedRelicCount);
         Assert.AreSame(rCommonStd, pausePanel.CurrentDisplayedRelics[0]);
         Assert.AreEqual("표시 중인 유물: 1 / 전체 3종", relicCountText.text);
@@ -535,20 +538,20 @@ public class CompendiumAndObtainSourceTests
         relicRarityBtn.onClick.Invoke();
         relicRarityBtn.onClick.Invoke();
         relicRarityBtn.onClick.Invoke();
-        Assert.AreEqual(PauseMenuPanel.RelicRarityFilter.All, pausePanel.CurrentRelicRarityFilter);
+        Assert.AreEqual(CompendiumRelicRarityFilter.All, pausePanel.CurrentRelicRarityFilter);
         Assert.AreEqual(3, pausePanel.DisplayedRelicCount);
 
         // 획득처 필터: All -> Standard -> BossOnly -> EventOnly
         relicSourceBtn.onClick.Invoke();
-        Assert.AreEqual(PauseMenuPanel.RelicObtainSourceFilter.Standard, pausePanel.CurrentRelicObtainSourceFilter);
+        Assert.AreEqual(CompendiumRelicObtainSourceFilter.Standard, pausePanel.CurrentRelicObtainSourceFilter);
         Assert.AreSame(rCommonStd, pausePanel.CurrentDisplayedRelics[0]);
 
         relicSourceBtn.onClick.Invoke();
-        Assert.AreEqual(PauseMenuPanel.RelicObtainSourceFilter.BossOnly, pausePanel.CurrentRelicObtainSourceFilter);
+        Assert.AreEqual(CompendiumRelicObtainSourceFilter.BossOnly, pausePanel.CurrentRelicObtainSourceFilter);
         Assert.AreSame(rBoss, pausePanel.CurrentDisplayedRelics[0]);
 
         relicSourceBtn.onClick.Invoke();
-        Assert.AreEqual(PauseMenuPanel.RelicObtainSourceFilter.EventOnly, pausePanel.CurrentRelicObtainSourceFilter);
+        Assert.AreEqual(CompendiumRelicObtainSourceFilter.EventOnly, pausePanel.CurrentRelicObtainSourceFilter);
         Assert.AreSame(rRareEvt, pausePanel.CurrentDisplayedRelics[0]);
         Assert.AreEqual("표시 중인 유물: 1 / 전체 3종", relicCountText.text);
 
@@ -556,9 +559,10 @@ public class CompendiumAndObtainSourceTests
         relicSourceBtn.onClick.Invoke();
         relicSortBtn.onClick.Invoke();
         relicDirBtn.onClick.Invoke();
-        Assert.AreEqual(PauseMenuPanel.RelicSortCriteria.Name, pausePanel.CurrentRelicSortCriteria);
+        Assert.AreEqual(CompendiumRelicSortCriteria.Name, pausePanel.CurrentRelicSortCriteria);
         Assert.IsFalse(pausePanel.IsRelicSortAscending);
         CollectionAssert.AreEqual(new[] { rBoss, rRareEvt, rCommonStd }, pausePanel.CurrentDisplayedRelics);
+        CompendiumCatalogService.InvalidateCache();
     }
 
     [Test]

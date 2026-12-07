@@ -11,48 +11,6 @@ using UnityEngine.UI;
 /// </summary>
 public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCardUpgrade, IOnCardsRefreshed, IOnCardMasteryUpgrade
 {
-    public enum ClassFilter
-    {
-        All = 0,
-        Sword = 1,
-        Dagger = 2,
-        Spear = 3,
-        Gauntlet = 4,
-        Bow = 5,
-        Common = 6
-    }
-
-    public enum RarityFilter
-    {
-        All = 0,
-        Common = 1,
-        Uncommon = 2,
-        Rare = 3,
-        Unique = 4
-    }
-
-    public enum TypeFilter
-    {
-        All = 0,
-        Attack = 1,
-        Skill = 2
-    }
-
-    public enum ObtainSourceFilter
-    {
-        All = 0,
-        Standard = 1,
-        Starter = 2,
-        EventOnly = 3
-    }
-
-    public enum SortCriteria
-    {
-        Rarity = 0,
-        Cost = 1,
-        Name = 2
-    }
-
     [Header("UI References")]
     public Transform contentTransform;
     public TextMeshProUGUI titleText;
@@ -92,19 +50,19 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     private bool _filterSortListenersBound = false;
     private CardDetailPanel _cardDetailHandler;
 
-    private ClassFilter _classFilter = ClassFilter.All;
-    private RarityFilter _rarityFilter = RarityFilter.All;
-    private TypeFilter _typeFilter = TypeFilter.All;
-    private ObtainSourceFilter _obtainSourceFilter = ObtainSourceFilter.All;
-    private SortCriteria _sortCriteria = SortCriteria.Rarity;
+    private CompendiumClassFilter _classFilter = CompendiumClassFilter.All;
+    private CompendiumCardRarityFilter _rarityFilter = CompendiumCardRarityFilter.All;
+    private CompendiumCardTypeFilter _typeFilter = CompendiumCardTypeFilter.All;
+    private CompendiumCardObtainSourceFilter _obtainSourceFilter = CompendiumCardObtainSourceFilter.All;
+    private CompendiumCardSortCriteria _sortCriteria = CompendiumCardSortCriteria.Rarity;
     private bool _isSortAscending = true;
 
     public bool IsCompendiumMode => _isCompendiumMode;
-    public ClassFilter CurrentClassFilter => _classFilter;
-    public RarityFilter CurrentRarityFilter => _rarityFilter;
-    public TypeFilter CurrentTypeFilter => _typeFilter;
-    public ObtainSourceFilter CurrentObtainSourceFilter => _obtainSourceFilter;
-    public SortCriteria CurrentSortCriteria => _sortCriteria;
+    public CompendiumClassFilter CurrentClassFilter => _classFilter;
+    public CompendiumCardRarityFilter CurrentRarityFilter => _rarityFilter;
+    public CompendiumCardTypeFilter CurrentTypeFilter => _typeFilter;
+    public CompendiumCardObtainSourceFilter CurrentObtainSourceFilter => _obtainSourceFilter;
+    public CompendiumCardSortCriteria CurrentSortCriteria => _sortCriteria;
     public bool IsSortAscending => _isSortAscending;
     public IReadOnlyList<Card> CurrentDisplayedCards => currentDisplayedCards;
 
@@ -354,35 +312,35 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     public void CycleClassFilter()
     {
-        _classFilter = (ClassFilter)(((int)_classFilter + 1) % 7);
+        _classFilter = (CompendiumClassFilter)(((int)_classFilter + 1) % 7);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
 
     public void CycleRarityFilter()
     {
-        _rarityFilter = (RarityFilter)(((int)_rarityFilter + 1) % 5);
+        _rarityFilter = (CompendiumCardRarityFilter)(((int)_rarityFilter + 1) % 5);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
 
     public void CycleTypeFilter()
     {
-        _typeFilter = (TypeFilter)(((int)_typeFilter + 1) % 3);
+        _typeFilter = (CompendiumCardTypeFilter)(((int)_typeFilter + 1) % 3);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
 
     public void CycleObtainSourceFilter()
     {
-        _obtainSourceFilter = (ObtainSourceFilter)(((int)_obtainSourceFilter + 1) % 4);
+        _obtainSourceFilter = (CompendiumCardObtainSourceFilter)(((int)_obtainSourceFilter + 1) % 4);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
 
     public void CycleSortCriteria()
     {
-        _sortCriteria = (SortCriteria)(((int)_sortCriteria + 1) % 3);
+        _sortCriteria = (CompendiumCardSortCriteria)(((int)_sortCriteria + 1) % 3);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
@@ -394,236 +352,19 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         ApplyFilterSortAndRefreshUI();
     }
 
-    /// <summary>
-    /// 카드 목록에 필터링(도감 모드 시) 및 정렬을 순수하게 적용한 새 리스트를 반환합니다.
-    /// </summary>
-    public static List<Card> FilterAndSortCards(
-        IReadOnlyList<Card> sourceCards,
-        bool applyCompendiumFilters,
-        ClassFilter classFilter,
-        RarityFilter rarityFilter,
-        TypeFilter typeFilter,
-        ObtainSourceFilter obtainSourceFilter,
-        SortCriteria sortCriteria,
-        bool isAscending)
-    {
-        List<Card> result = new List<Card>();
-        FilterAndSortCardsInto(
-            sourceCards,
-            result,
-            applyCompendiumFilters,
-            classFilter,
-            rarityFilter,
-            typeFilter,
-            obtainSourceFilter,
-            sortCriteria,
-            isAscending);
-        return result;
-    }
-
-    /// <summary>
-    /// 카드 목록에 필터링 및 정렬을 적용하여 지정된 출력 리스트에 채웁니다.
-    /// </summary>
-    public static void FilterAndSortCardsInto(
-        IReadOnlyList<Card> sourceCards,
-        List<Card> outputCards,
-        bool applyCompendiumFilters,
-        ClassFilter classFilter,
-        RarityFilter rarityFilter,
-        TypeFilter typeFilter,
-        ObtainSourceFilter obtainSourceFilter,
-        SortCriteria sortCriteria,
-        bool isAscending)
-    {
-        if (outputCards == null) return;
-        outputCards.Clear();
-
-        if (sourceCards == null) return;
-
-        for (int i = 0; i < sourceCards.Count; i++)
-        {
-            Card card = sourceCards[i];
-            if (card == null) continue;
-
-            if (applyCompendiumFilters &&
-                !MatchesCardCompendiumFilters(card.cardData, classFilter, rarityFilter, typeFilter, obtainSourceFilter))
-            {
-                continue;
-            }
-
-            outputCards.Add(card);
-        }
-
-        outputCards.Sort((left, right) => CompareCards(left, right, sortCriteria, isAscending));
-    }
-
-    public static bool MatchesCardCompendiumFilters(
-        CardData cardData,
-        ClassFilter classFilter,
-        RarityFilter rarityFilter,
-        TypeFilter typeFilter,
-        ObtainSourceFilter obtainSourceFilter)
-    {
-        if (cardData == null) return false;
-
-        if (!MatchesWeaponClassFilter(cardData.weaponClasses, classFilter))
-        {
-            return false;
-        }
-
-        switch (rarityFilter)
-        {
-            case RarityFilter.Common:
-                if (cardData.rarity != CardRarity.Common) return false;
-                break;
-            case RarityFilter.Uncommon:
-                if (cardData.rarity != CardRarity.Uncommon) return false;
-                break;
-            case RarityFilter.Rare:
-                if (cardData.rarity != CardRarity.Rare) return false;
-                break;
-            case RarityFilter.Unique:
-                if (cardData.rarity != CardRarity.Unique) return false;
-                break;
-        }
-
-        switch (typeFilter)
-        {
-            case TypeFilter.Attack:
-                if (!string.Equals(cardData.cardType, "Attack", StringComparison.OrdinalIgnoreCase)) return false;
-                break;
-            case TypeFilter.Skill:
-                if (!string.Equals(cardData.cardType, "Skill", StringComparison.OrdinalIgnoreCase)) return false;
-                break;
-        }
-
-        switch (obtainSourceFilter)
-        {
-            case ObtainSourceFilter.Standard:
-                if (cardData.obtainSource != ItemObtainSource.Standard) return false;
-                break;
-            case ObtainSourceFilter.Starter:
-                if (cardData.obtainSource != ItemObtainSource.Starter) return false;
-                break;
-            case ObtainSourceFilter.EventOnly:
-                if (cardData.obtainSource != ItemObtainSource.EventOnly) return false;
-                break;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// 카드/유물의 WeaponClass 목록이 도감 무기군 필터 조건을 만족하는지 판정합니다.
-    /// </summary>
-    public static bool MatchesWeaponClassFilter(IReadOnlyList<WeaponClass> weaponClasses, ClassFilter classFilter)
-    {
-        switch (classFilter)
-        {
-            case ClassFilter.All:
-                return true;
-
-            case ClassFilter.Common:
-                return WeaponClassUtility.IsCommonOnly(weaponClasses);
-
-            case ClassFilter.Sword:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Sword);
-
-            case ClassFilter.Dagger:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Dagger);
-
-            case ClassFilter.Spear:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Spear);
-
-            case ClassFilter.Gauntlet:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Gauntlet);
-
-            case ClassFilter.Bow:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Bow);
-
-            default:
-                return true;
-        }
-    }
-
-    private static bool ContainsWeaponClass(IReadOnlyList<WeaponClass> weaponClasses, WeaponClass target)
-    {
-        if (weaponClasses == null) return false;
-        for (int i = 0; i < weaponClasses.Count; i++)
-        {
-            if (weaponClasses[i] == target)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static int CompareCards(Card left, Card right, SortCriteria sortCriteria, bool isAscending)
-    {
-        if (ReferenceEquals(left, right)) return 0;
-        if (left == null) return -1;
-        if (right == null) return 1;
-
-        CardData leftData = left.cardData;
-        CardData rightData = right.cardData;
-
-        CardRarity leftRarity = leftData != null ? leftData.rarity : CardRarity.Common;
-        CardRarity rightRarity = rightData != null ? rightData.rarity : CardRarity.Common;
-
-        int leftCost = left.currentCost;
-        int rightCost = right.currentCost;
-
-        string leftName = leftData != null && !string.IsNullOrEmpty(leftData.LocalizedName) ? leftData.LocalizedName : left.cardName;
-        string rightName = rightData != null && !string.IsNullOrEmpty(rightData.LocalizedName) ? rightData.LocalizedName : right.cardName;
-
-        int primaryCompare;
-        switch (sortCriteria)
-        {
-            case SortCriteria.Cost:
-                primaryCompare = leftCost.CompareTo(rightCost);
-                break;
-            case SortCriteria.Name:
-                primaryCompare = string.Compare(leftName, rightName, StringComparison.Ordinal);
-                break;
-            default:
-                primaryCompare = leftRarity.CompareTo(rightRarity);
-                break;
-        }
-
-        if (primaryCompare != 0)
-        {
-            return isAscending ? primaryCompare : -primaryCompare;
-        }
-
-        int rarityTie = leftRarity.CompareTo(rightRarity);
-        if (rarityTie != 0) return rarityTie;
-
-        int costTie = leftCost.CompareTo(rightCost);
-        if (costTie != 0) return costTie;
-
-        int nameTie = string.Compare(leftName, rightName, StringComparison.Ordinal);
-        if (nameTie != 0) return nameTie;
-
-        int idTie = string.Compare(left.cardName, right.cardName, StringComparison.Ordinal);
-        if (idTie != 0) return idTie;
-
-        return left.runtimeID.CompareTo(right.runtimeID);
-    }
-
     private void ResetFilterAndSortState()
     {
-        _classFilter = ClassFilter.All;
-        _rarityFilter = RarityFilter.All;
-        _typeFilter = TypeFilter.All;
-        _obtainSourceFilter = ObtainSourceFilter.All;
-        _sortCriteria = SortCriteria.Rarity;
+        _classFilter = CompendiumClassFilter.All;
+        _rarityFilter = CompendiumCardRarityFilter.All;
+        _typeFilter = CompendiumCardTypeFilter.All;
+        _obtainSourceFilter = CompendiumCardObtainSourceFilter.All;
+        _sortCriteria = CompendiumCardSortCriteria.Rarity;
         _isSortAscending = true;
     }
 
     private void ApplyFilterSortAndRefreshUI()
     {
-        FilterAndSortCardsInto(
+        CompendiumCatalogService.FilterAndSortCardsInto(
             _sourceCards,
             currentDisplayedCards,
             _isCompendiumMode,
@@ -692,69 +433,12 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         if (sortCriteriaButton != null) sortCriteriaButton.gameObject.SetActive(true);
         if (sortDirectionButton != null) sortDirectionButton.gameObject.SetActive(true);
 
-        if (classFilterText != null) classFilterText.text = GetClassFilterLabel(_classFilter);
-        if (rarityFilterText != null) rarityFilterText.text = GetRarityFilterLabel(_rarityFilter);
-        if (typeFilterText != null) typeFilterText.text = GetTypeFilterLabel(_typeFilter);
-        if (obtainSourceFilterText != null) obtainSourceFilterText.text = GetObtainSourceFilterLabel(_obtainSourceFilter);
-        if (sortCriteriaText != null) sortCriteriaText.text = GetSortCriteriaLabel(_sortCriteria);
+        if (classFilterText != null) classFilterText.text = CompendiumCatalogService.GetClassFilterLabel(_classFilter);
+        if (rarityFilterText != null) rarityFilterText.text = CompendiumCatalogService.GetCardRarityFilterLabel(_rarityFilter);
+        if (typeFilterText != null) typeFilterText.text = CompendiumCatalogService.GetCardTypeFilterLabel(_typeFilter);
+        if (obtainSourceFilterText != null) obtainSourceFilterText.text = CompendiumCatalogService.GetCardObtainSourceFilterLabel(_obtainSourceFilter);
+        if (sortCriteriaText != null) sortCriteriaText.text = CompendiumCatalogService.GetCardSortCriteriaLabel(_sortCriteria);
         if (sortDirectionText != null) sortDirectionText.text = _isSortAscending ? "▲ 오름차순" : "▼ 내림차순";
-    }
-
-    public static string GetClassFilterLabel(ClassFilter filter)
-    {
-        switch (filter)
-        {
-            case ClassFilter.Sword: return "무기군: 검";
-            case ClassFilter.Dagger: return "무기군: 단검";
-            case ClassFilter.Spear: return "무기군: 창";
-            case ClassFilter.Gauntlet: return "무기군: 권법";
-            case ClassFilter.Bow: return "무기군: 대궁";
-            case ClassFilter.Common: return "무기군: 공용";
-            default: return "무기군: 전체";
-        }
-    }
-
-    private static string GetRarityFilterLabel(RarityFilter filter)
-    {
-        switch (filter)
-        {
-            case RarityFilter.Common: return "등급: Common";
-            case RarityFilter.Uncommon: return "등급: Uncommon";
-            case RarityFilter.Rare: return "등급: Rare";
-            case RarityFilter.Unique: return "등급: Unique";
-            default: return "등급: 전체";
-        }
-    }
-
-    private static string GetTypeFilterLabel(TypeFilter filter)
-    {
-        switch (filter)
-        {
-            case TypeFilter.Attack: return "타입: 공격(Attack)";
-            case TypeFilter.Skill: return "타입: 스킬(Skill)";
-            default: return "타입: 전체";
-        }
-    }
-
-    private static string GetObtainSourceFilterLabel(ObtainSourceFilter filter)
-    {
-        switch (filter)
-        {
-            case ObtainSourceFilter.Standard: return "획득처: 일반(Standard)";
-            case ObtainSourceFilter.Starter: return "획득처: 기본(Starter)";
-            case ObtainSourceFilter.EventOnly: return "획득처: 이벤트(EventOnly)";
-            default: return "획득처: 전체";
-        }
-    }
-
-    private static string GetSortCriteriaLabel(SortCriteria criteria)
-    {
-        switch (criteria)
-        {
-            case SortCriteria.Cost: return "정렬: 코스트순";
-            case SortCriteria.Name: return "정렬: 이름순";
-            default: return "정렬: 등급순";
-        }
     }
 
     private static void DestroyOrImmediate(GameObject target)
@@ -1035,7 +719,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         Close();
     }
 
-    public override void Close()
+    public override void OnClose()
     {
         var cancelCallback = _onCancelCallback;
         _onConfirmCallback = null;
@@ -1051,7 +735,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         UpdateConfirmButtonUI();
         ClearAllCardUIs();
 
-        base.Close();
+        base.OnClose();
         cancelCallback?.Invoke();
     }
 

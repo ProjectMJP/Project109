@@ -1,7 +1,5 @@
 using System.Collections.Generic;
-using GameItem.Types;
 using UnityEngine;
-using XLua;
 
 /// <summary>
 /// 은신처의 상호작용 가능한 시설 및 NPC 거점 종류를 구분합니다.
@@ -29,9 +27,6 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
     [SerializeField] private HideoutWorldLabel _worldLabel = null;
     [SerializeField] private string _labelText = string.Empty;
 
-    private readonly List<Card> _cachedCompendiumCards = new List<Card>();
-    private readonly List<RelicData> _cachedCompendiumRelics = new List<RelicData>();
-
     public HideoutFacilityType FacilityType => _facilityType;
     public bool RequiresCameraFocus => _requiresCameraFocus;
 
@@ -42,19 +37,11 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
         {
             TryGetComponent<HideoutWorldLabel>(out _worldLabel);
         }
-        LuaManager.OnBeforeLuaEnvDispose -= DisposeCompendiumCards;
-        LuaManager.OnBeforeLuaEnvDispose += DisposeCompendiumCards;
     }
 
     private void Start()
     {
         ApplyWorldLabel();
-    }
-
-    private void OnDestroy()
-    {
-        LuaManager.OnBeforeLuaEnvDispose -= DisposeCompendiumCards;
-        DisposeCompendiumCards();
     }
 
     public void OnInteract()
@@ -275,8 +262,8 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             return;
         }
 
-        EnsureCompendiumCardsBuilt();
-        EnsureCompendiumRelicsBuilt();
+        IReadOnlyList<Card> compendiumCards = CompendiumCatalogService.GetCards();
+        IReadOnlyList<RelicData> compendiumRelics = CompendiumCatalogService.GetRelics();
 
         // 1순위: 카드 + 유물 통합 도감 패널(CompendiumArchivePanel) 열람
         bool hasArchivePanel = UIManager.instance.GetUI<CompendiumArchivePanel>(UIConstants.PANEL_COMPENDIUM_ARCHIVE) != null ||
@@ -293,7 +280,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
                     archivePanel.uiLayerType = UILayerType.Popup;
                     UIManager.instance.PushActiveUIPanel(archivePanel);
                 }
-                archivePanel.OpenArchive(_cachedCompendiumCards, _cachedCompendiumRelics, CompendiumArchivePanel.CompendiumTab.Cards);
+                archivePanel.OpenArchive(compendiumCards, compendiumRelics, CompendiumArchivePanel.CompendiumTab.Cards);
                 return;
             }
         }
@@ -322,87 +309,6 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             UIManager.instance.PushActiveUIPanel(deckPanel);
         }
 
-        deckPanel.OpenCompendium("기록 보관소 (도감)", _cachedCompendiumCards);
-    }
-
-    private void EnsureCompendiumRelicsBuilt()
-    {
-        if (_cachedCompendiumRelics.Count > 0) return;
-
-        if (ModLoader.Instance == null || ModLoader.Instance.RelicDatabase == null)
-        {
-            return;
-        }
-
-        foreach (RelicData relicData in ModLoader.Instance.RelicDatabase.Values)
-        {
-            if (relicData != null && relicData.obtainSource != ItemObtainSource.TestOnly)
-            {
-                _cachedCompendiumRelics.Add(relicData);
-            }
-        }
-    }
-
-    private void EnsureCompendiumCardsBuilt()
-    {
-        if (_cachedCompendiumCards.Count > 0) return;
-
-        if (ModLoader.Instance == null || ModLoader.Instance.CardDatabase == null)
-        {
-            Debug.LogWarning("[Hideout] ModLoader.CardDatabase가 로드되지 않아 도감 카드를 구성할 수 없습니다.");
-            return;
-        }
-
-        List<CardData> sortedCards = new List<CardData>(ModLoader.Instance.CardDatabase.Count);
-        foreach (CardData cardData in ModLoader.Instance.CardDatabase.Values)
-        {
-            if (cardData != null && cardData.obtainSource != ItemObtainSource.TestOnly)
-            {
-                sortedCards.Add(cardData);
-            }
-        }
-
-        sortedCards.Sort(CompareCardDataForCompendium);
-
-        for (int i = 0; i < sortedCards.Count; i++)
-        {
-            // 도감 전용 임시 카드이므로 owner는 null로 두고 음수 runtimeID를 부여해 덱 카드와 충돌 방지
-            Card compendiumCard = ModObjectFactory.CreateCard(sortedCards[i], null, -(i + 1));
-            if (compendiumCard != null)
-            {
-                _cachedCompendiumCards.Add(compendiumCard);
-            }
-        }
-    }
-
-    private void DisposeCompendiumCards()
-    {
-        for (int i = 0; i < _cachedCompendiumCards.Count; i++)
-        {
-            Card card = _cachedCompendiumCards[i];
-            if (card != null)
-            {
-                card.Dispose();
-            }
-        }
-        _cachedCompendiumCards.Clear();
-    }
-
-    private static int CompareCardDataForCompendium(CardData a, CardData b)
-    {
-        if (ReferenceEquals(a, b)) return 0;
-        if (a == null) return -1;
-        if (b == null) return 1;
-
-        int rarityCompare = a.rarity.CompareTo(b.rarity);
-        if (rarityCompare != 0) return rarityCompare;
-
-        int typeCompare = string.CompareOrdinal(a.cardType, b.cardType);
-        if (typeCompare != 0) return typeCompare;
-
-        int nameCompare = string.CompareOrdinal(a.LocalizedName, b.LocalizedName);
-        if (nameCompare != 0) return nameCompare;
-
-        return string.CompareOrdinal(a.cardName, b.cardName);
+        deckPanel.OpenCompendium("기록 보관소 (도감)", compendiumCards);
     }
 }

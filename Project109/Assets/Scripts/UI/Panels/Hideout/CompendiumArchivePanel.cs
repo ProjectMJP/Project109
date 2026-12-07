@@ -54,18 +54,18 @@ public class CompendiumArchivePanel : UIPanelBase
     private readonly List<RelicCompendiumItemUI> _activeRelicUIs = new List<RelicCompendiumItemUI>();
 
     private CompendiumTab _activeTab = CompendiumTab.Cards;
-    private CardDeckViewPanel.ClassFilter _classFilter = CardDeckViewPanel.ClassFilter.All;
-    private CardDeckViewPanel.RarityFilter _cardRarityFilter = CardDeckViewPanel.RarityFilter.All;
-    private CardDeckViewPanel.ObtainSourceFilter _cardObtainFilter = CardDeckViewPanel.ObtainSourceFilter.All;
-    private CardDeckViewPanel.SortCriteria _cardSortCriteria = CardDeckViewPanel.SortCriteria.Rarity;
-    private PauseMenuPanel.RelicRarityFilter _relicRarityFilter = PauseMenuPanel.RelicRarityFilter.All;
-    private PauseMenuPanel.RelicObtainSourceFilter _relicObtainFilter = PauseMenuPanel.RelicObtainSourceFilter.All;
-    private PauseMenuPanel.RelicSortCriteria _relicSortCriteria = PauseMenuPanel.RelicSortCriteria.Rarity;
+    private CompendiumClassFilter _classFilter = CompendiumClassFilter.All;
+    private CompendiumCardRarityFilter _cardRarityFilter = CompendiumCardRarityFilter.All;
+    private CompendiumCardObtainSourceFilter _cardObtainFilter = CompendiumCardObtainSourceFilter.All;
+    private CompendiumCardSortCriteria _cardSortCriteria = CompendiumCardSortCriteria.Rarity;
+    private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
+    private CompendiumRelicObtainSourceFilter _relicObtainFilter = CompendiumRelicObtainSourceFilter.All;
+    private CompendiumRelicSortCriteria _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
     private bool _isSortAscending = true;
     private bool _listenersBound;
 
     public CompendiumTab ActiveTab => _activeTab;
-    public CardDeckViewPanel.ClassFilter CurrentClassFilter => _classFilter;
+    public CompendiumClassFilter CurrentClassFilter => _classFilter;
     public IReadOnlyList<Card> CurrentDisplayedCards => _displayedCards;
     public IReadOnlyList<RelicData> CurrentDisplayedRelics => _displayedRelics;
     public override bool DestroyOnClose => false;
@@ -181,13 +181,13 @@ public class CompendiumArchivePanel : UIPanelBase
         }
 
         _activeTab = initialTab;
-        _classFilter = CardDeckViewPanel.ClassFilter.All;
-        _cardRarityFilter = CardDeckViewPanel.RarityFilter.All;
-        _cardObtainFilter = CardDeckViewPanel.ObtainSourceFilter.All;
-        _cardSortCriteria = CardDeckViewPanel.SortCriteria.Rarity;
-        _relicRarityFilter = PauseMenuPanel.RelicRarityFilter.All;
-        _relicObtainFilter = PauseMenuPanel.RelicObtainSourceFilter.All;
-        _relicSortCriteria = PauseMenuPanel.RelicSortCriteria.Rarity;
+        _classFilter = CompendiumClassFilter.All;
+        _cardRarityFilter = CompendiumCardRarityFilter.All;
+        _cardObtainFilter = CompendiumCardObtainSourceFilter.All;
+        _cardSortCriteria = CompendiumCardSortCriteria.Rarity;
+        _relicRarityFilter = CompendiumRelicRarityFilter.All;
+        _relicObtainFilter = CompendiumRelicObtainSourceFilter.All;
+        _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
         _isSortAscending = true;
 
         if (titleText != null)
@@ -206,11 +206,11 @@ public class CompendiumArchivePanel : UIPanelBase
 
     public void CycleClassFilter()
     {
-        _classFilter = (CardDeckViewPanel.ClassFilter)(((int)_classFilter + 1) % 7);
+        _classFilter = (CompendiumClassFilter)(((int)_classFilter + 1) % 7);
         RefreshCurrentTabView();
     }
 
-    public void SetClassFilter(CardDeckViewPanel.ClassFilter filter)
+    public void SetClassFilter(CompendiumClassFilter filter)
     {
         _classFilter = filter;
         RefreshCurrentTabView();
@@ -220,11 +220,11 @@ public class CompendiumArchivePanel : UIPanelBase
     {
         if (_activeTab == CompendiumTab.Cards)
         {
-            _cardRarityFilter = (CardDeckViewPanel.RarityFilter)(((int)_cardRarityFilter + 1) % 5);
+            _cardRarityFilter = (CompendiumCardRarityFilter)(((int)_cardRarityFilter + 1) % 5);
         }
         else
         {
-            _relicRarityFilter = (PauseMenuPanel.RelicRarityFilter)(((int)_relicRarityFilter + 1) % 5);
+            _relicRarityFilter = (CompendiumRelicRarityFilter)(((int)_relicRarityFilter + 1) % 5);
         }
         RefreshCurrentTabView();
     }
@@ -233,11 +233,11 @@ public class CompendiumArchivePanel : UIPanelBase
     {
         if (_activeTab == CompendiumTab.Cards)
         {
-            _cardObtainFilter = (CardDeckViewPanel.ObtainSourceFilter)(((int)_cardObtainFilter + 1) % 4);
+            _cardObtainFilter = (CompendiumCardObtainSourceFilter)(((int)_cardObtainFilter + 1) % 4);
         }
         else
         {
-            _relicObtainFilter = (PauseMenuPanel.RelicObtainSourceFilter)(((int)_relicObtainFilter + 1) % 4);
+            _relicObtainFilter = (CompendiumRelicObtainSourceFilter)(((int)_relicObtainFilter + 1) % 4);
         }
         RefreshCurrentTabView();
     }
@@ -246,11 +246,11 @@ public class CompendiumArchivePanel : UIPanelBase
     {
         if (_activeTab == CompendiumTab.Cards)
         {
-            _cardSortCriteria = (CardDeckViewPanel.SortCriteria)(((int)_cardSortCriteria + 1) % 3);
+            _cardSortCriteria = (CompendiumCardSortCriteria)(((int)_cardSortCriteria + 1) % 3);
         }
         else
         {
-            _relicSortCriteria = (PauseMenuPanel.RelicSortCriteria)(((int)_relicSortCriteria + 1) % 2);
+            _relicSortCriteria = (CompendiumRelicSortCriteria)(((int)_relicSortCriteria + 1) % 2);
         }
         RefreshCurrentTabView();
     }
@@ -271,18 +271,18 @@ public class CompendiumArchivePanel : UIPanelBase
         if (relicScrollRoot != null) relicScrollRoot.SetActive(!isCards);
 
         // 카드·유물 필터 결과 리스트는 탭과 무관하게 항상 동기화
-        CardDeckViewPanel.FilterAndSortCardsInto(
+        CompendiumCatalogService.FilterAndSortCardsInto(
             _sourceCards,
             _displayedCards,
             applyCompendiumFilters: true,
             _classFilter,
             _cardRarityFilter,
-            CardDeckViewPanel.TypeFilter.All,
+            CompendiumCardTypeFilter.All,
             _cardObtainFilter,
             _cardSortCriteria,
             _isSortAscending);
 
-        PauseMenuPanel.FilterAndSortRelicsInto(
+        CompendiumCatalogService.FilterAndSortRelicsInto(
             _sourceRelics,
             _displayedRelics,
             _relicRarityFilter,
@@ -331,20 +331,20 @@ public class CompendiumArchivePanel : UIPanelBase
     {
         if (classFilterText != null)
         {
-            classFilterText.text = CardDeckViewPanel.GetClassFilterLabel(_classFilter);
+            classFilterText.text = CompendiumCatalogService.GetClassFilterLabel(_classFilter);
         }
 
         if (_activeTab == CompendiumTab.Cards)
         {
             if (rarityFilterText != null)
             {
-                rarityFilterText.text = _cardRarityFilter == CardDeckViewPanel.RarityFilter.All
+                rarityFilterText.text = _cardRarityFilter == CompendiumCardRarityFilter.All
                     ? "등급: 전체"
                     : $"등급: {_cardRarityFilter}";
             }
             if (obtainSourceFilterText != null)
             {
-                obtainSourceFilterText.text = _cardObtainFilter == CardDeckViewPanel.ObtainSourceFilter.All
+                obtainSourceFilterText.text = _cardObtainFilter == CompendiumCardObtainSourceFilter.All
                     ? "획득처: 전체"
                     : $"획득처: {_cardObtainFilter}";
             }
@@ -352,8 +352,8 @@ public class CompendiumArchivePanel : UIPanelBase
             {
                 sortCriteriaText.text = _cardSortCriteria switch
                 {
-                    CardDeckViewPanel.SortCriteria.Cost => "정렬: 코스트",
-                    CardDeckViewPanel.SortCriteria.Name => "정렬: 이름",
+                    CompendiumCardSortCriteria.Cost => "정렬: 코스트",
+                    CompendiumCardSortCriteria.Name => "정렬: 이름",
                     _ => "정렬: 등급"
                 };
             }
@@ -362,19 +362,19 @@ public class CompendiumArchivePanel : UIPanelBase
         {
             if (rarityFilterText != null)
             {
-                rarityFilterText.text = _relicRarityFilter == PauseMenuPanel.RelicRarityFilter.All
+                rarityFilterText.text = _relicRarityFilter == CompendiumRelicRarityFilter.All
                     ? "등급: 전체"
                     : $"등급: {_relicRarityFilter}";
             }
             if (obtainSourceFilterText != null)
             {
-                obtainSourceFilterText.text = _relicObtainFilter == PauseMenuPanel.RelicObtainSourceFilter.All
+                obtainSourceFilterText.text = _relicObtainFilter == CompendiumRelicObtainSourceFilter.All
                     ? "획득처: 전체"
                     : $"획득처: {_relicObtainFilter}";
             }
             if (sortCriteriaText != null)
             {
-                sortCriteriaText.text = _relicSortCriteria == PauseMenuPanel.RelicSortCriteria.Name
+                sortCriteriaText.text = _relicSortCriteria == CompendiumRelicSortCriteria.Name
                     ? "정렬: 이름"
                     : "정렬: 등급";
             }
@@ -389,7 +389,15 @@ public class CompendiumArchivePanel : UIPanelBase
     private void RebuildCardGrid()
     {
         ClearSpawnedCardUIs();
-        if (cardContentTransform == null || !ObjectPoolManager.HasInstance || ObjectPoolManager.instance == null)
+        if (cardContentTransform == null)
+        {
+            return;
+        }
+
+        // 은신처 등 최초 진입 시점에는 ObjectPoolManager가 아직 지연 생성되지 않았을 수 있으므로
+        // HasInstance 대신 instance 프로퍼티를 직접 조회해 PlayMode 지연 초기화를 허용합니다.
+        ObjectPoolManager poolManager = ObjectPoolManager.instance;
+        if (poolManager == null)
         {
             return;
         }
@@ -399,7 +407,7 @@ public class CompendiumArchivePanel : UIPanelBase
             Card card = _displayedCards[i];
             if (card == null) continue;
 
-            GameObject cardObj = ObjectPoolManager.instance.GetCardUI(cardContentTransform);
+            GameObject cardObj = poolManager.GetCardUI(cardContentTransform);
             if (cardObj == null) continue;
 
             CardUI cardUI = cardObj.GetComponent<CardUI>();

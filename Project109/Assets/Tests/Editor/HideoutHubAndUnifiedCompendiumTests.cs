@@ -170,7 +170,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         Assert.AreEqual(2, panel.CurrentDisplayedRelics.Count, "TestOnly 유물은 통합 도감에서 제외되어야 합니다.");
 
         // WeaponClass.Sword 필터 적용 시 카드와 유물 양쪽 모두 Sword 항목만 필터링
-        panel.SetClassFilter(CardDeckViewPanel.ClassFilter.Sword);
+        panel.SetClassFilter(CompendiumClassFilter.Sword);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreEqual("sword_card", panel.CurrentDisplayedCards[0].cardData.cardName);
         Assert.AreEqual(1, panel.CurrentDisplayedRelics.Count);
@@ -179,11 +179,48 @@ public class HideoutHubAndUnifiedCompendiumTests
         // 유물 탭 전환 + Common 필터 적용
         panel.SwitchTab(CompendiumArchivePanel.CompendiumTab.Relics);
         Assert.AreEqual(CompendiumArchivePanel.CompendiumTab.Relics, panel.ActiveTab);
-        panel.SetClassFilter(CardDeckViewPanel.ClassFilter.Common);
+        panel.SetClassFilter(CompendiumClassFilter.Common);
         Assert.AreEqual(1, panel.CurrentDisplayedRelics.Count);
         Assert.AreEqual("common_relic", panel.CurrentDisplayedRelics[0].relicName);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreEqual("common_card", panel.CurrentDisplayedCards[0].cardData.cardName);
+    }
+
+    [Test]
+    public void CompendiumArchivePanel_CardGridPrefabBindingsAndLazyPoolInit_RegressionGuard()
+    {
+        const string panelPrefabPath = "Assets/Prefab/UI/Hideout/CompendiumArchivePanel.prefab";
+        GameObject panelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(panelPrefabPath);
+        Assert.IsNotNull(panelPrefab, $"CompendiumArchivePanel.prefab이 존재해야 합니다: {panelPrefabPath}");
+
+        CompendiumArchivePanel panel = panelPrefab.GetComponent<CompendiumArchivePanel>();
+        Assert.IsNotNull(panel);
+
+        SerializedObject so = new SerializedObject(panel);
+        Assert.IsNotNull(so.FindProperty("cardScrollRoot").objectReferenceValue, "cardScrollRoot 직렬화 참조가 누락되었습니다.");
+        Assert.IsNotNull(so.FindProperty("cardContentTransform").objectReferenceValue, "cardContentTransform 직렬화 참조가 누락되었습니다.");
+        Assert.IsNotNull(so.FindProperty("relicScrollRoot").objectReferenceValue, "relicScrollRoot 직렬화 참조가 누락되었습니다.");
+        Assert.IsNotNull(so.FindProperty("relicContentTransform").objectReferenceValue, "relicContentTransform 직렬화 참조가 누락되었습니다.");
+
+        // 카드 도감에서 재사용하는 ActionCard 프리팹 및 CardUI 컴포넌트 존재 검증
+        GameObject actionCardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/ActionCard.prefab");
+        Assert.IsNotNull(actionCardPrefab, "ActionCard.prefab이 존재해야 합니다.");
+        Assert.IsNotNull(actionCardPrefab.GetComponent<CardUI>(), "ActionCard.prefab에 CardUI 컴포넌트가 필요합니다.");
+
+        // 회귀 방지: RebuildCardGrid가 !ObjectPoolManager.HasInstance로 조기 반환하면
+        // 은신처 최초 진입 시 ObjectPoolManager 지연 생성이 차단되어 카드가 표시되지 않음
+        string panelScriptPath = Path.Combine(Application.dataPath, "Scripts", "UI", "Panels", "Hideout", "CompendiumArchivePanel.cs");
+        string source = File.ReadAllText(panelScriptPath, System.Text.Encoding.UTF8);
+        int rebuildStart = source.IndexOf("private void RebuildCardGrid()", System.StringComparison.Ordinal);
+        int rebuildEnd = source.IndexOf("private void RebuildRelicGrid()", System.StringComparison.Ordinal);
+        Assert.Greater(rebuildStart, 0, "RebuildCardGrid 메서드를 찾을 수 없습니다.");
+        Assert.Greater(rebuildEnd, rebuildStart, "RebuildRelicGrid 메서드를 찾을 수 없습니다.");
+
+        string rebuildBody = source.Substring(rebuildStart, rebuildEnd - rebuildStart);
+        Assert.IsFalse(rebuildBody.Contains("ObjectPoolManager.HasInstance"),
+            "RebuildCardGrid()에서 ObjectPoolManager.HasInstance를 검사하면 지연 초기화가 차단되어 은신처 카드 도감이 비어 보입니다.");
+        Assert.IsTrue(rebuildBody.Contains("ObjectPoolManager.instance"),
+            "RebuildCardGrid()는 ObjectPoolManager.instance를 통해 PlayMode 지연 초기화를 수행해야 합니다.");
     }
 
     [Test]
