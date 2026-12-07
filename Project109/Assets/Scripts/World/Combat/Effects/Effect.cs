@@ -3,12 +3,6 @@ using System.Collections.Generic;
 using EventStructs;
 using XLua;
 
-public enum EffectType
-{
-    Buff,
-    Debuff
-}
-
 public class Effect : IDescribable, ILuaOwnedResource
 {
     // Lua 스크립트에서 접근할 수 있도록 getter를 public으로 개방

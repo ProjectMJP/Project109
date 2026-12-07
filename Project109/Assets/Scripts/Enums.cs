@@ -257,4 +257,10 @@ namespace CardTypes
     }
 }
 
+public enum EffectType
+{
+    Buff,
+    Debuff
+}
+
 
