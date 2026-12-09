@@ -34,7 +34,8 @@ public static class ModObjectFactory
         CardData cardData,
         Character owner = null,
         int runtimeId = -1,
-        bool fallbackToPrototypeWithoutLuaManager = false)
+        bool fallbackToPrototypeWithoutLuaManager = false,
+        bool bindCharacterEvents = true)
     {
         if (cardData == null)
         {
@@ -54,7 +55,7 @@ public static class ModObjectFactory
             }
         }
 
-        return new Card(cardData, owner, luaInstance, runtimeId);
+        return new Card(cardData, owner, luaInstance, runtimeId, bindCharacterEvents);
     }
 
     /// <summary>

@@ -159,9 +159,10 @@ public static class CombatFacing
         Vector2Int targetPosition,
         out FacingOriginMode mode,
         out Vector2Int originCoord,
-        out LookDirection travelDirection)
+        out LookDirection travelDirection,
+        IReadOnlyList<EffectArea> effectAreaListOverride = null)
     {
-        if (HasDirectionalLineArea(cardData))
+        if (HasDirectionalLineArea(cardData, effectAreaListOverride))
         {
             mode = FacingOriginMode.TravelDirection;
             travelDirection = HexMath.DirectionFromCoords(casterCoord, targetPosition, casterFacing);
@@ -382,7 +383,8 @@ public static class CombatFacing
             targetPosition,
             out FacingOriginMode mode,
             out Vector2Int originCoord,
-            out LookDirection travelDir);
+            out LookDirection travelDir,
+            card.GetEffectiveEffectAreaList());
 
         DamageInfo simInfo = new DamageInfo(caster, target, baseDamage, DamageFlag.Preview);
         if (mode == FacingOriginMode.TravelDirection)
@@ -421,16 +423,17 @@ public static class CombatFacing
         return true;
     }
 
-    private static bool HasDirectionalLineArea(CardData cardData)
+    private static bool HasDirectionalLineArea(CardData cardData, IReadOnlyList<EffectArea> effectAreaListOverride = null)
     {
-        if (cardData == null || cardData.additionalEffectAreaList == null)
+        IReadOnlyList<EffectArea> areas = effectAreaListOverride ?? (cardData != null ? cardData.additionalEffectAreaList : null);
+        if (areas == null)
         {
             return false;
         }
 
-        for (int i = 0; i < cardData.additionalEffectAreaList.Count; i++)
+        for (int i = 0; i < areas.Count; i++)
         {
-            EffectArea area = cardData.additionalEffectAreaList[i];
+            EffectArea area = areas[i];
             if (area == null || string.IsNullOrEmpty(area.areaType))
             {
                 continue;

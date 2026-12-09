@@ -167,7 +167,6 @@ public class BattleManager : IInitializable, IDisposable
 
     private List<ICharacterController> playerTeam = new();
     private List<ICharacterController> enemyTeam = new();
-    private readonly List<ICharacterController> allCombatantsCache = new();
     private readonly List<TurnReadyEntry> _turnReadyQueue = new();
     private readonly List<Character> _pendingDeadCharacters = new();
     private readonly List<Character> _flushDeadCharactersBuffer = new();
@@ -225,18 +224,29 @@ public class BattleManager : IInitializable, IDisposable
     /// </summary>
     public void PredictTimeline(List<TimelineEntry> results, in TimelinePreviewRequest preview = default)
     {
-        _timelinePredictor.Predict(playerTeam, enemyTeam, currentTurnController, results, in preview);
+        ICharacterController consecutivePriorityController = null;
+        for (int i = 0; i < _turnReadyQueue.Count; i++)
+        {
+            if (_turnReadyQueue[i].isConsecutivePriority)
+            {
+                consecutivePriorityController = _turnReadyQueue[i].controller;
+                break;
+            }
+        }
+
+        _timelinePredictor.Predict(playerTeam, enemyTeam, currentTurnController, results, in preview, consecutivePriorityController);
     }
 
     /// <summary>
-    /// 전장의 아군 및 적군 컨트롤러 목록을 합쳐서 반환합니다. (내부 캐시 재사용으로 GC 무할당)
+    /// 전장의 아군 및 적군 컨트롤러 목록의 독립 스냅샷을 반환합니다.
+    /// 순회 중 재진입 호출이나 사망/제거로 인한 컬렉션 변조를 방지합니다.
     /// </summary>
     public IReadOnlyList<ICharacterController> GetAllCombatants()
     {
-        allCombatantsCache.Clear();
-        allCombatantsCache.AddRange(playerTeam);
-        allCombatantsCache.AddRange(enemyTeam);
-        return allCombatantsCache;
+        List<ICharacterController> snapshot = new List<ICharacterController>(playerTeam.Count + enemyTeam.Count);
+        snapshot.AddRange(playerTeam);
+        snapshot.AddRange(enemyTeam);
+        return snapshot;
     }
 
     #endregion
@@ -245,8 +255,8 @@ public class BattleManager : IInitializable, IDisposable
 
     public void InitBattle(List<ICharacterController> players, List<ICharacterController> enemies)
     {
-        // 이전 전투 잔여 데이터 강제 정리
-        ClearBattle();
+        // 이전 전투 잔여 데이터 강제 정리 (선행 호출된 playerBattleController.OnBattleStart()의 BattleDeck은 유지)
+        ClearBattle(disposePlayerBattleDeck: false);
         CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         GameMap.OnAnyTileTerrainChanged += HandleMapTileTerrainChanged;
@@ -1326,7 +1336,6 @@ public class BattleManager : IInitializable, IDisposable
 
         playerTeam.Clear();
         enemyTeam.Clear();
-        allCombatantsCache.Clear();
         _turnReadyQueue.Clear();
         _pendingDeadCharacters.Clear();
         _flushDeadCharactersBuffer.Clear();
@@ -1373,7 +1382,6 @@ public class BattleManager : IInitializable, IDisposable
 
         playerTeam.Clear();
         enemyTeam.Clear();
-        allCombatantsCache.Clear();
         _turnReadyQueue.Clear();
         _pendingDeadCharacters.Clear();
         _flushDeadCharactersBuffer.Clear();
@@ -1388,7 +1396,7 @@ public class BattleManager : IInitializable, IDisposable
     /// <summary>
     /// 전투 종료 및 매니저 상태 완전 초기화
     /// </summary>
-    public void ClearBattle()
+    public void ClearBattle(bool disposePlayerBattleDeck = true)
     {
         CleanupCombatants();
         CharacterMove.StopAllActiveForcedMoveVisuals();
@@ -1399,7 +1407,7 @@ public class BattleManager : IInitializable, IDisposable
         accumulativeGoldReward = 0;
 
         // 전투 복제 카드 및 이벤트 리스너 안전 해제
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
+        if (disposePlayerBattleDeck && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
             GameSceneManager.instance.player.DisposeBattleDeck();
         }

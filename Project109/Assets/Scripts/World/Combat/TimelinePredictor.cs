@@ -13,6 +13,7 @@ public struct TimelineEntry
     public bool isPlayerTeam;
     public bool isCurrentTurn;
     public bool isPredictedNextTurn;
+    public bool isConsecutivePriority;
     public bool isStunned;
     public float timeUntilTurn;
     public float overflowStamina;
@@ -55,7 +56,8 @@ public class TimelinePredictor
         IReadOnlyList<ICharacterController> enemyTeam,
         ICharacterController currentTurnController,
         List<TimelineEntry> results,
-        in TimelinePreviewRequest preview = default)
+        in TimelinePreviewRequest preview = default,
+        ICharacterController consecutivePriorityController = null)
     {
         if (results == null) return;
         results.Clear();
@@ -89,8 +91,8 @@ public class TimelinePredictor
         int sortStartIndex = results.Count;
 
         // 2. 나머지 살아있는 아군/적군 전투원의 다음 1회 도달 시간 산출
-        CollectTeamEntries(playerTeam, isPlayerTeam: true, currentTurnController, results, in preview);
-        CollectTeamEntries(enemyTeam, isPlayerTeam: false, currentTurnController, results, in preview);
+        CollectTeamEntries(playerTeam, isPlayerTeam: true, currentTurnController, results, in preview, consecutivePriorityController);
+        CollectTeamEntries(enemyTeam, isPlayerTeam: false, currentTurnController, results, in preview, consecutivePriorityController);
 
         // 3. 현재 턴 소유자가 플레이어 팀이고 ATB 턴을 보유한 경우에만 "내 다음 차례" 이월 예측 슬롯 추가
         // (적 턴 중에는 적의 미확정 카드/이월 변수를 추측하지 않음)
@@ -109,7 +111,8 @@ public class TimelinePredictor
         bool isPlayerTeam,
         ICharacterController currentTurnController,
         List<TimelineEntry> results,
-        in TimelinePreviewRequest preview)
+        in TimelinePreviewRequest preview,
+        ICharacterController consecutivePriorityController)
     {
         if (team == null) return;
 
@@ -158,6 +161,13 @@ public class TimelinePredictor
                 previewRegenDuration: regenDuration,
                 stunFreezeDuration: stunFreezeDuration);
 
+            bool isStunned = IsUnitStunned(c, in preview);
+            bool hasConsecutivePriority = consecutivePriorityController != null
+                && ReferenceEquals(controller, consecutivePriorityController)
+                && !isStunned
+                && stunFreezeDuration <= TimeTieEpsilon
+                && timeUntilTurn <= TimeTieEpsilon;
+
             results.Add(new TimelineEntry
             {
                 controller = controller,
@@ -165,7 +175,8 @@ public class TimelinePredictor
                 isPlayerTeam = isPlayerTeam,
                 isCurrentTurn = false,
                 isPredictedNextTurn = false,
-                isStunned = IsUnitStunned(c, in preview),
+                isConsecutivePriority = hasConsecutivePriority,
+                isStunned = isStunned,
                 timeUntilTurn = timeUntilTurn,
                 overflowStamina = effectiveOverflow,
                 predictedStartStamina = previewStamina,
@@ -208,6 +219,11 @@ public class TimelinePredictor
             previewRegenDuration: regenDuration,
             stunFreezeDuration: stunFreezeDuration);
 
+        bool isStunned = IsUnitStunned(playerChar, in preview);
+        bool hasConsecutivePriority = !isStunned
+            && stunFreezeDuration <= TimeTieEpsilon
+            && timeUntilNextTurn <= TimeTieEpsilon;
+
         return new TimelineEntry
         {
             controller = playerController,
@@ -215,7 +231,8 @@ public class TimelinePredictor
             isPlayerTeam = true,
             isCurrentTurn = false,
             isPredictedNextTurn = true,
-            isStunned = IsUnitStunned(playerChar, in preview),
+            isConsecutivePriority = hasConsecutivePriority,
+            isStunned = isStunned,
             timeUntilTurn = timeUntilNextTurn,
             overflowStamina = effectiveOverflow,
             predictedStartStamina = nextTurnStartStamina,
@@ -273,6 +290,10 @@ public class TimelinePredictor
         float timeDiff = candidate.timeUntilTurn - existing.timeUntilTurn;
         if (timeDiff < -TimeTieEpsilon) return true;
         if (timeDiff > TimeTieEpsilon) return false;
+
+        // 동일 도달 시간(0초 즉시 발동)일 때: 이월 연속 턴 우선권 보유 유닛 최우선 (BattleManager.TryDequeueNextReadyCombatant 1순위 일치)
+        if (candidate.isConsecutivePriority != existing.isConsecutivePriority)
+            return candidate.isConsecutivePriority;
 
         // 동일 도달 시간일 때: 오버플로우 스태미나가 큰 유닛 우선
         float overflowDiff = candidate.overflowStamina - existing.overflowStamina;

@@ -46,12 +46,24 @@ public class CardTag : ILuaOwnedResource
             var luaOnInit = luaTable.Get<Action<LuaTable, CardTag, Card>>("OnInit");
             luaOnInit?.Invoke(luaTable, this, card);
 
-            // 2. 캐릭터 이벤트 버스 자동 바인딩
-            if (owner != null && owner.eventBus != null)
+            // 2. 캐릭터 이벤트 버스 자동 바인딩 (마스터 덱 비바인딩 카드는 구독 생략)
+            if (card != null && card.IsEventBoundToCharacter && owner != null && owner.eventBus != null)
             {
                 LuaEventBinder.BindCharacterEvents(luaTable, owner.eventBus, activeProxies);
             }
         }
+    }
+
+    /// <summary>
+    /// 이 태그가 캐릭터 이벤트 버스에 바인딩한 프록시 구독만 해제합니다.
+    /// </summary>
+    public void UnbindCharacterEvents()
+    {
+        if (owner != null && owner.eventBus != null && activeProxies.Count > 0)
+        {
+            LuaEventBinder.UnbindCharacterEvents(owner.eventBus, activeProxies);
+        }
+        LuaEventBinder.DisposeProxies(activeProxies);
     }
 
     /// <summary>

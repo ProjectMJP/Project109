@@ -253,7 +253,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
                 facing = ownerChar.characterMove.facingDirection;
             }
 
-            GameMap.current.ShowCardAoE(originCoord, targetCoord, _currentIntent.plannedCard.cardData, facing);
+            GameMap.current.ShowCardAoE(originCoord, targetCoord, _currentIntent.plannedCard, facing);
             _hasHighlightedAoE = true;
         }
         else if (_hasHighlightedAoE)

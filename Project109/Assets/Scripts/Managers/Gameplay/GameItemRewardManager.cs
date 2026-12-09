@@ -230,7 +230,9 @@ public class GameItemRewardManager : MonoBehaviour
 
     public RelicData GetRandomRelicDataByDropTable(string dropTableID, WeaponClass? weaponClassOverride = null)
     {
-        if (TryResolveDropTableAndSpecific(dropTableID, _relicDatabase, out DropTableData dropTable, out RelicData specificRelic))
+        RefreshOwnedRelicCache();
+
+        if (TryResolveDropTableAndSpecific(dropTableID, _relicDatabase, out DropTableData dropTable, out RelicData specificRelic, _ownedRelicNameSet))
         {
             return specificRelic;
         }
@@ -241,7 +243,6 @@ public class GameItemRewardManager : MonoBehaviour
         _filteredRareRelics.Clear();
         _filteredUniqueRelics.Clear();
         _filteredBossRelics.Clear();
-        RefreshOwnedRelicCache();
 
         if (_relicDatabase != null)
         {
@@ -305,7 +306,8 @@ public class GameItemRewardManager : MonoBehaviour
         string dropTableID,
         IReadOnlyDictionary<string, T> database,
         out DropTableData dropTable,
-        out T specificItem) where T : class
+        out T specificItem,
+        HashSet<string> excludedItemNames = null) where T : class
     {
         dropTable = null;
         specificItem = null;
@@ -317,9 +319,21 @@ public class GameItemRewardManager : MonoBehaviour
 
         if (dropTable != null && dropTable.specificItemIDs != null && dropTable.specificItemIDs.Count > 0 && database != null)
         {
-            string randomName = dropTable.specificItemIDs[Random.Range(0, dropTable.specificItemIDs.Count)];
-            if (database.TryGetValue(randomName, out specificItem) && specificItem != null)
+            List<T> validCandidates = new List<T>();
+            for (int i = 0; i < dropTable.specificItemIDs.Count; i++)
             {
+                string candidateId = dropTable.specificItemIDs[i];
+                if (string.IsNullOrEmpty(candidateId)) continue;
+                if (excludedItemNames != null && excludedItemNames.Contains(candidateId)) continue;
+                if (database.TryGetValue(candidateId, out T candidateItem) && candidateItem != null)
+                {
+                    validCandidates.Add(candidateItem);
+                }
+            }
+
+            if (validCandidates.Count > 0)
+            {
+                specificItem = validCandidates[Random.Range(0, validCandidates.Count)];
                 return true;
             }
         }

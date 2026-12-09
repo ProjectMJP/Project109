@@ -699,10 +699,12 @@ public class TooltipManager : MonoBehaviour
         {
             mousePos = Mouse.current.position.ReadValue();
         }
+#if ENABLE_LEGACY_INPUT_MANAGER
         else
         {
             mousePos = Input.mousePosition;
         }
+#endif
 
         RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, mousePos, parentEventCamera, out Vector2 canvasMousePos);
         return canvasMousePos;

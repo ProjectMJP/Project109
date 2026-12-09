@@ -46,7 +46,7 @@ internal static class TargetingStrategyHelper
         HashSet<Vector2Int> affectedCoords = new HashSet<Vector2Int>();
         if (GameMap.current != null && card != null && card.cardData != null)
         {
-            var aoeList = GameMap.current.CalculateCardAoECoords(originCoord, targetPos, card.cardData, facing);
+            var aoeList = GameMap.current.CalculateCardAoECoords(originCoord, targetPos, card, facing);
             if (aoeList != null && aoeList.Count > 0)
             {
                 for (int i = 0; i < aoeList.Count; i++)
@@ -136,10 +136,11 @@ public class AreaSelfTargetingStrategy : ITargetingStrategy
             return CardInfo.EmptyTargets;
         }
 
-        if (GameMap.current != null && card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0)
+        IReadOnlyList<EffectArea> effectiveAreas = card.GetEffectiveEffectAreaList();
+        if (GameMap.current != null && effectiveAreas != null && effectiveAreas.Count > 0)
         {
             TargetingStrategyHelper.GetCasterPose(controller, out _, out LookDirection facing);
-            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card.cardData, facing);
+            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card, facing);
             HashSet<Vector2Int> set = new HashSet<Vector2Int>(aoeCoords) { casterPos };
             return controller.TargetQuery.CollectCharactersInCoords(set);
         }
@@ -177,7 +178,7 @@ public class DirectionalTargetingStrategy : ITargetingStrategy
         if (GameMap.current != null)
         {
             TargetingStrategyHelper.GetCasterPose(controller, out _, out LookDirection facing);
-            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card.cardData, facing);
+            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card, facing);
             if (aoeCoords != null && aoeCoords.Count > 0)
             {
                 return controller.TargetQuery.CollectCharactersInCoords(new HashSet<Vector2Int>(aoeCoords));

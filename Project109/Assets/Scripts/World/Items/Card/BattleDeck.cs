@@ -274,8 +274,9 @@ public class BattleDeck
 
     /// <summary>
     /// 특정 카드를 소거(Erase)하여 손패에서 영구 제거하고 이벤트를 발생시킵니다.
+    /// deferDispose가 true이면 Lua/이벤트 리소스 해제를 호출자(예: CardPlayAction)에게 위임합니다.
     /// </summary>
-    public void EraseCard(Card card, CardInfo info = null)
+    public void EraseCard(Card card, CardInfo info = null, bool deferDispose = false)
     {
         if (card == null) return;
 
@@ -286,7 +287,10 @@ public class BattleDeck
         }
 
         hand.Remove(card);
-        card.Dispose();
+        if (!deferDispose)
+        {
+            card.Dispose();
+        }
         OnHandChanged?.Invoke();
     }
 
@@ -313,23 +317,23 @@ public class BattleDeck
     /// 특정 카드를 파괴(Destroy) 처리하여 소멸 더미에 넣지 않고 이번 전투에서 완전히 제외합니다.
     /// (마스터 덱 원본은 유지됩니다.)
     /// </summary>
-    public void DestroyCard(Card card, CardInfo info = null)
+    public void DestroyCard(Card card, CardInfo info = null, bool deferDispose = false)
     {
-        EraseCard(card, info);
+        EraseCard(card, info, deferDispose);
     }
 
     /// <summary>
     /// 일회용(SingleUse) 카드를 이번 전투에서 완전 제외(소멸 더미 미포함)하고,
     /// 마스터 덱(PlayerDeck)에서도 원본 카드를 영구 제거합니다.
     /// </summary>
-    public void ConsumeSingleUseCard(Card card, CardInfo info = null)
+    public void ConsumeSingleUseCard(Card card, CardInfo info = null, bool deferDispose = false)
     {
         if (card == null) return;
 
         int masterRuntimeId = card.runtimeID;
         bool wasTemporary = card.isTemporary;
 
-        EraseCard(card, info);
+        EraseCard(card, info, deferDispose);
 
         if (!wasTemporary && masterRuntimeId >= 0)
         {
@@ -348,35 +352,37 @@ public class BattleDeck
 
     /// <summary>
     /// 시전 완료된 카드를 태그 및 플래그에 따라 SingleUse / Destroy / Exhaust / Discard 4갈래로 정산합니다.
+    /// deferDispose가 true이고 Destroy/SingleUse 경로로 소거된 경우 true를 반환하여 호출자가 AfterUseCard 이후 안전 해제하도록 알립니다.
     /// </summary>
-    public void ResolvePlayedCard(Card card, CardInfo info = null)
+    public bool ResolvePlayedCard(Card card, CardInfo info = null, bool deferDispose = false)
     {
-        if (card == null || card.IsDisposed) return;
-        if (info != null && info.cardFlags.HasFlag(CardFlag.NoDiscard)) return;
+        if (card == null || card.IsDisposed) return false;
+        if (info != null && info.cardFlags.HasFlag(CardFlag.NoDiscard)) return false;
 
         bool allowExhaust = info == null || !info.cardFlags.HasFlag(CardFlag.NoExhaust);
         if (allowExhaust)
         {
             if (card.IsSingleUse)
             {
-                ConsumeSingleUseCard(card, info);
-                return;
+                ConsumeSingleUseCard(card, info, deferDispose);
+                return deferDispose;
             }
 
             if (card.IsDestroyOnPlay)
             {
-                DestroyCard(card, info);
-                return;
+                DestroyCard(card, info, deferDispose);
+                return deferDispose;
             }
 
             if (card.IsExhaustOnPlay || (info != null && info.cardFlags.HasFlag(CardFlag.Exhaust)))
             {
                 ExhaustCard(card, info);
-                return;
+                return false;
             }
         }
 
         DiscardCard(card, info);
+        return false;
     }
 
     /// <summary>

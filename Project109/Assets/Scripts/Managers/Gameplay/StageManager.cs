@@ -516,11 +516,7 @@ public class StageManager : IInitializable, System.IDisposable
 
         if (newNPC != null)
         {
-            bool cleared = isNodeCleared ||
-                           (RunManager.instance != null &&
-                            RunManager.instance.currentExploreNode != null &&
-                            RunManager.instance.currentExploreNode.isCleared);
-            if (cleared && !(newNPC is ShopNPC))
+            if (isNodeCleared && !(newNPC is ShopNPC))
             {
                 newNPC.MarkAsUsed();
             }

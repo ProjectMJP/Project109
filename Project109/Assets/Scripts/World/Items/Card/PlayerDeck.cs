@@ -77,6 +77,9 @@ public class PlayerDeck
     {
         if (card != null)
         {
+            // 마스터 덱 인스턴스는 전투 중 BattleDeck 복제본과의 이중 바인딩을 막기 위해 이벤트 버스 구독을 해제
+            card.UnbindCharacterEvents();
+
             // 외부 임시 복제본이거나(음수 ID), 기존 덱 내에 이미 동일한 ID를 가진 카드가 존재할 경우 ID를 고유 양수로 강제 갱신
             if (card.runtimeID < 0 || cards.Any(c => c.runtimeID == card.runtimeID))
             {
@@ -135,7 +138,8 @@ public class PlayerDeck
             ModLoader.Instance.CardDatabase.TryGetValue(evolveId, out CardData evolvedCardData))
         {
             Card evolvedCard = CreateNewCard(evolvedCardData, runtimeID);
-            if (!string.IsNullOrEmpty(cardToUpgrade.appliedMasteryId))
+            if (!string.IsNullOrEmpty(cardToUpgrade.appliedMasteryId) &&
+                evolvedCardData.GetMasteryOption(cardToUpgrade.appliedMasteryId) != null)
             {
                 evolvedCard.RestoreGrowthState(0, cardToUpgrade.appliedMasteryId);
             }
@@ -267,6 +271,6 @@ public class PlayerDeck
     private Card CreateNewCard(CardData cardData, int? customRuntimeID = null)
     {
         int id = customRuntimeID ?? nextRuntimeID++;
-        return ModObjectFactory.CreateCard(cardData, owner.character, id, fallbackToPrototypeWithoutLuaManager: true);
+        return ModObjectFactory.CreateCard(cardData, owner.character, id, fallbackToPrototypeWithoutLuaManager: true, bindCharacterEvents: false);
     }
 }

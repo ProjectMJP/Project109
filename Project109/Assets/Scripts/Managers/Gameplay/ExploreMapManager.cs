@@ -470,6 +470,15 @@ public class ExploreMapManager
         }
     }
 
+    private static void AddUniqueNextNodeIndex(ExploreNode node, int nextIndex)
+    {
+        if (node == null || node.nextNodeIndices == null) return;
+        if (!node.nextNodeIndices.Contains(nextIndex))
+        {
+            node.nextNodeIndices.Add(nextIndex);
+        }
+    }
+
     private void LinkNodes()
     {
         if (MapData == null || MapData.floors == null) return;
@@ -491,7 +500,7 @@ public class ExploreMapManager
                 int nextNodeCount = 0;
                 while (nextNodeCount < nextFloorNodes.Count)
                 {
-                    currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                    AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                     nextNodeCount++;
                 }
             }
@@ -501,7 +510,7 @@ public class ExploreMapManager
                 int nextNodeCount = 0;
                 while (currentNodeCount < currentFloorNodes.Count)
                 {
-                    currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                    AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                     currentNodeCount++;
                 }
             }
@@ -517,18 +526,18 @@ public class ExploreMapManager
                     {
                         while (currentFloorNodes.Count - currentNodeCount + 1 < nextFloorNodes.Count - nextNodeCount)
                         {
-                            currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                            AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                             nextNodeCount++;
                         }
                     }
 
-                    currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                    AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                     
                     if (nextNodeCount + 1 < nextFloorNodes.Count)
                     {
                         if (Random.Range(0, 10) % 2 == 0 || currentNodeCount == 0 || currentNodeCount == currentFloorNodes.Count - 1)
                         {
-                            currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount + 1);
+                            AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount + 1);
                             nextNodeCount++;
                         }
                         else
@@ -541,7 +550,7 @@ public class ExploreMapManager
                     {
                         while (nextNodeCount < nextFloorNodes.Count)
                         {
-                            currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                            AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                             nextNodeCount++;
                         }
                     }
@@ -558,7 +567,7 @@ public class ExploreMapManager
 
                 while (currentNodeCount < currentFloorNodes.Count && nextNodeCount < nextFloorNodes.Count)
                 {
-                    currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                    AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                     
                     if (nextNodeCount == randomNodeNumber)
                     {
@@ -567,7 +576,7 @@ public class ExploreMapManager
                             if (currentNodeCount + 1 < currentFloorNodes.Count)
                             {
                                 currentNodeCount++;
-                                currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                                AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                             }
                             else
                             {
@@ -577,7 +586,7 @@ public class ExploreMapManager
                         if (currentNodeCount + 1 < currentFloorNodes.Count)
                         {
                             currentNodeCount++;
-                            currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                            AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                         }
                     }
 
@@ -585,7 +594,7 @@ public class ExploreMapManager
                     {
                         if (Random.Range(0, 10) % 2 == 0 || recentlyIgnoreNode || currentNodeCount == 0 || currentNodeCount == currentFloorNodes.Count - 1)
                         {
-                            currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount + 1);
+                            AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount + 1);
                             nextNodeCount++;
                             recentlyIgnoreNode = false;
                         }
@@ -599,7 +608,7 @@ public class ExploreMapManager
                     {
                         while (nextNodeCount < nextFloorNodes.Count)
                         {
-                            currentFloorNodes[currentNodeCount].nextNodeIndices.Add(nextNodeCount);
+                            AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount);
                             nextNodeCount++;
                         }
                     }

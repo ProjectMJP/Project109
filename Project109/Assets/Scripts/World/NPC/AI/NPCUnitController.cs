@@ -379,7 +379,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, cardData, facing);
+                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, plannedCard, facing);
                         HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
                             ? new HashSet<Vector2Int>(aoeList)
                             : new HashSet<Vector2Int> { targetPos };
@@ -399,10 +399,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             case TargetType.AreaSelf:
                 {
                     targetPos = casterCoord;
-                    if (gameMap != null && cardData.additionalEffectAreaList != null && cardData.additionalEffectAreaList.Count > 0)
+                    IReadOnlyList<EffectArea> effectiveAreas = plannedCard.GetEffectiveEffectAreaList();
+                    if (gameMap != null && effectiveAreas != null && effectiveAreas.Count > 0)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, cardData, facing);
+                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, plannedCard, facing);
                         HashSet<Vector2Int> coordSet = aoeCoords != null ? new HashSet<Vector2Int>(aoeCoords) : new HashSet<Vector2Int>();
                         coordSet.Add(casterCoord);
                         _targetQuery.CollectCharactersInCoordsNonAlloc(coordSet, TargetType.SingleEnemy, targets);
@@ -424,7 +425,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, cardData, facing);
+                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, plannedCard, facing);
                         if (aoeCoords != null && aoeCoords.Count > 0)
                         {
                             _targetQuery.CollectCharactersInCoordsNonAlloc(new HashSet<Vector2Int>(aoeCoords), TargetType.SingleEnemy, targets);
@@ -450,7 +451,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, cardData, facing);
+                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, plannedCard, facing);
                         HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
                             ? new HashSet<Vector2Int>(aoeList)
                             : new HashSet<Vector2Int> { targetPos };
@@ -508,7 +509,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, cardData, facing);
+                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, plannedCard, facing);
                         HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
                             ? new HashSet<Vector2Int>(aoeList)
                             : new HashSet<Vector2Int> { targetPos };

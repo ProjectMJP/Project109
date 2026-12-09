@@ -177,7 +177,7 @@ public class BattleTargetingPreviewer
 
                     if (GameMap.current != null)
                     {
-                        List<Vector2Int> aoeList = GameMap.current.CalculateCardAoECoords(playerCoord, hoveredCoord, card.cardData, facing);
+                        List<Vector2Int> aoeList = GameMap.current.CalculateCardAoECoords(playerCoord, hoveredCoord, card, facing);
                         if (aoeList != null && aoeList.Count > 0)
                         {
                             for (int i = 0; i < aoeList.Count; i++)
@@ -409,10 +409,11 @@ public class BattleTargetingPreviewer
         }
         else if (targetType == TargetType.AreaSelf)
         {
-            if (GameMap.current != null && card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0)
+            IReadOnlyList<EffectArea> effectiveAreas = card.GetEffectiveEffectAreaList();
+            if (GameMap.current != null && effectiveAreas != null && effectiveAreas.Count > 0)
             {
                 _targetingAoeCoordBuffer.Clear();
-                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card.cardData, casterFacing);
+                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card, casterFacing);
                 if (aoeCoords != null)
                 {
                     for (int i = 0; i < aoeCoords.Count; i++)
@@ -433,7 +434,7 @@ public class BattleTargetingPreviewer
             if (GameMap.current != null)
             {
                 _targetingAoeCoordBuffer.Clear();
-                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card.cardData, casterFacing);
+                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card, casterFacing);
                 if (aoeCoords != null && aoeCoords.Count > 0)
                 {
                     for (int i = 0; i < aoeCoords.Count; i++)

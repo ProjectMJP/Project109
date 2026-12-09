@@ -91,7 +91,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         TargetType targetType = card.cardData.parsedTargetType;
         int maxRange = card.cardData.targetMaxDistance;
-        bool hasAoE = card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0;
+        IReadOnlyList<EffectArea> effectiveAreas = card.GetEffectiveEffectAreaList();
+        bool hasAoE = effectiveAreas != null && effectiveAreas.Count > 0;
 
         switch (targetType)
         {
@@ -1199,7 +1200,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             LookDirection facing = (controlledCharacter != null && controlledCharacter.characterMove != null)
                 ? controlledCharacter.characterMove.facingDirection
                 : LookDirection.East;
-            GameMap.current.ShowCardAoE(playerCoord, hoveredCoord, activeCardForTargeting.cardData, facing);
+            GameMap.current.ShowCardAoE(playerCoord, hoveredCoord, activeCardForTargeting, facing);
         }
         else if (GameMap.current != null)
         {

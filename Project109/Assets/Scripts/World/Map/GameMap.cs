@@ -880,9 +880,23 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
+    /// 시전자 좌표, 타깃 좌표, 시선 방향 및 런타임 카드 인스턴스(개조 AoE 오버라이드 반영)를 바탕으로 효과 범위(AoE) 타일 좌표를 계산합니다.
+    /// </summary>
+    public List<Vector2Int> CalculateCardAoECoords(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East)
+    {
+        if (card == null || card.cardData == null) return new List<Vector2Int>();
+        return CalculateCardAoECoords(originCoord, targetCoord, card.cardData, facing, card.GetEffectiveEffectAreaList());
+    }
+
+    /// <summary>
     /// 시전자 좌표, 타깃 좌표, 시선 방향 및 카드 데이터를 바탕으로 효과 범위(AoE) 및 투사체 시선(LoS) 타일 좌표 목록을 계산합니다.
     /// </summary>
-    public List<Vector2Int> CalculateCardAoECoords(Vector2Int originCoord, Vector2Int targetCoord, CardData cardData, LookDirection facing = LookDirection.East)
+    public List<Vector2Int> CalculateCardAoECoords(
+        Vector2Int originCoord,
+        Vector2Int targetCoord,
+        CardData cardData,
+        LookDirection facing = LookDirection.East,
+        IReadOnlyList<EffectArea> effectAreaListOverride = null)
     {
         List<Vector2Int> aoeCoords = new List<Vector2Int>();
         if (cardData == null) return aoeCoords;
@@ -890,10 +904,12 @@ public class GameMap : MonoBehaviour
         LookDirection effectiveFacing = EffectAreaShapeGenerator.GetDirectionFromCoords(originCoord, targetCoord, facing);
         Vector2Int mapSize = new Vector2Int(mapColumn, mapRow);
 
-        if (cardData.additionalEffectAreaList != null && cardData.additionalEffectAreaList.Count > 0)
+        IReadOnlyList<EffectArea> effectAreas = effectAreaListOverride ?? cardData.additionalEffectAreaList;
+        if (effectAreas != null && effectAreas.Count > 0)
         {
-            foreach (var area in cardData.additionalEffectAreaList)
+            for (int areaIndex = 0; areaIndex < effectAreas.Count; areaIndex++)
             {
+                EffectArea area = effectAreas[areaIndex];
                 if (area == null) continue;
 
                 bool isPiercing = cardData.isPiercing || area.isPiercing;
@@ -1026,6 +1042,22 @@ public class GameMap : MonoBehaviour
         }
         List<Vector2Int> rangeCoords = CalculateCardRangeCoords(originCoord, cardData);
         moveRangeIndicator.ShowCardRangeTiles(rangeCoords, tileMap);
+    }
+
+    /// <summary>
+    /// 런타임 카드 인스턴스(개조 AoE 오버라이드 포함)의 사거리와 폭발 범위(AoE)를 월드 타일맵에 실시간 표시합니다.
+    /// </summary>
+    public void ShowCardAoE(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East)
+    {
+        if (card == null || card.cardData == null || moveRangeIndicator == null) return;
+        if (!moveRangeIndicator.gameObject.activeSelf)
+        {
+            moveRangeIndicator.gameObject.SetActive(true);
+        }
+        bool skipRange = card.cardData.parsedTargetType == TargetType.AreaSelf || card.cardData.parsedTargetType == TargetType.Directional;
+        List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, card.cardData);
+        List<Vector2Int> aoeCoords = CalculateCardAoECoords(originCoord, targetCoord, card, facing);
+        moveRangeIndicator.ShowCardAoETiles(rangeCoords, aoeCoords, tileMap);
     }
 
     /// <summary>

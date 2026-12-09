@@ -130,11 +130,12 @@ public sealed class TimelinePreviewBuilder
             Tile playerTile = playerChar.characterMove != null ? playerChar.characterMove.GetCurrentTile() : null;
             if (playerTile == null) return null;
 
-            if (GameMap.current != null && card.cardData.additionalEffectAreaList != null && card.cardData.additionalEffectAreaList.Count > 0)
+            IReadOnlyList<EffectArea> effectiveAreas = card.GetEffectiveEffectAreaList();
+            if (GameMap.current != null && effectiveAreas != null && effectiveAreas.Count > 0)
             {
                 LookDirection facing = playerChar.characterMove != null ? playerChar.characterMove.facingDirection : LookDirection.East;
                 Vector2Int originCoord = playerTile.GetCoord();
-                List<Vector2Int> coords = GameMap.current.CalculateCardAoECoords(originCoord, originCoord, card.cardData, facing);
+                List<Vector2Int> coords = GameMap.current.CalculateCardAoECoords(originCoord, originCoord, card, facing);
 
                 _aoeCoordScratch.Clear();
                 if (coords != null)

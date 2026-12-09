@@ -314,6 +314,12 @@ public class DialogueActionExecutor
         {
             int parsedAmount = int.TryParse(safeRarity, out int numericValue) && numericValue > 0 ? numericValue : 50;
             RunManager.instance.AddSingleRewardToSession(rType, string.Empty, parsedAmount);
+
+            if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+            {
+                RunManager.instance.SaveGame();
+            }
+
             if (DialogueManager.Instance == null || !DialogueManager.Instance.IsDialogueActive)
             {
                 RunManager.instance.OpenPendingRewardUI();
@@ -407,7 +413,12 @@ public class DialogueActionExecutor
 
         if (RunManager.instance != null && RunManager.instance.currentExploreNode != null)
         {
-            RunManager.instance.currentExploreNode.isCleared = true;
+            ExploreNode currentNode = RunManager.instance.currentExploreNode;
+            currentNode.isCleared = true;
+            if (currentNode.encounterData != null && currentNode.encounterData.extraEncountType != ExtraEncountType.None)
+            {
+                currentNode.isExtraInteractableUsed = true;
+            }
             if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
             {
                 RunManager.instance.SaveGame();

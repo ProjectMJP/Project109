@@ -101,7 +101,19 @@ public class Tile : MonoBehaviour
     }
 
     private readonly List<ITileHazard> _activeZones = new List<ITileHazard>();
-    private readonly List<ITileHazard> _zoneDispatchSnapshot = new List<ITileHazard>();
+    private readonly Stack<List<ITileHazard>> _zoneSnapshotPool = new Stack<List<ITileHazard>>();
+
+    private List<ITileHazard> RentZoneSnapshot()
+    {
+        return _zoneSnapshotPool.Count > 0 ? _zoneSnapshotPool.Pop() : new List<ITileHazard>();
+    }
+
+    private void ReturnZoneSnapshot(List<ITileHazard> snapshot)
+    {
+        if (snapshot == null) return;
+        snapshot.Clear();
+        _zoneSnapshotPool.Push(snapshot);
+    }
 
     /// <summary>현재 타일에 설치된 이종 장판 목록 (설치 순 FIFO)</summary>
     public IReadOnlyList<ITileHazard> activeZones
@@ -380,31 +392,36 @@ public class Tile : MonoBehaviour
             return;
         }
 
-        // 2. 장판 설치 순(FIFO) 순차 발동 (발동 중 리스트 변경 방지를 위해 스냅샷 버퍼 사용)
+        // 2. 장판 설치 순(FIFO) 순차 발동 (재진입 시에도 외부 스냅샷이 오염되지 않도록 풀링 버퍼 대여)
         PruneDeadZones();
         if (_activeZones.Count == 0) return;
 
-        _zoneDispatchSnapshot.Clear();
-        for (int i = 0; i < _activeZones.Count; i++)
+        List<ITileHazard> snapshot = RentZoneSnapshot();
+        try
         {
-            _zoneDispatchSnapshot.Add(_activeZones[i]);
-        }
-
-        for (int i = 0; i < _zoneDispatchSnapshot.Count; i++)
-        {
-            if (unit == null || unit.isDead)
+            for (int i = 0; i < _activeZones.Count; i++)
             {
-                break;
+                snapshot.Add(_activeZones[i]);
             }
 
-            ITileHazard zone = _zoneDispatchSnapshot[i];
-            if (IsHazardAlive(zone) && zone.IsActive)
+            for (int i = 0; i < snapshot.Count; i++)
             {
-                zone.OnUnitEnter(unit);
+                if (unit == null || unit.isDead)
+                {
+                    break;
+                }
+
+                ITileHazard zone = snapshot[i];
+                if (IsHazardAlive(zone) && zone.IsActive)
+                {
+                    zone.OnUnitEnter(unit);
+                }
             }
         }
-
-        _zoneDispatchSnapshot.Clear();
+        finally
+        {
+            ReturnZoneSnapshot(snapshot);
+        }
     }
 
     /// <summary>
@@ -423,22 +440,27 @@ public class Tile : MonoBehaviour
         PruneDeadZones();
         if (_activeZones.Count == 0) return;
 
-        _zoneDispatchSnapshot.Clear();
-        for (int i = 0; i < _activeZones.Count; i++)
+        List<ITileHazard> snapshot = RentZoneSnapshot();
+        try
         {
-            _zoneDispatchSnapshot.Add(_activeZones[i]);
-        }
-
-        for (int i = 0; i < _zoneDispatchSnapshot.Count; i++)
-        {
-            ITileHazard zone = _zoneDispatchSnapshot[i];
-            if (IsHazardAlive(zone))
+            for (int i = 0; i < _activeZones.Count; i++)
             {
-                zone.OnUnitExit(unit);
+                snapshot.Add(_activeZones[i]);
+            }
+
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                ITileHazard zone = snapshot[i];
+                if (IsHazardAlive(zone))
+                {
+                    zone.OnUnitExit(unit);
+                }
             }
         }
-
-        _zoneDispatchSnapshot.Clear();
+        finally
+        {
+            ReturnZoneSnapshot(snapshot);
+        }
     }
 
     /// <summary>
@@ -450,7 +472,6 @@ public class Tile : MonoBehaviour
         _occupyingDestructible = null;
         _occupyingTrap = null;
         _activeZones.Clear();
-        _zoneDispatchSnapshot.Clear();
     }
 
     private void PruneDeadZones()

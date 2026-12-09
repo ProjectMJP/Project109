@@ -358,6 +358,14 @@ public class RunManager : MonoBehaviour
 
             _activePlayerController = playerBattleController;
 
+            // 이전 전투 잔여 상태를 먼저 정리한 뒤, 동기 인트로 경로에서도 BattleDeck·IOnBattleEnd 구독이 선행 완료되도록 OnBattleStart 호출
+            if (battleManager != null)
+            {
+                battleManager.ClearBattle();
+            }
+
+            playerBattleController.OnBattleStart();
+
             // 전투 매니저 시작!
             List<ICharacterController> players = new List<ICharacterController> { playerBattleController };
             List<ICharacterController> enemies = new List<ICharacterController>();
@@ -369,16 +377,6 @@ public class RunManager : MonoBehaviour
             if (battleManager != null)
             {
                 battleManager.InitBattle(players, enemies);
-            }
-
-            playerBattleController.OnBattleStart();
-
-            foreach (var enemy in enemies)
-            {
-                if (enemy is NPCUnitController enemyCtrl)
-                {
-                    enemyCtrl.EvaluateNextIntent();
-                }
             }
 
             if (AudioManager.Instance != null)
@@ -822,7 +820,7 @@ public class RunManager : MonoBehaviour
                         ModLoader.Instance != null && ModLoader.Instance.InteractableDatabase != null &&
                         ModLoader.Instance.InteractableDatabase.TryGetValue(currentExploreNode.encounterData.interactableDataId, out var interactableData))
                     {
-                        currentStage.GenerateNPC(currentStage.currentMapData, EncountType.Secret, interactableData, currentExploreNode.isCleared);
+                        currentStage.GenerateNPC(currentStage.currentMapData, EncountType.Secret, interactableData, currentExploreNode.isExtraInteractableUsed);
                     }
                     break;
                 case ExtraEncountType.ShineWell:

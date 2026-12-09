@@ -466,14 +466,22 @@ public class CharacterMove
 
         if (movePath == null || movePath.Count == 0 || (movePath.Count == 1 && movePath[0] == currentTile))
         {
-            if (moveFlags.HasFlag(MoveFlag.Forced) && this.character != null)
+            bool isForced = moveFlags.HasFlag(MoveFlag.Forced);
+            bool isTeleport = moveFlags.HasFlag(MoveFlag.Teleport);
+            if (isForced && this.character != null)
             {
                 MoveInfo zeroInfo = new MoveInfo(this.character, fromCoord, toCoord, moveFlags);
                 zeroInfo.moveMultiplier = speedMultiplier;
                 CombatEventDispatcher.DispatchBeforeForcedMove(this.character.eventBus, ref zeroInfo);
                 CombatEventDispatcher.DispatchAfterForcedMove(this.character.eventBus, zeroInfo);
             }
-            onHalfway?.Invoke();
+
+            bool blockedByCC = !isForced && this.character != null &&
+                               (this.character.IsIncapacitated() || (!isTeleport && this.character.IsRooted()));
+            if (this.character != null && !this.character.isDead && !blockedByCC)
+            {
+                onHalfway?.Invoke();
+            }
             onComplete?.Invoke();
             return;
         }
@@ -487,9 +495,8 @@ public class CharacterMove
     /// </summary>
     public void LungeTowardsTile(Tile targetTile, Action onHalfway = null, Action onComplete = null, float speedMultiplier = 2.5f)
     {
-        if (this.character == null || targetTile == null)
+        if (this.character == null || this.character.isDead || this.character.IsIncapacitated() || this.character.IsRooted() || targetTile == null)
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return;
         }
@@ -505,10 +512,9 @@ public class CharacterMove
 
     private IEnumerator LungeRoutine(Tile targetTile, Action onHalfway, Action onComplete, float speedMultiplier)
     {
-        if (this.character == null || this.character.isDead || targetTile == null)
+        if (this.character == null || this.character.isDead || this.character.IsIncapacitated() || this.character.IsRooted() || targetTile == null)
         {
             activeMoveCoroutine = null;
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             yield break;
         }
@@ -525,9 +531,18 @@ public class CharacterMove
 
         while (Vector3.Distance(this.character.transform.position, midPoint) > 0.02f)
         {
-            if (this.character == null || this.character.isDead)
+            if (this.character == null || this.character.isDead || this.character.IsIncapacitated() || this.character.IsRooted())
             {
+                if (this.character != null && !this.character.isDead)
+                {
+                    this.character.transform.position = startPos;
+                    if (this.character.currentState == CharacterState.Move)
+                    {
+                        this.character.currentState = CharacterState.Idle;
+                    }
+                }
                 activeMoveCoroutine = null;
+                onComplete?.Invoke();
                 yield break;
             }
 
@@ -537,9 +552,18 @@ public class CharacterMove
             yield return null;
         }
 
-        if (this.character == null || this.character.isDead)
+        if (this.character == null || this.character.isDead || this.character.IsIncapacitated() || this.character.IsRooted())
         {
+            if (this.character != null && !this.character.isDead)
+            {
+                this.character.transform.position = startPos;
+                if (this.character.currentState == CharacterState.Move)
+                {
+                    this.character.currentState = CharacterState.Idle;
+                }
+            }
             activeMoveCoroutine = null;
+            onComplete?.Invoke();
             yield break;
         }
 
@@ -609,7 +633,7 @@ public class CharacterMove
                 this.character.currentState = CharacterState.Idle;
             }
             activeMoveCoroutine = null;
-            onHalfway?.Invoke();
+            // 이동 취소·사망·CC(Stun/Root) 차단 시 onHalfway 타격 콜백을 실행하지 않음
             onComplete?.Invoke();
             yield break;
         }

@@ -189,13 +189,15 @@ public class Card : IDescribable, ILuaOwnedResource
     private Action<LuaTable, Card, Character> _luaSpendCosts;
     private bool _isDisposed = false;
     public bool IsDisposed => _isDisposed;
+    public bool IsEventBoundToCharacter { get; private set; }
 
-    public Card(CardData data, Character owner, LuaTable luaLogic, int runtimeID)
+    public Card(CardData data, Character owner, LuaTable luaLogic, int runtimeID, bool bindCharacterEvents = true)
     {
         this.cardData = data;
         this.owner = owner;
         this.luaTable = luaLogic;
         this.runtimeID = runtimeID;
+        this.IsEventBoundToCharacter = bindCharacterEvents;
 
         // 초기 런타임 비용 설정 (기본값은 GetEffectiveCost에 위임)
         this._customCost = null;
@@ -225,11 +227,37 @@ public class Card : IDescribable, ILuaOwnedResource
             _luaSpendCosts = luaTable.Get<Action<LuaTable, Card, Character>>("SpendCosts");
         }
 
-        // 3. 캐릭터 이벤트 자동 바인딩
-        if (owner != null && owner.eventBus != null)
+        // 3. 캐릭터 이벤트 자동 바인딩 (마스터 덱 등 비전투 인스턴스는 bindCharacterEvents=false로 이중 바인딩 차단)
+        if (bindCharacterEvents && owner != null && owner.eventBus != null)
         {
             LuaEventBinder.BindCharacterEvents(luaTable, owner.eventBus, activeProxies);
         }
+    }
+
+    /// <summary>
+    /// 이 카드와 부착된 모든 태그의 캐릭터 이벤트 버스 구독을 해제합니다.
+    /// 마스터 덱(PlayerDeck)에 외부 카드가 편입될 때 전투 덱 복제본과의 이중 바인딩을 차단하는 데 사용됩니다.
+    /// </summary>
+    public void UnbindCharacterEvents()
+    {
+        if (owner != null && owner.eventBus != null && activeProxies.Count > 0)
+        {
+            LuaEventBinder.UnbindCharacterEvents(owner.eventBus, activeProxies);
+        }
+        LuaEventBinder.DisposeProxies(activeProxies);
+
+        if (attachedTags != null)
+        {
+            for (int i = 0; i < attachedTags.Count; i++)
+            {
+                if (attachedTags[i] != null)
+                {
+                    attachedTags[i].UnbindCharacterEvents();
+                }
+            }
+        }
+
+        IsEventBoundToCharacter = false;
     }
 
     public void ReleaseLuaResources()
@@ -291,7 +319,7 @@ public class Card : IDescribable, ILuaOwnedResource
         // 1. Card 및 새로운 Lua 인스턴스 생성 (식별자 충돌 방지를 위해 newRuntimeID가 지정되지 않으면 음수 전역 고유 시퀀스 ID 자동 순차 발급)
         int id = newRuntimeID ?? System.Threading.Interlocked.Decrement(ref nextTemporaryRuntimeID);
         Character resolvedOwner = newOwner != null ? newOwner : this.owner;
-        Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id, fallbackToPrototypeWithoutLuaManager: true);
+        Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id, fallbackToPrototypeWithoutLuaManager: true, bindCharacterEvents: true);
 
         // 2. 개별 성장 상태 값 복사 (공유 참조 완전 차단)
         clonedCard.RestoreGrowthState(this.upgradeLevel, this.appliedMasteryId);

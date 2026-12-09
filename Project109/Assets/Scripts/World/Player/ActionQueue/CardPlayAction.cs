@@ -26,6 +26,7 @@ public class CardPlayAction : BattleAction
     private int _castSessionId;
     private bool _hasResolutionScope;
     private bool _hasCommittedCardZone;
+    private Card _deferredDisposeCard;
 
     public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition)
         : base(caster)
@@ -101,6 +102,7 @@ public class CardPlayAction : BattleAction
 
         if (abortedBeforeCast)
         {
+            DisposeDeferredCardIfAny();
             RestoreCasterState();
             yield break;
         }
@@ -127,6 +129,7 @@ public class CardPlayAction : BattleAction
             {
                 ReleaseResolutionScope();
             }
+            DisposeDeferredCardIfAny();
             RestoreCasterState();
             yield break;
         }
@@ -180,6 +183,7 @@ public class CardPlayAction : BattleAction
         if (IsBattleEnded())
         {
             CompleteCastSessionIfActive(applyRotations: false);
+            DisposeDeferredCardIfAny();
             RestoreCasterState();
             yield break;
         }
@@ -190,6 +194,7 @@ public class CardPlayAction : BattleAction
         if (IsBattleEnded())
         {
             CompleteCastSessionIfActive(applyRotations: false);
+            DisposeDeferredCardIfAny();
             RestoreCasterState();
             yield break;
         }
@@ -221,6 +226,9 @@ public class CardPlayAction : BattleAction
 
         // 카드/스킬 1회 시전 완료 시점에 피격 대상 시선 일괄 회전 (전투 종료 시 생략)
         CompleteCastSessionIfActive(applyRotations: !IsBattleEnded());
+
+        // Destroy/SingleUse 카드는 AfterUseCard 및 이동 연출이 모두 완료된 시점에 안전 해제
+        DisposeDeferredCardIfAny();
     }
 
     private const float MaxMovementVisualWaitSeconds = 3.0f;
@@ -261,7 +269,7 @@ public class CardPlayAction : BattleAction
             : LookDirection.East;
 
         HashSet<Vector2Int> hitCoords = new HashSet<Vector2Int>();
-        var aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card.cardData, facing);
+        var aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing);
         if (aoeCoords != null && aoeCoords.Count > 0)
         {
             for (int i = 0; i < aoeCoords.Count; i++)
@@ -290,6 +298,7 @@ public class CardPlayAction : BattleAction
         base.OnCanceled();
         ReleaseResolutionScope();
         CompleteCastSessionIfActive(applyRotations: false);
+        DisposeDeferredCardIfAny();
         RestoreCasterState();
     }
 
@@ -356,10 +365,8 @@ public class CardPlayAction : BattleAction
         TargetType targetType = (card != null && card.cardData != null)
             ? card.cardData.parsedTargetType
             : TargetType.SingleEnemy;
-        bool hasAdditionalAoE = card != null &&
-                                card.cardData != null &&
-                                card.cardData.additionalEffectAreaList != null &&
-                                card.cardData.additionalEffectAreaList.Count > 0;
+        IReadOnlyList<EffectArea> effectiveAreas = card != null ? card.GetEffectiveEffectAreaList() : null;
+        bool hasAdditionalAoE = effectiveAreas != null && effectiveAreas.Count > 0;
 
         if (targetType == TargetType.Self || targetType == TargetType.AreaSelf)
         {
@@ -535,7 +542,7 @@ public class CardPlayAction : BattleAction
                 ? caster.characterMove.facingDirection
                 : LookDirection.East;
 
-            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, targetPosition, card.cardData, facing);
+            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, targetPosition, card, facing);
             if (aoeCoords != null && aoeCoords.Count > 0)
             {
                 Vector3 sum = Vector3.zero;
@@ -598,7 +605,23 @@ public class CardPlayAction : BattleAction
             var battleDeck = GameSceneManager.instance.player.battleDeck;
             if (battleDeck != null && card != null && !card.IsDisposed)
             {
-                battleDeck.ResolvePlayedCard(card, info);
+                if (battleDeck.ResolvePlayedCard(card, info, deferDispose: true))
+                {
+                    _deferredDisposeCard = card;
+                }
+            }
+        }
+    }
+
+    private void DisposeDeferredCardIfAny()
+    {
+        if (_deferredDisposeCard != null)
+        {
+            Card toDispose = _deferredDisposeCard;
+            _deferredDisposeCard = null;
+            if (!toDispose.IsDisposed)
+            {
+                toDispose.Dispose();
             }
         }
     }

@@ -297,7 +297,8 @@ public static class SaveSystem
                 {
                     AddUnique(result.MissingCardIds, entry.cardId);
                 }
-                else if (!string.IsNullOrEmpty(entry.appliedMasteryId) && cardData.GetMasteryOption(entry.appliedMasteryId) == null)
+                else if (!string.IsNullOrEmpty(entry.appliedMasteryId) &&
+                         !IsValidAppliedMasteryForCard(cardData, entry.appliedMasteryId, effectiveCardDb))
                 {
                     AddUnique(result.MissingMasteryIds, $"{entry.cardId}:{entry.appliedMasteryId}");
                 }
@@ -453,6 +454,43 @@ public static class SaveSystem
         }
 
         return result;
+    }
+
+    private static bool IsValidAppliedMasteryForCard(
+        CardData cardData,
+        string masteryId,
+        IReadOnlyDictionary<string, CardData> cardDatabase)
+    {
+        if (cardData == null || string.IsNullOrEmpty(masteryId))
+        {
+            return false;
+        }
+
+        if (cardData.GetMasteryOption(masteryId) != null)
+        {
+            return true;
+        }
+
+        // 특수 진화(ApplyMastery evolveCardId)로 교체된 카드는 원본 카드의 masteryId가 기록되어 있으므로 유효로 인정
+        if (cardDatabase != null && !string.IsNullOrEmpty(cardData.cardName))
+        {
+            foreach (CardData sourceCard in cardDatabase.Values)
+            {
+                if (sourceCard == null || sourceCard.masteryOptions == null) continue;
+                for (int i = 0; i < sourceCard.masteryOptions.Count; i++)
+                {
+                    CardMasteryOptionData option = sourceCard.masteryOptions[i];
+                    if (option != null &&
+                        string.Equals(option.masteryId, masteryId, StringComparison.Ordinal) &&
+                        string.Equals(option.evolveCardId, cardData.cardName, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private static void AddUnique(List<string> list, string value)

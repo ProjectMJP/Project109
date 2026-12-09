@@ -1344,12 +1344,12 @@ public class Character : MonoBehaviour, IDamageable
 
     /// <summary>
     /// 목표 타일로 신속하게 돌진 이동합니다. 이동 절반 및 완료 시 콜백을 실행합니다.
+    /// 사망·행동불가(Stun)·속박(Root)·진입 불가 타일·A* 경로 부재 시 onHalfway를 실행하지 않고 이동을 차단합니다.
     /// </summary>
     public bool DashToTile(Tile targetTile, Action onHalfway = null, Action onComplete = null)
     {
-        if (isDead || IsIncapacitated() || characterMove == null || targetTile == null || GameMap.current == null)
+        if (isDead || IsIncapacitated() || IsRooted() || characterMove == null || targetTile == null || GameMap.current == null)
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return false;
         }
@@ -1357,15 +1357,13 @@ public class Character : MonoBehaviour, IDamageable
         Tile currentTile = characterMove.GetCurrentTile();
         if (currentTile == null || currentTile == targetTile)
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return false;
         }
 
-        // 다른 생존 유닛이 점유 중인 타일로는 돌진 불가
-        if (targetTile.occupyingCharacter != null && !targetTile.occupyingCharacter.isDead && targetTile.occupyingCharacter != this)
+        // 벽·장애물·다른 생존 유닛 점유 등 진입 불가 타일로는 돌진 불가
+        if (!targetTile.CanEnter(characterMove))
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return false;
         }
@@ -1373,7 +1371,9 @@ public class Character : MonoBehaviour, IDamageable
         List<Tile> path = GameMap.current.FindPath(currentTile, targetTile, characterMove.capabilities);
         if (path == null || path.Count == 0)
         {
-            path = new List<Tile> { targetTile };
+            // A* 경로 탐색 실패 시 벽 투과 직선 폴백을 차단
+            onComplete?.Invoke();
+            return false;
         }
 
         characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
@@ -1383,12 +1383,12 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>
     /// 대상 캐릭터와 인접한 빈 타일로 돌진하여 이동합니다.
     /// 이미 인접해 있는 경우 대상 방향으로 짧게 파고들었다가 복귀하며 반쯤 이동한 시점에 콜백을 실행합니다.
+    /// CC(Stun/Root) 상태이거나 대상 인접 6칸이 모두 봉쇄/도달 불가한 경우 onHalfway를 실행하지 않습니다.
     /// </summary>
     public bool DashTo(Character target, Action onHalfway = null, Action onComplete = null)
     {
-        if (isDead || IsIncapacitated() || characterMove == null || target == null || target.characterMove == null || GameMap.current == null)
+        if (isDead || IsIncapacitated() || IsRooted() || characterMove == null || target == null || target.characterMove == null || GameMap.current == null)
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return false;
         }
@@ -1397,7 +1397,6 @@ public class Character : MonoBehaviour, IDamageable
         Tile currentTile = characterMove.GetCurrentTile();
         if (targetTile == null || currentTile == null)
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return false;
         }
@@ -1405,13 +1404,14 @@ public class Character : MonoBehaviour, IDamageable
         List<List<Tile>> tileMap = GameMap.current.GetTileMap();
         if (tileMap == null)
         {
-            onHalfway?.Invoke();
             onComplete?.Invoke();
             return false;
         }
 
         Vector2Int tCoord = targetTile.GetCoord();
         Tile bestTile = null;
+        List<Tile> bestPath = null;
+        int bestPathLength = int.MaxValue;
         int minDistance = int.MaxValue;
 
         for (int i = 0; i < HexMath.DirectionCount; i++)
@@ -1420,31 +1420,43 @@ public class Character : MonoBehaviour, IDamageable
             if (nx >= 0 && nx < tileMap.Count && ny >= 0 && ny < tileMap[0].Count)
             {
                 Tile tile = tileMap[nx][ny];
-                if (tile != null && tile.CanEnter(characterMove))
+                if (tile == null) continue;
+
+                if (tile == currentTile)
                 {
-                    int d = Tile.GetDistance(currentTile, tile);
-                    if (d < minDistance)
+                    // 이미 적과 인접(거리 1)한 경우 대상 방향으로 반 칸 돌격 후 복귀하면서 중간 시점 콜백 실행
+                    characterMove.LungeTowardsTile(targetTile, onHalfway, onComplete, 2.5f);
+                    return true;
+                }
+
+                if (tile.CanEnter(characterMove))
+                {
+                    List<Tile> candidatePath = GameMap.current.FindPath(currentTile, tile, characterMove.capabilities);
+                    if (candidatePath == null || candidatePath.Count == 0)
                     {
+                        continue;
+                    }
+
+                    int pathLen = candidatePath.Count;
+                    int d = Tile.GetDistance(currentTile, tile);
+                    if (pathLen < bestPathLength || (pathLen == bestPathLength && d < minDistance))
+                    {
+                        bestPathLength = pathLen;
                         minDistance = d;
                         bestTile = tile;
+                        bestPath = candidatePath;
                     }
                 }
             }
         }
 
-        if (bestTile != null)
+        if (bestTile != null && bestPath != null)
         {
-            if (bestTile == currentTile)
-            {
-                // 이미 적과 인접(거리 1)한 경우 대상 방향으로 반 칸 돌격 후 복귀하면서 중간 시점 콜백 실행
-                characterMove.LungeTowardsTile(targetTile, onHalfway, onComplete, 2.5f);
-                return true;
-            }
-
-            return DashToTile(bestTile, onHalfway, onComplete);
+            characterMove.MoveAlongPath(bestPath, bestTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
+            return true;
         }
 
-        onHalfway?.Invoke();
+        // 대상 인접 6칸이 모두 봉쇄되었거나 도달 불가능한 경우 onHalfway 타격 콜백을 실행하지 않음
         onComplete?.Invoke();
         return false;
     }
