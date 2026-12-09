@@ -34,6 +34,7 @@ public class CompendiumAndObtainSourceTests
         ModLoader.Instance.CardDatabase.Clear();
         ModLoader.Instance.RelicDatabase.Clear();
         ModLoader.Instance.DropTableDatabase.Clear();
+        CompendiumCatalogService.InvalidateCache();
     }
 
     [TearDown]
@@ -70,6 +71,7 @@ public class CompendiumAndObtainSourceTests
         {
             ModLoader.Instance.RelicDatabase[kvp.Key] = kvp.Value;
         }
+        CompendiumCatalogService.InvalidateCache();
 
         ModLoader.Instance.DropTableDatabase.Clear();
         foreach (var kvp in _backupDropTables)

@@ -26,6 +26,8 @@ public class TileCursorHoverHighlightTests
             }
         }
         _createdObjects.Clear();
+
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private GameObject Track(GameObject go)

@@ -40,7 +40,7 @@ public class HideoutHubAndUnifiedCompendiumTests
             }
         }
         _createdObjects.Clear();
-        Time.timeScale = 1f;
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private Card CreateTestCard(string id, CardRarity rarity, ItemObtainSource source, params WeaponClass[] classes)
@@ -207,20 +207,20 @@ public class HideoutHubAndUnifiedCompendiumTests
         Assert.IsNotNull(actionCardPrefab, "ActionCard.prefab이 존재해야 합니다.");
         Assert.IsNotNull(actionCardPrefab.GetComponent<CardUI>(), "ActionCard.prefab에 CardUI 컴포넌트가 필요합니다.");
 
-        // 회귀 방지: RebuildCardGrid가 !ObjectPoolManager.HasInstance로 조기 반환하면
-        // 은신처 최초 진입 시 ObjectPoolManager 지연 생성이 차단되어 카드가 표시되지 않음
-        string panelScriptPath = Path.Combine(Application.dataPath, "Scripts", "UI", "Panels", "Hideout", "CompendiumArchivePanel.cs");
-        string source = File.ReadAllText(panelScriptPath, System.Text.Encoding.UTF8);
-        int rebuildStart = source.IndexOf("private void RebuildCardGrid()", System.StringComparison.Ordinal);
-        int rebuildEnd = source.IndexOf("private void RebuildRelicGrid()", System.StringComparison.Ordinal);
-        Assert.Greater(rebuildStart, 0, "RebuildCardGrid 메서드를 찾을 수 없습니다.");
-        Assert.Greater(rebuildEnd, rebuildStart, "RebuildRelicGrid 메서드를 찾을 수 없습니다.");
-
-        string rebuildBody = source.Substring(rebuildStart, rebuildEnd - rebuildStart);
-        Assert.IsFalse(rebuildBody.Contains("ObjectPoolManager.HasInstance"),
-            "RebuildCardGrid()에서 ObjectPoolManager.HasInstance를 검사하면 지연 초기화가 차단되어 은신처 카드 도감이 비어 보입니다.");
-        Assert.IsTrue(rebuildBody.Contains("ObjectPoolManager.instance"),
-            "RebuildCardGrid()는 ObjectPoolManager.instance를 통해 PlayMode 지연 초기화를 수행해야 합니다.");
+        // 행위 검증: 프리팹 인스턴스에서 카드/유물 탭 전환·필터·닫기가 예외 없이 동작해야 함
+        // (실제 PlayMode 지연 ObjectPoolManager 초기화 및 childCount > 0 스모크는 PlayModeIntegrationSmokeTests에서 검증)
+        GameObject instanceGo = Track(UnityEngine.Object.Instantiate(panelPrefab));
+        CompendiumArchivePanel instance = instanceGo.GetComponent<CompendiumArchivePanel>();
+        Assert.IsNotNull(instance);
+        var sampleCards = new List<Card> { CreateTestCard("smoke_card_guard", CardRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword) };
+        var sampleRelics = new List<RelicData> { CreateTestRelic("smoke_relic_guard", RelicRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword) };
+        Assert.DoesNotThrow(() =>
+        {
+            instance.OpenArchive(sampleCards, sampleRelics, CompendiumArchivePanel.CompendiumTab.Cards);
+            instance.SwitchTab(CompendiumArchivePanel.CompendiumTab.Relics);
+            instance.SetClassFilter(CompendiumClassFilter.Sword);
+            instance.OnClose();
+        });
     }
 
     [Test]

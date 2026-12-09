@@ -155,7 +155,8 @@ public class LuaEnvShutdownLifecycleTests
         Assert.DoesNotThrow(() =>
         {
             InvokePrivateMethod(pausePanel, "OnDestroy");
-            InvokePrivateMethod(facility, "OnDestroy");
+            CompendiumCatalogService.DisposeCachedCards();
+            UnityEngine.Object.DestroyImmediate(facility.gameObject);
             InvokePrivateMethod(showcase, "OnDestroy");
         });
 

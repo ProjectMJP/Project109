@@ -10,6 +10,12 @@ using UnityEngine.UI;
 [TestFixture]
 public class ExploreMapSerializationTests
 {
+    [TearDown]
+    public void TearDown()
+    {
+        EditorTestResetUtility.ResetTransientSingletons();
+    }
+
     private static ExploreMapData CreateSampleMapData()
     {
         ExploreMapData mapData = new ExploreMapData();

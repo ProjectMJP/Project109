@@ -96,6 +96,7 @@ public class CardUnplayableFeedbackTests
             }
         }
         _createdObjects.Clear();
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private T Track<T>(T obj) where T : UnityEngine.Object
