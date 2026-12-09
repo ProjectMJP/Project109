@@ -1,0 +1,14 @@
+cardName: "상처 벌리기"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "전방 1칸 적에게 {damage}의 피해를 입힙니다. 대상이 출혈 상태면 출혈 +{bleed}을 추가하고 출혈 피해를 즉시 1회 발동합니다."
+baseValues:
+  damage: 12
+  bleed: 4

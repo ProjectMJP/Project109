@@ -1,0 +1,14 @@
+cardName: "끝없는 광기"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Rare"
+obtainSource: "Standard"
+stamina: 40
+defaultTags:
+  - "Exhaust"
+description: "소멸. 이번 턴 동안 원래 광분을 소모하는 카드의 광분 소모가 0이 됩니다."
+baseValues: {}

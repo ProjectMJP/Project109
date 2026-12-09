@@ -16,12 +16,13 @@ startCards:
   - "검격"
   - "검격"
   - "검격"
-  - "땅울림"
   - "방어"
   - "방어"
   - "방어"
   - "방어"
-startRelics: ["가죽 장갑", "재생성 철판"]
+  - "밀어내기"
+  - "올려치기"
+startRelics: ["전장의 기백"]
 startEffects: []
 loreEntries:
   - title: "무기 스토리 1 : 닳아버린 검자루"

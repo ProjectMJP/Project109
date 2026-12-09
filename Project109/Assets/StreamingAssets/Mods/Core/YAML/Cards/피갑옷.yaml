@@ -1,0 +1,14 @@
+cardName: "피갑옷"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 30
+description: "체력을 {hpLoss} 소모하여 방어도를 {shield} 획득합니다."
+baseValues:
+  hpLoss: 8
+  shield: 20

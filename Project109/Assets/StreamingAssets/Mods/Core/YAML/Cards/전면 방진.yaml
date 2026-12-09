@@ -1,0 +1,13 @@
+cardName: "전면 방진"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "방어도를 {shield} 획득하고 다음 내 턴 시작까지 전방 3방향에서 받는 피해가 30% 감소합니다. 자신에게 고정(Anchored)을 부여합니다."
+baseValues:
+  shield: 14

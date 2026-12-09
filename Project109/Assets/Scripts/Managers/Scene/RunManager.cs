@@ -467,11 +467,15 @@ public class RunManager : MonoBehaviour
             currentStage.currentMapState = MapState.None;
         }
 
-        // 전투 중 누적된 처치 골드를 미수령 보상 세션에 적재
+        // 전투 중 누적된 처치 골드를 미수령 보상 세션에 적재 (저주 찬탈자의 탐욕 골드 -20% 배율 반영)
         int battleGold = (battleManager != null) ? battleManager.accumulativeGoldReward : 0;
         if (battleManager != null)
         {
             battleManager.accumulativeGoldReward = 0; // 중복 합산 방지
+        }
+        if (battleGold > 0 && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
+        {
+            battleGold = Mathf.RoundToInt(battleGold * GameSceneManager.instance.player.GetBattleGoldRewardMultiplier());
         }
 
         PopulateBattleVictoryRewards(battleGold);

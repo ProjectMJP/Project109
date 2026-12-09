@@ -1,0 +1,8 @@
+effectName: "IndomitableCounter"
+displayName: "불굴의 반격"
+description: "다음 내 턴 시작까지 피격 시 현재 가시의 2배를 반사하고, 근접 공격자를 1칸 밀쳐냅니다."
+effectType: "Buff"
+clockType: "Turn"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

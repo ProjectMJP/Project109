@@ -1,0 +1,14 @@
+cardName: "가시 방패"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "방어도를 {shield} 얻고 가시 {thorns}을 획득합니다."
+baseValues:
+  shield: 10
+  thorns: 3

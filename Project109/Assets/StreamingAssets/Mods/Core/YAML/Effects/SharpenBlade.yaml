@@ -1,0 +1,8 @@
+effectName: "SharpenBlade"
+displayName: "칼날 갈기"
+description: "이번 턴 다음 {stacks}회 공격에 힘 +6이 적용됩니다."
+effectType: "Buff"
+clockType: "Turn"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

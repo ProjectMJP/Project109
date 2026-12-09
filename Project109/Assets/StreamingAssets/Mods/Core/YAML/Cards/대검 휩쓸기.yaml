@@ -1,0 +1,17 @@
+cardName: "대검 휩쓸기"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 60
+description: "전방 3칸 부채꼴 적에게 {damage}의 피해를 입히고 각 외곽 방향으로 {knockback}칸 밀쳐냅니다."
+baseValues:
+  damage: 14
+  knockback: 1
+additionalEffectAreaList:
+  - areaType: "HexCone"
+    distance: 1

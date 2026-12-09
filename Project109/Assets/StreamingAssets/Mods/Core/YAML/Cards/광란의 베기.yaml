@@ -1,0 +1,14 @@
+cardName: "광란의 베기"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+consumesFrenzy: true
+description: "전방 1칸 적에게 {damage}의 피해를 입힙니다. 광분 1을 소모하여 같은 대상에게 1회 추가 타격합니다."
+baseValues:
+  damage: 13

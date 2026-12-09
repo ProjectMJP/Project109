@@ -1,0 +1,14 @@
+cardName: "약점 폭파"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 80
+description: "전방 1칸 적에게 {damage}의 피해를 입힙니다. 대상에게 걸린 디버프 종류 1개당 피해가 +{bonusPerDebuff} 증가합니다."
+baseValues:
+  damage: 18
+  bonusPerDebuff: 12

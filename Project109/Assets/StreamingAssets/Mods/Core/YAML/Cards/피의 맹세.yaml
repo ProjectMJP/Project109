@@ -1,0 +1,14 @@
+cardName: "피의 맹세"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 20
+description: "체력을 {hpLoss} 소모하여 광분 {frenzy}를 얻고, 이번 턴 부여하는 출혈 스택이 +2 증가합니다."
+baseValues:
+  hpLoss: 8
+  frenzy: 2

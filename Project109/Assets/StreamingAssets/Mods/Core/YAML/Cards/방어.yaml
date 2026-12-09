@@ -1,7 +1,6 @@
 cardName: "방어"
 weaponClasses:
   - Sword
-  - Gauntlet
 cardType: "Skill"
 targetType: "Self"
 targetMinDistance: 0
@@ -9,13 +8,6 @@ targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "Starter"
 stamina: 40
-description: "방어도를 {shield} 얻습니다."
+description: "방어도를 {shield} 획득합니다."
 baseValues:
-  shield: 8
-upgradeSteps:
-  - valueDeltas:
-      shield: 3
-  - valueDeltas:
-      shield: 3
-  - valueDeltas:
-      shield: 3
+  shield: 10

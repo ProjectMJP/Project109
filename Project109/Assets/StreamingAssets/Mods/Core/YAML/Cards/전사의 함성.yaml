@@ -1,0 +1,14 @@
+cardName: "전사의 함성"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "카드를 {draw}장 뽑고 방어도를 {shield} 획득합니다."
+baseValues:
+  draw: 2
+  shield: 4

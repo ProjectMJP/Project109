@@ -1,0 +1,14 @@
+cardName: "응징의 일격"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 80
+description: "전방 1칸 적에게 {damage} + 지난 내 턴 종료 이후 보호막으로 막아낸 총 피해량(최대 +{maxBonus})만큼 피해를 입힙니다."
+baseValues:
+  damage: 12
+  maxBonus: 40

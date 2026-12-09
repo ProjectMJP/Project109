@@ -1,0 +1,14 @@
+cardName: "철벽 태세"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 60
+description: "방어도를 {shield} 얻고 철벽 {fortress}을 획득합니다."
+baseValues:
+  shield: 18
+  fortress: 1

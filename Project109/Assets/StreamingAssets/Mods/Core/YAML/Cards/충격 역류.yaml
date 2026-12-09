@@ -1,0 +1,12 @@
+cardName: "충격 역류"
+weaponClasses:
+  - Sword
+cardType: "Power"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Rare"
+obtainSource: "Standard"
+stamina: 80
+description: "(전투 지속) 내 공격이 적을 밀치지 않는 대신 모든 공격이 벽 충돌 효과를 강제 발동합니다. 단, 충돌 피해의 50%를 자신도 자가 피해(보호막 상쇄)로 받습니다."
+baseValues: {}

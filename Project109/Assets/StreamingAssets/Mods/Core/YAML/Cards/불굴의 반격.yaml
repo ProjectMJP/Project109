@@ -1,0 +1,13 @@
+cardName: "불굴의 반격"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Rare"
+obtainSource: "Standard"
+stamina: 90
+description: "방어도를 {shield} 획득하고 다음 내 턴까지 피격 시 현재 가시의 2배를 반사하며 근접 공격자를 1칸 밀쳐냅니다."
+baseValues:
+  shield: 25

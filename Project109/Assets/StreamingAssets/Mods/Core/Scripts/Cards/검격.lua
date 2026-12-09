@@ -1,18 +1,25 @@
 local card = {}
+
 function card:OnInit(cardBase, owner)
     self.base = cardBase
 end
+
 function card:GetDescription(cardBase, template)
-    local baseDamage = cardBase:GetFormattedValue("damage")
-    return (template:gsub("{damage}", tostring(baseDamage)))
+    local dmg = cardBase:GetFormattedValue("damage")
+    return (template:gsub("{damage}", tostring(dmg)))
 end
+
 function card:Execute(cardInfo)
     local caster = cardInfo.caster
-    if cardInfo.targets ~= nil and cardInfo.targets.Count > 0 then
-        local target = cardInfo.targets[0]
-        local baseDamage = self.base:GetEffectiveValue("damage")
-        local dmgInfo = EventStructs.DamageInfo(caster, target, baseDamage, EventStructs.DamageFlag.Normal)
-        target:TakeDamage(dmgInfo)
+    local dmg = self.base:GetEffectiveValue("damage")
+    if cardInfo.targets ~= nil then
+        for i = 0, cardInfo.targets.Count - 1 do
+            local target = cardInfo.targets[i]
+            if target ~= nil and not target.isDead then
+                target:TakeDamage(caster, dmg, EventStructs.DamageFlag.Normal)
+            end
+        end
     end
 end
+
 return card

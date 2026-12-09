@@ -1,0 +1,15 @@
+cardName: "관통 분쇄"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "전방 1칸 적에게 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 충돌 발생 시 취약을 {duration}초 부여합니다."
+baseValues:
+  damage: 12
+  knockback: 1
+  duration: 3

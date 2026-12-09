@@ -1,0 +1,18 @@
+cardName: "피의 회오리"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "AreaSelf"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 60
+description: "자신에게 {selfDamage}의 자가 피해(보호막 상쇄)를 입히고 주변 6칸 적에게 {damage}의 피해와 출혈 {bleed}를 부여합니다. 적중 2명당 광분 1을 얻습니다."
+baseValues:
+  selfDamage: 6
+  damage: 16
+  bleed: 2
+additionalEffectAreaList:
+  - areaType: "HexRing"
+    distance: 1

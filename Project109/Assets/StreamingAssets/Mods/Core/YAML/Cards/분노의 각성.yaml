@@ -1,0 +1,14 @@
+cardName: "분노의 각성"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 40
+consumesFrenzy: true
+description: "보유한 광분을 전부 소모하여 소모 1스택당 힘 +{strengthPerStack}을 영구 획득합니다."
+baseValues:
+  strengthPerStack: 3

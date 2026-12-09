@@ -1,0 +1,7 @@
+effectName: "Fortify"
+displayName: "요새화"
+description: "기본 이동력 -1(최소 1), 최대 스태미나 +40, 매 턴 시작 시 방어도를 10 획득합니다."
+effectType: "Buff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false

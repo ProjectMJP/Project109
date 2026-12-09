@@ -1,0 +1,14 @@
+cardName: "과출혈"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 2
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 40
+defaultTags:
+  - "Exhaust"
+description: "소멸. 대상 1명의 현재 출혈 스택을 2배로 증폭합니다."
+baseValues: {}

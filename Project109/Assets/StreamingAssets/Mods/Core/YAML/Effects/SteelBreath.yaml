@@ -1,0 +1,8 @@
+effectName: "SteelBreath"
+displayName: "강철의 호흡"
+description: "지속시간 동안 초당 스태미나 회복 속도가 25% 증가합니다."
+effectType: "Buff"
+clockType: "Time"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

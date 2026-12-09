@@ -1,0 +1,15 @@
+cardName: "혼란"
+weaponClasses:
+  - Common
+cardType: "Status"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "EventOnly"
+stamina: 0
+defaultTags:
+  - "Unplayable"
+  - "Ethereal"
+description: "사용 불가, 휘발. 이번 턴 손패 1칸을 점유한 뒤 턴 종료 시 자동 소멸합니다."
+baseValues: {}

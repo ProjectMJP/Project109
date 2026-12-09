@@ -1,0 +1,17 @@
+cardName: "방패 강타"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 60
+description: "전방 3칸 부채꼴 적에게 현재 방어도의 {shieldRatio}% 피해를 입히고 {knockback}칸 밀쳐냅니다."
+baseValues:
+  shieldRatio: 50
+  knockback: 1
+additionalEffectAreaList:
+  - areaType: "HexCone"
+    distance: 1

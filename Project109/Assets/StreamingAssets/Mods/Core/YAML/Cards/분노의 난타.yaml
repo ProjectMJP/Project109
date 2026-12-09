@@ -1,0 +1,15 @@
+cardName: "분노의 난타"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Rare"
+obtainSource: "Standard"
+stamina: 120
+consumesFrenzy: true
+description: "전방 1칸 적에게 {damage}의 피해를 {hits}회 입힙니다. 광분을 전부 소모하여 소모 1스택당 타격 횟수가 +1 증가합니다."
+baseValues:
+  damage: 12
+  hits: 3

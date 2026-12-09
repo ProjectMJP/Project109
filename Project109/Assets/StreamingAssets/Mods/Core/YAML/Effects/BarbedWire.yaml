@@ -1,0 +1,7 @@
+effectName: "BarbedWire"
+displayName: "가시철조망"
+description: "나의 가시 반사 피해가 적중할 때마다 공격자에게 출혈 2를 부여합니다."
+effectType: "Buff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false

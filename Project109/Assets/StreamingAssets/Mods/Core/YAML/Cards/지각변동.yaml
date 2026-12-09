@@ -1,0 +1,21 @@
+cardName: "지각변동"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Rare"
+obtainSource: "Standard"
+stamina: 80
+defaultTags:
+  - "Exhaust"
+description: "소멸. 전방 넓은 부채꼴에 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 외곽 빈 타일에 파괴 가능한 바위 기둥(HP {pillarHp})을 최대 {pillarCount}개 생성합니다."
+baseValues:
+  damage: 20
+  knockback: 1
+  pillarHp: 20
+  pillarCount: 3
+additionalEffectAreaList:
+  - areaType: "HexCone"
+    distance: 2

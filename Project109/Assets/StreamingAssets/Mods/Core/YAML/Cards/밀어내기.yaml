@@ -1,0 +1,14 @@
+cardName: "밀어내기"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "Starter"
+stamina: 40
+description: "전방 1칸 적에게 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다."
+baseValues:
+  damage: 8
+  knockback: 1

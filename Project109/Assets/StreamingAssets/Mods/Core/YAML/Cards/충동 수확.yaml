@@ -1,0 +1,14 @@
+cardName: "충동 수확"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 2
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 30
+description: "대상의 출혈을 최대 {maxConsume} 소모합니다. 소모 2당 광분 1을 얻고 카드를 {draw}장 뽑습니다."
+baseValues:
+  maxConsume: 4
+  draw: 1

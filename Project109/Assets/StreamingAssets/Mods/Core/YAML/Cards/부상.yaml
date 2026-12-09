@@ -1,0 +1,14 @@
+cardName: "부상"
+weaponClasses:
+  - Common
+cardType: "Status"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "EventOnly"
+stamina: 0
+defaultTags:
+  - "Unplayable"
+description: "사용 불가. 손패 순환을 방해합니다."
+baseValues: {}

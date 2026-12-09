@@ -1,0 +1,14 @@
+cardName: "망각의 족쇄"
+weaponClasses:
+  - Common
+cardType: "Curse"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "EventOnly"
+stamina: 0
+defaultTags:
+  - "Unplayable"
+description: "사용 불가. 손패에 남아있는 채 턴을 종료하면 이번 턴 잔여 스태미나 이월이 무효화됩니다."
+baseValues: {}

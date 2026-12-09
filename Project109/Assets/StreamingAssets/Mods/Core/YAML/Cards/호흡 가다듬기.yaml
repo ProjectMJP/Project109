@@ -1,0 +1,14 @@
+cardName: "호흡 가다듬기"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 30
+description: "방어도를 {shield} 얻고 활력 {vigor}을 획득합니다."
+baseValues:
+  shield: 6
+  vigor: 3

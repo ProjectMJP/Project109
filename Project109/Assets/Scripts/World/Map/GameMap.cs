@@ -1137,5 +1137,63 @@ public class GameMap : MonoBehaviour
         ClearCardRange();
     }
 
+    /// <summary>
+    /// 전투 중 지정한 빈 Walkable 타일에 파괴 가능 장애물(예: 지각변동 바위 기둥)을 생성합니다.
+    /// 생성 성공 시 DestructibleObject 인스턴스를 반환하고, 타일이 유효하지 않거나 점유 중이면 null을 반환합니다.
+    /// </summary>
+    public DestructibleObject SpawnDestructibleObstacle(
+        Vector2Int coord,
+        float maxHealth = 20f,
+        string prefabAddress = "Obstacle_RockPillar",
+        string objectName = "RockPillar")
+    {
+        Tile tile = GetTile(coord);
+        if (tile == null) return null;
+        if (tile.terrainType != TerrainType.Walkable) return null;
+        if (tile.occupyingCharacter != null && !tile.occupyingCharacter.isDead) return null;
+        if (tile.occupyingDestructible != null && !tile.occupyingDestructible.isDead) return null;
+
+        GameObject spawnedGo = null;
+        if (AssetCacheManager.instance != null)
+        {
+            GameObject prefab = null;
+            if (!string.IsNullOrEmpty(prefabAddress) && AssetCacheManager.instance.TryGetModel(prefabAddress, out GameObject exactPrefab))
+            {
+                prefab = exactPrefab;
+            }
+            else if (AssetCacheManager.instance.TryGetModel("Obstacle_Temple_Pillar", out GameObject fallbackPrefab))
+            {
+                prefab = fallbackPrefab;
+            }
+
+            if (prefab != null)
+            {
+                spawnedGo = Instantiate(prefab, tile.transform.position, Quaternion.identity, this.transform);
+            }
+        }
+
+        if (spawnedGo == null)
+        {
+            // EditMode 테스트 또는 프리팹 미등록 환경 폴백
+            spawnedGo = new GameObject(string.IsNullOrEmpty(objectName) ? "RockPillar" : objectName);
+            spawnedGo.transform.SetParent(this.transform, false);
+            spawnedGo.transform.position = tile.transform.position;
+        }
+        else if (!string.IsNullOrEmpty(objectName))
+        {
+            spawnedGo.name = objectName;
+        }
+
+        DestructibleObject dest = spawnedGo.GetComponent<DestructibleObject>();
+        if (dest == null)
+        {
+            dest = spawnedGo.AddComponent<DestructibleObject>();
+        }
+
+        dest.Initialize(Mathf.Max(1f, maxHealth));
+        dest.BindToTile(tile);
+        return dest;
+    }
+
     #endregion
 }

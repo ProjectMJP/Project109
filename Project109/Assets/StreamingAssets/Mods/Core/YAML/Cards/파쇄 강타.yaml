@@ -1,0 +1,14 @@
+cardName: "파쇄 강타"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 80
+description: "전방 1칸 적에게 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 보호막에 2배 피해를 입히며, 이번 공격의 충돌 피해 배율이 100%가 됩니다."
+baseValues:
+  damage: 24
+  knockback: 2

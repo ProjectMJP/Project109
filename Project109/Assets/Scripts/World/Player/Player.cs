@@ -20,8 +20,12 @@ public class Player : IDisposable
     // 전투 전용 카드 덱 (드로우더미, 손패, 버림패, 소멸패)
     public BattleDeck battleDeck { get; private set; }
 
+    // 전투 종료 직전 손패 스냅샷 기반 전투 승리 골드 보상 배율 (찬탈자의 탐욕 -20% 등)
+    private float _lastBattleGoldRewardMultiplier = 1f;
+
     public void InitBattleDeck()
     {
+        _lastBattleGoldRewardMultiplier = 1f;
         if (battleDeck == null)
         {
             battleDeck = new BattleDeck(character, deck);
@@ -33,8 +37,39 @@ public class Player : IDisposable
     {
         if (battleDeck != null)
         {
+            if (battleDeck.hand != null && battleDeck.hand.Count > 0)
+            {
+                _lastBattleGoldRewardMultiplier = ComputeCurrentHandGoldRewardMultiplier();
+            }
             battleDeck.DisposeDeck(suppressEvents);
         }
+    }
+
+    /// <summary>
+    /// 현재 손패(또는 직전 전투 종료 스냅샷)의 저주 카드(찬탈자의 탐욕 등)를 반영한 전투 승리 골드 배율을 반환합니다.
+    /// </summary>
+    public float GetBattleGoldRewardMultiplier()
+    {
+        if (battleDeck != null && battleDeck.hand != null && battleDeck.hand.Count > 0)
+        {
+            return ComputeCurrentHandGoldRewardMultiplier();
+        }
+        return _lastBattleGoldRewardMultiplier;
+    }
+
+    private float ComputeCurrentHandGoldRewardMultiplier()
+    {
+        if (battleDeck == null || battleDeck.hand == null) return 1f;
+        int greedCount = 0;
+        for (int i = 0; i < battleDeck.hand.Count; i++)
+        {
+            Card c = battleDeck.hand[i];
+            if (c != null && string.Equals(c.cardName, "찬탈자의 탐욕", StringComparison.Ordinal))
+            {
+                greedCount++;
+            }
+        }
+        return greedCount > 0 ? UnityEngine.Mathf.Max(0f, 1f - 0.2f * greedCount) : 1f;
     }
 
     // 유물 관리자

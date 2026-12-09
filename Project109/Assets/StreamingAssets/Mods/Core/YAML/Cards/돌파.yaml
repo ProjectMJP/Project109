@@ -1,0 +1,19 @@
+cardName: "돌파"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 3
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "[돌진] 시선 방향으로 최대 {dashDistance}칸 직선 전진합니다. 앞 칸 적에게 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다."
+baseValues:
+  dashDistance: 3
+  damage: 10
+  knockback: 1
+additionalEffectAreaList:
+  - areaType: "DirectionalLine"
+    distance: 3
+    width: 1

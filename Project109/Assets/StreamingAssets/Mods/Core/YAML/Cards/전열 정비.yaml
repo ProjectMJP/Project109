@@ -1,0 +1,14 @@
+cardName: "전열 정비"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "방어도를 {shield} 획득하고 카드를 {draw}장 뽑습니다."
+baseValues:
+  shield: 10
+  draw: 1

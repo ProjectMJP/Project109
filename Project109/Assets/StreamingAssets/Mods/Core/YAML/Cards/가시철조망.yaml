@@ -1,0 +1,12 @@
+cardName: "가시철조망"
+weaponClasses:
+  - Sword
+cardType: "Power"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 60
+description: "(전투 지속) 나의 가시 반사 피해가 적중할 때마다 공격자에게 출혈 2를 부여합니다."
+baseValues: {}

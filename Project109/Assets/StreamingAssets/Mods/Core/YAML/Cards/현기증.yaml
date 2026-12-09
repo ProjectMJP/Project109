@@ -1,0 +1,12 @@
+cardName: "현기증"
+weaponClasses:
+  - Sword
+cardType: "Power"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 40
+description: "(전투 지속) 충돌 피해 적중 시 대상에게 둔화 3초와 출혈 2를 부여합니다."
+baseValues: {}

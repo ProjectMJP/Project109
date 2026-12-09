@@ -1,0 +1,8 @@
+effectName: "BloodOath"
+displayName: "피의 맹세"
+description: "이번 턴 동안 내가 부여하는 출혈 스택이 +{bonus} 증가합니다."
+effectType: "Buff"
+clockType: "Turn"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

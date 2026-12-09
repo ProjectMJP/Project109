@@ -1,0 +1,15 @@
+cardName: "배신의 낙인"
+weaponClasses:
+  - Common
+cardType: "Curse"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "EventOnly"
+stamina: 0
+defaultTags:
+  - "Unplayable"
+description: "사용 불가. 손패에 남아있는 채 턴을 종료하면 체력을 {hpLoss} 소모합니다."
+baseValues:
+  hpLoss: 3

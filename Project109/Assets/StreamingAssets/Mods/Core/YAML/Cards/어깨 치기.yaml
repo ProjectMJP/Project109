@@ -1,0 +1,15 @@
+cardName: "어깨 치기"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 3
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 60
+description: "[돌진] 대상 앞으로 최대 2칸 돌진 후 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 충돌 발생 시 기절 {stunDuration}초를 부여합니다."
+baseValues:
+  damage: 16
+  knockback: 2
+  stunDuration: 1.5

@@ -12,17 +12,16 @@ characterStat:
   staminaRegenPerSecond: 40
   moveRange: 3
 startCards:
-  - "밀치기"
-  - "밀치기"
-  - "돌진"
-  - "어깨치기"
-  - "그래플링"
-  - "박치기"
+  - "밀어내기"
+  - "밀어내기"
+  - "관통 분쇄"
+  - "어깨 치기"
+  - "돌파"
+  - "대검 휩쓸기"
   - "방어"
   - "방어"
   - "아드레날린"
-  - "기선 제압"
-  - "연속 충격"
+  - "폭주기관차"
   - "테스트 직사 비관통"
   - "테스트 광폭 관통"
   - "테스트 전방 부채꼴"
@@ -32,7 +31,7 @@ startCards:
   - "테스트 전장 전체"
   - "테스트 다중 지정"
   - "테스트 무작위 사격"
-startRelics: ["가죽 장갑", "테스트 통행증"]
+startRelics: ["전장의 기백", "테스트 통행증"]
 startEffects: []
 loreEntries:
   - title: "무기 스토리 1 : 훈련용 강철 건틀릿"
@@ -45,6 +44,6 @@ loreEntries:
     description: "벽과 적을 동시에 꿰뚫는 극한의 돌진술에 관한 비전서입니다."
     unlockConditionType: "BossKill"
     unlockConditionValue: "1"
-    unlockHint: "테스트 전사로 엘리트 3회 처치 시 해금"
+    unlockHint: "테스트 전사로 보스 1회 처치 시 해금"
     isUnlockedByDefault: false
 

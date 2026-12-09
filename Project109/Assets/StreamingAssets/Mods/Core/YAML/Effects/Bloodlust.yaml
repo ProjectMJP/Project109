@@ -1,0 +1,8 @@
+effectName: "Bloodlust"
+displayName: "살의"
+description: "이번 턴 동안 내 공격이 피해를 입힐 때마다 대상에게 출혈 +{stacks}을 부여합니다."
+effectType: "Buff"
+clockType: "Turn"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

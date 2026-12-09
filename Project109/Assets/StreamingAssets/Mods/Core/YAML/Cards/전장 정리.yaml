@@ -1,0 +1,19 @@
+cardName: "전장 정리"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Uncommon"
+obtainSource: "Standard"
+stamina: 60
+description: "전방 3칸 부채꼴 적에게 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 충돌로 처치한 적 1명당 카드 {draw}장을 뽑고 스태미나를 {stamina} 회복합니다."
+baseValues:
+  damage: 14
+  knockback: 1
+  draw: 1
+  stamina: 20
+additionalEffectAreaList:
+  - areaType: "HexCone"
+    distance: 1

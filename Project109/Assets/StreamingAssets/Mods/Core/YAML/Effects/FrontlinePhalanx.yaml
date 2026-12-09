@@ -1,0 +1,8 @@
+effectName: "FrontlinePhalanx"
+displayName: "전면 방진"
+description: "다음 내 턴 시작까지 전방 3방향에서 받는 피해가 30% 감소합니다."
+effectType: "Buff"
+clockType: "Turn"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

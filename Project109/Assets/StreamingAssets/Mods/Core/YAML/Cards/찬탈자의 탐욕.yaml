@@ -1,0 +1,15 @@
+cardName: "찬탈자의 탐욕"
+weaponClasses:
+  - Common
+cardType: "Curse"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "EventOnly"
+stamina: 0
+defaultTags:
+  - "Unplayable"
+  - "Preserve"
+description: "사용 불가, 보존. 손패에 있는 동안 전투 종료 시 획득 골드가 20% 감소합니다."
+baseValues: {}

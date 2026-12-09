@@ -1,0 +1,7 @@
+effectName: "Vertigo"
+displayName: "현기증"
+description: "내가 충돌 피해를 적중시킬 때마다 대상에게 둔화 3초와 출혈 2를 부여합니다."
+effectType: "Buff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false

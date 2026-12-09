@@ -1,0 +1,15 @@
+cardName: "상처 찢기"
+weaponClasses:
+  - Sword
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 30
+description: "전방 1칸 적에게 {damage}의 피해를 입힙니다. 대상이 출혈 상태라면 취약 {duration}초와 추가 피해 {bonusDamage}을 입힙니다."
+baseValues:
+  damage: 8
+  bonusDamage: 6
+  duration: 3

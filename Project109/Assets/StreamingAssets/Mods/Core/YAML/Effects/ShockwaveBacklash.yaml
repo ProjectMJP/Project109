@@ -1,0 +1,7 @@
+effectName: "ShockwaveBacklash"
+displayName: "충격 역류"
+description: "내 공격이 적을 밀치지 않는 대신 모든 공격이 벽 충돌 효과를 강제 발동합니다. 단, 충돌 피해의 50%를 자신도 자가 피해로 받습니다."
+effectType: "Buff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false

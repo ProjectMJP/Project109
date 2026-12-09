@@ -1,0 +1,14 @@
+cardName: "강철의 호흡"
+weaponClasses:
+  - Sword
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 40
+description: "방어도를 {shield} 획득하고 {duration}초간 스태미나 회복 속도가 25% 증가합니다."
+baseValues:
+  shield: 10
+  duration: 3
