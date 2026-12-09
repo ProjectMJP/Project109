@@ -1,6 +1,6 @@
 effectName: "Burn"
 displayName: "화상"
-description: "매초 방어도를 무시하고 {damage}의 피해를 입히며 중첩이 1 감소합니다."
+description: "매초 보호막에 먼저 상쇄되는 {damage}의 화염 피해를 입히며 중첩이 1 감소합니다."
 effectType: "Debuff"
 clockType: "Time"
 isPermanent: false

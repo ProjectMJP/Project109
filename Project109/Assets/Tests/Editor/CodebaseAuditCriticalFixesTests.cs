@@ -471,7 +471,7 @@ public class CodebaseAuditCriticalFixesTests
         _createdPlayers.Add(player);
         gsm.player = player;
 
-        Relic added = player.AddRelic("금덩이");
+        Relic added = player.AddRelic("전장의 기백");
         Assert.IsNotNull(added);
         Assert.AreEqual(1, player.relicManager.GetRelics().Count);
 
@@ -490,22 +490,36 @@ public class CodebaseAuditCriticalFixesTests
         Character target = CreateTestCharacter("Target", CharacterFaction.Enemy, 100f);
 
         Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("검격", out CardData strikeData));
-        Card strike = ModObjectFactory.CreateCard(strikeData, caster, 1);
-        _createdCards.Add(strike);
+        // 1회 분기 강화([114]) 개편 전까지 upgradeSteps 기반 EffectiveValue 실행/설명 파이프라인 회귀 검증 유지
+        List<CardUpgradeStepData> originalSteps = strikeData.upgradeSteps;
+        strikeData.upgradeSteps = new List<CardUpgradeStepData>
+        {
+            new CardUpgradeStepData { valueDeltas = new Dictionary<string, float> { { "damage", 3f } } },
+            new CardUpgradeStepData { valueDeltas = new Dictionary<string, float> { { "damage", 3f } } }
+        };
+        try
+        {
+            Card strike = ModObjectFactory.CreateCard(strikeData, caster, 1);
+            _createdCards.Add(strike);
 
-        float baseDamage = strike.GetEffectiveValue("damage");
-        Assert.IsTrue(strike.ApplyUpgradeStep(), "검격 +1 강화가 성공해야 합니다.");
-        Assert.IsTrue(strike.ApplyUpgradeStep(), "검격 +2 강화가 성공해야 합니다.");
-        float upgradedDamage = strike.GetEffectiveValue("damage");
-        Assert.Greater(upgradedDamage, baseDamage, "검격 +2 강화 수치가 기본 수치보다 커야 합니다.");
+            float baseDamage = strike.GetEffectiveValue("damage");
+            Assert.IsTrue(strike.ApplyUpgradeStep(), "검격 +1 강화가 성공해야 합니다.");
+            Assert.IsTrue(strike.ApplyUpgradeStep(), "검격 +2 강화가 성공해야 합니다.");
+            float upgradedDamage = strike.GetEffectiveValue("damage");
+            Assert.Greater(upgradedDamage, baseDamage, "검격 +2 강화 수치가 기본 수치보다 커야 합니다.");
 
-        string desc = strike.GetDescription();
-        StringAssert.Contains(((int)upgradedDamage).ToString(), desc, "강화된 검격 설명에 강화된 피해 수치가 반영되어야 합니다.");
+            string desc = strike.GetDescription();
+            StringAssert.Contains(((int)upgradedDamage).ToString(), desc, "강화된 검격 설명에 강화된 피해 수치가 반영되어야 합니다.");
 
-        CardInfo info = new CardInfo(caster, new List<Character> { target }, Vector2Int.zero, strike, CardFlag.Normal);
-        strike.Execute(info);
+            CardInfo info = new CardInfo(caster, new List<Character> { target }, Vector2Int.zero, strike, CardFlag.Normal);
+            strike.Execute(info);
 
-        Assert.AreEqual(100f - upgradedDamage, target.curHealth, 0.01f, "강화된 검격 Lua 실행 시 기본값이 아닌 강화 피해량이 적용되어야 합니다.");
+            Assert.AreEqual(100f - upgradedDamage, target.curHealth, 0.01f, "강화된 검격 Lua 실행 시 기본값이 아닌 강화 피해량이 적용되어야 합니다.");
+        }
+        finally
+        {
+            strikeData.upgradeSteps = originalSteps;
+        }
     }
 
     [Test]
@@ -519,7 +533,29 @@ public class CodebaseAuditCriticalFixesTests
         Player player = new Player(playerChar);
         _createdPlayers.Add(player);
 
-        Relic glove = player.AddRelic("권투 글러브");
+        // 1회성 공격 보너스 인메모리 Mock 유물로 DamageFlag.Preview 비소모 및 실제 피해 소모 검증 유지
+        XLua.LuaTable mockGloveProto = LuaManager.Instance.luaEnv.DoString(@"
+            local relic = {}
+            function relic:OnInit(relicBase, owner)
+                self.base = relicBase
+                self.owner = owner
+                self.base.Counter = 1
+            end
+            function relic:OnBeforeDealDamage(info)
+                if info.caster ~= self.owner.character then return info end
+                if self.base.Counter > 0 then
+                    if not info:HasFlag(EventStructs.DamageFlag.Preview) then
+                        self.base.Counter = 0
+                    end
+                    info.baseDamageAmount = info.baseDamageAmount + 10
+                end
+                return info
+            end
+            return relic
+        ")[0] as XLua.LuaTable;
+        ModLoader.Instance.RelicDatabase["MockBoxingGlove"] = new RelicData { relicName = "MockBoxingGlove", displayName = "MockBoxingGlove", luaPrototype = mockGloveProto };
+
+        Relic glove = player.AddRelic("MockBoxingGlove");
         Assert.IsNotNull(glove);
         Assert.AreEqual(1, glove.Counter);
 

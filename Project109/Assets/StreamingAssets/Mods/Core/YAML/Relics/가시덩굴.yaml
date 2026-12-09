@@ -1,7 +1,0 @@
-relicName: "가시덩굴"
-weaponClasses:
-  - Common
-rarity: "Common"
-upgradedRelicId: ""
-description: "전투 시작 시 [effect.Thorns] 3을 얻습니다."
-flavorText: ""

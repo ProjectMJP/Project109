@@ -1,0 +1,8 @@
+effectName: "Root"
+displayName: "속박"
+description: "지속시간 동안 자발적 타일 이동이 불가능합니다. (강제 이동은 허용)"
+effectType: "Debuff"
+clockType: "Time"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

@@ -1,0 +1,8 @@
+effectName: "Rebound"
+displayName: "역류"
+description: "보호막으로 적의 공격 피해를 막아낼 때마다 1스택을 소모해 스태미나를 즉시 +10 충전합니다. (남은 횟수: {stacks})"
+effectType: "Buff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false
+maxStack: 999

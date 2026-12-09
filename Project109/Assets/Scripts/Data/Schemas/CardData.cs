@@ -165,6 +165,9 @@ public class CardData : IModAssetResolver, IIdentifiable
     // 카드 기본 부착 태그 목록 (예: "Exhaust", "Preserve")
     public List<string> defaultTags { get; set; } = new();
 
+    // 원래 광분(Frenzy)을 소모하는 카드 여부 (광전사의 해방 × 끝없는 광기 서로소 판정 기준)
+    public bool consumesFrenzy { get; set; } = false;
+
     // 카드 효과 템플릿 설명 (동적 토큰 지원 가능)
     public string description { get; set; }
 

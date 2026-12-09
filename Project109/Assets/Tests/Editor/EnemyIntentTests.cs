@@ -330,7 +330,7 @@ public class EnemyIntentTests
         Assert.IsTrue(guard.CurrentIntent.isValid);
         Assert.AreEqual("방어", guard.CurrentIntent.cardId);
         Assert.AreEqual(EnemyIntentType.Defend, guard.CurrentIntent.intentType);
-        Assert.AreEqual(8, guard.CurrentIntent.estimatedValue);
+        Assert.AreEqual(10, guard.CurrentIntent.estimatedValue);
 
         // 2턴 시작: currentTurn이 2로 증가해도 고정된 "방어"가 실행되어야 함
         guard.curStamina = guard.curCharacterStat.maxStamina;

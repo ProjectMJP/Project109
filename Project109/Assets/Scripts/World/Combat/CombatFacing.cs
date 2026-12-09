@@ -233,7 +233,8 @@ public static class CombatFacing
             && !target.isDead
             && target.currentState != CharacterState.Die
             && target.characterMove != null
-            && !target.IsIncapacitated();
+            && !target.IsIncapacitated()
+            && !target.IsAnchored();
     }
 
     /// <summary>피격자와 피해 컨텍스트를 기반으로 방향 관계 및 돌아볼 방향을 계산합니다.</summary>

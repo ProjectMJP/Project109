@@ -30,7 +30,16 @@ public static partial class LuaEventBinder
         {
             if (canDisposeLua && activeProxies[i] is LuaBase luaProxy)
             {
-                luaProxy.Dispose();
+                try
+                {
+                    luaProxy.Dispose();
+                }
+                catch (System.ObjectDisposedException)
+                {
+                }
+                catch (System.InvalidOperationException)
+                {
+                }
             }
         }
 

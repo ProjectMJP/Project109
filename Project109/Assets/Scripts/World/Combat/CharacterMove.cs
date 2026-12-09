@@ -1,4 +1,6 @@
 using EventStructs;
+using LitMotion;
+using LitMotion.Extensions;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -19,9 +21,16 @@ public class CharacterMove
     public event Action<Character, LookDirection, LookDirection> OnFacingDirectionChanged;
 
     protected Tile currentTile;
+    private Tile _lastUnoccupiedSafeTile;
     public float moveSpeed = 5f;
     public float turnSpeed = 600f;
     public MoverCapability capabilities = MoverCapability.None;
+
+    // 아군 통과 시 비켜서기(Sidestep) 오프셋 LitMotion 상태
+    private MotionHandle _sidestepMotionHandle;
+    private Transform _cachedSidestepModelTransform;
+    private Vector3 _sidestepRestLocalPos;
+    private bool _hasCachedSidestepRestPos;
 
     public CharacterMove(Character character)
     {
@@ -41,6 +50,13 @@ public class CharacterMove
             ? this.character.effectManager.GetEffect("Bleeding")
             : null;
 
+        bool isPassThroughAlly = newTile != null &&
+                                 this.character != null &&
+                                 newTile.occupyingCharacter != null &&
+                                 newTile.occupyingCharacter != this.character &&
+                                 !newTile.occupyingCharacter.isDead &&
+                                 this.character.IsFriendlyTo(newTile.occupyingCharacter);
+
         if (previousTile != null && previousTile.occupyingCharacter == this.character)
         {
             previousTile.occupyingCharacter = null;
@@ -48,9 +64,10 @@ public class CharacterMove
 
         currentTile = newTile;
 
-        if (currentTile != null && this.character != null && !this.character.isDead)
+        if (currentTile != null && this.character != null && !this.character.isDead && !isPassThroughAlly)
         {
             currentTile.occupyingCharacter = this.character;
+            _lastUnoccupiedSafeTile = currentTile;
         }
 
         if (triggerTileHazards && tileChanged)
@@ -113,8 +130,17 @@ public class CharacterMove
             return false;
         }
 
-        if (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted()))
+        if (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored()))
         {
+            // 아군 점유 타일을 통과하던 도중 CC(Root/Stun)로 중단되면 직전 비점유 안전 타일로 점유를 복구해 중복 점유를 방지한다.
+            if (currentTile != null && currentTile.occupyingCharacter != this.character &&
+                _lastUnoccupiedSafeTile != null && _lastUnoccupiedSafeTile.occupyingCharacter == null)
+            {
+                currentTile = _lastUnoccupiedSafeTile;
+                currentTile.occupyingCharacter = this.character;
+                Vector3 safePos = currentTile.transform.position;
+                this.character.transform.position = new Vector3(safePos.x, this.character.transform.position.y, safePos.z);
+            }
             return false;
         }
 
@@ -341,6 +367,7 @@ public class CharacterMove
 
         IsForcedMoveVisualActive = false;
         _activeForcedMoveVisuals.Remove(this);
+        CancelSidestepOffset();
         ReleaseCameraFollowIfOwned();
 
         if (this.character != null)
@@ -364,6 +391,59 @@ public class CharacterMove
     }
 
     /// <summary>
+    /// 아군 유닛이 내 타일을 경유 통과할 때 자식 모델 루트를 수평 직교 방향으로 잠시 비켜섰다가 원위치로 복귀시킵니다.
+    /// (EditMode 또는 자식 모델이 없는 테스트 오브젝트에서는 안전하게 생략됩니다.)
+    /// </summary>
+    public void PlaySidestepOffset(Vector3 moverTravelWorldDir, float duration = 0.35f)
+    {
+        if (!Application.isPlaying || this.character == null || this.character.isDead) return;
+        if (this.character.transform.childCount == 0) return;
+
+        Transform modelTransform = this.character.transform.GetChild(0);
+        if (modelTransform == null) return;
+
+        if (!_hasCachedSidestepRestPos || _cachedSidestepModelTransform != modelTransform)
+        {
+            _cachedSidestepModelTransform = modelTransform;
+            _sidestepRestLocalPos = modelTransform.localPosition;
+            _hasCachedSidestepRestPos = true;
+        }
+
+        CancelSidestepOffset();
+
+        Vector3 flatDir = new Vector3(moverTravelWorldDir.x, 0f, moverTravelWorldDir.z);
+        Vector3 sideWorld = flatDir.sqrMagnitude > 0.0001f
+            ? Vector3.Cross(Vector3.up, flatDir.normalized)
+            : Vector3.right;
+        Vector3 localSide = this.character.transform.InverseTransformDirection(sideWorld);
+        localSide.y = 0f;
+        Vector3 localOffset = (localSide.sqrMagnitude > 0.0001f ? localSide.normalized : Vector3.right) * 0.45f;
+
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        float halfDuration = Mathf.Max(0.05f, (duration * 0.5f) / battleSpeed);
+
+        _sidestepMotionHandle = LMotion.Create(_sidestepRestLocalPos, _sidestepRestLocalPos + localOffset, halfDuration)
+            .WithLoops(2, LoopType.Yoyo)
+            .WithEase(Ease.OutQuad)
+            .BindToLocalPosition(modelTransform);
+    }
+
+    /// <summary>
+    /// 진행 중인 비켜서기 오프셋 트윈을 중단하고 모델 로컬 좌표를 원위치로 복구합니다.
+    /// </summary>
+    public void CancelSidestepOffset()
+    {
+        if (_sidestepMotionHandle.IsActive())
+        {
+            _sidestepMotionHandle.Cancel();
+        }
+        if (_hasCachedSidestepRestPos && _cachedSidestepModelTransform != null)
+        {
+            _cachedSidestepModelTransform.localPosition = _sidestepRestLocalPos;
+        }
+    }
+
+    /// <summary>
     /// 동기 논리 스텝 시뮬레이션으로 이미 확정된 강제 이동 경로를 따라 3D 시각 위치만 보간 연출합니다.
     /// 논리 타일 점유(SetCurrentTile), 함정 발동, 이벤트 발행은 절대 재수행하지 않습니다.
     /// </summary>
@@ -376,6 +456,7 @@ public class CharacterMove
         }
         IsForcedMoveVisualActive = false;
         _activeForcedMoveVisuals.Remove(this);
+        CancelSidestepOffset();
         ReleaseCameraFollowIfOwned();
 
         if (this.character == null || confirmedPath == null || confirmedPath.Count == 0)
@@ -477,7 +558,7 @@ public class CharacterMove
             }
 
             bool blockedByCC = !isForced && this.character != null &&
-                               (this.character.IsIncapacitated() || (!isTeleport && this.character.IsRooted()));
+                               (this.character.IsIncapacitated() || (!isTeleport && (this.character.IsRooted() || this.character.IsAnchored())));
             if (this.character != null && !this.character.isDead && !blockedByCC)
             {
                 onHalfway?.Invoke();
@@ -697,11 +778,12 @@ public class CharacterMove
 
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
         int currentIndex = 0;
+        int lastSidestepTriggeredIndex = -1;
         bool interruptedMidPath = false;
         while (currentIndex < movePath.Count)
         {
             if (this.character == null || this.character.isDead ||
-                (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted())))
+                (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored())))
             {
                 interruptedMidPath = true;
                 break;
@@ -712,6 +794,19 @@ public class CharacterMove
             {
                 currentIndex++;
                 continue;
+            }
+
+            // 아군 점유 타일 경유 통과 시 서 있던 아군 모델 비켜서기 오프셋 연출 1회 트리거
+            if (currentIndex != lastSidestepTriggeredIndex &&
+                stepTile.occupyingCharacter != null &&
+                stepTile.occupyingCharacter != this.character &&
+                !stepTile.occupyingCharacter.isDead &&
+                this.character.IsFriendlyTo(stepTile.occupyingCharacter) &&
+                stepTile.occupyingCharacter.characterMove != null)
+            {
+                lastSidestepTriggeredIndex = currentIndex;
+                Vector3 travelDir = stepTile.transform.position - this.character.transform.position;
+                stepTile.occupyingCharacter.characterMove.PlaySidestepOffset(travelDir);
             }
 
             float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);

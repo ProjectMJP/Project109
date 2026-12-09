@@ -157,7 +157,23 @@ public class CardPlayAction : BattleAction
             }
 
             // 5. 사용 카드 손패에서 버림/소멸/완전제외/일회용 정산 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
+            bool shouldSpawnEchoCopy = card != null && card.IsEcho && caster != null && !caster.isDead && !IsBattleEnded();
+            CardData echoSourceData = shouldSpawnEchoCopy ? card.cardData : null;
             TryResolvePlayedCardZone(info);
+
+            // 5-1. 메아리(Echo) 태그: 이번 턴 손패에 휘발(Ethereal) 임시 복사본 1장 생성 (Echo 제거로 무한 증식 방지)
+            if (shouldSpawnEchoCopy && echoSourceData != null && !IsBattleEnded() &&
+                GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
+                GameSceneManager.instance.player.character == caster &&
+                GameSceneManager.instance.player.battleDeck != null)
+            {
+                Card echoCopy = GameSceneManager.instance.player.battleDeck.CreateTemporaryCard(echoSourceData, ignoreHandLimit: false);
+                if (echoCopy != null)
+                {
+                    echoCopy.RemoveTag("Echo");
+                    echoCopy.AddTag("Ethereal");
+                }
+            }
 
             // 시전 도중 사망/기절 시 시전자의 진행 중인 후속 이동 즉시 차단
             if (caster != null && (caster.isDead || caster.IsIncapacitated()) && caster.characterMove != null)
@@ -227,8 +243,21 @@ public class CardPlayAction : BattleAction
         // 카드/스킬 1회 시전 완료 시점에 피격 대상 시선 일괄 회전 (전투 종료 시 생략)
         CompleteCastSessionIfActive(applyRotations: !IsBattleEnded());
 
+        bool shouldEndTurnOnFinale = card != null && card.IsFinale;
+
         // Destroy/SingleUse 카드는 AfterUseCard 및 이동 연출이 모두 완료된 시점에 안전 해제
         DisposeDeferredCardIfAny();
+
+        // 피날레(Finale) 태그: 카드 시전 완료 직후 즉시 턴 종료
+        if (shouldEndTurnOnFinale && !IsBattleEnded() &&
+            RunManager.instance != null && RunManager.instance.battleManager != null)
+        {
+            BattleManager bm = RunManager.instance.battleManager;
+            if (bm.currentTurnController != null && bm.currentTurnController.controlledCharacter == caster)
+            {
+                bm.EndTurn(bm.currentTurnController);
+            }
+        }
     }
 
     private const float MaxMovementVisualWaitSeconds = 3.0f;

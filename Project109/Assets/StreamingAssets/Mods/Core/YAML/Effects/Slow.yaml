@@ -1,0 +1,8 @@
+effectName: "Slow"
+displayName: "둔화"
+description: "지속시간 동안 스태미나 회복 속도가 40% 감소합니다."
+effectType: "Debuff"
+clockType: "Time"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

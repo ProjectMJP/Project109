@@ -1208,7 +1208,7 @@ public class BattleMapMoveBlockTests
 
         Assert.IsNotNull(testerKit);
         Assert.AreEqual(WeaponClass.Gauntlet, testerKit.weaponClass);
-        CollectionAssert.Contains(testerKit.startRelics, "가죽 장갑");
+        CollectionAssert.Contains(testerKit.startRelics, "전장의 기백");
         CollectionAssert.Contains(testerKit.startRelics, "테스트 통행증");
 
         // 4. DropTables/*.yaml 전수 검증 ("테스트 통행증" 미포함)

@@ -7,11 +7,11 @@ function Finale:OnInit(tagBase, card)
 end
 
 function Finale:GetDisplayName()
-    return "종전"
+    return "피날레"
 end
 
 function Finale:GetDescription()
-    return "턴 종료 시 남은 스태미너를 전부 소모하여 X당 한 번 씩 시전합니다."
+    return "사용 완료 즉시 현재 턴을 종료합니다."
 end
 
 function Finale:OnRemoved()

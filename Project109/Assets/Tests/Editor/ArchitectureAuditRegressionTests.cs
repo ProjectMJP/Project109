@@ -291,9 +291,34 @@ public class ArchitectureAuditRegressionTests
         player.playerStat.ShopRerollCount = 2;
         player.UnlockStarterKit("unlocked_test_kit");
 
-        // 1회성 즉시 발동 유물 장착: 금덩이(+400G -> 500G), 잘 구워진 스테이크(+20 HP -> 70 HP)
-        Relic goldNugget = player.AddRelic("금덩이");
-        Relic steak = player.AddRelic("잘 구워진 스테이크");
+        // 1회성 즉시 발동 인메모리 Mock 유물 등록: MockGoldNugget(+400G -> 500G), MockSteak(+20 HP -> 70 HP)
+        XLua.LuaTable goldProto = LuaManager.Instance.luaEnv.DoString(@"
+            local relic = {}
+            function relic:OnInit(relicBase, owner)
+                self.base = relicBase
+                self.owner = owner
+                if relicBase == nil or not relicBase.IsRestoredFromSave then
+                    owner.playerStat.InGameCurrencyGold = owner.playerStat.InGameCurrencyGold + 400
+                end
+            end
+            return relic
+        ")[0] as XLua.LuaTable;
+        XLua.LuaTable steakProto = LuaManager.Instance.luaEnv.DoString(@"
+            local relic = {}
+            function relic:OnInit(relicBase, owner)
+                self.base = relicBase
+                self.owner = owner
+                if relicBase == nil or not relicBase.IsRestoredFromSave then
+                    owner.character.curHealth = math.min(owner.character.curHealth + 20, owner.character.curCharacterStat.maxHealth)
+                end
+            end
+            return relic
+        ")[0] as XLua.LuaTable;
+        ModLoader.Instance.RelicDatabase["MockGoldNugget"] = new RelicData { relicName = "MockGoldNugget", displayName = "MockGoldNugget", luaPrototype = goldProto };
+        ModLoader.Instance.RelicDatabase["MockSteak"] = new RelicData { relicName = "MockSteak", displayName = "MockSteak", luaPrototype = steakProto };
+
+        Relic goldNugget = player.AddRelic("MockGoldNugget");
+        Relic steak = player.AddRelic("MockSteak");
         Assert.IsNotNull(goldNugget);
         Assert.IsNotNull(steak);
         goldNugget.Counter = 4;
@@ -355,7 +380,7 @@ public class ArchitectureAuditRegressionTests
         Assert.AreEqual(500, restoredPlayer.playerStat.InGameCurrencyGold, "세이브 복원 시 금덩이(+400G)가 중복 발동하면 안 됩니다.");
         Assert.AreEqual(70f, restoredChar.curHealth, 0.01f, "세이브 복원 시 잘 구워진 스테이크(+20 HP)가 중복 발동하면 안 됩니다.");
         Assert.AreEqual(2, restoredPlayer.playerStat.ShopRerollCount);
-        Assert.AreEqual(4, restoredPlayer.GetSpecificRelic("금덩이").Counter);
+        Assert.AreEqual(4, restoredPlayer.GetSpecificRelic("MockGoldNugget").Counter);
 
         GameObject restoredShopGo = Track(new GameObject("RestoredShopNPC"));
         ShopNPC restoredShop = restoredShopGo.AddComponent<ShopNPC>();

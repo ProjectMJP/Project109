@@ -1,0 +1,8 @@
+effectName: "Shatter"
+displayName: "분쇄"
+description: "받는 충돌 피해가 중첩당 25% 증가합니다. (현재 +{percent}%)"
+effectType: "Debuff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false
+maxStack: 999

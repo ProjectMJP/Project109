@@ -12,6 +12,7 @@ public interface ICharacterEvent { }
     public interface IOnBreakShield : ICharacterEvent { void OnBreakShield(DamageInfo info); }
     public interface IOnShieldBroken : ICharacterEvent { void OnShieldBroken(DamageInfo info); }
     public interface IOnKill : ICharacterEvent { void OnKill(DamageInfo info); }
+    public interface IOnAfterCollision : ICharacterEvent { void OnAfterCollision(DamageInfo info); }
 
 #endregion
 

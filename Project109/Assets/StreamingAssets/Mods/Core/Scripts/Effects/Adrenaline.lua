@@ -1,14 +1,22 @@
 local effect = {}
 
+local DEFAULT_DURATION = 4.0
+local MODIFIER_SOURCE_ID = "Effect_Adrenaline"
+local REGEN_PERCENT_BONUS = 0.5
+
+local function resolveDuration(duration)
+    if duration ~= nil and duration > 0 and duration < 999 then
+        return duration
+    end
+    return DEFAULT_DURATION
+end
+
 function effect:OnInit(effectBase)
     self.base = effectBase
 end
 
-local DEFAULT_DURATION = 10.0
-local MODIFIER_SOURCE_ID = "Effect_Adrenaline"
-
 function effect:OnAdded(effectInstance, caster, target, stack, duration)
-    local d = (duration ~= nil and duration > 0 and duration < 999) and duration or DEFAULT_DURATION
+    local d = resolveDuration(duration)
     if self.base ~= nil then
         self.base.duration = d
         self.base.currentDuration = d
@@ -17,8 +25,8 @@ function effect:OnAdded(effectInstance, caster, target, stack, duration)
         target:AddOrRefreshStatModifier(
             MODIFIER_SOURCE_ID,
             EventStructs.StatModifierTarget.StaminaRegen,
-            EventStructs.StatModifierOp.Flat,
-            20,
+            EventStructs.StatModifierOp.Percent,
+            REGEN_PERCENT_BONUS,
             EventStructs.StatModifierLifetime.DurationSeconds,
             d,
             true
@@ -27,44 +35,21 @@ function effect:OnAdded(effectInstance, caster, target, stack, duration)
 end
 
 function effect:OnStacked(effectInstance, stack, duration)
-    -- 지속 시간 갱신
-    if self.base ~= nil then
-        local d = (duration ~= nil and duration > 0 and duration < 999) and duration or DEFAULT_DURATION
-        local newDur = math.max(self.base.currentDuration, d)
-        self.base.duration = math.max(self.base.duration, newDur)
-        self.base.currentDuration = newDur
-        if self.base.target ~= nil then
-            self.base.target:AddOrRefreshStatModifier(
-                MODIFIER_SOURCE_ID,
-                EventStructs.StatModifierTarget.StaminaRegen,
-                EventStructs.StatModifierOp.Flat,
-                20,
-                EventStructs.StatModifierLifetime.DurationSeconds,
-                newDur,
-                true
-            )
-        end
-    end
-end
-
-function effect:OnTimeOut()
     if self.base == nil then return end
-    self.base.currentStack = self.base.currentStack - 1
-    if self.base.currentStack > 0 then
-        local d = self.base.duration > 0 and self.base.duration or DEFAULT_DURATION
-        self.base.duration = d
-        self.base.currentDuration = d
-        if self.base.target ~= nil then
-            self.base.target:AddOrRefreshStatModifier(
-                MODIFIER_SOURCE_ID,
-                EventStructs.StatModifierTarget.StaminaRegen,
-                EventStructs.StatModifierOp.Flat,
-                20,
-                EventStructs.StatModifierLifetime.DurationSeconds,
-                d,
-                true
-            )
-        end
+    local d = resolveDuration(duration)
+    local newDur = math.max(self.base.currentDuration, d)
+    self.base.duration = math.max(self.base.duration, newDur)
+    self.base.currentDuration = newDur
+    if self.base.target ~= nil then
+        self.base.target:AddOrRefreshStatModifier(
+            MODIFIER_SOURCE_ID,
+            EventStructs.StatModifierTarget.StaminaRegen,
+            EventStructs.StatModifierOp.Percent,
+            REGEN_PERCENT_BONUS,
+            EventStructs.StatModifierLifetime.DurationSeconds,
+            newDur,
+            true
+        )
     end
 end
 

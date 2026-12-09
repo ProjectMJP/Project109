@@ -282,7 +282,7 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
 
         halfwayCalled = false;
         completeCalled = false;
-        Assert.IsFalse(caster.DashToTile(map.GetTile(1, 2), () => halfwayCalled = true, () => completeCalled = true));
+        Assert.AreEqual(0, caster.DashToTile(map.GetTile(1, 2), () => halfwayCalled = true, () => completeCalled = true));
         Assert.IsFalse(halfwayCalled, "Root 상태에서 DashToTile onHalfway가 실행되면 안 됩니다.");
         Assert.IsTrue(completeCalled);
 
@@ -295,7 +295,7 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
         }
         halfwayCalled = false;
         completeCalled = false;
-        Assert.IsFalse(caster.DashToTile(map.GetTile(4, 2), () => halfwayCalled = true, () => completeCalled = true));
+        Assert.AreEqual(0, caster.DashToTile(map.GetTile(4, 2), () => halfwayCalled = true, () => completeCalled = true));
         Assert.IsFalse(halfwayCalled, "A* 경로가 없는 벽 너머 타일로 돌진 시 onHalfway가 실행되면 안 됩니다.");
         Assert.IsTrue(completeCalled);
         Assert.AreEqual(map.GetTile(0, 2), caster.characterMove.GetCurrentTile(), "벽 투과 이동이 발생하면 안 됩니다.");

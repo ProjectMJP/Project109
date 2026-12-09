@@ -131,7 +131,10 @@ public class EffectManager : IDisposable
             if (current == null) continue;
             if (current.Data != null && (current.Data.isPermanent || current.Data.clockType != EffectClockType.Time)) continue;
 
-            current.elapsedSinceLastTick += deltaTime;
+            float decaySpeed = target != null ? target.GetEffectDecaySpeedMultiplier(current.Data?.effectName) : 1f;
+            float effectiveDt = deltaTime * decaySpeed;
+
+            current.elapsedSinceLastTick += effectiveDt;
             if (current.elapsedSinceLastTick >= Effect.tickInterval)
             {
                 current.OnTick();
@@ -144,7 +147,7 @@ public class EffectManager : IDisposable
             if (currentIndex < 0) continue;
             i = currentIndex;
 
-            current.currentDuration -= deltaTime;
+            current.currentDuration -= effectiveDt;
             if (current.currentDuration <= 0f)
             {
                 current.OnTimeOut();

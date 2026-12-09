@@ -423,10 +423,10 @@ public class BattleResolutionBarrierTests
         Assert.IsTrue(caster.IsIncapacitated());
 
         enemy.TakeDamage(caster, 10f, DamageFlag.Normal); // 2타 -> 자동 차단
-        bool dashed = caster.DashToTile(destTile);         // 후속 돌진 -> 자동 차단
+        int dashedTiles = caster.DashToTile(destTile);     // 후속 돌진 -> 자동 차단
 
         Assert.AreEqual(90f, enemy.curHealth, "시전자 기절 이후 후속 타격은 자동 차단되어야 합니다.");
-        Assert.IsFalse(dashed, "시전자 기절 이후 후속 돌진 이동은 차단되어야 합니다.");
+        Assert.AreEqual(0, dashedTiles, "시전자 기절 이후 후속 돌진 이동은 차단되어야 합니다.");
     }
 
     [Test]

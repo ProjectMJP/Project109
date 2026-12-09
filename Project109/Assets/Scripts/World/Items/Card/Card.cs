@@ -78,11 +78,44 @@ public class Card : IDescribable, ILuaOwnedResource
         }
 
         float costMod = GetEffectiveValue("cost");
-        return UnityEngine.Mathf.Max(0, cost + (int)costMod);
+        int baseCost = UnityEngine.Mathf.Max(0, cost + (int)costMod);
+
+        // 광전사의 해방(BerserkerUnleash): 광분 1 이상 보유 시 광분 미소모 카드 코스트 -20 (최소 10, 원가 0이면 0 유지)
+        if (owner != null && owner.isBerserkerUnleashed && !ConsumesFrenzy && owner.GetEffectStack("Frenzy") >= 1 && baseCost > 0)
+        {
+            int minCost = Math.Min(10, baseCost);
+            return UnityEngine.Mathf.Max(minCost, baseCost - 20);
+        }
+
+        return baseCost;
     }
 
     // 하위 호환성 및 Lua 모딩용 프록시 프로퍼티
     public string cardName => cardData != null ? cardData.cardName : string.Empty;
+
+    /// <summary>원래 광분(Frenzy)을 소모하는 카드인지 여부 (광전사의 해방 × 끝없는 광기 서로소 판정용).</summary>
+    public bool ConsumesFrenzy => cardData != null && cardData.consumesFrenzy;
+
+    /// <summary>저주(Curse) 카드 여부 (마스터 덱 영구 오염).</summary>
+    public bool IsCurse => cardData != null && string.Equals(cardData.cardType, "Curse", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>방해(Status) 카드 여부 (전투 한정 임시 오염, 전투 종료 시 자동 제거).</summary>
+    public bool IsStatus => cardData != null && string.Equals(cardData.cardType, "Status", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>파워(Power) 카드 여부 (시전 후 전투 지속 효과 부여 및 이번 전투 덱에서 제외).</summary>
+    public bool IsPower => cardData != null && string.Equals(cardData.cardType, "Power", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>직접 시전 불가(Unplayable) 태그 보유 여부입니다.</summary>
+    public bool IsUnplayable => HasTag("Unplayable");
+
+    /// <summary>휘발(Ethereal) 태그 보유 여부입니다 (턴 종료 시 미사용 자동 소멸).</summary>
+    public bool IsEthereal => HasTag("Ethereal");
+
+    /// <summary>메아리(Echo) 태그 보유 여부입니다 (시전 시 이번 턴 휘발 복사본 1장 생성).</summary>
+    public bool IsEcho => HasTag("Echo");
+
+    /// <summary>피날레(Finale) 태그 보유 여부입니다 (시전 완료 직후 즉시 턴 종료).</summary>
+    public bool IsFinale => HasTag("Finale");
 
     /// <summary>
     /// 카드가 시전 후 전투 제외 + 마스터 덱 영구 제거(SingleUse) 태그를 보유하는지 여부입니다.
@@ -486,6 +519,14 @@ public class Card : IDescribable, ILuaOwnedResource
             return false;
         }
 
+        // 1-1. 사용 불가(Unplayable) 태그 차단
+        if (IsUnplayable)
+        {
+            failReason = CardPlayFailReason.ConditionNotMet;
+            customMessage = "사용할 수 없는 카드입니다.";
+            return false;
+        }
+
         // 2. 스태미나 기본 비용 유효성 검증
         if (availableStamina < currentCost)
         {
@@ -537,10 +578,15 @@ public class Card : IDescribable, ILuaOwnedResource
     {
         if (_isDisposed || caster == null) return;
 
-        // 1. 기본 스태미나 소모 차감
+        // 1. 기본 스태미나 소모 차감 및 광전사의 해방 광분 1 소모 처리
+        bool consumeBerserkerFrenzy = caster.isBerserkerUnleashed && !ConsumesFrenzy && caster.GetEffectStack("Frenzy") >= 1 && cardData != null && cardData.stamina > 0;
         if (currentCost > 0)
         {
             caster.SpendStamina(new StaminaInfo(caster, caster, currentCost, StaminaFlag.Normal));
+        }
+        if (consumeBerserkerFrenzy)
+        {
+            caster.ConsumeEffectStack("Frenzy", 1);
         }
 
         // 2. 캐싱된 Lua SpendCosts 델리게이트가 있다면 호출하여 커스텀 비용 소모 진행
@@ -675,6 +721,48 @@ public class Card : IDescribable, ILuaOwnedResource
         {
             tagNames.Remove(cardTag.tagName);
             cardTag.OnDetached();
+        }
+    }
+
+    /// <summary>
+    /// 태그 이름으로 카드 인스턴스에서 태그를 제거합니다. (메아리 복사본의 Echo 태그 제거 등)
+    /// </summary>
+    public bool RemoveTag(string tagName)
+    {
+        if (string.IsNullOrEmpty(tagName)) return false;
+
+        bool removed = tagNames.Remove(tagName);
+        for (int i = attachedTags.Count - 1; i >= 0; i--)
+        {
+            CardTag ct = attachedTags[i];
+            if (ct != null && string.Equals(ct.tagName, tagName, StringComparison.Ordinal))
+            {
+                attachedTags.RemoveAt(i);
+                ct.OnDetached();
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// 턴 종료 시 손패에 남아있는 카드의 선택적 Lua 콜백(OnTurnEndInHand)을 실행합니다.
+    /// (저주/방해 카드의 턴 종료 손패 잔류 페널티용)
+    /// </summary>
+    public void InvokeOnTurnEndInHand(Character caster, BattleDeck battleDeck)
+    {
+        if (_isDisposed || luaTable == null || !LuaManager.IsLuaEnvValid) return;
+
+        var luaFunc = luaTable.Get<Action<LuaTable, Card, Character, BattleDeck>>("OnTurnEndInHand");
+        if (luaFunc == null) return;
+
+        try
+        {
+            luaFunc.Invoke(luaTable, this, caster, battleDeck);
+        }
+        catch (Exception e)
+        {
+            UnityEngine.Debug.LogError($"[Card.OnTurnEndInHand] '{cardName}' Lua OnTurnEndInHand 실행 실패:\n{e.Message}");
         }
     }
 

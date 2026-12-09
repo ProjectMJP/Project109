@@ -38,6 +38,38 @@ public class Character : MonoBehaviour, IDamageable
     public bool isTaunt = false;
 
     /// <summary>
+    /// 강제 이동(넉백) 면역 여부입니다. true이거나 Large/Immovable 태그 보유 시 밀려나지 않고 제자리 벽 충돌 피해를 받습니다.
+    /// </summary>
+    public bool isKnockbackImmune = false;
+
+    /// <summary>
+    /// 유닛 태그 집합입니다 (예: "Large", "Immovable").
+    /// </summary>
+    public readonly HashSet<string> unitTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 대형/고정 태그 또는 넉백 면역 플래그 보유 여부를 반환합니다.
+    /// </summary>
+    public bool IsKnockbackImmune => isKnockbackImmune || unitTags.Contains("Large") || unitTags.Contains("Immovable");
+
+    /// <summary>이번 턴 동안 원래 광분을 소모하는 카드의 광분 소모를 0으로 만드는 플래그 (끝없는 광기).</summary>
+    public bool isFreeFrenzyThisTurn = false;
+
+    /// <summary>광전사의 해방 파워 활성화 여부 (광분 미소모 카드 코스트 -20, 광분 1 소모).</summary>
+    public bool isBerserkerUnleashed = false;
+
+    /// <summary>충격 역류 파워 활성화 여부 (밀치지 않고 모든 공격이 벽 충돌 강제 발동 + 충돌 피해 50% 자가 피해).</summary>
+    public bool isShockwaveBacklashActive = false;
+
+    /// <summary>지난 내 턴 종료 이후 실드(보호막)로 막아낸 누적 피해량입니다 (응징의 일격 등 참조).</summary>
+    public float shieldBlockedDamageSinceLastTurnEnd { get; private set; }
+
+    public void ResetShieldBlockedDamage()
+    {
+        shieldBlockedDamageSinceLastTurnEnd = 0f;
+    }
+
+    /// <summary>
     /// 상대 캐릭터가 나와 적대적인 관계인지 판별합니다.
     /// </summary>
     public bool IsHostileTo(Character other)
@@ -76,6 +108,106 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (상한 없음).</summary>
     public const float MinStaminaRegenPerSecond = 5f;
 
+    /// <summary>플레이어 턴 종료 시 미사용 이동력 1칸당 지급되는 스태미나 보너스(PostResetBonus).</summary>
+    public const float UnusedMoveRangeStaminaPerTile = 5f;
+
+    /// <summary>
+    /// 시간 기반 상태이상 감쇠 주기 비율(%) 변조 항목입니다.
+    /// cycleExtensionPercent가 +0.5f이면 감쇠 주기가 1.5배로 연장(감쇠 속도 1/1.5배)됩니다.
+    /// </summary>
+    public struct EffectDurationRateModifier
+    {
+        public string sourceId;
+        public string effectName;
+        public float cycleExtensionPercent;
+        public bool isBattleScoped;
+    }
+
+    private readonly List<EffectDurationRateModifier> _effectDurationRateModifiers = new List<EffectDurationRateModifier>();
+
+    /// <summary>
+    /// 시간 기반 상태이상의 자연 감쇠 주기를 비율(%)로 변조합니다.
+    /// effectName이 비어 있으면 모든 Time 상태이상에 적용됩니다.
+    /// </summary>
+    public void AddOrRefreshEffectDurationRateModifier(
+        string sourceId,
+        string effectName,
+        float cycleExtensionPercent,
+        bool isBattleScoped = true)
+    {
+        string key = sourceId ?? string.Empty;
+        string targetEffect = effectName ?? string.Empty;
+
+        if (!string.IsNullOrEmpty(key))
+        {
+            for (int i = 0; i < _effectDurationRateModifiers.Count; i++)
+            {
+                EffectDurationRateModifier existing = _effectDurationRateModifiers[i];
+                if (existing.sourceId == key && existing.effectName == targetEffect)
+                {
+                    existing.cycleExtensionPercent = cycleExtensionPercent;
+                    existing.isBattleScoped = isBattleScoped;
+                    _effectDurationRateModifiers[i] = existing;
+                    return;
+                }
+            }
+        }
+
+        _effectDurationRateModifiers.Add(new EffectDurationRateModifier
+        {
+            sourceId = key,
+            effectName = targetEffect,
+            cycleExtensionPercent = cycleExtensionPercent,
+            isBattleScoped = isBattleScoped
+        });
+    }
+
+    public void RemoveEffectDurationRateModifier(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return;
+        for (int i = _effectDurationRateModifiers.Count - 1; i >= 0; i--)
+        {
+            if (_effectDurationRateModifiers[i].sourceId == sourceId)
+            {
+                _effectDurationRateModifiers.RemoveAt(i);
+            }
+        }
+    }
+
+    public void ClearBattleEffectDurationModifiers()
+    {
+        for (int i = _effectDurationRateModifiers.Count - 1; i >= 0; i--)
+        {
+            if (_effectDurationRateModifiers[i].isBattleScoped)
+            {
+                _effectDurationRateModifiers.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 지정한 시간 기반 상태이상의 감쇠 속도 배율을 반환합니다.
+    /// cycleExtensionPercent = +0.5f이면 1 / 1.5배 속도로 감쇠하여 주기가 50% 연장됩니다.
+    /// </summary>
+    public float GetEffectDecaySpeedMultiplier(string effectName)
+    {
+        if (_effectDurationRateModifiers.Count == 0) return 1f;
+
+        float totalExtension = 0f;
+        for (int i = 0; i < _effectDurationRateModifiers.Count; i++)
+        {
+            EffectDurationRateModifier mod = _effectDurationRateModifiers[i];
+            if (string.IsNullOrEmpty(mod.effectName) ||
+                (!string.IsNullOrEmpty(effectName) && string.Equals(mod.effectName, effectName, StringComparison.Ordinal)))
+            {
+                totalExtension += mod.cycleExtensionPercent;
+            }
+        }
+
+        float cycleMultiplier = Mathf.Max(0.2f, 1f + totalExtension);
+        return 1f / cycleMultiplier;
+    }
+
     [SerializeField]
     private CharacterStat _characterStat;
 
@@ -98,6 +230,7 @@ public class Character : MonoBehaviour, IDamageable
 
     public EffectManager effectManager;
     public CharacterMove characterMove { get; private set; }
+    public BattleDeck activeBattleDeck;
 
     private void Awake()
     {
@@ -383,8 +516,23 @@ public class Character : MonoBehaviour, IDamageable
                 break;
 
             case StatModifierTarget.MoveRange:
+                bool hasZeroLock = false;
+                for (int i = 0; i < _statModifiers.Count; i++)
+                {
+                    StatModifier mod = _statModifiers[i];
+                    if (mod.target == StatModifierTarget.MoveRange && mod.op == StatModifierOp.Percent && mod.value <= -1f)
+                    {
+                        hasZeroLock = true;
+                        break;
+                    }
+                }
+                float minMove = (!hasZeroLock && _baseCharacterStat.moveRange > 0) ? 1f : 0f;
                 _characterStat.moveRange = Mathf.RoundToInt(StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.moveRange, StatModifierTarget.MoveRange, _statModifiers, minClamp: 0f));
+                    _baseCharacterStat.moveRange, StatModifierTarget.MoveRange, _statModifiers, minClamp: minMove));
+                if (hasZeroLock)
+                {
+                    curMoveRange = 0;
+                }
                 break;
         }
     }
@@ -599,6 +747,12 @@ public class Character : MonoBehaviour, IDamageable
             maxStam,
             carryOverRatio);
 
+        // 플레이어 전용: 미사용 이동력 1칸당 +5 스태미나 보상 (PostResetBonus, Root/Anchored 등 이동 봉쇄 시 미적용)
+        if (faction == CharacterFaction.Player && curMoveRange > 0 && !IsRooted() && !IsAnchored())
+        {
+            info.postResetBonusStamina += curMoveRange * UnusedMoveRangeStaminaPerTile;
+        }
+
         if (eventBus != null)
         {
             CombatEventDispatcher.DispatchCalculateTurnEndStamina(eventBus, ref info);
@@ -676,6 +830,10 @@ public class Character : MonoBehaviour, IDamageable
         overflowStamina = 0f;
         shield = 0f;
         retainShieldNextTurn = false;
+        isFreeFrenzyThisTurn = false;
+        isBerserkerUnleashed = false;
+        isShockwaveBacklashActive = false;
+        shieldBlockedDamageSinceLastTurnEnd = 0f;
         currentTurn = 0;
         CurrentIntent = default;
         OnIntentChanged?.Invoke(CurrentIntent);
@@ -688,6 +846,7 @@ public class Character : MonoBehaviour, IDamageable
         }
 
         ClearBattleStatModifiers();
+        ClearBattleEffectDurationModifiers();
 
         characterMove?.StopMoving();
 
@@ -849,6 +1008,12 @@ public class Character : MonoBehaviour, IDamageable
             info.hpDamageAmount = Mathf.Max(0, Mathf.RoundToInt((pierceDamage + overflowDamage) * healthMult));
             info.isBlocked = (info.shieldDamageAmount > 0f && info.hpDamageAmount <= 0f);
 
+            // 실드로 막아낸 실제 피해량 누적 (응징의 일격 등 참조, Preview 제외)
+            if (info.shieldDamageAmount > 0f && !info.damageFlags.HasFlag(DamageFlag.Preview))
+            {
+                shieldBlockedDamageSinceLastTurnEnd += info.shieldDamageAmount;
+            }
+
             // 남은 데미지를 체력에 적용
             if (info.hpDamageAmount > 0f)
             {
@@ -891,6 +1056,39 @@ public class Character : MonoBehaviour, IDamageable
             if (!suppressTargetEvents)
             {
                 CombatEventDispatcher.DispatchAfterTakeDamage(this.eventBus, info);
+            }
+
+            // 6-0. 충돌 피해 사후 트리거 (현기증, 전장 정리, 충돌 유물 공용 훅)
+            if (isCollision && info.caster != null)
+            {
+                CombatEventDispatcher.DispatchAfterCollision(info.caster.eventBus, info);
+            }
+
+            // 6-0b. 충격 역류(ShockwaveBacklash) 활성 시: 일반 공격 적중마다 벽 충돌 강제 발동 + 충돌 피해 50% 자가 피해(실드 상쇄)
+            if (!isReaction && !isReflected && !isCollision && !isHpLoss && !suppressCasterEvents &&
+                !info.damageFlags.HasFlag(DamageFlag.Preview) &&
+                info.finalDamageAmount > 0 &&
+                info.caster != null && !ReferenceEquals(info.caster, this) &&
+                info.caster.isShockwaveBacklashActive)
+            {
+                int wallCollisionDmg = ComputeWallCollisionDamage(info.finalDamageAmount, -1f);
+                if (wallCollisionDmg > 0)
+                {
+                    if (!isDead)
+                    {
+                        CombatResolutionBarrier.EnqueueDamageReaction(
+                            this,
+                            new DamageInfo(info.caster, this, wallCollisionDmg, DamageFlag.Collision));
+                    }
+
+                    int selfBacklashDmg = Mathf.RoundToInt(wallCollisionDmg * 0.5f);
+                    if (selfBacklashDmg > 0 && !info.caster.isDead)
+                    {
+                        DamageInfo selfInfo = new DamageInfo(info.caster, info.caster, selfBacklashDmg, DamageFlag.NoCasterEvents);
+                        selfInfo.SetIgnoreFacing();
+                        CombatResolutionBarrier.EnqueueDamageReaction(info.caster, selfInfo);
+                    }
+                }
             }
 
             // 6-1. 피격 시 돌아보기 (활성 시전 세션 중에는 시전 종료 시 일괄 회전, 단독 피격은 즉시 회전)
@@ -1159,6 +1357,146 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
+    /// 고정(Anchored) 상태인지 확인합니다. 자발적 이동·수동 회전·피격 회전을 차단하며 지정 공격 자동 회전만 허용합니다.
+    /// </summary>
+    public bool IsAnchored()
+    {
+        return effectManager != null && effectManager.HasEffect("Anchored");
+    }
+
+    /// <summary>
+    /// 지정한 상태이상의 현재 스택 수를 반환합니다. 보유하지 않으면 0을 반환합니다.
+    /// </summary>
+    public int GetEffectStack(string effectName)
+    {
+        if (effectManager == null || string.IsNullOrEmpty(effectName)) return 0;
+        Effect eff = effectManager.GetEffect(effectName);
+        return eff != null ? Mathf.Max(0, eff.currentStack) : 0;
+    }
+
+    /// <summary>
+    /// 지정한 상태이상의 스택을 최대 amount만큼 소모하고 실제 소모된 스택 수를 반환합니다.
+    /// 잔여 스택이 0 이하가 되면 효과를 즉시 제거합니다.
+    /// </summary>
+    public int ConsumeEffectStack(string effectName, int amount)
+    {
+        if (effectManager == null || string.IsNullOrEmpty(effectName) || amount <= 0) return 0;
+        Effect eff = effectManager.GetEffect(effectName);
+        if (eff == null || eff.currentStack <= 0) return 0;
+
+        int consumed = Mathf.Min(eff.currentStack, amount);
+        eff.currentStack -= consumed;
+        if (eff.currentStack <= 0)
+        {
+            effectManager.RemoveEffect(eff);
+        }
+        else
+        {
+            effectManager.NotifyEffectUpdated(eff);
+        }
+        return consumed;
+    }
+
+    /// <summary>
+    /// 지정한 상태이상의 모든 스택을 소모하고 소모된 총 스택 수를 반환합니다.
+    /// </summary>
+    public int ConsumeAllEffectStacks(string effectName)
+    {
+        int current = GetEffectStack(effectName);
+        if (current <= 0) return 0;
+        return ConsumeEffectStack(effectName, current);
+    }
+
+    /// <summary>
+    /// 현재 대상에게 걸려 있는 서로 다른 디버프(EffectType.Debuff) 종류 수를 반환합니다.
+    /// </summary>
+    public int GetDebuffKindCount()
+    {
+        if (effectManager == null) return 0;
+        IReadOnlyList<Effect> list = effectManager.GetEffects();
+        if (list == null || list.Count == 0) return 0;
+
+        int count = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            Effect eff = list[i];
+            if (eff == null || eff.Data == null || eff.currentStack <= 0) continue;
+            if (eff.Data.effectType != EffectType.Debuff) continue;
+
+            bool duplicate = false;
+            for (int j = 0; j < i; j++)
+            {
+                Effect prev = list[j];
+                if (prev != null && prev.Data != null && prev.currentStack > 0 &&
+                    prev.Data.effectType == EffectType.Debuff &&
+                    string.Equals(prev.Data.effectName, eff.Data.effectName, StringComparison.Ordinal))
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// 적 AI의 현재 행동 예고가 공격(Attack 또는 AttackMove)인지 여부를 반환합니다.
+    /// </summary>
+    public bool IsIntendingAttack()
+    {
+        return CurrentIntent.isValid &&
+               (CurrentIntent.intentType == EnemyIntentType.Attack ||
+                CurrentIntent.intentType == EnemyIntentType.AttackMove);
+    }
+
+    /// <summary>
+    /// 대상에게 출혈(Bleeding)이 있으면 현재 스택만큼 즉시 1회 출혈 피해(HPLoss)를 강제 발동합니다.
+    /// </summary>
+    public bool TriggerBleedingTickNow()
+    {
+        if (isDead || effectManager == null) return false;
+        Effect bleed = effectManager.GetEffect("Bleeding");
+        if (bleed == null || bleed.currentStack <= 0) return false;
+
+        TakeDamage(new DamageInfo(bleed.caster, this, bleed.currentStack, DamageFlag.HPLoss));
+        return true;
+    }
+
+    /// <summary>
+    /// 대상의 분쇄(Shatter) 스택을 반영한 받는 충돌 피해 배율을 반환합니다 (스택당 +25%).
+    /// </summary>
+    public float GetCollisionDamageTakenMultiplier()
+    {
+        int shatterStack = GetEffectStack("Shatter");
+        return shatterStack > 0 ? 1f + (0.25f * shatterStack) : 1f;
+    }
+
+    /// <summary>
+    /// 벽 충돌 피해량을 선행 피해·배율 오버라이드·대상 분쇄(Shatter) 스택 기준으로 산출합니다.
+    /// </summary>
+    public int ComputeWallCollisionDamage(float collisionBaseDamage, float collisionDamageRatioOverride = -1f)
+    {
+        if (collisionBaseDamage <= 0f) return 0;
+        float ratio = collisionDamageRatioOverride > 0f ? collisionDamageRatioOverride : WallCollisionDamageRatio;
+        return Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * ratio * GetCollisionDamageTakenMultiplier()));
+    }
+
+    /// <summary>
+    /// 대상에게 벽 충돌 피해를 즉시 정산하고 결과 DamageInfo를 반환합니다.
+    /// </summary>
+    public DamageInfo TriggerWallCollision(Character collisionCaster, float collisionBaseDamage, float collisionDamageRatioOverride = -1f)
+    {
+        int wallDmg = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride);
+        if (wallDmg <= 0 || isDead)
+        {
+            return new DamageInfo(collisionCaster, this, 0, DamageFlag.Collision);
+        }
+
+        return TakeDamage(new DamageInfo(collisionCaster, this, wallDmg, DamageFlag.Collision));
+    }
+
+    /// <summary>
     /// 현재 활성 기절(Stun)의 잔여 지속시간(초)을 반환합니다. 기절 중이 아니면 0f를 반환합니다.
     /// </summary>
     public float GetRemainingStunDuration()
@@ -1185,7 +1523,7 @@ public class Character : MonoBehaviour, IDamageable
     /// collisionBaseDamage가 양수일 경우 벽 충돌 시 50%, 유닛 충돌 시 양쪽 각 25%의 Collision 피해를 C#에서 중앙 정산합니다.
     /// 벽이나 다른 유닛에 가로막혀 충돌했는지 여부(bool)를 반환합니다.
     /// </summary>
-    public bool KnockbackFrom(Character caster, int distance, float collisionBaseDamage = 0f, float moveSpeedMultiplier = 2.5f)
+    public bool KnockbackFrom(Character caster, int distance, float collisionBaseDamage = 0f, float moveSpeedMultiplier = 2.5f, float collisionDamageRatioOverride = -1f)
     {
         if (isDead || characterMove == null || GameMap.current == null) return false;
 
@@ -1196,7 +1534,7 @@ public class Character : MonoBehaviour, IDamageable
             : LookDirection.East;
 
         LookDirection dir = HexMath.DirectionFromCoords(casterCoord, myCoord, fallbackDir);
-        return ForcedMoveInDirection(dir, distance, collisionBaseDamage, caster, moveSpeedMultiplier);
+        return ForcedMoveInDirection(dir, distance, collisionBaseDamage, caster, moveSpeedMultiplier, out _, collisionDamageRatioOverride);
     }
 
     /// <summary>
@@ -1206,19 +1544,25 @@ public class Character : MonoBehaviour, IDamageable
     /// 확정 경로에 대한 3D 시각 연출 코루틴을 분리 실행합니다.
     /// 벽이나 다른 생존 유닛과 충돌했는지 여부(bool)를 반환합니다.
     /// </summary>
-    public bool ForcedMoveInDirection(LookDirection direction, int distance, float collisionBaseDamage = 0f, Character collisionCaster = null, float moveSpeedMultiplier = 2.5f)
+    public bool ForcedMoveInDirection(LookDirection direction, int distance, float collisionBaseDamage = 0f, Character collisionCaster = null, float moveSpeedMultiplier = 2.5f, float collisionDamageRatioOverride = -1f)
     {
-        return ForcedMoveInDirection(direction, distance, collisionBaseDamage, collisionCaster, moveSpeedMultiplier, out _);
+        return ForcedMoveInDirection(direction, distance, collisionBaseDamage, collisionCaster, moveSpeedMultiplier, out _, collisionDamageRatioOverride);
     }
 
     /// <summary>
     /// 지정된 6방향으로 distance칸만큼 강제 이동을 동기 논리 스텝으로 확정하고,
     /// collisionBaseDamage가 양수일 경우 벽(50%)/유닛(양쪽 각 25%) Collision 피해를 중앙 정산한 뒤 충돌한 유닛을 함께 반환합니다.
     /// </summary>
-    public bool ForcedMoveInDirection(LookDirection direction, int distance, float collisionBaseDamage, Character collisionCaster, float moveSpeedMultiplier, out Character collidedUnit)
+    public bool ForcedMoveInDirection(LookDirection direction, int distance, float collisionBaseDamage, Character collisionCaster, float moveSpeedMultiplier, out Character collidedUnit, float collisionDamageRatioOverride = -1f)
     {
         collidedUnit = null;
         if (isDead || characterMove == null || GameMap.current == null) return false;
+
+        // 충격 역류(ShockwaveBacklash) 활성 시: 적을 밀치지 않고 일반 공격 적중 시점에 벽 충돌이 강제 발동됨 (충돌 트리거 true 반환)
+        if (collisionCaster != null && collisionCaster.isShockwaveBacklashActive)
+        {
+            return true;
+        }
 
         Tile startTile = characterMove.GetCurrentTile();
         if (startTile == null) return false;
@@ -1230,6 +1574,17 @@ public class Character : MonoBehaviour, IDamageable
         CombatResolutionBarrier.BeginScope();
         try
         {
+            // 0. 대형/고정 태그(넉백 면역) 적: 밀려나지 않는 대신 제자리 벽 충돌 피해 및 충돌 트리거 즉시 발동
+            if (IsKnockbackImmune)
+            {
+                isCollided = true;
+                if (collisionBaseDamage > 0f && !isDead)
+                {
+                    TriggerWallCollision(collisionCaster, collisionBaseDamage, collisionDamageRatioOverride);
+                }
+                return true;
+            }
+
             // 1. 강제 이동 직전 이벤트 (BeforeForcedMove) — 취소 여부 판단
             GameMap.current.CalculateKnockbackPosition(startCoord, direction, distance, out Vector2Int plannedFinalCoord, out _);
             MoveInfo beforeInfo = new MoveInfo(this, startCoord, plannedFinalCoord, MoveFlag.Forced);
@@ -1293,27 +1648,27 @@ public class Character : MonoBehaviour, IDamageable
             afterInfo.moveMultiplier = moveSpeedMultiplier;
             CombatEventDispatcher.DispatchAfterForcedMove(this.eventBus, afterInfo);
 
-            // 3-1. 넉백 충돌 피해 중앙 정산 (선행 공격 finalDamageAmount 기준: 벽 50% / 유닛 양쪽 각 25%)
+            // 3-1. 넉백 충돌 피해 중앙 정산 (선행 공격 finalDamageAmount 기준: 벽 50% / 유닛 양쪽 각 25%, Shatter 반영)
             if (isCollided && collisionBaseDamage > 0f)
             {
                 if (collidedUnit != null)
                 {
-                    int unitCollisionDamage = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * UnitCollisionDamageRatio));
-                    if (unitCollisionDamage > 0)
+                    float unitRatio = collisionDamageRatioOverride > 0f ? (collisionDamageRatioOverride * 0.5f) : UnitCollisionDamageRatio;
+                    int selfUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * GetCollisionDamageTakenMultiplier()));
+                    int otherUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * collidedUnit.GetCollisionDamageTakenMultiplier()));
+
+                    if (selfUnitDmg > 0 && !isDead)
                     {
-                        if (!isDead)
-                        {
-                            TakeDamage(new DamageInfo(collisionCaster, this, unitCollisionDamage, DamageFlag.Collision));
-                        }
-                        if (!collidedUnit.isDead)
-                        {
-                            collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, unitCollisionDamage, DamageFlag.Collision));
-                        }
+                        TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision));
+                    }
+                    if (otherUnitDmg > 0 && !collidedUnit.isDead)
+                    {
+                        collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision));
                     }
                 }
                 else
                 {
-                    int wallCollisionDamage = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * WallCollisionDamageRatio));
+                    int wallCollisionDamage = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride);
                     if (wallCollisionDamage > 0)
                     {
                         if (!isDead)
@@ -1343,29 +1698,29 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 목표 타일로 신속하게 돌진 이동합니다. 이동 절반 및 완료 시 콜백을 실행합니다.
-    /// 사망·행동불가(Stun)·속박(Root)·진입 불가 타일·A* 경로 부재 시 onHalfway를 실행하지 않고 이동을 차단합니다.
+    /// 목표 타일로 신속하게 돌진 이동하고 실제 이동한 타일 칸수(movedTiles)를 반환합니다.
+    /// 사망·행동불가(Stun)·속박(Root)·고정(Anchored)·진입 불가 타일·A* 경로 부재 시 onHalfway를 실행하지 않고 0을 반환합니다.
     /// </summary>
-    public bool DashToTile(Tile targetTile, Action onHalfway = null, Action onComplete = null)
+    public int DashToTile(Tile targetTile, Action onHalfway = null, Action onComplete = null)
     {
-        if (isDead || IsIncapacitated() || IsRooted() || characterMove == null || targetTile == null || GameMap.current == null)
+        if (isDead || IsIncapacitated() || IsRooted() || IsAnchored() || characterMove == null || targetTile == null || GameMap.current == null)
         {
             onComplete?.Invoke();
-            return false;
+            return 0;
         }
 
         Tile currentTile = characterMove.GetCurrentTile();
         if (currentTile == null || currentTile == targetTile)
         {
             onComplete?.Invoke();
-            return false;
+            return 0;
         }
 
         // 벽·장애물·다른 생존 유닛 점유 등 진입 불가 타일로는 돌진 불가
         if (!targetTile.CanEnter(characterMove))
         {
             onComplete?.Invoke();
-            return false;
+            return 0;
         }
 
         List<Tile> path = GameMap.current.FindPath(currentTile, targetTile, characterMove.capabilities);
@@ -1373,11 +1728,53 @@ public class Character : MonoBehaviour, IDamageable
         {
             // A* 경로 탐색 실패 시 벽 투과 직선 폴백을 차단
             onComplete?.Invoke();
-            return false;
+            return 0;
         }
 
+        int movedTiles = path.Count;
         characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
-        return true;
+        return movedTiles;
+    }
+
+    /// <summary>
+    /// 지정한 6방향 축으로 최대 maxDistance칸까지 비지정 직선 전진 돌진합니다 (벽·장애물·유닛 직전 정지).
+    /// 실제 이동한 타일 칸수(movedTiles)를 반환합니다.
+    /// </summary>
+    public int DashInDirection(LookDirection direction, int maxDistance, Action onHalfway = null, Action onComplete = null)
+    {
+        if (isDead || IsIncapacitated() || IsRooted() || IsAnchored() || characterMove == null || GameMap.current == null || maxDistance <= 0)
+        {
+            onComplete?.Invoke();
+            return 0;
+        }
+
+        Tile currentTile = characterMove.GetCurrentTile();
+        if (currentTile == null)
+        {
+            onComplete?.Invoke();
+            return 0;
+        }
+
+        Vector2Int currentCoord = currentTile.GetCoord();
+        Tile bestTile = null;
+        for (int step = 1; step <= maxDistance; step++)
+        {
+            Vector2Int nextCoord = HexMath.Step(currentCoord, direction, step);
+            Tile nextTile = GameMap.current.GetTile(nextCoord);
+            if (nextTile == null || !nextTile.CanEnter(characterMove))
+            {
+                break;
+            }
+            bestTile = nextTile;
+        }
+
+        if (bestTile == null)
+        {
+            onComplete?.Invoke();
+            return 0;
+        }
+
+        return DashToTile(bestTile, onHalfway, onComplete);
     }
 
     /// <summary>

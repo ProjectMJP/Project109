@@ -1,6 +1,6 @@
 effectName: "Thorns"
 displayName: "가시"
-description: "지속 피해를 제외한 피해를 입힌 적에게 {stacks}만큼 피해를 줍니다."
+description: "거리와 무관하게 직접 공격을 받을 때 공격자에게 {stacks} 반사 피해를 입히며, 돌진 공격 적중 시 {stacks} 추가 피해를 입힙니다."
 effectType: "Buff"
 clockType: "Event"
 isPermanent: true

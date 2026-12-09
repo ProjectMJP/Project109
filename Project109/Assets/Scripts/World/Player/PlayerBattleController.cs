@@ -1093,7 +1093,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     public bool TryRotatePlayerTowardCharacter(Character target)
     {
         if (controlState != PlayerControlState.Normal) return false;
-        if (controlledCharacter == null || controlledCharacter.isDead || controlledCharacter.currentState != CharacterState.Idle || controlledCharacter.characterMove == null)
+        if (controlledCharacter == null || controlledCharacter.isDead || controlledCharacter.currentState != CharacterState.Idle || controlledCharacter.characterMove == null || controlledCharacter.IsAnchored())
         {
             return false;
         }
@@ -1368,15 +1368,15 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
             if (targetTile != null)
             {
-                // 일반 모드: 클릭 시 해당 타일 방향으로 회전
-                Vector3 diff = targetTile.transform.position - controlledCharacter.transform.position;
-                LookDirection targetDir = CharacterMove.GetDirectionFromVector(diff);
-                if (controlledCharacter != null && controlledCharacter.characterMove != null)
+                // 일반 모드: 클릭 시 해당 타일 방향으로 회전 (Anchored 고정 상태에서는 수동 회전 차단)
+                if (controlledCharacter != null && controlledCharacter.characterMove != null && !controlledCharacter.IsAnchored())
                 {
+                    Vector3 diff = targetTile.transform.position - controlledCharacter.transform.position;
+                    LookDirection targetDir = CharacterMove.GetDirectionFromVector(diff);
                     controlledCharacter.characterMove.LookAtTile(targetTile);
                     RefreshKeyboardSelectedImmediatePreview();
+                    Debug.Log($"[PlayerBattleController] 바라보기 회전: {targetDir} (diff: ({diff.x:F2}, {diff.z:F2}))");
                 }
-                Debug.Log($"[PlayerBattleController] 바라보기 회전: {targetDir} (diff: ({diff.x:F2}, {diff.z:F2}))");
             }
             return;
         }

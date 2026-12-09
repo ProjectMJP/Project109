@@ -136,6 +136,10 @@ public class RoutePathfinding
         while (_tileQueue.Count > 0)
         {
             TileNode currentTile = _tileQueue.Dequeue();
+            if (_closeList.Contains(currentTile))
+            {
+                continue;
+            }
 
             _closeList.Add(currentTile);
 
@@ -235,23 +239,30 @@ public class RoutePathfinding
 
                 if (terrain == TerrainType.Wall)
                 {
-                    isWalkable = capabilities.HasFlag(MoverCapability.PassWalls);
+                    isWalkable = (capabilities & MoverCapability.PassWalls) != 0;
                 }
                 else if (terrain == TerrainType.Obstacle)
                 {
-                    isWalkable = capabilities.HasFlag(MoverCapability.PassObstacles);
+                    isWalkable = (capabilities & MoverCapability.PassObstacles) != 0;
                 }
                 else
                 {
                     isWalkable = true;
                 }
 
-                // 시작 타일과 목표 타일을 제외한, 다른 살아있는 유닛이 점유 중인 타일은 통과 불가 처리
+                // 시작 타일과 목표 타일을 제외한, 다른 살아있는 유닛이 점유 중인 타일 검사:
+                // - 적대 유닛 또는 moverCharacter 미지정: 통과 불가
+                // - 아군 유닛: 중간 경유 통과 허용 (최종 정지는 Tile.CanEnter / AIPositionPlanner에서 차단, 이동력 1 소모)
                 if (isWalkable && tile != null && tile != start && tile != target)
                 {
-                    if (tile.occupyingCharacter != null && !tile.occupyingCharacter.isDead)
+                    Character occupant = tile.occupyingCharacter;
+                    if (occupant != null && !occupant.isDead && occupant != moverCharacter)
                     {
-                        isWalkable = false;
+                        bool isFriendlyPassThrough = moverCharacter != null && moverCharacter.IsFriendlyTo(occupant);
+                        if (!isFriendlyPassThrough)
+                        {
+                            isWalkable = false;
+                        }
                     }
                 }
 

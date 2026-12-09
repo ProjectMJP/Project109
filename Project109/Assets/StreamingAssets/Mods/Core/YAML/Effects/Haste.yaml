@@ -1,0 +1,8 @@
+effectName: "Haste"
+displayName: "신속"
+description: "지속시간 동안 스태미나 회복 속도가 40% 증가합니다."
+effectType: "Buff"
+clockType: "Time"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

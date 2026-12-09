@@ -1,0 +1,8 @@
+effectName: "Anchored"
+displayName: "고정"
+description: "다음 내 턴 시작까지 자발적 이동과 수동 시선 회전이 불가능합니다. (지정 공격 자동 회전은 허용)"
+effectType: "Debuff"
+clockType: "Turn"
+expirationType: "ExpireAll"
+isPermanent: false
+isIndependent: false

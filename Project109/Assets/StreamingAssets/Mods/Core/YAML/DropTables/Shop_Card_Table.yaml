@@ -12,8 +12,6 @@ allowedWeaponClasses: []
 # Attack, Skill 등 특정 타입만 제한할 때
 allowedCardTypes: []
 # 3. 풀에서 명시적으로 제외할 기본/특수 카드
-excludedItemIDs:
-  - "슬래시"
-  - "방어"
+excludedItemIDs: []
 # 4. 기존 특정 아이템 고정 풀 (호환성 유지)
 specificItemIDs: []

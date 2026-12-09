@@ -187,9 +187,9 @@ public class PlayerBattleMove
 
         if (canMoveTiles.Contains(targetTile))
         {
-            if (characterMove.character != null && (characterMove.character.curMoveRange <= 0 || characterMove.character.IsRooted()))
+            if (characterMove.character != null && (characterMove.character.curMoveRange <= 0 || characterMove.character.IsRooted() || characterMove.character.IsAnchored()))
             {
-                Debug.LogWarning("[PlayerBattleMove] 이동 가능 거리가 부족하거나 속박(Root) 상태여서 이동할 수 없습니다.");
+                Debug.LogWarning("[PlayerBattleMove] 이동 가능 거리가 부족하거나 속박(Root)/고정(Anchored) 상태여서 이동할 수 없습니다.");
                 return false;
             }
 

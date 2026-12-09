@@ -171,7 +171,8 @@ public class TimelineAndStaminaModifierTests
         Character unit = CreateCharacter("Unit", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
         AttachEffectFromCore(unit, "Adrenaline", 1, 1.0f);
 
-        Assert.AreEqual(40f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        // Adrenaline +50% (Percent 통일): 20 * 1.5 = 30/s
+        Assert.AreEqual(30f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
 
         var breakpoints = new List<float>(4);
         float predictedTime = StatModifierEvaluator.CalculateTimeUntilTurn(
@@ -184,8 +185,8 @@ public class TimelineAndStaminaModifierTests
             out _,
             out _);
 
-        // 1초 동안 40/s = 40 누적 후, 나머지 60을 20/s로 채워 총 4.0초 도달
-        Assert.AreEqual(4.0f, predictedTime, 0.001f);
+        // 1초 동안 30/s = 30 누적 후, 나머지 70을 20/s로 채워 총 4.5초 도달
+        Assert.AreEqual(4.5f, predictedTime, 0.001f);
 
         // 실제 BattleTick으로 0.1초씩 시뮬레이션하여 동일 시점 도달 검증
         float elapsed = 0f;
@@ -228,7 +229,35 @@ public class TimelineAndStaminaModifierTests
         Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 25f);
 
         Player player = new Player(playerChar);
-        AttachRelicFromCore(player, "수상한 약물");
+        // 구 수상한 약물 Clean Cut 이후에도 PreResetBonus + UntilTurnEnd MaxStamina 파이프라인을 동일 검증하기 위한 인메모리 Mock 유물
+        LuaTable mockDrugTable = _luaEnv.DoString(@"
+            local relic = {}
+            function relic:OnInit(relicBase, owner)
+                self.base = relicBase
+                self.owner = owner
+                self.used = false
+            end
+            function relic:OnBattleStart()
+                self.used = true
+                local c = self.owner.character
+                c:AddOrRefreshStatModifier('MockDrug', EventStructs.StatModifierTarget.MaxStamina, EventStructs.StatModifierOp.Flat, 20, EventStructs.StatModifierLifetime.UntilTurnEnd, 0, true)
+                c:TakeStamina(c, 20, EventStructs.StaminaFlag.Normal)
+            end
+            function relic:OnCalculateTurnEndStamina(info)
+                if self.used then
+                    info.preResetBonusStamina = info.preResetBonusStamina - 20
+                end
+                return info
+            end
+            function relic:OnTurnEnd()
+                self.used = false
+            end
+            return relic
+        ")[0] as LuaTable;
+        _createdLuaTables.Add(mockDrugTable);
+        var mockDrugData = new RelicData { relicName = "MockSuspiciousDrug", displayName = "MockSuspiciousDrug" };
+        var mockDrug = new Relic(mockDrugData, player, mockDrugTable);
+        _createdRelics.Add(mockDrug);
 
         var playerCtrl = new StubCharacterController(playerChar);
         var enemyCtrl = new StubCharacterController(enemyChar);
@@ -238,13 +267,14 @@ public class TimelineAndStaminaModifierTests
             new List<ICharacterController> { enemyCtrl });
         battleManager.StartCombat();
 
-        // 전투 시작 시 수상한 약물 발동 -> maxStamina 140, curStamina 20
+        // 전투 시작 시 Mock 유물 발동 -> maxStamina 140, curStamina 20
         Assert.AreEqual(140f, playerChar.curCharacterStat.maxStamina, 0.001f);
         Assert.AreEqual(20f, playerChar.curStamina, 0.001f);
 
-        // 플레이어가 턴을 획득하고 80 사용 -> 잔여 60, Vigor 2스택(+20 후속 회복) 보유
+        // 플레이어가 턴을 획득하고 이동력 모두 소비(0), 스태미나 80 사용 -> 잔여 60, Vigor 2스택(+20 후속 회복) 보유
         playerChar.curStamina = 140f;
         battleManager.RequestTurnStart(playerChar);
+        playerChar.curMoveRange = 0;
         playerChar.curStamina = 60f;
         AttachEffectFromCore(playerChar, "Vigor", 2, 1f);
 
@@ -301,6 +331,7 @@ public class TimelineAndStaminaModifierTests
 
         playerChar.curStamina = 120f;
         battleManager.RequestTurnStart(playerChar);
+        playerChar.curMoveRange = 0;
         playerChar.curStamina = 80f; // 이월 시 40 -> (120-40)/40 = 2.0초
         enemyA.curStamina = 60f;     // (100-60)/40 = 1.0초
         enemyB.curStamina = 25f;     // (100-25)/25 = 3.0초
@@ -455,7 +486,8 @@ public class TimelineAndStaminaModifierTests
         unit.BattleTick(1.0f);
         Assert.AreEqual(20f, unit.overflowStamina, 0.001f);
 
-        // 잔여 60 + overflow 20 = 80 -> * 0.5 = 40 + Vigor(1스택, +10) = 50
+        // 잔여 60 + overflow 20 = 80 -> * 0.5 = 40 + Vigor(1스택, +10) = 50 (순수 이월 검증: 이동력 0)
+        unit.curMoveRange = 0;
         unit.curStamina = 60f;
         AttachEffectFromCore(unit, "Vigor", 1, 1f);
 

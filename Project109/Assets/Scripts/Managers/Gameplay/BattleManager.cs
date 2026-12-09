@@ -739,6 +739,8 @@ public class BattleManager : IInitializable, IDisposable
             // 3. 선계산 결과 커밋 및 UntilTurnEnd 스탯 모디파이어 만료 처리
             if (endingCharacter != null)
             {
+                endingCharacter.isFreeFrenzyThisTurn = false;
+                endingCharacter.ResetShieldBlockedDamage();
                 endingCharacter.CommitTurnEndStamina(in turnEndInfo);
             }
             // 실드 지속시간 차감은 다음 턴 시작(StartTurn) 시점으로 이관됨

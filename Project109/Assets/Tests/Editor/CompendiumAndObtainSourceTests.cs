@@ -148,7 +148,7 @@ public class CompendiumAndObtainSourceTests
         string cardsDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Cards");
         string relicsDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Relics");
 
-        string[] starterCardFiles = { "검격.yaml", "방어.yaml", "슬래시.yaml" };
+        string[] starterCardFiles = { "검격.yaml", "방어.yaml", "밀어내기.yaml", "올려치기.yaml" };
         for (int i = 0; i < starterCardFiles.Length; i++)
         {
             string yaml = File.ReadAllText(Path.Combine(cardsDir, starterCardFiles[i]));
@@ -176,12 +176,15 @@ public class CompendiumAndObtainSourceTests
             Assert.AreEqual(ItemObtainSource.TestOnly, card.obtainSource, $"{testOnlyCardFiles[i]}는 TestOnly여야 합니다.");
         }
 
-        // obtainSource 미기재 일반 카드/유물은 기본값 Standard로 역직렬화되어야 합니다.
-        CardData standardCard = deserializer.Deserialize<CardData>(File.ReadAllText(Path.Combine(cardsDir, "땅울림.yaml")));
+        // 일반 드롭 카드 및 시작 유물 obtainSource 검증 + 미기재 유물 기본값(Standard) 역직렬화 검증
+        CardData standardCard = deserializer.Deserialize<CardData>(File.ReadAllText(Path.Combine(cardsDir, "관통 분쇄.yaml")));
         Assert.AreEqual(ItemObtainSource.Standard, standardCard.obtainSource);
 
-        RelicData standardRelic = deserializer.Deserialize<RelicData>(File.ReadAllText(Path.Combine(relicsDir, "가죽 장갑.yaml")));
-        Assert.AreEqual(ItemObtainSource.Standard, standardRelic.obtainSource);
+        RelicData starterRelic = deserializer.Deserialize<RelicData>(File.ReadAllText(Path.Combine(relicsDir, "전장의 기백.yaml")));
+        Assert.AreEqual(ItemObtainSource.Starter, starterRelic.obtainSource);
+
+        RelicData defaultRelic = deserializer.Deserialize<RelicData>("relicName: \"MockDefault\"\ndisplayName: \"MockDefault\"\nrarity: \"Common\"\ndescription: \"test\"");
+        Assert.AreEqual(ItemObtainSource.Standard, defaultRelic.obtainSource);
     }
 
     [Test]

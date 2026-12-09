@@ -11,7 +11,7 @@ function Echo:GetDisplayName()
 end
 
 function Echo:GetDescription()
-    return "카드를 사용한 턴에 한해 그 카드를 다시 사용할 수 있습니다."
+    return "사용 시 이번 턴에만 쓸 수 있는 휘발 복사본 1장을 손패에 생성합니다."
 end
 
 function Echo:OnRemoved()

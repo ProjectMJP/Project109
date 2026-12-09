@@ -183,7 +183,7 @@ public class TwoClockEffectsTests
             { "Adrenaline", (EffectClockType.Time, false) },
             { "Vulnerable", (EffectClockType.Time, false) },
             { "Weakness", (EffectClockType.Time, false) },
-            { "Frenzy", (EffectClockType.Turn, false) },
+            { "Frenzy", (EffectClockType.Event, true) },
             { "Juggernaut", (EffectClockType.Turn, false) },
             { "Vigor", (EffectClockType.Turn, false) },
             { "Stun", (EffectClockType.Time, false) },
@@ -193,6 +193,12 @@ public class TwoClockEffectsTests
             { "Fortitude", (EffectClockType.Event, true) },
             { "Strength", (EffectClockType.Event, true) },
             { "Thorns", (EffectClockType.Event, true) },
+            { "Shatter", (EffectClockType.Event, true) },
+            { "Anchored", (EffectClockType.Turn, false) },
+            { "Rebound", (EffectClockType.Event, true) },
+            { "Slow", (EffectClockType.Time, false) },
+            { "Haste", (EffectClockType.Time, false) },
+            { "Root", (EffectClockType.Time, false) },
         };
 
         foreach (var kv in expected)

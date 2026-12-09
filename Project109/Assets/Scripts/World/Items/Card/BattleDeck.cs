@@ -39,6 +39,15 @@ public class BattleDeck
     {
         this.owner = owner;
         this._masterDeck = masterDeck;
+        if (this.owner != null)
+        {
+            this.owner.activeBattleDeck = this;
+        }
+    }
+
+    public bool IsCardInHand(Card card)
+    {
+        return card != null && hand.Contains(card);
     }
 
     /// <summary>
@@ -59,6 +68,11 @@ public class BattleDeck
         DisposeCardList(hand);
         DisposeCardList(discardPile);
         DisposeCardList(exhaustPile);
+
+        if (owner != null && ReferenceEquals(owner.activeBattleDeck, this))
+        {
+            owner.activeBattleDeck = null;
+        }
 
         if (!suppressEvents)
         {
@@ -86,6 +100,10 @@ public class BattleDeck
     {
         // 이전 전투에서 남아있는 복제 카드 및 태그의 이벤트 리스너를 완전히 해제
         DisposeDeck();
+        if (owner != null)
+        {
+            owner.activeBattleDeck = this;
+        }
         
         // 마스터 덱 카드를 복제하여 전투 전용 덱 구성 (🚨 참조 공유로 인한 데이터 오염 방지)
         if (masterDeck != null)
@@ -201,6 +219,44 @@ public class BattleDeck
     }
 
     /// <summary>
+    /// CardData로부터 전투 전용 임시 카드(예: 방해 카드 화상/부상/혼란)를 생성해 버림 더미에 투입합니다.
+    /// </summary>
+    public Card CreateTemporaryCardToDiscardPile(CardData cardData)
+    {
+        if (cardData == null) return null;
+
+        int tempId = System.Threading.Interlocked.Decrement(ref _nextTempCardRuntimeID);
+        Card tempCard = ModObjectFactory.CreateCard(cardData, owner, tempId, fallbackToPrototypeWithoutLuaManager: true);
+        if (tempCard == null) return null;
+
+        tempCard.isTemporary = true;
+        discardPile.Add(tempCard);
+        OnDiscardPileChanged?.Invoke();
+        return tempCard;
+    }
+
+    /// <summary>
+    /// CardData로부터 전투 전용 임시 카드를 생성해 드로우 더미에 투입합니다.
+    /// </summary>
+    public Card CreateTemporaryCardToDrawPile(CardData cardData, bool shuffle = true)
+    {
+        if (cardData == null) return null;
+
+        int tempId = System.Threading.Interlocked.Decrement(ref _nextTempCardRuntimeID);
+        Card tempCard = ModObjectFactory.CreateCard(cardData, owner, tempId, fallbackToPrototypeWithoutLuaManager: true);
+        if (tempCard == null) return null;
+
+        tempCard.isTemporary = true;
+        drawPile.Add(tempCard);
+        if (shuffle)
+        {
+            drawPile.Shuffle();
+        }
+        OnDrawPileChanged?.Invoke();
+        return tempCard;
+    }
+
+    /// <summary>
     /// 드로우 더미를 셔플합니다.
     /// </summary>
     public void ShuffleDrawPile(bool suppressEvent = false)
@@ -226,11 +282,32 @@ public class BattleDeck
         bool hasDiscarded = false;
         for (int i = hand.Count - 1; i >= 0; i--)
         {
+            if (i >= hand.Count) continue;
             var card = hand[i];
+            if (card == null) continue;
 
-            // 카드 자체의 마스터리 등으로 Preserve 기능이 켜져 있는지 확인하여 기본 플래그로 설정
+            // 1. 턴 종료 손패 잔류 페널티 콜백 실행 (저주 배신의 낙인, 방해 화상 등)
+            card.InvokeOnTurnEndInHand(owner, this);
+            if (!hand.Contains(card))
+            {
+                continue;
+            }
+            if (owner != null && owner.isDead)
+            {
+                break;
+            }
+
+            // 2. 휘발(Ethereal) 태그: 턴 종료 시 미사용 자동 소멸
+            if (card.IsEthereal)
+            {
+                CardInfo etherealInfo = EnsureCardInfo(card, null, CardFlag.Exhaust);
+                ExhaustCard(card, etherealInfo);
+                continue;
+            }
+
+            // 3. Preserve 태그 확인하여 기본 플래그 설정
             CardFlag initialFlags = CardFlag.Normal;
-            if (card != null && card.HasTag("Preserve"))
+            if (card.HasTag("Preserve"))
             {
                 initialFlags |= CardFlag.NoDiscard;
             }
@@ -247,9 +324,13 @@ public class BattleDeck
                 continue;
             }
 
-            discardPile.Add(card);
-            hand.RemoveAt(i);
-            hasDiscarded = true;
+            int currentIndex = hand.IndexOf(card);
+            if (currentIndex >= 0)
+            {
+                discardPile.Add(card);
+                hand.RemoveAt(currentIndex);
+                hasDiscarded = true;
+            }
         }
 
         if (hasDiscarded)
@@ -368,7 +449,7 @@ public class BattleDeck
                 return deferDispose;
             }
 
-            if (card.IsDestroyOnPlay)
+            if (card.IsDestroyOnPlay || card.IsPower)
             {
                 DestroyCard(card, info, deferDispose);
                 return deferDispose;

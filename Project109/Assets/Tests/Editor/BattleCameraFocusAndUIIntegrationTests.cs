@@ -527,7 +527,7 @@ public class BattleCameraFocusAndUIIntegrationTests
         Assert.IsNull(camCtrl.FollowTarget);
 
         // 3. 돌진(DashToTile) 이동 추적 및 정지 해제
-        Assert.IsTrue(playerChar.DashToTile(dashDest));
+        Assert.Greater(playerChar.DashToTile(dashDest), 0);
         Assert.AreEqual(CameraControlMode.Following, camCtrl.CurrentMode);
         Assert.IsTrue(camCtrl.IsFollowingTarget(playerChar.transform));
 

@@ -49,6 +49,18 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             {
                 controlledCharacter.hasATBTurn = _unitData.hasATBTurn;
                 controlledCharacter.isTaunt = _unitData.isTaunt;
+                controlledCharacter.isKnockbackImmune = _unitData.isKnockbackImmune;
+                controlledCharacter.unitTags.Clear();
+                if (_unitData.unitTags != null)
+                {
+                    for (int i = 0; i < _unitData.unitTags.Count; i++)
+                    {
+                        if (!string.IsNullOrEmpty(_unitData.unitTags[i]))
+                        {
+                            controlledCharacter.unitTags.Add(_unitData.unitTags[i]);
+                        }
+                    }
+                }
             }
             Phase2ThresholdRatio = _unitData.phase2HealthRatioThreshold > 0f ? _unitData.phase2HealthRatioThreshold : 0.5f;
             EnableBossPhaseTransition = _unitData.isBoss || string.Equals(_unitData.monsterType, "Boss", StringComparison.OrdinalIgnoreCase);

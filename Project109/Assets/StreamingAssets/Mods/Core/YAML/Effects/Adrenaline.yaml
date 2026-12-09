@@ -1,8 +1,8 @@
 effectName: "Adrenaline"
 displayName: "아드레날린"
-description: "초당 스태미나 회복량이 20 증가합니다."
+description: "지속시간 동안 초당 스태미나 회복 속도가 50% 증가합니다."
 effectType: "Buff"
 clockType: "Time"
+expirationType: "ExpireAll"
 isPermanent: false
 isIndependent: false
-
