@@ -188,7 +188,7 @@ public class ShopSystemTests
             {
                 0 => RelicRarity.Common,
                 1 => RelicRarity.Rare,
-                _ => RelicRarity.Unique
+                _ => RelicRarity.Legendary
             };
             RelicData relic = new RelicData
             {
@@ -389,7 +389,7 @@ public class ShopSystemTests
 
         RelicData commonRelic = new RelicData { relicName = "r_common", rarity = RelicRarity.Common };
         RelicData rareRelic = new RelicData { relicName = "r_rare", rarity = RelicRarity.Rare };
-        RelicData uniqueRelic = new RelicData { relicName = "r_unique", rarity = RelicRarity.Unique };
+        RelicData uniqueRelic = new RelicData { relicName = "r_unique", rarity = RelicRarity.Legendary };
         RelicData bossRelic = new RelicData { relicName = "r_boss", rarity = RelicRarity.Boss };
 
         // 할인 미보유 기본가 검증 (ShopNPC 및 ShopPanel 위임 일치 확인)
@@ -452,7 +452,7 @@ public class ShopSystemTests
 
         Assert.AreEqual(150, new RelicData { relicName = "r_common", rarity = RelicRarity.Common }.BaseGoldValue);
         Assert.AreEqual(250, new RelicData { relicName = "r_rare", rarity = RelicRarity.Rare }.BaseGoldValue);
-        Assert.AreEqual(300, new RelicData { relicName = "r_unique", rarity = RelicRarity.Unique }.BaseGoldValue);
+        Assert.AreEqual(300, new RelicData { relicName = "r_unique", rarity = RelicRarity.Legendary }.BaseGoldValue);
         Assert.AreEqual(400, new RelicData { relicName = "r_boss", rarity = RelicRarity.Boss }.BaseGoldValue);
 
         // 2. 변동폭 0% 및 10% 범위 계산 검증

@@ -1,0 +1,8 @@
+relicName: "선제 방벽"
+displayName: "선제 방벽"
+weaponClasses:
+  - "Common"
+rarity: "Common"
+obtainSource: "Standard"
+description: "매 전투에서 처음으로 방어도를 얻으면 추가로 방어도 6을 얻고 카드를 1장 드로우합니다."
+flavorText: "첫 수비 자세가 곧 반격의 포석이 됩니다."

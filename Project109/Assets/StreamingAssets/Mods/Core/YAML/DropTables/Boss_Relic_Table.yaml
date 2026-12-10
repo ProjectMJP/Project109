@@ -1,0 +1,20 @@
+# 드롭 테이블 고유 식별자 (ID)
+dropTableID: Boss_Relic_Table
+
+# 1. 등급별 등장 가중치 (값이 클수록 등장 확률이 높음)
+commonWeight: 0
+uncommonWeight: 0
+rareWeight: 0
+uniqueWeight: 0
+legendaryWeight: 0
+bossWeight: 100
+
+# 2. 동적 필터 조건 (비어있으면 전체 대상)
+allowedWeaponClasses: []
+allowedCardTypes: []
+
+# 3. 풀에서 명시적으로 제외할 아이템 ID 목록
+excludedItemIDs: []
+
+# 4. 고정/특정 아이템 풀
+specificItemIDs: []

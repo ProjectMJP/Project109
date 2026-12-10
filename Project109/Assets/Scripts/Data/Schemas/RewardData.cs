@@ -30,6 +30,7 @@ public class PendingRewardEntry
     public int amount = 1;
     public List<string> rolledCardNames = new List<string>();
     public string rolledRelicName;
+    public List<string> rolledRelicNames = new List<string>();
 
     public PendingRewardEntry Clone()
     {
@@ -43,6 +44,10 @@ public class PendingRewardEntry
             copy.rolledCardNames = new List<string>(rolledCardNames);
         }
         copy.rolledRelicName = rolledRelicName;
+        if (rolledRelicNames != null)
+        {
+            copy.rolledRelicNames = new List<string>(rolledRelicNames);
+        }
         return copy;
     }
 }
@@ -101,9 +106,9 @@ public class PendingRewardSession
         AddEntry(RewardType.MemorySharp, string.Empty, amount);
     }
 
-    public PendingRewardEntry AddCardChoiceReward(string dropTableID, int optionCount = 3)
+    public PendingRewardEntry AddCardChoiceReward(string dropTableID, int optionCount = 4)
     {
-        int clampedCount = optionCount > 0 ? optionCount : 3;
+        int clampedCount = optionCount > 0 ? optionCount : 4;
         string tableId = string.IsNullOrEmpty(dropTableID) ? "Default_Card_Table" : dropTableID;
         return AddEntry(RewardType.CardChoice, tableId, clampedCount);
     }
@@ -112,6 +117,13 @@ public class PendingRewardSession
     {
         string tableId = string.IsNullOrEmpty(dropTableID) ? "Default_Relic_Table" : dropTableID;
         return AddEntry(RewardType.Relic, tableId, 1);
+    }
+
+    public PendingRewardEntry AddRelicChoiceReward(string dropTableID, int optionCount = 3)
+    {
+        int clampedCount = optionCount > 0 ? optionCount : 3;
+        string tableId = string.IsNullOrEmpty(dropTableID) ? "Boss_Relic_Table" : dropTableID;
+        return AddEntry(RewardType.RelicChoice, tableId, clampedCount);
     }
 
     public PendingRewardEntry AddMasterySlotReward()

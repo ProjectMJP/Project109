@@ -1,0 +1,8 @@
+relicName: "돌격수의 박차"
+displayName: "돌격수의 박차"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "돌진(Charge) 공격 시 실제 이동한 칸수당 피해량이 +6 증가합니다."
+flavorText: "가속도가 붙을수록 강철 박차의 파괴력은 배가됩니다."

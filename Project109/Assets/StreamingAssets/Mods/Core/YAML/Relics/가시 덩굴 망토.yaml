@@ -1,0 +1,8 @@
+relicName: "가시 덩굴 망토"
+displayName: "가시 덩굴 망토"
+weaponClasses:
+  - "Sword"
+rarity: "Common"
+obtainSource: "Standard"
+description: "매 전투 시작 시 가시(Thorns)를 3 얻습니다."
+flavorText: "메마른 가시나무로 엮은 망토가 섣불리 다가오는 자를 베어냅니다."

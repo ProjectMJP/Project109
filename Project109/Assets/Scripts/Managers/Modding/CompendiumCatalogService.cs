@@ -48,18 +48,21 @@ public enum CompendiumCardSortCriteria
 public enum CompendiumRelicRarityFilter
 {
     All = 0,
-    Common = 1,
-    Rare = 2,
-    Unique = 3,
-    Boss = 4
+    Starter = 1,
+    Common = 2,
+    Rare = 3,
+    Legendary = 4,
+    Boss = 5,
+    Event = 6
 }
 
 public enum CompendiumRelicObtainSourceFilter
 {
     All = 0,
     Standard = 1,
-    BossOnly = 2,
-    EventOnly = 3
+    Starter = 2,
+    BossOnly = 3,
+    EventOnly = 4
 }
 
 public enum CompendiumRelicSortCriteria
@@ -431,17 +434,23 @@ public static class CompendiumCatalogService
 
         switch (rarityFilter)
         {
+            case CompendiumRelicRarityFilter.Starter:
+                if (relicData.rarity != RelicRarity.Starter) return false;
+                break;
             case CompendiumRelicRarityFilter.Common:
                 if (relicData.rarity != RelicRarity.Common) return false;
                 break;
             case CompendiumRelicRarityFilter.Rare:
                 if (relicData.rarity != RelicRarity.Rare) return false;
                 break;
-            case CompendiumRelicRarityFilter.Unique:
-                if (relicData.rarity != RelicRarity.Unique) return false;
+            case CompendiumRelicRarityFilter.Legendary:
+                if (relicData.rarity != RelicRarity.Legendary) return false;
                 break;
             case CompendiumRelicRarityFilter.Boss:
                 if (relicData.rarity != RelicRarity.Boss) return false;
+                break;
+            case CompendiumRelicRarityFilter.Event:
+                if (relicData.rarity != RelicRarity.Event) return false;
                 break;
         }
 
@@ -449,6 +458,9 @@ public static class CompendiumCatalogService
         {
             case CompendiumRelicObtainSourceFilter.Standard:
                 if (relicData.obtainSource != ItemObtainSource.Standard) return false;
+                break;
+            case CompendiumRelicObtainSourceFilter.Starter:
+                if (relicData.obtainSource != ItemObtainSource.Starter) return false;
                 break;
             case CompendiumRelicObtainSourceFilter.BossOnly:
                 if (relicData.obtainSource != ItemObtainSource.BossOnly) return false;
@@ -559,10 +571,12 @@ public static class CompendiumCatalogService
     {
         switch (filter)
         {
+            case CompendiumRelicRarityFilter.Starter: return "등급: Starter";
             case CompendiumRelicRarityFilter.Common: return "등급: Common";
             case CompendiumRelicRarityFilter.Rare: return "등급: Rare";
-            case CompendiumRelicRarityFilter.Unique: return "등급: Unique";
+            case CompendiumRelicRarityFilter.Legendary: return "등급: Legendary";
             case CompendiumRelicRarityFilter.Boss: return "등급: Boss";
+            case CompendiumRelicRarityFilter.Event: return "등급: Event";
             default: return "등급: 전체";
         }
     }
@@ -572,6 +586,7 @@ public static class CompendiumCatalogService
         switch (filter)
         {
             case CompendiumRelicObtainSourceFilter.Standard: return "획득처: 일반(Standard)";
+            case CompendiumRelicObtainSourceFilter.Starter: return "획득처: 시작(Starter)";
             case CompendiumRelicObtainSourceFilter.BossOnly: return "획득처: 보스(BossOnly)";
             case CompendiumRelicObtainSourceFilter.EventOnly: return "획득처: 이벤트(EventOnly)";
             default: return "획득처: 전체";

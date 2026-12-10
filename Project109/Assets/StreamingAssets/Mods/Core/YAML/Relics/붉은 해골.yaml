@@ -1,0 +1,8 @@
+relicName: "붉은 해골"
+displayName: "붉은 해골"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "내 HP가 50% 이하인 동안 힘(Strength) +3을 얻습니다."
+flavorText: "죽음의 문턱에 가까워질수록 전사의 근력은 광적으로 치솟습니다."

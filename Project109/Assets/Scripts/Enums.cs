@@ -59,10 +59,12 @@ namespace GameItem.Types
 
     public enum RelicRarity
     {
+        Starter = 0,
         Common = 1,
         Rare = 2,
-        Unique = 3,
-        Boss = 4
+        Legendary = 3,
+        Boss = 4,
+        Event = 5
     }
 
     public enum ItemObtainSource
@@ -80,6 +82,7 @@ namespace GameItem.Types
         MemorySharp,
         CardChoice,     // 카드 선택지 제공 (DropTable 참조)
         Relic,          // 유물 획득 (DropTable 참조)
+        RelicChoice,    // 유물 선택지 제공 (보스 3택 혼합 등)
         SpecificCard,   // 특정 카드 획득
         SpecificRelic,  // 특정 유물 획득
         Potion,         // 포션 획득

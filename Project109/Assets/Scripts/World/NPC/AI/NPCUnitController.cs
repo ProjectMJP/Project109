@@ -25,6 +25,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     private Func<int, string> _phaseCardSelector;
     private XLua.LuaTable _luaTable;
     private bool _ownsLuaTable;
+    private readonly List<object> _luaEventProxies = new List<object>();
     private readonly Dictionary<string, Card> _cardPool = new Dictionary<string, Card>();
 
     // 보스 다중 페이즈 상태 (HP 50% 강제 컷 없음 — 생존 시 배리어 직후 전환 + Intent 즉시 재설정)
@@ -50,6 +51,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                 controlledCharacter.hasATBTurn = _unitData.hasATBTurn;
                 controlledCharacter.isTaunt = _unitData.isTaunt;
                 controlledCharacter.isKnockbackImmune = _unitData.isKnockbackImmune;
+                controlledCharacter.unitMonsterType = _unitData.monsterType ?? string.Empty;
+                controlledCharacter.isBossUnit = _unitData.isBoss;
                 controlledCharacter.unitTags.Clear();
                 if (_unitData.unitTags != null)
                 {
@@ -91,6 +94,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     }
                     var luaOnInit = _luaTable.Get<Action<XLua.LuaTable, Character, NPCUnitController>>("OnInit");
                     luaOnInit?.Invoke(_luaTable, controlledCharacter, this);
+
+                    if (controlledCharacter != null && controlledCharacter.eventBus != null)
+                    {
+                        LuaEventBinder.BindCharacterEvents(_luaTable, controlledCharacter.eventBus, _luaEventProxies, EventPriority.PassiveRelic);
+                    }
                 }
                 catch (Exception e)
                 {
@@ -670,7 +678,12 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         {
             controlledCharacter.OnCharacterDied -= HandleCharacterDied;
             controlledCharacter.OnCharacterHealthChanged -= HandleHealthChangedForBossPhase;
+            if (controlledCharacter.eventBus != null && _luaEventProxies.Count > 0)
+            {
+                LuaEventBinder.UnbindCharacterEvents(controlledCharacter.eventBus, _luaEventProxies);
+            }
         }
+        LuaEventBinder.DisposeProxies(_luaEventProxies);
 
         // 캐싱된 모든 카드의 Lua 바인딩 및 이벤트 버스 구독 해제
         foreach (var card in _cardPool.Values)

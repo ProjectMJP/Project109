@@ -1,0 +1,8 @@
+relicName: "도살자의 인장"
+displayName: "도살자의 인장"
+weaponClasses:
+  - "Common"
+rarity: "Legendary"
+obtainSource: "Standard"
+description: "한 턴에 적을 2명 이상 처치하면 카드를 1장 드로우하고 스태미나를 30 회복합니다."
+flavorText: "연속된 학살의 리듬이 전장을 지배합니다."

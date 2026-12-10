@@ -1,0 +1,8 @@
+relicName: "철갑 돌격창"
+displayName: "철갑 돌격창"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "돌진(Charge) 공격 시 내 가시(Thorns) 추가 피해가 1.5배로 증가합니다."
+flavorText: "갑옷 위에 돋아난 가시가 돌격의 창끝과 하나가 됩니다."

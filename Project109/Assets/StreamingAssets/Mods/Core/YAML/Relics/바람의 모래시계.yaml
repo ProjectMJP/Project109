@@ -1,0 +1,8 @@
+relicName: "바람의 모래시계"
+displayName: "바람의 모래시계"
+weaponClasses:
+  - "Common"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "스태미나 회복 속도가 +15% 증가합니다."
+flavorText: "거꾸로 흐르는 모래알이 전사의 호흡을 가속합니다."

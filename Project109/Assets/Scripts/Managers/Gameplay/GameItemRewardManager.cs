@@ -49,7 +49,7 @@ public class GameItemRewardManager : MonoBehaviour
     // Relics
     private List<RelicData> commonRelicList = new List<RelicData>();
     private List<RelicData> rareRelicList = new List<RelicData>();
-    private List<RelicData> uniqueRelicList = new List<RelicData>();
+    private List<RelicData> legendaryRelicList = new List<RelicData>();
     private List<RelicData> bossRelicList = new List<RelicData>();
 
     // 드롭 테이블 필터링 시 힙 할당 제거용 재사용 버퍼 및 소유 유물 조회 캐시
@@ -60,7 +60,7 @@ public class GameItemRewardManager : MonoBehaviour
 
     private readonly List<RelicData> _filteredCommonRelics = new List<RelicData>();
     private readonly List<RelicData> _filteredRareRelics = new List<RelicData>();
-    private readonly List<RelicData> _filteredUniqueRelics = new List<RelicData>();
+    private readonly List<RelicData> _filteredLegendaryRelics = new List<RelicData>();
     private readonly List<RelicData> _filteredBossRelics = new List<RelicData>();
 
     private readonly HashSet<string> _ownedRelicNameSet = new HashSet<string>();
@@ -76,13 +76,20 @@ public class GameItemRewardManager : MonoBehaviour
 
     /// <summary>
     /// 일반 드롭 및 상점 가중치 추첨 풀에 등장 가능한 유물인지 판별합니다.
-    /// Standard 유물과 Boss 등급의 BossOnly 유물만 허용하고 Starter/EventOnly/TestOnly 유물을 제외합니다.
+    /// Standard(Common/Rare/Legendary) 유물과 Boss 등급의 BossOnly 유물만 허용하고 Starter/Event/EventOnly/TestOnly 유물을 제외합니다.
     /// </summary>
     public static bool IsRelicObtainableInRandomPool(RelicData relic)
     {
-        return relic != null &&
-               (relic.obtainSource == ItemObtainSource.Standard ||
-                (relic.obtainSource == ItemObtainSource.BossOnly && relic.rarity == RelicRarity.Boss));
+        if (relic == null) return false;
+
+        if (relic.obtainSource == ItemObtainSource.Standard)
+        {
+            return relic.rarity == RelicRarity.Common ||
+                   relic.rarity == RelicRarity.Rare ||
+                   relic.rarity == RelicRarity.Legendary;
+        }
+
+        return relic.obtainSource == ItemObtainSource.BossOnly && relic.rarity == RelicRarity.Boss;
     }
 
     /// <summary>
@@ -109,7 +116,7 @@ public class GameItemRewardManager : MonoBehaviour
 
         commonRelicList.Clear();
         rareRelicList.Clear();
-        uniqueRelicList.Clear();
+        legendaryRelicList.Clear();
         bossRelicList.Clear();
 
         if (_cardDatabase != null)
@@ -156,8 +163,8 @@ public class GameItemRewardManager : MonoBehaviour
                     case GameItem.Types.RelicRarity.Rare:
                         rareRelicList.Add(data);
                         break;
-                    case GameItem.Types.RelicRarity.Unique:
-                        uniqueRelicList.Add(data);
+                    case GameItem.Types.RelicRarity.Legendary:
+                        legendaryRelicList.Add(data);
                         break;
                     case GameItem.Types.RelicRarity.Boss:
                         bossRelicList.Add(data);
@@ -241,7 +248,7 @@ public class GameItemRewardManager : MonoBehaviour
 
         _filteredCommonRelics.Clear();
         _filteredRareRelics.Clear();
-        _filteredUniqueRelics.Clear();
+        _filteredLegendaryRelics.Clear();
         _filteredBossRelics.Clear();
 
         if (_relicDatabase != null)
@@ -260,8 +267,8 @@ public class GameItemRewardManager : MonoBehaviour
                     case RelicRarity.Rare:
                         _filteredRareRelics.Add(relic);
                         break;
-                    case RelicRarity.Unique:
-                        _filteredUniqueRelics.Add(relic);
+                    case RelicRarity.Legendary:
+                        _filteredLegendaryRelics.Add(relic);
                         break;
                     case RelicRarity.Boss:
                         _filteredBossRelics.Add(relic);
@@ -272,14 +279,14 @@ public class GameItemRewardManager : MonoBehaviour
 
         int commonRate = dropTable != null ? dropTable.commonWeight : 70;
         int rareRate = dropTable != null ? dropTable.rareWeight : 30;
-        int uniqueRate = dropTable != null ? dropTable.uniqueWeight : 0;
-        int bossRate = dropTable != null ? dropTable.uncommonWeight : 0; // Relic의 경우 uncommonWeight를 Boss 가중치로 맵핑
+        int legendaryRate = dropTable != null ? (dropTable.legendaryWeight > 0 ? dropTable.legendaryWeight : dropTable.uniqueWeight) : 0;
+        int bossRate = dropTable != null ? (dropTable.bossWeight > 0 ? dropTable.bossWeight : dropTable.uncommonWeight) : 0;
 
         bool allowUnfilteredFallback = dropTable == null && !activeWeaponClass.HasValue && _ownedRelicNameSet.Count == 0;
         return PickWeightedByRarity(
-            commonRate, rareRate, uniqueRate, bossRate,
-            _filteredCommonRelics, _filteredRareRelics, _filteredUniqueRelics, _filteredBossRelics,
-            commonRelicList, rareRelicList, uniqueRelicList, bossRelicList,
+            commonRate, rareRate, legendaryRate, bossRate,
+            _filteredCommonRelics, _filteredRareRelics, _filteredLegendaryRelics, _filteredBossRelics,
+            commonRelicList, rareRelicList, legendaryRelicList, bossRelicList,
             allowUnfilteredFallback);
     }
 
@@ -501,7 +508,7 @@ public class GameItemRewardManager : MonoBehaviour
     /// <summary>
     /// 미수령 카드 보상 엔트리에 대해 기추첨 결과를 재사용하거나, 최초 추첨 후 엔트리에 고정 기록합니다.
     /// </summary>
-    public List<CardData> ResolveOrRollCardsForEntry(PendingRewardEntry entry, int fallbackCount = 3)
+    public List<CardData> ResolveOrRollCardsForEntry(PendingRewardEntry entry, int fallbackCount = 4)
     {
         List<CardData> result = new List<CardData>();
         if (entry == null)
@@ -645,5 +652,200 @@ public class GameItemRewardManager : MonoBehaviour
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// 보스 유물 3택 혼합 규칙(보스 등급 2개 + 희귀 이상 등급 1개 확정 포함)으로 중복·보유 유물을 제외해 추첨합니다.
+    /// 잔여 풀이 부족한 경우 남은 희귀/전설 → 일반 유물 순으로 안전 보충합니다.
+    /// </summary>
+    public List<RelicData> GetBossMixedRelicChoices(int bossCount = 2, int rareOrHigherCount = 1, WeaponClass? weaponClassOverride = null)
+    {
+        RefreshOwnedRelicCache();
+        WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
+
+        List<RelicData> bossCandidates = new List<RelicData>();
+        List<RelicData> rareCandidates = new List<RelicData>();
+        List<RelicData> legendaryCandidates = new List<RelicData>();
+        List<RelicData> commonCandidates = new List<RelicData>();
+
+        if (_relicDatabase != null)
+        {
+            foreach (RelicData relic in _relicDatabase.Values)
+            {
+                if (!IsRelicObtainableInRandomPool(relic)) continue;
+                if (_ownedRelicNameSet.Contains(relic.relicName)) continue;
+                if (!PassesWeaponAndDropTableFilter(relic.relicName, relic.weaponClasses, null, activeWeaponClass)) continue;
+
+                switch (relic.rarity)
+                {
+                    case RelicRarity.Boss:
+                        bossCandidates.Add(relic);
+                        break;
+                    case RelicRarity.Rare:
+                        rareCandidates.Add(relic);
+                        break;
+                    case RelicRarity.Legendary:
+                        legendaryCandidates.Add(relic);
+                        break;
+                    case RelicRarity.Common:
+                        commonCandidates.Add(relic);
+                        break;
+                }
+            }
+        }
+
+        List<RelicData> result = new List<RelicData>();
+        HashSet<string> pickedNames = new HashSet<string>();
+
+        // 1. 보스 등급 유물 bossCount개(기본 2개) 추첨
+        int targetBoss = Mathf.Max(0, bossCount);
+        for (int i = 0; i < targetBoss && bossCandidates.Count > 0; i++)
+        {
+            int idx = Random.Range(0, bossCandidates.Count);
+            RelicData picked = bossCandidates[idx];
+            bossCandidates.RemoveAt(idx);
+            if (picked != null && pickedNames.Add(picked.relicName))
+            {
+                result.Add(picked);
+            }
+        }
+
+        // 2. 희귀 이상(Rare 80% / Legendary 20%) 유물 rareOrHigherCount개(기본 1개) 확정 추첨
+        int targetRareOrHigher = Mathf.Max(0, rareOrHigherCount);
+        for (int i = 0; i < targetRareOrHigher; i++)
+        {
+            RelicData picked = PickRareOrLegendaryCandidate(rareCandidates, legendaryCandidates, pickedNames);
+            if (picked == null) break;
+            result.Add(picked);
+        }
+
+        // 3. 보스 풀 부족 등으로 목표 슬롯에 미달 시 희귀/전설 → 일반 순 안전 보충
+        int totalTarget = targetBoss + targetRareOrHigher;
+        while (result.Count < totalTarget)
+        {
+            RelicData fallback = PickRareOrLegendaryCandidate(rareCandidates, legendaryCandidates, pickedNames);
+            if (fallback == null && commonCandidates.Count > 0)
+            {
+                int idx = Random.Range(0, commonCandidates.Count);
+                RelicData candidate = commonCandidates[idx];
+                commonCandidates.RemoveAt(idx);
+                if (candidate != null && pickedNames.Add(candidate.relicName))
+                {
+                    fallback = candidate;
+                }
+            }
+
+            if (fallback == null) break;
+            result.Add(fallback);
+        }
+
+        return result;
+    }
+
+    private static RelicData PickRareOrLegendaryCandidate(
+        List<RelicData> rareCandidates,
+        List<RelicData> legendaryCandidates,
+        HashSet<string> pickedNames)
+    {
+        bool hasRare = rareCandidates.Count > 0;
+        bool hasLegendary = legendaryCandidates.Count > 0;
+        if (!hasRare && !hasLegendary) return null;
+
+        bool chooseLegendary;
+        if (hasRare && hasLegendary)
+        {
+            chooseLegendary = Random.Range(0, 100) < 20;
+        }
+        else
+        {
+            chooseLegendary = hasLegendary;
+        }
+
+        List<RelicData> primary = chooseLegendary ? legendaryCandidates : rareCandidates;
+        List<RelicData> secondary = chooseLegendary ? rareCandidates : legendaryCandidates;
+
+        while (primary.Count > 0)
+        {
+            int idx = Random.Range(0, primary.Count);
+            RelicData picked = primary[idx];
+            primary.RemoveAt(idx);
+            if (picked != null && pickedNames.Add(picked.relicName))
+            {
+                return picked;
+            }
+        }
+
+        while (secondary.Count > 0)
+        {
+            int idx = Random.Range(0, secondary.Count);
+            RelicData picked = secondary[idx];
+            secondary.RemoveAt(idx);
+            if (picked != null && pickedNames.Add(picked.relicName))
+            {
+                return picked;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 미수령 유물 선택지 보상(보스 3택 혼합 등) 엔트리에 대해 기추첨 목록을 재사용하거나, 최초 추첨 후 고정 기록합니다.
+    /// </summary>
+    public List<RelicData> ResolveOrRollRelicChoicesForEntry(PendingRewardEntry entry, int fallbackCount = 3)
+    {
+        List<RelicData> result = new List<RelicData>();
+        if (entry == null)
+        {
+            return GetBossMixedRelicChoices(2, 1);
+        }
+
+        if (entry.rolledRelicNames != null && entry.rolledRelicNames.Count > 0)
+        {
+            for (int i = 0; i < entry.rolledRelicNames.Count; i++)
+            {
+                RelicData cached = GetRelicDataByName(entry.rolledRelicNames[i]);
+                if (cached != null)
+                {
+                    result.Add(cached);
+                }
+            }
+
+            if (result.Count > 0)
+            {
+                return result;
+            }
+        }
+
+        int targetCount = entry.amount > 0 ? entry.amount : Mathf.Max(1, fallbackCount);
+        string tableId = string.IsNullOrEmpty(entry.referenceID) ? "Boss_Relic_Table" : entry.referenceID;
+
+        List<RelicData> rolledRelics;
+        if (string.Equals(tableId, "Boss_Relic_Table", System.StringComparison.OrdinalIgnoreCase))
+        {
+            int bossSlots = Mathf.Max(1, targetCount - 1);
+            int safeSlots = Mathf.Max(1, targetCount - bossSlots);
+            rolledRelics = GetBossMixedRelicChoices(bossSlots, safeSlots);
+        }
+        else
+        {
+            rolledRelics = GetUniqueRandomRelics(tableId, targetCount);
+        }
+
+        if (entry.rolledRelicNames == null)
+        {
+            entry.rolledRelicNames = new List<string>();
+        }
+        entry.rolledRelicNames.Clear();
+
+        for (int i = 0; i < rolledRelics.Count; i++)
+        {
+            if (rolledRelics[i] != null && !string.IsNullOrEmpty(rolledRelics[i].relicName))
+            {
+                entry.rolledRelicNames.Add(rolledRelics[i].relicName);
+            }
+        }
+
+        return rolledRelics;
     }
 }

@@ -54,7 +54,7 @@ public sealed class PendingRewardCoordinator
         {
             return player.playerStat.RewardCardCount;
         }
-        return 3;
+        return 4;
     }
 
     public void ClearPendingRewards(bool notify = true)
@@ -117,9 +117,10 @@ public sealed class PendingRewardCoordinator
 
         int totalGold = 0;
         int baseMemorySharp = 0;
-        bool grantDefaultCardChoice = false;
+        int defaultCardChoiceDraws = 0;
         bool grantRareCardChoice = false;
         bool grantRelic = false;
+        bool grantBossRelicChoice = false;
 
         if (currentExploreNode != null && currentExploreNode.encounterData != null)
         {
@@ -128,7 +129,7 @@ public sealed class PendingRewardCoordinator
                 case EncountType.Battle:
                     totalGold = 60;
                     baseMemorySharp = 2;
-                    grantDefaultCardChoice = true;
+                    defaultCardChoiceDraws = 1;
                     if (currentExploreNode.encounterData.battleExtraRewardType == BattleExtraRewardType.Card)
                     {
                         grantRareCardChoice = true;
@@ -146,8 +147,9 @@ public sealed class PendingRewardCoordinator
                 case EncountType.Elite:
                     totalGold = 80;
                     baseMemorySharp = 5;
-                    grantDefaultCardChoice = true;
-                    // 엘리트 확정 보장: 희귀 유물(Rare_Relic_Table) 또는 희귀 특수 개조 슬롯 개방(MasterySlot)
+                    // 엘리트 전투: 카드 4택 2회 (각각 스킵 가능)
+                    defaultCardChoiceDraws = 2;
+                    // 엘리트 확정 보장: 희귀 이상 유물(Rare_Relic_Table) 또는 희귀 특수 개조 슬롯 개방(MasterySlot)
                     RewardType eliteGuaranteed = DetermineEliteGuaranteedRewardType(HasAnyMasteryEligibleCardInDeck(), UnityEngine.Random.value);
                     if (eliteGuaranteed == RewardType.MasterySlot)
                     {
@@ -162,7 +164,9 @@ public sealed class PendingRewardCoordinator
                 case EncountType.Boss:
                     totalGold = 150;
                     baseMemorySharp = 10;
-                    grantDefaultCardChoice = true;
+                    // 보스 전투: 카드 4택 2회 + 보스 유물 3택 혼합(보스 2 + 희귀 이상 1)
+                    defaultCardChoiceDraws = 2;
+                    grantBossRelicChoice = true;
                     break;
             }
         }
@@ -170,7 +174,7 @@ public sealed class PendingRewardCoordinator
         {
             totalGold = 60;
             baseMemorySharp = 2;
-            grantDefaultCardChoice = true;
+            defaultCardChoiceDraws = 1;
         }
 
         totalGold += bonusGold;
@@ -184,7 +188,7 @@ public sealed class PendingRewardCoordinator
         {
             session.AddMemoryShardReward(baseMemorySharp);
         }
-        if (grantDefaultCardChoice)
+        for (int drawIndex = 0; drawIndex < defaultCardChoiceDraws; drawIndex++)
         {
             session.AddCardChoiceReward("Default_Card_Table", cardChoiceCount);
         }
@@ -195,6 +199,10 @@ public sealed class PendingRewardCoordinator
         if (grantRelic)
         {
             session.AddRelicReward("Default_Relic_Table");
+        }
+        if (grantBossRelicChoice)
+        {
+            session.AddRelicChoiceReward("Boss_Relic_Table", 3);
         }
 
         PreRollPendingEntries();
@@ -313,6 +321,10 @@ public sealed class PendingRewardCoordinator
                 createdEntry = session.AddRelicReward(referenceID);
                 break;
 
+            case RewardType.RelicChoice:
+                createdEntry = session.AddRelicChoiceReward(referenceID, amount > 1 ? amount : 3);
+                break;
+
             default:
                 createdEntry = session.AddEntry(normalizedType, referenceID, amount);
                 break;
@@ -367,6 +379,11 @@ public sealed class PendingRewardCoordinator
             case RewardType.SpecificCard:
                 if (selectedCard == null || player == null || player.deck == null) return false;
                 player.deck.AddCard(selectedCard);
+                break;
+
+            case RewardType.RelicChoice:
+                if (player == null || resolvedRelic == null) return false;
+                player.AddRelic(resolvedRelic.relicName);
                 break;
 
             case RewardType.Relic:
@@ -449,6 +466,12 @@ public sealed class PendingRewardCoordinator
             UIManager.instance.CloseUI(cardRewardPanel);
         }
 
+        RelicRewardPanel relicRewardPanel = UIManager.instance.GetUI<RelicRewardPanel>(UIConstants.PANEL_RELIC_REWARD);
+        if (relicRewardPanel != null && relicRewardPanel.gameObject.activeSelf)
+        {
+            UIManager.instance.CloseUI(relicRewardPanel);
+        }
+
         RewardListUIHandler rewardListPanel = UIManager.instance.GetUI<RewardListUIHandler>(UIConstants.PANEL_REWARD_LIST);
         if (rewardListPanel != null && rewardListPanel.gameObject.activeSelf)
         {
@@ -483,6 +506,10 @@ public sealed class PendingRewardCoordinator
             else if (entry.rewardType == RewardType.Relic || entry.rewardType == RewardType.SpecificRelic)
             {
                 GameItemRewardManager.instance.ResolveOrRollRelicForEntry(entry);
+            }
+            else if (entry.rewardType == RewardType.RelicChoice)
+            {
+                GameItemRewardManager.instance.ResolveOrRollRelicChoicesForEntry(entry, entry.amount > 0 ? entry.amount : 3);
             }
         }
     }

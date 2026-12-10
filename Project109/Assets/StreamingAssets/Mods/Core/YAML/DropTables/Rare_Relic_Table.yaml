@@ -3,9 +3,11 @@ dropTableID: Rare_Relic_Table
 
 # 1. 등급별 등장 가중치 (값이 클수록 등장 확률이 높음)
 commonWeight: 0
-uncommonWeight: 0   # 유물의 경우 uncommonWeight는 '보스(Boss)' 유물의 가중치로 사용됩니다.
-rareWeight: 100
+uncommonWeight: 0
+rareWeight: 80
 uniqueWeight: 0
+legendaryWeight: 20
+bossWeight: 0
 
 # 2. 동적 필터 조건 (비어있으면 전체 대상)
 # 허용할 직업군 (예: "Warrior", "All")

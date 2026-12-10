@@ -1,0 +1,380 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using EventStructs;
+using GameItem.Types;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+/// <summary>
+/// 카드 [112] 신규 유물 27종(Starter 1 / Common 8 / Rare 13 / Legendary 2 / Boss 3) 및
+/// 5등급·보스 유물 3택 혼합·전투 카드 4택 보상 파이프라인 검증 테스트입니다.
+/// </summary>
+[TestFixture]
+public class RelicCatalog27AndRewardPipelineTests
+{
+    private readonly List<UnityEngine.Object> _createdObjects = new List<UnityEngine.Object>();
+    private readonly List<Player> _createdPlayers = new List<Player>();
+    private LuaManager _createdLuaManager;
+
+    private T Track<T>(T obj) where T : UnityEngine.Object
+    {
+        if (obj != null) _createdObjects.Add(obj);
+        return obj;
+    }
+
+    [SetUp]
+    public void SetUp()
+    {
+        EnsureLuaAndCoreModLoaded();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        for (int i = _createdPlayers.Count - 1; i >= 0; i--)
+        {
+            _createdPlayers[i]?.Dispose();
+        }
+        _createdPlayers.Clear();
+
+        SetStaticAutoProperty<GameItemRewardManager>("instance", null);
+        SetStaticAutoProperty<GameSceneManager>("instance", null);
+        SetStaticAutoProperty<RunManager>("instance", null);
+        SetStaticAutoProperty<GameMap>("current", null);
+
+        for (int i = _createdObjects.Count - 1; i >= 0; i--)
+        {
+            if (_createdObjects[i] != null)
+            {
+                UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
+            }
+        }
+        _createdObjects.Clear();
+
+        if (_createdLuaManager != null)
+        {
+            _createdLuaManager.Dispose();
+            _createdLuaManager = null;
+        }
+
+        InvokeStaticMethod<LuaManager>("ResetStaticState");
+        InvokeStaticMethod<ModLoader>("ResetStaticState");
+        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+    }
+
+    private void EnsureLuaAndCoreModLoaded()
+    {
+        InvokeStaticMethod<LuaManager>("ResetStaticState");
+        InvokeStaticMethod<ModLoader>("ResetStaticState");
+        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+
+        GameObject luaGo = Track(new GameObject("TestLuaManager_Relic27"));
+        _createdLuaManager = luaGo.AddComponent<LuaManager>();
+        SetStaticField<LuaManager>("_instance", _createdLuaManager);
+        InvokePrivateMethod(_createdLuaManager, "InitLuaEnv");
+
+        ModLoader.Instance.LoadAllMods();
+    }
+
+    private Player CreateTestPlayer(float hp = 100f, float maxStam = 120f, float regen = 40f, int move = 3)
+    {
+        GameObject playerGo = Track(new GameObject("TestPlayer_Relic27"));
+        Character ch = playerGo.AddComponent<Character>();
+        InvokePrivateMethod(ch, "Awake");
+        ch.faction = CharacterFaction.Player;
+        ch.InitializeStat(new CharacterStat
+        {
+            maxHealth = hp,
+            maxStamina = maxStam,
+            staminaRegenPerSecond = regen,
+            moveRange = move
+        });
+
+        Player player = new Player(ch);
+        _createdPlayers.Add(player);
+        return player;
+    }
+
+    private Character CreateTestEnemy(string name = "TestEnemy", float hp = 100f, string monsterType = "Normal", bool isBoss = false)
+    {
+        GameObject enemyGo = Track(new GameObject(name));
+        Character ch = enemyGo.AddComponent<Character>();
+        InvokePrivateMethod(ch, "Awake");
+        ch.faction = CharacterFaction.Enemy;
+        ch.unitMonsterType = monsterType;
+        ch.isBossUnit = isBoss;
+        ch.InitializeStat(new CharacterStat
+        {
+            maxHealth = hp,
+            maxStamina = 120f,
+            staminaRegenPerSecond = 30f,
+            moveRange = 3
+        });
+        return ch;
+    }
+
+    private static void SetStaticAutoProperty<TTarget>(string propName, object value)
+    {
+        FieldInfo backing = typeof(TTarget).GetField($"<{propName}>k__BackingField", BindingFlags.Static | BindingFlags.NonPublic);
+        if (backing != null) backing.SetValue(null, value);
+    }
+
+    private static void SetStaticField<TTarget>(string fieldName, object value)
+    {
+        FieldInfo field = typeof(TTarget).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (field != null) field.SetValue(null, value);
+    }
+
+    private static void InvokeStaticMethod<TTarget>(string methodName)
+    {
+        InvokeStaticMethod(typeof(TTarget), methodName);
+    }
+
+    private static void InvokeStaticMethod(Type type, string methodName)
+    {
+        MethodInfo method = type.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        method?.Invoke(null, null);
+    }
+
+    private static void InvokePrivateMethod(object target, string methodName, params object[] args)
+    {
+        MethodInfo method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        method?.Invoke(target, args);
+    }
+
+    // =========================================================================
+    // 1. 유물 27종 카탈로그 & 5등급 분류 전수 검증
+    // =========================================================================
+    [Test]
+    public void CoreMod_RelicCatalog27_LoadsAllWithExactRarityCounts()
+    {
+        int starter = 0, common = 0, rare = 0, legendary = 0, boss = 0;
+
+        foreach (RelicData relic in ModLoader.Instance.RelicDatabase.Values)
+        {
+            if (relic == null || relic.obtainSource == ItemObtainSource.TestOnly) continue;
+
+            Assert.IsNotNull(relic.luaPrototype, $"유물 '{relic.relicName}'의 Lua 프로토타입이 로드되어야 합니다.");
+            switch (relic.rarity)
+            {
+                case RelicRarity.Starter: starter++; break;
+                case RelicRarity.Common: common++; break;
+                case RelicRarity.Rare: rare++; break;
+                case RelicRarity.Legendary: legendary++; break;
+                case RelicRarity.Boss: boss++; break;
+            }
+        }
+
+        Assert.AreEqual(1, starter, "Starter 유물은 정확히 1종(전장의 기백)이어야 합니다.");
+        Assert.AreEqual(8, common, "Common 유물은 정확히 8종이어야 합니다.");
+        Assert.AreEqual(13, rare, "Rare 유물은 정확히 13종이어야 합니다.");
+        Assert.AreEqual(2, legendary, "Legendary 유물은 정확히 2종이어야 합니다.");
+        Assert.AreEqual(3, boss, "Boss 유물은 정확히 3종이어야 합니다.");
+    }
+
+    // =========================================================================
+    // 2. 보상 파이프라인: 카드 4택, 엘리트/보스 4택 2회, 보스 유물 3택 혼합 검증
+    // =========================================================================
+    [Test]
+    public void RewardPipeline_Normal4Choice_Elite2x4Choice_Boss2x4ChoiceAndMixed3Relic()
+    {
+        GameObject rewardGo = Track(new GameObject("TestRewardMgr_112"));
+        GameItemRewardManager rewardManager = rewardGo.AddComponent<GameItemRewardManager>();
+        SetStaticAutoProperty<GameItemRewardManager>("instance", rewardManager);
+        rewardManager.InitializeDatabases(
+            ModLoader.Instance.CardDatabase,
+            ModLoader.Instance.RelicDatabase,
+            ModLoader.Instance.DropTableDatabase);
+
+        Player player = CreateTestPlayer();
+        Assert.AreEqual(4, player.playerStat.RewardCardCount, "기본 카드 보상 선택지 수는 4택이어야 합니다.");
+
+        // 보스 3택 혼합 추첨 검증 (10회 반복): 항상 Boss 2개 + Rare 이상 1개, 중복 없음
+        for (int trial = 0; trial < 10; trial++)
+        {
+            List<RelicData> mixed = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClass.Sword);
+            Assert.AreEqual(3, mixed.Count, "보스 유물 혼합 보상은 3개여야 합니다.");
+
+            int bossCount = 0;
+            int rareOrHigherCount = 0;
+            HashSet<string> ids = new HashSet<string>();
+            foreach (RelicData r in mixed)
+            {
+                Assert.IsTrue(ids.Add(r.relicName), $"보스 유물 3택에 중복 유물 '{r.relicName}'이 포함되었습니다.");
+                if (r.rarity == RelicRarity.Boss) bossCount++;
+                else if (r.rarity == RelicRarity.Rare || r.rarity == RelicRarity.Legendary) rareOrHigherCount++;
+            }
+
+            Assert.AreEqual(2, bossCount, "보스 3택 혼합 보상에는 Boss 등급이 정확히 2개 포함되어야 합니다.");
+            Assert.AreEqual(1, rareOrHigherCount, "보스 3택 혼합 보상에는 Rare 이상 안전 플랜 B가 정확히 1개 포함되어야 합니다.");
+        }
+
+        // PendingRewardCoordinator: 일반 / 엘리트 / 보스 엔트리 구성 검증
+        PendingRewardSession session = new PendingRewardSession();
+        ExploreNode currentNode = new ExploreNode(1, 0);
+        var coordinator = new PendingRewardCoordinator(
+            () => session,
+            () => session,
+            () => currentNode,
+            () => { },
+            () => { });
+
+        // 일반 전투: 카드 4택 1회
+        currentNode.encounterData.encountType = EncountType.Battle;
+        currentNode.encounterData.battleExtraRewardType = BattleExtraRewardType.None;
+        session.Clear();
+        coordinator.PopulateBattleVictoryRewards();
+        List<PendingRewardEntry> battleCards = session.entries.FindAll(e => e.rewardType == RewardType.CardChoice);
+        Assert.AreEqual(1, battleCards.Count);
+        Assert.AreEqual(4, battleCards[0].amount);
+        Assert.AreEqual(4, battleCards[0].rolledCardNames.Count);
+
+        // 엘리트 전투: 카드 4택 2회
+        currentNode.encounterData.encountType = EncountType.Elite;
+        session.Clear();
+        coordinator.PopulateBattleVictoryRewards();
+        List<PendingRewardEntry> eliteCards = session.entries.FindAll(e => e.rewardType == RewardType.CardChoice);
+        Assert.AreEqual(2, eliteCards.Count, "엘리트 전투는 카드 4택 2회를 제공해야 합니다.");
+        Assert.AreEqual(4, eliteCards[0].rolledCardNames.Count);
+        Assert.AreEqual(4, eliteCards[1].rolledCardNames.Count);
+
+        // 보스 전투: 카드 4택 2회 + 보스 유물 3택 혼합 1회
+        currentNode.encounterData.encountType = EncountType.Boss;
+        session.Clear();
+        coordinator.PopulateBattleVictoryRewards();
+        List<PendingRewardEntry> bossCards = session.entries.FindAll(e => e.rewardType == RewardType.CardChoice);
+        List<PendingRewardEntry> bossRelicChoices = session.entries.FindAll(e => e.rewardType == RewardType.RelicChoice);
+        Assert.AreEqual(2, bossCards.Count, "보스 전투는 카드 4택 2회를 제공해야 합니다.");
+        Assert.AreEqual(1, bossRelicChoices.Count, "보스 전투는 보스 유물 3택 혼합 엔트리 1개를 제공해야 합니다.");
+        Assert.AreEqual(3, bossRelicChoices[0].rolledRelicNames.Count, "보스 유물 3택은 사전 추첨되어 3개가 고정되어야 합니다.");
+    }
+
+    // =========================================================================
+    // 3. 핵심 유물 트리거 동작 검증 (시작/일반/희귀/전설/보스 대표 기믹 전수)
+    // =========================================================================
+    [Test]
+    public void Relics_CoreCombatTriggers_WorkAsSpecified()
+    {
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        Character pChar = player.character;
+
+        // R-04 광기의 뿔피리 + R-06 가시 덩굴 망토: 전투 시작 시 광분 1, 가시 3
+        player.AddRelic("광기의 뿔피리");
+        player.AddRelic("가시 덩굴 망토");
+        CombatEventDispatcher.DispatchBattleStart(pChar.eventBus);
+        Assert.AreEqual(1, pChar.GetEffectStack("Frenzy"));
+        Assert.AreEqual(3, pChar.GetEffectStack("Thorns"));
+
+        // R-07 선제 방벽 + R-09 응징의 방패: 첫 방어도 획득 시 추가 방어도 +6 및 역류 3스택
+        player.AddRelic("선제 방벽");
+        player.AddRelic("응징의 방패");
+        CombatEventDispatcher.DispatchBattleStart(pChar.eventBus);
+        pChar.shield = 0f;
+        pChar.TakeShield(pChar, 10f);
+        Assert.AreEqual(16f, pChar.shield, 0.01f, "선제 방벽으로 첫 방어도 획득 시 +6 추가되어야 합니다.");
+        Assert.AreEqual(3, pChar.GetEffectStack("Rebound"), "응징의 방패로 역류 3스택을 얻어야 합니다.");
+
+        // R-17 요새의 주춧돌: Anchored 상태 시 받는 피해 곱연산 *= 0.8
+        player.AddRelic("요새의 주춧돌");
+        pChar.shield = 0f;
+        pChar.curHealth = 100f;
+        pChar.TakeEffect(pChar, "Anchored", 1, 1f);
+        Character attacker = CreateTestEnemy("Attacker", 100f);
+        DamageInfo anchoredHit = pChar.TakeDamage(new DamageInfo(attacker, pChar, 20f, DamageFlag.Normal));
+        Assert.AreEqual(16f, anchoredHit.finalDamageAmount, 0.01f, "요새의 주춧돌은 Anchored 상태에서 피해 20% 경감(20 -> 16)이어야 합니다.");
+
+        // R-10 돌격수의 박차 + R-18 철갑 돌격창: 돌진 2칸 이동 + 가시 4 => 기본 10 + 12(박차) + 6(가시1.5배) = 28
+        Player chargePlayer = CreateTestPlayer();
+        Character cChar = chargePlayer.character;
+        chargePlayer.AddRelic("돌격수의 박차");
+        chargePlayer.AddRelic("철갑 돌격창");
+        cChar.TakeEffect(cChar, "Thorns", 4, 999f);
+        cChar.lastDashMovedTiles = 2;
+        Character dummy = CreateTestEnemy("ChargeDummy", 100f);
+        DamageInfo chargeHit = dummy.TakeDamage(new DamageInfo(cChar, dummy, 10f, DamageFlag.Charge));
+        Assert.AreEqual(28f, chargeHit.finalDamageAmount, 0.01f, "돌격수의 박차(+12)와 철갑 돌격창(가시 4*1.5=+6)이 모두 반영되어야 합니다.");
+
+        // R-15 톱니 칼날: 적 출혈 감쇠 주기 +50% 연장 (decaySpeed = 1 / 1.5)
+        Player bleedPlayer = CreateTestPlayer();
+        bleedPlayer.AddRelic("톱니 칼날");
+        Character bleedTarget = CreateTestEnemy("BleedDummy", 100f);
+        bleedTarget.TakeEffect(bleedPlayer.character, "Bleeding", 2, 3f);
+        Assert.AreEqual(1f / 1.5f, bleedTarget.GetEffectDecaySpeedMultiplier("Bleeding"), 0.001f);
+
+        // R-16 피에 굶주린 검: 광분 1 소모 시 다음 공격 +6
+        Player frenzyPlayer = CreateTestPlayer();
+        frenzyPlayer.AddRelic("피에 굶주린 검");
+        frenzyPlayer.character.TakeEffect(frenzyPlayer.character, "Frenzy", 1, 999f);
+        Assert.AreEqual(1, frenzyPlayer.character.ConsumeEffectStack("Frenzy", 1));
+        Character frenzyDummy = CreateTestEnemy("FrenzyDummy", 100f);
+        DamageInfo boostedHit = frenzyDummy.TakeDamage(new DamageInfo(frenzyPlayer.character, frenzyDummy, 10f, DamageFlag.Normal));
+        Assert.AreEqual(16f, boostedHit.finalDamageAmount, 0.01f);
+        DamageInfo normalHit = frenzyDummy.TakeDamage(new DamageInfo(frenzyPlayer.character, frenzyDummy, 10f, DamageFlag.Normal));
+        Assert.AreEqual(10f, normalHit.finalDamageAmount, 0.01f, "피에 굶주린 검 보너스는 다음 공격 1회에만 소비되어야 합니다.");
+
+        // R-19 가시 연마기: 가시 반사 피해가 적 방어도에 2배 피해
+        Player thornsPlayer = CreateTestPlayer();
+        thornsPlayer.AddRelic("가시 연마기");
+        thornsPlayer.character.TakeEffect(thornsPlayer.character, "Thorns", 5, 999f);
+        Character shieldedEnemy = CreateTestEnemy("ShieldedEnemy", 100f);
+        shieldedEnemy.shield = 20f;
+        thornsPlayer.character.TakeDamage(new DamageInfo(shieldedEnemy, thornsPlayer.character, 5f, DamageFlag.Normal));
+        Assert.AreEqual(10f, shieldedEnemy.shield, 0.01f, "가시 5 반사 피해가 방어도에 2배(10) 피해를 입혀 20 -> 10이 되어야 합니다.");
+
+        // R-11 도미노 쐐기 + R-23 거인의 건틀릿: 기본 충돌 배율 50% -> 75%
+        Player colPlayer = CreateTestPlayer();
+        colPlayer.AddRelic("거인의 건틀릿");
+        Assert.AreEqual(0.75f, Character.GetEffectiveWallCollisionRatio(colPlayer.character), 0.001f);
+        colPlayer.AddRelic("도미노 쐐기");
+        Assert.AreEqual(1, colPlayer.character.fullUnitCollisionDamageCount);
+
+        // R-08 전사의 뿔잔: 엘리트 처치 시 HP +15 회복
+        Player healPlayer = CreateTestPlayer(hp: 100f);
+        healPlayer.AddRelic("전사의 뿔잔");
+        healPlayer.character.curHealth = 60f;
+        Character eliteTarget = CreateTestEnemy("EliteTarget", hp: 10f, monsterType: "Elite");
+        eliteTarget.TakeDamage(new DamageInfo(healPlayer.character, eliteTarget, 20f, DamageFlag.Normal));
+        Assert.AreEqual(75f, healPlayer.character.curHealth, 0.01f);
+
+        // R-25/26/27 보스 유물 3종 스탯 증감 및 제거 복구
+        Player bossRelicPlayer = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        bossRelicPlayer.AddRelic("무거운 갑옷");
+        Assert.AreEqual(140f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(46f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
+        Assert.AreEqual(2, bossRelicPlayer.character.curCharacterStat.moveRange);
+        bossRelicPlayer.relicManager.RemoveRelic("무거운 갑옷");
+        Assert.AreEqual(120f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(40f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
+        Assert.AreEqual(3, bossRelicPlayer.character.curCharacterStat.moveRange);
+
+        bossRelicPlayer.AddRelic("가벼운 발걸음");
+        Assert.AreEqual(100f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        bossRelicPlayer.relicManager.RemoveRelic("가벼운 발걸음");
+
+        bossRelicPlayer.AddRelic("무거운 왕관");
+        Assert.AreEqual(160f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(34f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
+        Assert.AreEqual(6, bossRelicPlayer.playerStat.BaseDrawCount);
+        bossRelicPlayer.relicManager.RemoveRelic("무거운 왕관");
+        Assert.AreEqual(5, bossRelicPlayer.playerStat.BaseDrawCount);
+    }
+
+    // =========================================================================
+    // 4. RelicRewardCanvas.prefab 직렬화 바인딩 검증
+    // =========================================================================
+    [Test]
+    public void RelicRewardCanvasPrefab_HasRelicRewardPanelAndSerializedBindings()
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Relic/RelicRewardCanvas.prefab");
+        Assert.IsNotNull(prefab, "RelicRewardCanvas.prefab을 찾을 수 없습니다.");
+
+        RelicRewardPanel panel = prefab.GetComponent<RelicRewardPanel>();
+        Assert.IsNotNull(panel, "RelicRewardCanvas.prefab 루트에 RelicRewardPanel 컴포넌트가 부착되어야 합니다.");
+
+        SerializedObject so = new SerializedObject(panel);
+        Assert.IsNotNull(so.FindProperty("relicSpawnTransform").objectReferenceValue, "relicSpawnTransform 슬롯이 바인딩되어야 합니다.");
+        Assert.IsNotNull(so.FindProperty("closeButton").objectReferenceValue, "closeButton 슬롯이 바인딩되어야 합니다.");
+    }
+}

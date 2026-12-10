@@ -55,7 +55,7 @@ public class CardRewardPanel : UIPanelBase
             return;
         }
 
-        int fallbackCount = RunManager.instance != null ? RunManager.instance.GetDefaultCardChoiceCount() : 3;
+        int fallbackCount = RunManager.instance != null ? RunManager.instance.GetDefaultCardChoiceCount() : 4;
         List<CardData> selectedCards = GameItemRewardManager.instance.ResolveOrRollCardsForEntry(entry, fallbackCount);
         SpawnCardOptions(selectedCards);
     }

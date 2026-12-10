@@ -1,0 +1,8 @@
+relicName: "갈증의 아뮬렛"
+displayName: "갈증의 아뮬렛"
+weaponClasses:
+  - "Sword"
+rarity: "Common"
+obtainSource: "Standard"
+description: "출혈 중인 적을 처치할 때마다 HP를 3 회복합니다."
+flavorText: "흘린 피의 온기가 부서진 몸을 다시 일으킵니다."

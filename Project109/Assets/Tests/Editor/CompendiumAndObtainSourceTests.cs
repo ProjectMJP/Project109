@@ -203,7 +203,7 @@ public class CompendiumAndObtainSourceTests
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_bos_bad", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.BossOnly }));
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_str", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Starter }));
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_evt", rarity = RelicRarity.Rare, obtainSource = ItemObtainSource.EventOnly }));
-        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_tst", rarity = RelicRarity.Unique, obtainSource = ItemObtainSource.TestOnly }));
+        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_tst", rarity = RelicRarity.Legendary, obtainSource = ItemObtainSource.TestOnly }));
     }
 
     [Test]
@@ -477,7 +477,7 @@ public class CompendiumAndObtainSourceTests
         RelicData rCommonStd = CreateTestRelic("r1", "가죽 장갑", RelicRarity.Common, ItemObtainSource.Standard);
         RelicData rRareEvt = CreateTestRelic("r2", "고대 회중시계", RelicRarity.Rare, ItemObtainSource.EventOnly);
         RelicData rBoss = CreateTestRelic("r3", "군주의 왕관", RelicRarity.Boss, ItemObtainSource.BossOnly);
-        RelicData rTestOnly = CreateTestRelic("r4", "테스트 유물", RelicRarity.Unique, ItemObtainSource.TestOnly);
+        RelicData rTestOnly = CreateTestRelic("r4", "테스트 유물", RelicRarity.Legendary, ItemObtainSource.TestOnly);
 
         ModLoader.Instance.RelicDatabase[rCommonStd.relicName] = rCommonStd;
         ModLoader.Instance.RelicDatabase[rRareEvt.relicName] = rRareEvt;
@@ -531,14 +531,17 @@ public class CompendiumAndObtainSourceTests
         Assert.AreEqual(3, pausePanel.DisplayedRelicCount);
         Assert.AreEqual("표시 중인 유물: 3 / 전체 3종", relicCountText.text);
 
-        // 등급 필터: All -> Common
+        // 등급 필터: All -> Starter -> Common
+        relicRarityBtn.onClick.Invoke();
+        Assert.AreEqual(CompendiumRelicRarityFilter.Starter, pausePanel.CurrentRelicRarityFilter);
         relicRarityBtn.onClick.Invoke();
         Assert.AreEqual(CompendiumRelicRarityFilter.Common, pausePanel.CurrentRelicRarityFilter);
         Assert.AreEqual(1, pausePanel.DisplayedRelicCount);
         Assert.AreSame(rCommonStd, pausePanel.CurrentDisplayedRelics[0]);
         Assert.AreEqual("표시 중인 유물: 1 / 전체 3종", relicCountText.text);
 
-        // 등급 필터 초기화 (Common -> Rare -> Unique -> Boss -> All)
+        // 등급 필터 초기화 (Common -> Rare -> Legendary -> Boss -> Event -> All)
+        relicRarityBtn.onClick.Invoke();
         relicRarityBtn.onClick.Invoke();
         relicRarityBtn.onClick.Invoke();
         relicRarityBtn.onClick.Invoke();
@@ -546,10 +549,13 @@ public class CompendiumAndObtainSourceTests
         Assert.AreEqual(CompendiumRelicRarityFilter.All, pausePanel.CurrentRelicRarityFilter);
         Assert.AreEqual(3, pausePanel.DisplayedRelicCount);
 
-        // 획득처 필터: All -> Standard -> BossOnly -> EventOnly
+        // 획득처 필터: All -> Standard -> Starter -> BossOnly -> EventOnly
         relicSourceBtn.onClick.Invoke();
         Assert.AreEqual(CompendiumRelicObtainSourceFilter.Standard, pausePanel.CurrentRelicObtainSourceFilter);
         Assert.AreSame(rCommonStd, pausePanel.CurrentDisplayedRelics[0]);
+
+        relicSourceBtn.onClick.Invoke();
+        Assert.AreEqual(CompendiumRelicObtainSourceFilter.Starter, pausePanel.CurrentRelicObtainSourceFilter);
 
         relicSourceBtn.onClick.Invoke();
         Assert.AreEqual(CompendiumRelicObtainSourceFilter.BossOnly, pausePanel.CurrentRelicObtainSourceFilter);

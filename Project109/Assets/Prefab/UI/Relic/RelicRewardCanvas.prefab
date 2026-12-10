@@ -71,6 +71,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1526067669910218674}
+  - component: {fileID: 214004201832579909}
   m_Layer: 5
   m_Name: RelicRewardCanvas
   m_TagString: Untagged
@@ -101,6 +102,24 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &214004201832579909
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5189864430361618581}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 63eafcf8fc3938c4aa6e2a4ad3f89f9a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RelicRewardPanel
+  uiLayerType: 3
+  blockWorldInput: 1
+  relicSpawnTransform: {fileID: 7517771288039022028}
+  closeButton: {fileID: 1298985757157996993}
+  titleText: {fileID: 8695482436671522180}
+  relicOptionPrefabOverride: {fileID: 0}
 --- !u!1 &5353238265319754307
 GameObject:
   m_ObjectHideFlags: 0
@@ -433,19 +452,7 @@ MonoBehaviour:
   m_TargetGraphic: {fileID: 5470109566892865615}
   m_OnClick:
     m_PersistentCalls:
-      m_Calls:
-      - m_Target: {fileID: 5189864430361618581}
-        m_TargetAssemblyTypeName: UnityEngine.GameObject, UnityEngine
-        m_MethodName: SetActive
-        m_Mode: 6
-        m_Arguments:
-          m_ObjectArgument: {fileID: 0}
-          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
-          m_IntArgument: 0
-          m_FloatArgument: 0
-          m_StringArgument: 
-          m_BoolArgument: 0
-        m_CallState: 2
+      m_Calls: []
 --- !u!1 &7567018791757324560
 GameObject:
   m_ObjectHideFlags: 0

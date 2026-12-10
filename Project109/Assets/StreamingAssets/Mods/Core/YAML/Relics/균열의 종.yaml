@@ -1,0 +1,8 @@
+relicName: "균열의 종"
+displayName: "균열의 종"
+weaponClasses:
+  - "Common"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "턴 종료 시 스태미나를 40 이상 남기면 다음 턴 시작 시 카드를 1장 추가로 드로우합니다."
+flavorText: "여력을 남기고 울린 종소리가 다음 국면의 수를 불러옵니다."

@@ -44,10 +44,12 @@ public class RelicData : IModAssetResolver, IIdentifiable
     {
         return rarity switch
         {
+            GameItem.Types.RelicRarity.Starter => 0,
             GameItem.Types.RelicRarity.Common => 150,
             GameItem.Types.RelicRarity.Rare => 250,
-            GameItem.Types.RelicRarity.Unique => 300,
+            GameItem.Types.RelicRarity.Legendary => 300,
             GameItem.Types.RelicRarity.Boss => 400,
+            GameItem.Types.RelicRarity.Event => 200,
             _ => 150
         };
     }

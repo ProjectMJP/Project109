@@ -115,6 +115,17 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
                 }
                 break;
 
+            case RewardType.RelicChoice:
+                if (itemTexture != null)
+                {
+                    itemTexture.gameObject.SetActive(false);
+                }
+                if (itemText != null)
+                {
+                    itemText.text = "보스 유물 보상 (3택 1)";
+                }
+                break;
+
             case RewardType.MasterySlot:
                 if (itemTexture != null)
                 {
@@ -153,6 +164,19 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
             return;
         }
 
+        if (_rewardType == RewardType.RelicChoice)
+        {
+            if (UIManager.instance != null)
+            {
+                RelicRewardPanel relicPanel = UIManager.instance.OpenUI<RelicRewardPanel>(UIConstants.PANEL_RELIC_REWARD, UILayerType.Popup);
+                if (relicPanel != null)
+                {
+                    relicPanel.BindPendingEntry(_boundEntry, _ownerPanel);
+                }
+            }
+            return;
+        }
+
         if (_rewardType == RewardType.MasterySlot)
         {
             OpenMasterySlotSelection();
@@ -182,8 +206,13 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
         }
         else if (_rewardType == RewardType.CardChoice)
         {
-            int count = _boundEntry.amount > 0 ? _boundEntry.amount : 3;
+            int count = _boundEntry.amount > 0 ? _boundEntry.amount : 4;
             TooltipManager.Instance.ShowTooltip("카드 보상", $"제시된 {count}장의 카드 중 1장을 선택해 덱에 추가합니다.", targetRect);
+        }
+        else if (_rewardType == RewardType.RelicChoice)
+        {
+            int count = _boundEntry.amount > 0 ? _boundEntry.amount : 3;
+            TooltipManager.Instance.ShowTooltip("보스 유물 보상", $"제시된 {count}개의 유물 중 1개를 선택해 획득합니다.", targetRect);
         }
         else if (_rewardType == RewardType.Gold)
         {

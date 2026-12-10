@@ -1,0 +1,8 @@
+relicName: "가벼운 발걸음"
+displayName: "가벼운 발걸음"
+weaponClasses:
+  - "Common"
+rarity: "Boss"
+obtainSource: "BossOnly"
+description: "최대 스태미나가 -20 감소하여 턴이 더 빠르게 순환합니다."
+flavorText: "한 번에 쏟아낼 힘은 줄어들지만, 전장의 흐름을 먼저 낚아챕니다."

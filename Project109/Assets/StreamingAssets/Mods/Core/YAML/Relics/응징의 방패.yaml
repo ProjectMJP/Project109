@@ -1,0 +1,8 @@
+relicName: "응징의 방패"
+displayName: "응징의 방패"
+weaponClasses:
+  - "Sword"
+rarity: "Common"
+obtainSource: "Standard"
+description: "매 전투에서 처음으로 방어도를 획득할 때 역류(Rebound) 3스택을 얻습니다."
+flavorText: "막아낸 충격이 곧 다음 일격의 기세로 되돌아옵니다."

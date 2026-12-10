@@ -1,0 +1,8 @@
+relicName: "광기의 뿔피리"
+displayName: "광기의 뿔피리"
+weaponClasses:
+  - "Sword"
+rarity: "Common"
+obtainSource: "Standard"
+description: "매 전투 시작 시 광분(Frenzy)을 1 얻습니다."
+flavorText: "전장의 첫 함성과 함께 끓어오르는 투지가 깨어납니다."

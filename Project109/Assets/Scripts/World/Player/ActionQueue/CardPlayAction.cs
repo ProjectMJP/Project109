@@ -145,10 +145,21 @@ public class CardPlayAction : BattleAction
             if (card != null && caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
             {
                 AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
+                caster.lastDashMovedTiles = 0;
                 Vector2Int casterCoord = caster.GetGridPosition();
                 LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
                 _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
-                card.Execute(info);
+                try
+                {
+                    card.Execute(info);
+                }
+                finally
+                {
+                    if (caster != null)
+                    {
+                        caster.lastDashMovedTiles = 0;
+                    }
+                }
 
                 if (caster != null && !caster.isDead && !caster.IsIncapacitated())
                 {

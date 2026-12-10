@@ -1,0 +1,8 @@
+relicName: "약점의 눈"
+displayName: "약점의 눈"
+weaponClasses:
+  - "Common"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "대상에 걸린 디버프 종류 1개당 내 공격 피해가 +10% 증가합니다."
+flavorText: "빈틈이 늘어날수록 일격은 치명적인 급소를 꿰뚫습니다."

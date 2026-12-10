@@ -1,0 +1,8 @@
+relicName: "전사의 뿔잔"
+displayName: "전사의 뿔잔"
+weaponClasses:
+  - "Common"
+rarity: "Common"
+obtainSource: "Standard"
+description: "엘리트 또는 보스 적을 처치할 때마다 HP를 15 회복합니다."
+flavorText: "강적을 쓰러뜨린 뒤 마시는 한 모금이 상처를 아물게 합니다."

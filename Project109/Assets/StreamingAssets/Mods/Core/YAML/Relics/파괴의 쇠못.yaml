@@ -1,0 +1,8 @@
+relicName: "파괴의 쇠못"
+displayName: "파괴의 쇠못"
+weaponClasses:
+  - "Sword"
+rarity: "Common"
+obtainSource: "Standard"
+description: "충돌 피해가 적중하면 대상의 방어도를 추가로 10 파괴합니다."
+flavorText: "부서진 방패의 틈새로 날카로운 쇠못이 파고듭니다."

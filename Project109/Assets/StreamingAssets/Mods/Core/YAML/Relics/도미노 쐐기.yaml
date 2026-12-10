@@ -1,0 +1,8 @@
+relicName: "도미노 쐐기"
+displayName: "도미노 쐐기"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "유닛 간 충돌 시 피해를 나누지 않고 양쪽 모두 50% 정량 피해를 입힙니다."
+flavorText: "한 번 쐐기가 박히면 연쇄적인 붕괴는 피할 수 없습니다."

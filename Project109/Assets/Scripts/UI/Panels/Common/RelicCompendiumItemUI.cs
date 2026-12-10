@@ -76,12 +76,16 @@ public class RelicCompendiumItemUI : MonoBehaviour
     {
         switch (rarity)
         {
+            case RelicRarity.Starter:
+                return new Color(0.28f, 0.78f, 0.56f, 1f);
             case RelicRarity.Rare:
                 return new Color(0.28f, 0.62f, 0.96f, 1f);
-            case RelicRarity.Unique:
+            case RelicRarity.Legendary:
                 return new Color(0.72f, 0.42f, 0.94f, 1f);
             case RelicRarity.Boss:
                 return new Color(0.95f, 0.56f, 0.22f, 1f);
+            case RelicRarity.Event:
+                return new Color(0.52f, 0.68f, 0.86f, 1f);
             default:
                 return new Color(0.55f, 0.62f, 0.72f, 1f);
         }
@@ -91,12 +95,16 @@ public class RelicCompendiumItemUI : MonoBehaviour
     {
         switch (rarity)
         {
+            case RelicRarity.Starter:
+                return "Starter";
             case RelicRarity.Rare:
                 return "Rare";
-            case RelicRarity.Unique:
-                return "Unique";
+            case RelicRarity.Legendary:
+                return "Legendary";
             case RelicRarity.Boss:
                 return "Boss";
+            case RelicRarity.Event:
+                return "Event";
             default:
                 return "Common";
         }

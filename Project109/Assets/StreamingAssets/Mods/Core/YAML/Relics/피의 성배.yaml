@@ -1,0 +1,8 @@
+relicName: "피의 성배"
+displayName: "피의 성배"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "매 전투에서 처음으로 자해 피해를 받을 때 카드를 1장 드로우하고 스태미나를 20 회복합니다."
+flavorText: "스스로 흘린 피가 성배를 채우는 순간, 새로운 활력이 솟아납니다."

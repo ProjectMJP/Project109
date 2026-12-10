@@ -61,6 +61,36 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>충격 역류 파워 활성화 여부 (밀치지 않고 모든 공격이 벽 충돌 강제 발동 + 충돌 피해 50% 자가 피해).</summary>
     public bool isShockwaveBacklashActive = false;
 
+    /// <summary>가장 최근 돌진(DashToTile/DashInDirection/DashTo)에서 실제 이동한 타일 칸수입니다 (돌격수의 박차 등 참조).</summary>
+    public int lastDashMovedTiles { get; set; } = 0;
+
+    /// <summary>기본 벽 충돌 피해 배율(0.5f)에 가산되는 보너스입니다 (거인의 건틀릿 +0.25f).</summary>
+    public float collisionWallDamageRatioBonus = 0f;
+
+    /// <summary>유닛 간 충돌 시 피해를 절반으로 나누지 않고 벽 충돌과 동일한 정량 피해를 양쪽에 적용하는 활성 카운트입니다 (도미노 쐐기).</summary>
+    public int fullUnitCollisionDamageCount = 0;
+
+    /// <summary>가시 등 반사 피해(DamageFlag.Reflected)가 적 방어도에 2배 피해를 적용하는 활성 카운트입니다 (가시 연마기).</summary>
+    public int reflectedShieldDoubleCount = 0;
+
+    /// <summary>광분(Frenzy) 1스택 소모 시 이번 턴 다음 직접 공격에 가산되는 기본 피해량입니다 (피에 굶주린 검 +6).</summary>
+    public int frenzyConsumeNextAttackBonus = 0;
+
+    /// <summary>이번 턴 다음 직접 공격 1회에 가산 후 소비되는 누적 보너스 피해량입니다.</summary>
+    public int nextAttackFlatDamageBonusThisTurn = 0;
+
+    /// <summary>NPCUnitData의 몬스터 등급 문자열(Minion/Normal/Elite/Boss)입니다 (전사의 뿔잔 등 참조).</summary>
+    public string unitMonsterType = string.Empty;
+
+    /// <summary>보스 유닛 여부입니다.</summary>
+    public bool isBossUnit = false;
+
+    /// <summary>엘리트 또는 보스 몬스터인지 여부를 반환합니다.</summary>
+    public bool IsEliteOrBoss =>
+        isBossUnit ||
+        string.Equals(unitMonsterType, "Elite", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(unitMonsterType, "Boss", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>지난 내 턴 종료 이후 실드(보호막)로 막아낸 누적 피해량입니다 (응징의 일격 등 참조).</summary>
     public float shieldBlockedDamageSinceLastTurnEnd { get; private set; }
 
@@ -833,6 +863,8 @@ public class Character : MonoBehaviour, IDamageable
         isFreeFrenzyThisTurn = false;
         isBerserkerUnleashed = false;
         isShockwaveBacklashActive = false;
+        lastDashMovedTiles = 0;
+        nextAttackFlatDamageBonusThisTurn = 0;
         shieldBlockedDamageSinceLastTurnEnd = 0f;
         currentTurn = 0;
         CurrentIntent = default;
@@ -927,7 +959,23 @@ public class Character : MonoBehaviour, IDamageable
 
             // 1. 공격자의 "공격 직전" 발동 (ex. 힘(Strength) 버프를 통해 baseDamageAmount 증가)
             if (!suppressCasterEvents && info.caster != null)
+            {
+                if (!isHpLoss && info.caster.nextAttackFlatDamageBonusThisTurn > 0)
+                {
+                    info.baseDamageAmount += info.caster.nextAttackFlatDamageBonusThisTurn;
+                    if (!info.damageFlags.HasFlag(DamageFlag.Preview))
+                    {
+                        info.caster.nextAttackFlatDamageBonusThisTurn = 0;
+                    }
+                }
                 CombatEventDispatcher.DispatchBeforeDealDamage(info.caster.eventBus, ref info);
+            }
+
+            // 1-1. 반사 피해(Reflected)의 방어도 배율 유물 보정 (가시 연마기: 방어도 대상 2배 피해)
+            if (isReflected && info.caster != null && info.caster.reflectedShieldDoubleCount > 0)
+            {
+                info.shieldMultiplier *= 2f;
+            }
 
             // 2. 피격자의 "방어 직전" 효과 발동 (ex. 데미지 경감, 회피 처리 등)
             if (!suppressTargetEvents)
@@ -1071,7 +1119,7 @@ public class Character : MonoBehaviour, IDamageable
                 info.caster != null && !ReferenceEquals(info.caster, this) &&
                 info.caster.isShockwaveBacklashActive)
             {
-                int wallCollisionDmg = ComputeWallCollisionDamage(info.finalDamageAmount, -1f);
+                int wallCollisionDmg = ComputeWallCollisionDamage(info.finalDamageAmount, -1f, info.caster);
                 if (wallCollisionDmg > 0)
                 {
                     if (!isDead)
@@ -1201,6 +1249,7 @@ public class Character : MonoBehaviour, IDamageable
         CombatEventDispatcher.DispatchBeforeTakeShield(this.eventBus, ref info);
 
         float shieldAmount = info.baseShieldAmount * info.shieldMultiplier;
+        info.finalShieldAmount = shieldAmount;
         shield += shieldAmount;
 
         OnCharacterShieldChanged?.Invoke(this);
@@ -1394,6 +1443,12 @@ public class Character : MonoBehaviour, IDamageable
         {
             effectManager.NotifyEffectUpdated(eff);
         }
+
+        if (consumed > 0 && frenzyConsumeNextAttackBonus > 0 &&
+            string.Equals(effectName, "Frenzy", StringComparison.Ordinal))
+        {
+            nextAttackFlatDamageBonusThisTurn += frenzyConsumeNextAttackBonus * consumed;
+        }
         return consumed;
     }
 
@@ -1473,12 +1528,33 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 벽 충돌 피해량을 선행 피해·배율 오버라이드·대상 분쇄(Shatter) 스택 기준으로 산출합니다.
+    /// 대상의 현재 방어도를 최대 amount만큼 직접 파괴(감소)하고 실제 파괴된 수치를 반환합니다 (파괴의 쇠못 등).
     /// </summary>
-    public int ComputeWallCollisionDamage(float collisionBaseDamage, float collisionDamageRatioOverride = -1f)
+    public float ReduceShield(float amount)
+    {
+        if (isDead || amount <= 0f || shield <= 0f) return 0f;
+        float removed = Mathf.Min(shield, amount);
+        shield -= removed;
+        return removed;
+    }
+
+    /// <summary>
+    /// 충돌 가해자(collisionCaster)의 유물 보너스를 반영한 최종 벽 충돌 피해 배율을 반환합니다.
+    /// </summary>
+    public static float GetEffectiveWallCollisionRatio(Character collisionCaster, float collisionDamageRatioOverride = -1f)
+    {
+        float baseRatio = collisionDamageRatioOverride > 0f ? collisionDamageRatioOverride : WallCollisionDamageRatio;
+        float bonus = collisionCaster != null ? collisionCaster.collisionWallDamageRatioBonus : 0f;
+        return Mathf.Max(0f, baseRatio + bonus);
+    }
+
+    /// <summary>
+    /// 벽 충돌 피해량을 선행 피해·배율 오버라이드·가해자 유물·대상 분쇄(Shatter) 스택 기준으로 산출합니다.
+    /// </summary>
+    public int ComputeWallCollisionDamage(float collisionBaseDamage, float collisionDamageRatioOverride = -1f, Character collisionCaster = null)
     {
         if (collisionBaseDamage <= 0f) return 0;
-        float ratio = collisionDamageRatioOverride > 0f ? collisionDamageRatioOverride : WallCollisionDamageRatio;
+        float ratio = GetEffectiveWallCollisionRatio(collisionCaster, collisionDamageRatioOverride);
         return Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * ratio * GetCollisionDamageTakenMultiplier()));
     }
 
@@ -1487,7 +1563,7 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public DamageInfo TriggerWallCollision(Character collisionCaster, float collisionBaseDamage, float collisionDamageRatioOverride = -1f)
     {
-        int wallDmg = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride);
+        int wallDmg = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride, collisionCaster);
         if (wallDmg <= 0 || isDead)
         {
             return new DamageInfo(collisionCaster, this, 0, DamageFlag.Collision);
@@ -1653,7 +1729,9 @@ public class Character : MonoBehaviour, IDamageable
             {
                 if (collidedUnit != null)
                 {
-                    float unitRatio = collisionDamageRatioOverride > 0f ? (collisionDamageRatioOverride * 0.5f) : UnitCollisionDamageRatio;
+                    float wallRatio = GetEffectiveWallCollisionRatio(collisionCaster, collisionDamageRatioOverride);
+                    bool useFullUnitDamage = collisionCaster != null && collisionCaster.fullUnitCollisionDamageCount > 0;
+                    float unitRatio = useFullUnitDamage ? wallRatio : (wallRatio * 0.5f);
                     int selfUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * GetCollisionDamageTakenMultiplier()));
                     int otherUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * collidedUnit.GetCollisionDamageTakenMultiplier()));
 
@@ -1668,7 +1746,7 @@ public class Character : MonoBehaviour, IDamageable
                 }
                 else
                 {
-                    int wallCollisionDamage = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride);
+                    int wallCollisionDamage = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride, collisionCaster);
                     if (wallCollisionDamage > 0)
                     {
                         if (!isDead)
@@ -1703,6 +1781,7 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public int DashToTile(Tile targetTile, Action onHalfway = null, Action onComplete = null)
     {
+        lastDashMovedTiles = 0;
         if (isDead || IsIncapacitated() || IsRooted() || IsAnchored() || characterMove == null || targetTile == null || GameMap.current == null)
         {
             onComplete?.Invoke();
@@ -1732,6 +1811,7 @@ public class Character : MonoBehaviour, IDamageable
         }
 
         int movedTiles = path.Count;
+        lastDashMovedTiles = movedTiles;
         characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
         return movedTiles;
     }
@@ -1784,6 +1864,7 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public bool DashTo(Character target, Action onHalfway = null, Action onComplete = null)
     {
+        lastDashMovedTiles = 0;
         if (isDead || IsIncapacitated() || IsRooted() || characterMove == null || target == null || target.characterMove == null || GameMap.current == null)
         {
             onComplete?.Invoke();
@@ -1849,6 +1930,7 @@ public class Character : MonoBehaviour, IDamageable
 
         if (bestTile != null && bestPath != null)
         {
+            lastDashMovedTiles = bestPath.Count;
             characterMove.MoveAlongPath(bestPath, bestTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
             return true;
         }
@@ -1874,6 +1956,85 @@ public class Character : MonoBehaviour, IDamageable
         }
 
         return path;
+    }
+
+    /// <summary>
+    /// 대상 캐릭터의 활성 전투 덱 버림 더미에 임시 방해/상태 카드(화상/부상/혼란 등)를 count장 투입합니다.
+    /// </summary>
+    public int AddTemporaryCardToDiscardPile(string cardId, int count = 1)
+    {
+        if (activeBattleDeck == null || string.IsNullOrEmpty(cardId) || count <= 0) return 0;
+        if (ModLoader.Instance == null || ModLoader.Instance.CardDatabase == null) return 0;
+        if (!ModLoader.Instance.CardDatabase.TryGetValue(cardId, out CardData cardData) || cardData == null) return 0;
+
+        int added = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (activeBattleDeck.CreateTemporaryCardToDiscardPile(cardData) != null)
+            {
+                added++;
+            }
+        }
+        return added;
+    }
+
+    /// <summary>
+    /// 적대 유닛 반대 방향으로 최대 distance칸 안전 후퇴합니다 (원거리 적 인접 시 1칸 후퇴용).
+    /// 행동불가/속박/고정 상태이거나 후퇴 가능한 빈 타일이 없으면 false를 반환합니다.
+    /// </summary>
+    public bool RetreatFrom(Character hostile, int distance = 1)
+    {
+        if (isDead || IsIncapacitated() || IsRooted() || IsAnchored() ||
+            characterMove == null || hostile == null || GameMap.current == null || distance <= 0)
+        {
+            return false;
+        }
+
+        Tile startTile = characterMove.GetCurrentTile();
+        if (startTile == null) return false;
+
+        Vector2Int currentCoord = startTile.GetCoord();
+        Vector2Int hostileCoord = hostile.GetGridPosition();
+        bool movedAny = false;
+
+        for (int step = 0; step < distance; step++)
+        {
+            if (isDead || IsIncapacitated() || IsRooted() || IsAnchored()) break;
+
+            LookDirection awayDir = HexMath.DirectionFromCoords(hostileCoord, currentCoord, characterMove.facingDirection);
+            Vector2Int preferredCoord = HexMath.Step(currentCoord, awayDir, 1);
+            Tile nextTile = GameMap.current.GetTile(preferredCoord);
+
+            if (nextTile == null || !nextTile.CanEnter(characterMove))
+            {
+                // 직선 후퇴가 막힌 경우 적과의 거리가 증가하는 인접 빈 타일을 폴백 탐색
+                int curDist = HexMath.Distance(currentCoord, hostileCoord);
+                int bestDist = curDist;
+                nextTile = null;
+                for (int d = 0; d < HexMath.DirectionCount; d++)
+                {
+                    Vector2Int nCoord = HexMath.Step(currentCoord, (LookDirection)d, 1);
+                    Tile candidate = GameMap.current.GetTile(nCoord);
+                    if (candidate == null || !candidate.CanEnter(characterMove)) continue;
+                    int candDist = HexMath.Distance(nCoord, hostileCoord);
+                    if (candDist > bestDist)
+                    {
+                        bestDist = candDist;
+                        nextTile = candidate;
+                    }
+                }
+            }
+
+            if (nextTile == null) break;
+
+            bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: false);
+            transform.position = nextTile.transform.position;
+            currentCoord = nextTile.GetCoord();
+            movedAny = true;
+            if (!canContinue || isDead) break;
+        }
+
+        return movedAny;
     }
 
     #endregion

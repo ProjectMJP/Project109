@@ -1,0 +1,8 @@
+relicName: "톱니 칼날"
+displayName: "톱니 칼날"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "적의 출혈(Bleeding) 자연 감쇠 주기가 +50% 연장됩니다."
+flavorText: "거친 톱니가 남긴 상처는 쉽게 아물지 않습니다."

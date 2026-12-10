@@ -49,7 +49,7 @@ public class PlayerStat
     public int MapFloorCheckStartLength { get; set; }
     public int MapFloorCheckLength { get; set; } = 3;
     public int MapRevealRandomCount { get; set; }
-    public int RewardCardCount { get; set; } = 3;
+    public int RewardCardCount { get; set; } = 4;
     public int RewardRelicCount { get; set; } = 3;
     public int MasteryChoiceCount { get; set; } = 3;
     public int BaseDrawCount { get; set; } = 5;
@@ -76,7 +76,7 @@ public class PlayerStat
         MapFloorCheckStartLength = 0;
         MapFloorCheckLength = 3;
         MapRevealRandomCount = 0;
-        RewardCardCount = 3;
+        RewardCardCount = 4;
         RewardRelicCount = 3;
         MasteryChoiceCount = 3;
         BaseDrawCount = 5;

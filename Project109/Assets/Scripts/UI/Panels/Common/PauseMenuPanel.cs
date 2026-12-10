@@ -736,14 +736,14 @@ public class PauseMenuPanel : UIPanelBase
 
     public void CycleRelicRarityFilter()
     {
-        _relicRarityFilter = (CompendiumRelicRarityFilter)(((int)_relicRarityFilter + 1) % 5);
+        _relicRarityFilter = (CompendiumRelicRarityFilter)(((int)_relicRarityFilter + 1) % 7);
         UpdateRelicFilterSortControlBarUI();
         RefreshRelicCompendiumList();
     }
 
     public void CycleRelicObtainSourceFilter()
     {
-        _relicObtainSourceFilter = (CompendiumRelicObtainSourceFilter)(((int)_relicObtainSourceFilter + 1) % 4);
+        _relicObtainSourceFilter = (CompendiumRelicObtainSourceFilter)(((int)_relicObtainSourceFilter + 1) % 5);
         UpdateRelicFilterSortControlBarUI();
         RefreshRelicCompendiumList();
     }

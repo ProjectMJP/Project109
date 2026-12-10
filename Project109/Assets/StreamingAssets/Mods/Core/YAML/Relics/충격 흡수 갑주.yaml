@@ -1,0 +1,8 @@
+relicName: "충격 흡수 갑주"
+displayName: "충격 흡수 갑주"
+weaponClasses:
+  - "Sword"
+rarity: "Common"
+obtainSource: "Standard"
+description: "내가 충돌 피해를 발생시킬 때마다 방어도를 5 얻습니다."
+flavorText: "벽에 부딪히는 적의 반동마저 갑옷의 결계로 흡수합니다."

@@ -429,7 +429,7 @@ public class RewardSystemOverhaulTests
         ItemRewardUIHandler cardItem = items.Find(i => i != null && i.BoundEntry != null && i.BoundEntry.rewardType == RewardType.CardChoice);
         Assert.IsNotNull(cardItem);
         List<string> rolledBeforeCancel = new List<string>(cardItem.BoundEntry.rolledCardNames);
-        Assert.AreEqual(3, rolledBeforeCancel.Count);
+        Assert.AreEqual(4, rolledBeforeCancel.Count);
 
         cardItem.OnPointerClick(new PointerEventData(EventSystem.current));
         CardRewardPanel cardPanel = uiManager.GetUI<CardRewardPanel>(UIConstants.PANEL_CARD_REWARD);
@@ -453,7 +453,7 @@ public class RewardSystemOverhaulTests
         cardItem = items.Find(i => i != null && i.BoundEntry != null && i.BoundEntry.rewardType == RewardType.CardChoice);
         cardItem.OnPointerClick(new PointerEventData(EventSystem.current));
         List<CardUI> spawnedCards = GetPrivateField<List<CardUI>>(cardPanel, "cardList");
-        Assert.AreEqual(3, spawnedCards.Count);
+        Assert.AreEqual(4, spawnedCards.Count);
         spawnedCards[0].OnCardClick.Invoke();
 
         Assert.AreEqual(1, player.deck.GetCards().Count);

@@ -1,0 +1,8 @@
+relicName: "요새의 주춧돌"
+displayName: "요새의 주춧돌"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "고정(Anchored) 상태일 때 받는 모든 피해가 20% 감소합니다."
+flavorText: "발을 내딛지 않는 자는 어떤 파도에도 무너지지 않습니다."

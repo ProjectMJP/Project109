@@ -1,0 +1,8 @@
+relicName: "피에 굶주린 검"
+displayName: "피에 굶주린 검"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "광분(Frenzy)을 소모할 때마다 이번 턴 다음 공격 피해가 +6 증가합니다."
+flavorText: "분노를 불태울 때마다 검신이 붉게 달아오릅니다."

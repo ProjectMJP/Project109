@@ -1,0 +1,8 @@
+relicName: "가시 연마기"
+displayName: "가시 연마기"
+weaponClasses:
+  - "Sword"
+rarity: "Rare"
+obtainSource: "Standard"
+description: "가시(Thorns) 반사 피해가 적 방어도에 2배 피해를 입힙니다."
+flavorText: "갈고닦은 철가시는 강철 방패마저 손쉽게 찢어발깁니다."
