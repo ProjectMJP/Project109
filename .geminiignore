@@ -29,6 +29,14 @@ Project109/Assets/YamlDotNet/
 Project109/Assets/Plugins/
 Project109/Assets/TextMesh Pro/
 Project109/Assets/AddressableAssetsData/
+Project109/Assets/ExternalAssets/*
+!Project109/Assets/ExternalAssets/external_assets_catalog.md
+!Project109/Assets/ExternalAssets/external_assets_catalog.json
+Project109/Assets/TutorialInfo/
+Project109/Assets/Unity.VisualScripting.Generated/
+Project109/Packages/packages-lock.json
+*.csproj
+*.sln
 
 # 4. 대용량 Unity YAML · 메타 · 바이너리 에셋 확장자
 *.unity
