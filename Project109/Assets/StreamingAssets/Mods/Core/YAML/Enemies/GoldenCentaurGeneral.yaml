@@ -1,0 +1,15 @@
+unitId: "GoldenCentaurGeneral"
+prefabAddress: "Enemy_SkeletonGuard"
+className: "Usurper"
+monsterType: "Boss"
+appearLevel: 3
+displayName: "황금빛 켄타우로스 장군"
+isBoss: true
+phase2HealthRatioThreshold: 0.5
+characterStat:
+  maxHealth: 240
+  maxStamina: 120
+  staminaRegenPerSecond: 40
+  moveRange: 3
+minDropGoldAmount: 80
+maxDropGoldAmount: 100

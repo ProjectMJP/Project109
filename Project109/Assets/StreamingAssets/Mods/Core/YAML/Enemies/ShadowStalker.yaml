@@ -1,0 +1,13 @@
+unitId: "ShadowStalker"
+prefabAddress: "Enemy_SkeletonWarrior"
+className: "Oblivion"
+monsterType: "Elite"
+appearLevel: 2
+displayName: "그림자 처형귀"
+characterStat:
+  maxHealth: 105
+  maxStamina: 100
+  staminaRegenPerSecond: 45
+  moveRange: 4
+minDropGoldAmount: 35
+maxDropGoldAmount: 50

@@ -1,0 +1,14 @@
+cardName: "적_방패 밀어내기"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+description: "대상에게 {damage} 피해를 입히고 1칸 밀쳐냅니다."
+baseValues:
+  damage: 14
+  knockback: 1

@@ -1,0 +1,16 @@
+cardName: "적_황금 창 찌르기"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 2
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+description: "전방 2칸 직선 대상에게 {damage} 피해를 입히고 출혈 3스택을 부여합니다."
+baseValues:
+  damage: 16
+additionalEffectAreaList:
+  - areaType: "DirectionalLine"
+    distance: 2

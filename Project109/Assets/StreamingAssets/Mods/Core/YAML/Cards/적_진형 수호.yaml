@@ -1,0 +1,15 @@
+cardName: "적_진형 수호"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "AllAllies"
+targetMinDistance: 0
+targetMaxDistance: 10
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+intentType: "Defend"
+description: "자신에게 방어도 {shield}, 모든 아군에게 방어도 {allyShield}을 부여합니다."
+baseValues:
+  shield: 12
+  allyShield: 8

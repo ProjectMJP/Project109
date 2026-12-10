@@ -174,13 +174,52 @@ public class EnemyIntentTests
         string yamlPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Enemies", unitId + ".yaml");
         string luaPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "Scripts", "Enemies", unitId + ".lua");
 
-        NPCUnitData unitData = _yamlDeserializer.Deserialize<NPCUnitData>(File.ReadAllText(yamlPath));
-        object[] res = _luaEnv.DoString(File.ReadAllText(luaPath), unitId);
-        LuaTable table = res[0] as LuaTable;
-        _createdLuaTables.Add(table);
-        unitData.luaPrototype = table;
+        if (File.Exists(yamlPath) && File.Exists(luaPath))
+        {
+            NPCUnitData unitData = _yamlDeserializer.Deserialize<NPCUnitData>(File.ReadAllText(yamlPath));
+            object[] res = _luaEnv.DoString(File.ReadAllText(luaPath), unitId);
+            LuaTable table = res[0] as LuaTable;
+            _createdLuaTables.Add(table);
+            unitData.luaPrototype = table;
+            return unitData;
+        }
 
-        return unitData;
+        // 레거시 SkeletonGuard Clean Cut 이후에도 Intent 엔진 회귀 테스트가 동일 조건으로 동작하도록 인메모리 픽스처 제공
+        NPCUnitData fixture = new NPCUnitData
+        {
+            unitId = unitId,
+            displayName = unitId,
+            monsterType = "Normal",
+            characterStat = new CharacterStat
+            {
+                maxHealth = 60f,
+                maxStamina = 100f,
+                staminaRegenPerSecond = 25f,
+                moveRange = 2
+            }
+        };
+        const string guardLua = @"
+            local enemy = {}
+            function enemy:OnInit(character, controller)
+                self.character = character
+                self.controller = controller
+            end
+            function enemy:ChooseCard(character)
+                if character ~= nil and (character.currentTurn % 2 == 1) then
+                    return '방어'
+                end
+                return '몬스터 강타'
+            end
+            function enemy:Evaluate(character)
+                return { cardId = self:ChooseCard(character) }
+            end
+            return enemy
+        ";
+        object[] fixtureRes = _luaEnv.DoString(guardLua, unitId);
+        LuaTable fixtureTable = fixtureRes[0] as LuaTable;
+        _createdLuaTables.Add(fixtureTable);
+        fixture.luaPrototype = fixtureTable;
+        return fixture;
     }
 
     private Effect AttachEffectFromCore(Character target, string effectId, int stack, float duration)

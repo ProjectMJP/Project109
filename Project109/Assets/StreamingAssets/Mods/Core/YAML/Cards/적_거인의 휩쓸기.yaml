@@ -1,0 +1,17 @@
+cardName: "적_거인의 휩쓸기"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "AreaSelf"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+description: "주변 1칸 링의 모든 대상에게 {damage} 피해를 입히고 1칸 밀쳐냅니다."
+baseValues:
+  damage: 16
+  knockback: 1
+additionalEffectAreaList:
+  - areaType: "HexRing"
+    distance: 1

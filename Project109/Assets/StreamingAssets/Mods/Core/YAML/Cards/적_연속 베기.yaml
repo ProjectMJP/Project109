@@ -1,0 +1,13 @@
+cardName: "적_연속 베기"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+description: "대상에게 {damage} 피해를 2회 입히고 버림 더미에 혼란 1장을 추가합니다."
+baseValues:
+  damage: 8

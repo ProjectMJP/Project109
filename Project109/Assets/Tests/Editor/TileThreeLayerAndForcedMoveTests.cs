@@ -533,13 +533,48 @@ public class TileThreeLayerAndForcedMoveTests
         string yamlPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Enemies", unitId + ".yaml");
         string luaPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "Scripts", "Enemies", unitId + ".lua");
 
-        NPCUnitData unitData = _yamlDeserializer.Deserialize<NPCUnitData>(File.ReadAllText(yamlPath));
-        object[] res = _luaEnv.DoString(File.ReadAllText(luaPath), unitId);
-        LuaTable table = res[0] as LuaTable;
-        _createdLuaTables.Add(table);
-        unitData.luaPrototype = table;
+        if (File.Exists(yamlPath) && File.Exists(luaPath))
+        {
+            NPCUnitData unitData = _yamlDeserializer.Deserialize<NPCUnitData>(File.ReadAllText(yamlPath));
+            object[] res = _luaEnv.DoString(File.ReadAllText(luaPath), unitId);
+            LuaTable table = res[0] as LuaTable;
+            _createdLuaTables.Add(table);
+            unitData.luaPrototype = table;
+            return unitData;
+        }
 
-        return unitData;
+        NPCUnitData fixture = new NPCUnitData
+        {
+            unitId = unitId,
+            displayName = unitId,
+            monsterType = "Normal",
+            characterStat = new CharacterStat
+            {
+                maxHealth = 45f,
+                maxStamina = 100f,
+                staminaRegenPerSecond = 30f,
+                moveRange = 3
+            }
+        };
+        const string warriorLua = @"
+            local enemy = {}
+            function enemy:OnInit(character, controller)
+                self.character = character
+                self.controller = controller
+            end
+            function enemy:ChooseCard(character)
+                return '몬스터 강타'
+            end
+            function enemy:Evaluate(character)
+                return { cardId = self:ChooseCard(character) }
+            end
+            return enemy
+        ";
+        object[] fixtureRes = _luaEnv.DoString(warriorLua, unitId);
+        LuaTable fixtureTable = fixtureRes[0] as LuaTable;
+        _createdLuaTables.Add(fixtureTable);
+        fixture.luaPrototype = fixtureTable;
+        return fixture;
     }
 
     private Effect AttachBleedingEffect(Character target, Character caster, int stacks)

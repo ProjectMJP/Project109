@@ -1,0 +1,13 @@
+cardName: "적_창대 후퇴격"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+description: "인접 대상에게 {damage} 피해를 입히고 1칸 후퇴합니다."
+baseValues:
+  damage: 10

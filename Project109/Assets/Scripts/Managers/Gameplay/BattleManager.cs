@@ -451,6 +451,10 @@ public class BattleManager : IInitializable, IDisposable
             // 플레이어 팀 및 적 팀 틱 순차 진행 (단일 헬퍼 호출로 코드 중복 및 Fake Null 위험 제거)
             TickTeamCombatants(playerTeam, scaledDt);
             TickTeamCombatants(enemyTeam, scaledDt);
+            if (GameMap.current != null)
+            {
+                GameMap.current.TickTimedZones(scaledDt);
+            }
         }
         finally
         {
@@ -740,6 +744,7 @@ public class BattleManager : IInitializable, IDisposable
             if (endingCharacter != null)
             {
                 endingCharacter.isFreeFrenzyThisTurn = false;
+                endingCharacter.nextAttackFlatDamageBonusThisTurn = 0;
                 endingCharacter.ResetShieldBlockedDamage();
                 endingCharacter.CommitTurnEndStamina(in turnEndInfo);
             }
@@ -1391,6 +1396,10 @@ public class BattleManager : IInitializable, IDisposable
         _pendingStunTurnInterruption = null;
         _primaryPlayerController = null;
         CharacterMove.StopAllActiveForcedMoveVisuals();
+        if (GameMap.current != null)
+        {
+            GameMap.current.ClearTimedZones();
+        }
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
     }
@@ -1402,6 +1411,10 @@ public class BattleManager : IInitializable, IDisposable
     {
         CleanupCombatants();
         CharacterMove.StopAllActiveForcedMoveVisuals();
+        if (GameMap.current != null)
+        {
+            GameMap.current.ClearTimedZones();
+        }
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
         ResetBattleCameraState();

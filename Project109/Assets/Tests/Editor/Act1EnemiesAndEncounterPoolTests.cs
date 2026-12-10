@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using EventStructs;
+using GameItem.Types;
+using NUnit.Framework;
+using UnityEngine;
+
+/// <summary>
+/// 카드 [113] 1막 적 9종(약한 3 / 일반 3 / 엘리트 2 / 보스 1), 5기+ 조우 풀 7종,
+/// ExploreMapManager 조우 풀 분리 및 15층 내 전투 비중(6~7회) 검증 테스트입니다.
+/// </summary>
+[TestFixture]
+public class Act1EnemiesAndEncounterPoolTests
+{
+    private readonly List<UnityEngine.Object> _createdObjects = new List<UnityEngine.Object>();
+    private readonly List<IDisposable> _disposables = new List<IDisposable>();
+    private LuaManager _createdLuaManager;
+
+    private T Track<T>(T obj) where T : UnityEngine.Object
+    {
+        if (obj != null) _createdObjects.Add(obj);
+        return obj;
+    }
+
+    [SetUp]
+    public void SetUp()
+    {
+        InvokeStaticMethod<LuaManager>("ResetStaticState");
+        InvokeStaticMethod<ModLoader>("ResetStaticState");
+        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+
+        GameObject luaGo = Track(new GameObject("TestLuaManager_Act1"));
+        _createdLuaManager = luaGo.AddComponent<LuaManager>();
+        SetStaticField<LuaManager>("_instance", _createdLuaManager);
+        InvokePrivateMethod(_createdLuaManager, "InitLuaEnv");
+
+        ModLoader.Instance.LoadAllMods();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        for (int i = _disposables.Count - 1; i >= 0; i--)
+        {
+            _disposables[i]?.Dispose();
+        }
+        _disposables.Clear();
+
+        SetStaticAutoProperty<GameMap>("current", null);
+        SetStaticAutoProperty<RunManager>("instance", null);
+        SetStaticAutoProperty<GameSceneManager>("instance", null);
+
+        for (int i = _createdObjects.Count - 1; i >= 0; i--)
+        {
+            if (_createdObjects[i] != null)
+            {
+                UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
+            }
+        }
+        _createdObjects.Clear();
+
+        if (_createdLuaManager != null)
+        {
+            _createdLuaManager.Dispose();
+            _createdLuaManager = null;
+        }
+
+        InvokeStaticMethod<LuaManager>("ResetStaticState");
+        InvokeStaticMethod<ModLoader>("ResetStaticState");
+        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+    }
+
+    private GameMap CreateGridMap(int cols, int rows)
+    {
+        GameObject mapGo = Track(new GameObject("TestGameMap_Act1"));
+        GameMap map = mapGo.AddComponent<GameMap>();
+        map.mapColumn = cols;
+        map.mapRow = rows;
+
+        List<List<Tile>> grid = new List<List<Tile>>(cols);
+        for (int x = 0; x < cols; x++)
+        {
+            List<Tile> col = new List<Tile>(rows);
+            for (int y = 0; y < rows; y++)
+            {
+                GameObject tileGo = Track(new GameObject($"Tile_{x}_{y}"));
+                tileGo.transform.SetParent(mapGo.transform, false);
+                tileGo.transform.position = new Vector3(x * 1.5f, 0f, y * 1.5f);
+                Tile tile = tileGo.AddComponent<Tile>();
+                tile.ownerMap = map;
+                tile.SetCoord(x, y);
+                tile.terrainType = TerrainType.Walkable;
+                col.Add(tile);
+            }
+            grid.Add(col);
+        }
+
+        SetPrivateField(map, "tileMap", grid);
+        SetStaticAutoProperty<GameMap>("current", map);
+        return map;
+    }
+
+    private Character CreateUnit(string name, CharacterFaction faction, Tile startTile, CharacterStat stat = null)
+    {
+        GameObject go = Track(new GameObject(name));
+        Character ch = go.AddComponent<Character>();
+        InvokePrivateMethod(ch, "Awake");
+        ch.faction = faction;
+        ch.InitializeStat(stat ?? new CharacterStat
+        {
+            maxHealth = 100f,
+            maxStamina = 120f,
+            staminaRegenPerSecond = 40f,
+            moveRange = 3
+        });
+
+        if (startTile != null)
+        {
+            ch.characterMove.SetCurrentTile(startTile);
+            go.transform.position = startTile.transform.position;
+        }
+        return ch;
+    }
+
+    private static void SetStaticAutoProperty<TTarget>(string propName, object value)
+    {
+        FieldInfo backing = typeof(TTarget).GetField($"<{propName}>k__BackingField", BindingFlags.Static | BindingFlags.NonPublic);
+        if (backing != null) backing.SetValue(null, value);
+    }
+
+    private static void SetStaticField<TTarget>(string fieldName, object value)
+    {
+        FieldInfo field = typeof(TTarget).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (field != null) field.SetValue(null, value);
+    }
+
+    private static void SetPrivateField(object target, string fieldName, object value)
+    {
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(field, $"{target.GetType().Name}.{fieldName} 필드를 찾을 수 없습니다.");
+        field.SetValue(target, value);
+    }
+
+    private static void InvokeStaticMethod<TTarget>(string methodName) => InvokeStaticMethod(typeof(TTarget), methodName);
+
+    private static void InvokeStaticMethod(Type type, string methodName)
+    {
+        MethodInfo method = type.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        method?.Invoke(null, null);
+    }
+
+    private static void InvokePrivateMethod(object target, string methodName, params object[] args)
+    {
+        MethodInfo method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        method?.Invoke(target, args);
+    }
+
+    // =========================================================================
+    // 1. 1막 적 9종 & 조우 풀 7종 카탈로그 로드 및 레거시 해골 제거 검증
+    // =========================================================================
+    [Test]
+    public void CoreMod_Act1_NineEnemiesAndSevenEncounters_LoadedAndLegacyRemoved()
+    {
+        Assert.IsFalse(ModLoader.Instance.NPCUnitDatabase.ContainsKey("SkeletonWarrior"), "레거시 SkeletonWarrior가 제거되어야 합니다.");
+        Assert.IsFalse(ModLoader.Instance.NPCUnitDatabase.ContainsKey("SkeletonGuard"), "레거시 SkeletonGuard가 제거되어야 합니다.");
+
+        string[] expectedEnemies =
+        {
+            "OblivionMinion", "OblivionThrower", "OblivionSlime",
+            "AmnesiacShieldbearer", "DesertRaiderSpearman", "FrenziedCharger",
+            "OblivionWarden", "ShadowStalker", "GoldenCentaurGeneral"
+        };
+
+        Assert.AreEqual(9, ModLoader.Instance.NPCUnitDatabase.Count, "1막 적 유닛은 정확히 9종이어야 합니다.");
+        foreach (string id in expectedEnemies)
+        {
+            Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase.TryGetValue(id, out NPCUnitData unit), $"적 '{id}'가 로드되어야 합니다.");
+            Assert.IsNotNull(unit.luaPrototype, $"적 '{id}'의 Lua AI 스크립트가 로드되어야 합니다.");
+            Assert.IsNotNull(unit.characterStat);
+        }
+
+        Assert.AreEqual(240f, ModLoader.Instance.NPCUnitDatabase["GoldenCentaurGeneral"].characterStat.maxHealth, 0.01f);
+        Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase["GoldenCentaurGeneral"].isBoss);
+        Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase["OblivionWarden"].isKnockbackImmune);
+
+        string[] expectedBattles =
+        {
+            "Act1_Battle_Early_A", "Act1_Battle_Early_B",
+            "Act1_Battle_Late_C", "Act1_Battle_Late_D",
+            "Act1_Elite_A", "Act1_Elite_B",
+            "Act1_Boss_Centaur"
+        };
+
+        Assert.AreEqual(7, ModLoader.Instance.BattleDatabase.Count, "1막 조우 풀은 정확히 7종이어야 합니다.");
+        foreach (string battleId in expectedBattles)
+        {
+            Assert.IsTrue(ModLoader.Instance.BattleDatabase.TryGetValue(battleId, out BattleData battle), $"전투 '{battleId}'가 로드되어야 합니다.");
+            Assert.GreaterOrEqual(battle.monsterNames.Count, 3);
+        }
+    }
+
+    // =========================================================================
+    // 2. 적 고유 패시브 및 기믹 검증 (방패병 전면 -30%, 점액 산성 장판, 거한 제자리 충돌, 처형귀 순간이동)
+    // =========================================================================
+    [Test]
+    public void Act1Enemies_PassivesAndMechanics_WorkCorrectly()
+    {
+        GameMap map = CreateGridMap(7, 7);
+
+        // 2-1. 기억을 잃은 방패병: 전면 3방향 피격 -30%, 배후 1.5배
+        Character player = CreateUnit("Player", CharacterFaction.Player, map.GetTile(new Vector2Int(2, 3)));
+        player.characterMove.SetFacingDirection(LookDirection.East, true);
+
+        NPCUnitData shieldData = ModLoader.Instance.NPCUnitDatabase["AmnesiacShieldbearer"];
+        Character shieldEnemy = CreateUnit("ShieldEnemy", CharacterFaction.Enemy, map.GetTile(new Vector2Int(3, 3)), shieldData.characterStat);
+        shieldEnemy.characterMove.SetFacingDirection(LookDirection.West, true); // 플레이어 정면 응시
+        NPCUnitController shieldCtrl = new NPCUnitController(shieldEnemy, shieldData);
+        _disposables.Add(shieldCtrl);
+
+        DamageInfo frontHit = shieldEnemy.TakeDamage(new DamageInfo(player, shieldEnemy, 20f, DamageFlag.Normal));
+        Assert.AreEqual(14f, frontHit.finalDamageAmount, 0.01f, "기억을 잃은 방패병은 정면 피격 시 -30%(20 -> 14)가 적용되어야 합니다.");
+
+        // 2-2. 망각의 점액: 사망 시 6초 산성 장판(피해 4 + 이동력 -1 감속) 생성 및 6초 후 만료
+        NPCUnitData slimeData = ModLoader.Instance.NPCUnitDatabase["OblivionSlime"];
+        Tile slimeTile = map.GetTile(new Vector2Int(4, 3));
+        Character slime = CreateUnit("Slime", CharacterFaction.Enemy, slimeTile, slimeData.characterStat);
+        NPCUnitController slimeCtrl = new NPCUnitController(slime, slimeData);
+        _disposables.Add(slimeCtrl);
+
+        slime.TakeDamage(new DamageInfo(player, slime, 50f, DamageFlag.Normal));
+        Assert.IsTrue(slime.isDead);
+        Assert.AreEqual(1, slimeTile.activeZones.Count, "망각의 점액 사망 시 산성 장판이 생성되어야 합니다.");
+
+        float hpBeforeZone = player.curHealth;
+        int moveBeforeZone = player.curMoveRange;
+        slimeTile.NotifyUnitEntered(player);
+        Assert.AreEqual(hpBeforeZone - 4f, player.curHealth, 0.01f, "산성 장판 진입 시 피해 4를 입어야 합니다.");
+        Assert.AreEqual(moveBeforeZone - 1, player.curMoveRange, "산성 장판 진입 시 이동력이 1 감소해야 합니다.");
+
+        map.TickTimedZones(6.1f);
+        Assert.AreEqual(0, slimeTile.activeZones.Count, "산성 장판은 6초 경과 후 만료 제거되어야 합니다.");
+
+        // 2-3. 망각의 거한: 대형/고정 넉백 면역 시 밀려나지 않고 제자리 벽 충돌 피해 발동
+        NPCUnitData wardenData = ModLoader.Instance.NPCUnitDatabase["OblivionWarden"];
+        Tile wardenTile = map.GetTile(new Vector2Int(5, 3));
+        Character warden = CreateUnit("Warden", CharacterFaction.Enemy, wardenTile, wardenData.characterStat);
+        NPCUnitController wardenCtrl = new NPCUnitController(warden, wardenData);
+        _disposables.Add(wardenCtrl);
+
+        float wardenHpBefore = warden.curHealth;
+        bool collided = warden.KnockbackFrom(player, 2, 20f);
+        Assert.IsTrue(collided);
+        Assert.AreSame(wardenTile, warden.characterMove.GetCurrentTile(), "망각의 거한은 넉백에 밀려나지 않아야 합니다.");
+        Assert.AreEqual(wardenHpBefore - 10f, warden.curHealth, 0.01f, "망각의 거한은 제자리 벽 충돌 피해(50% = 10)를 받아야 합니다.");
+
+        // 2-4. 그림자 처형귀: 턴 시작 시 플레이어 정후면 1칸 빈 타일로 순간이동
+        NPCUnitData stalkerData = ModLoader.Instance.NPCUnitDatabase["ShadowStalker"];
+        Character stalker = CreateUnit("Stalker", CharacterFaction.Enemy, map.GetTile(new Vector2Int(5, 5)), stalkerData.characterStat);
+        NPCUnitController stalkerCtrl = new NPCUnitController(stalker, stalkerData);
+        _disposables.Add(stalkerCtrl);
+
+        Tile expectedBackTile = map.GetDirectBackTile(player, stalker);
+        Assert.IsNotNull(expectedBackTile);
+        CombatEventDispatcher.DispatchTurnStart(stalker.eventBus);
+        Assert.AreSame(expectedBackTile, stalker.characterMove.GetCurrentTile(), "그림자 처형귀는 턴 시작 시 플레이어 정후면으로 순간이동해야 합니다.");
+    }
+
+    // =========================================================================
+    // 3. 1막 보스(황금빛 켄타우로스 장군): 2페이즈 전환(강제 컷 없음, 장애물 파괴, 외곽 화염 장판, Intent 재설정)
+    // =========================================================================
+    [Test]
+    public void Act1Boss_CentaurGeneral_Phase2TransitionAndOneShotSkip()
+    {
+        GameMap map = CreateGridMap(5, 5);
+        Tile interiorObstacleTile = map.GetTile(new Vector2Int(2, 2));
+        interiorObstacleTile.terrainType = TerrainType.Obstacle;
+
+        Character player = CreateUnit("Player", CharacterFaction.Player, map.GetTile(new Vector2Int(1, 2)));
+        NPCUnitData bossData = ModLoader.Instance.NPCUnitDatabase["GoldenCentaurGeneral"];
+        Character boss = CreateUnit("Boss", CharacterFaction.Enemy, map.GetTile(new Vector2Int(3, 2)), bossData.characterStat);
+        NPCUnitController bossCtrl = new NPCUnitController(boss, bossData);
+        _disposables.Add(bossCtrl);
+
+        Assert.AreEqual(1, bossCtrl.CurrentPhase);
+
+        // HP 50% 이하(120 이하)로 감소시키되 생존 -> 2페이즈 전환 + 내부 장애물 파괴 + 외곽 장판 생성 + 2페이즈 Intent 즉시 재설정
+        boss.TakeDamage(new DamageInfo(player, boss, 130f, DamageFlag.Normal));
+        Assert.IsFalse(boss.isDead);
+        Assert.AreEqual(2, bossCtrl.CurrentPhase, "HP 50% 이하 생존 시 2페이즈로 전환되어야 합니다.");
+        Assert.AreEqual(TerrainType.Walkable, interiorObstacleTile.terrainType, "2페이즈 전환 시 내부 장애물이 파괴되어야 합니다.");
+        Assert.Greater(map.GetTile(new Vector2Int(0, 0)).activeZones.Count, 0, "2페이즈 전환 시 외곽 테두리에 지속 화염 장판이 생성되어야 합니다.");
+        Assert.AreEqual("적_유성창 투척", bossCtrl.CurrentIntent.cardId, "2페이즈 전환 직후 Intent가 2페이즈 패턴으로 즉시 재설정되어야 합니다.");
+
+        // HP 50% 강제 컷 없음: 단발 300딜로 즉사 시 2페이즈 스킵하고 그대로 처치
+        Character boss2 = CreateUnit("Boss2", CharacterFaction.Enemy, map.GetTile(new Vector2Int(3, 3)), bossData.characterStat);
+        NPCUnitController bossCtrl2 = new NPCUnitController(boss2, bossData);
+        _disposables.Add(bossCtrl2);
+        boss2.TakeDamage(new DamageInfo(player, boss2, 300f, DamageFlag.Normal));
+        Assert.IsTrue(boss2.isDead);
+        Assert.AreEqual(1, bossCtrl2.CurrentPhase, "단발 폭딜 처치 시 HP 50% 강제 컷 없이 2페이즈를 스킵해야 합니다.");
+    }
+
+    // =========================================================================
+    // 4. ExploreMapManager 조우 풀 엄격 분리 및 15층 내 전투 6~7회 비중 검증
+    // =========================================================================
+    [Test]
+    public void ExploreMapManager_SeparatesEncounterPoolsAndCompressesCombatRatio()
+    {
+        ExploreMapManager manager = new ExploreMapManager();
+
+        float totalAvgCombatsAcrossTrials = 0f;
+        const int trials = 20;
+
+        for (int t = 0; t < trials; t++)
+        {
+            manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+
+            // 1. 모든 전투 노드의 조우 풀 엄격 분리 검증
+            for (int f = 0; f < manager.MapData.floors.Count; f++)
+            {
+                foreach (ExploreNode node in manager.MapData.floors[f].nodes)
+                {
+                    EncounterData enc = node.encounterData;
+                    if (!enc.encountType.IsCombat()) continue;
+
+                    Assert.IsTrue(ModLoader.Instance.BattleDatabase.TryGetValue(enc.battleDataId, out BattleData battle),
+                        $"전투 노드(floor={f}, type={enc.encountType})의 battleDataId '{enc.battleDataId}'가 유효해야 합니다.");
+
+                    if (enc.encountType == EncountType.Battle)
+                    {
+                        Assert.AreEqual("Battle", battle.encountType);
+                        if (f <= 5)
+                            Assert.LessOrEqual(battle.battleAppearLevel, 1, $"초반(1~5층) 일반 전투에 초반 풀만 배정되어야 합니다: {battle.battleId}");
+                        else
+                            Assert.GreaterOrEqual(battle.battleAppearLevel, 2, $"중후반(6~14층) 일반 전투에 중후반 풀만 배정되어야 합니다: {battle.battleId}");
+                    }
+                    else if (enc.encountType == EncountType.Elite)
+                    {
+                        Assert.AreEqual("Elite", battle.encountType, $"엘리트 노드에 엘리트 풀만 배정되어야 합니다: {battle.battleId}");
+                    }
+                    else if (enc.encountType == EncountType.Boss)
+                    {
+                        Assert.AreEqual("Boss", battle.encountType, $"보스 노드에 보스 풀만 배정되어야 합니다: {battle.battleId}");
+                    }
+                }
+            }
+
+            // 2. 층별 기대 전투 수 합산 (0~14층 경로 평균 전투 수)
+            float expectedCombats = 0f;
+            for (int f = 0; f < manager.MapData.floors.Count; f++)
+            {
+                List<ExploreNode> nodes = manager.MapData.floors[f].nodes;
+                int combatNodes = 0;
+                for (int n = 0; n < nodes.Count; n++)
+                {
+                    if (nodes[n].encounterData.encountType.IsCombat()) combatNodes++;
+                }
+                expectedCombats += (float)combatNodes / Mathf.Max(1, nodes.Count);
+            }
+            totalAvgCombatsAcrossTrials += expectedCombats;
+        }
+
+        float avgCombats = totalAvgCombatsAcrossTrials / trials;
+        Assert.GreaterOrEqual(avgCombats, 5.5f, $"15층 경로 평균 전투 수가 너무 낮습니다: {avgCombats:F2}");
+        Assert.LessOrEqual(avgCombats, 7.5f, $"15층 경로 평균 전투 수가 목표(6~7회)를 초과했습니다: {avgCombats:F2}");
+    }
+}

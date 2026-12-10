@@ -1,0 +1,14 @@
+cardName: "적_전투 포효"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+intentType: "Buff"
+description: "힘 +2, 방어도 {shield}, 다음 턴 이동력 +1을 얻습니다."
+baseValues:
+  shield: 8

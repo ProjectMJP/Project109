@@ -501,6 +501,7 @@ public class LuaManager : MonoBehaviour
             HexMath = CS.HexMath
             CombatFacing = CS.CombatFacing
             EnemyIntentType = CS.EnemyIntentType
+            HazardTargetFaction = CS.HazardTargetFaction
 
             CS = nil
 

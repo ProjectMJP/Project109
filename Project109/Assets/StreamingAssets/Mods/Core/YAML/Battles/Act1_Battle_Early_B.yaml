@@ -1,0 +1,16 @@
+battleId: "Act1_Battle_Early_B"
+battleDataName: "망각의 척후 소대"
+encountType: "Battle"
+battleAppearLevel: 1
+battleLocation: "Temple"
+monsterNames:
+  - "OblivionMinion"
+  - "OblivionMinion"
+  - "OblivionThrower"
+  - "OblivionThrower"
+  - "FrenziedCharger"
+rewards:
+  - name: "Gold"
+    value: 60
+  - name: "Card"
+    value: 4

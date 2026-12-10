@@ -1,0 +1,17 @@
+cardName: "적_폭주 회전 베기"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "AreaSelf"
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+description: "주변 6칸 링 전체에 {damage} 피해를 입히고 외곽 육각 축으로 1칸 밀쳐냅니다."
+baseValues:
+  damage: 22
+  knockback: 1
+additionalEffectAreaList:
+  - areaType: "HexRing"
+    distance: 1

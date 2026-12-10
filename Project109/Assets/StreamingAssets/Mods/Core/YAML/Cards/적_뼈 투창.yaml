@@ -1,0 +1,13 @@
+cardName: "적_뼈 투창"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 2
+targetMaxDistance: 3
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 30
+description: "사거리 2~3 대상에게 {damage} 피해를 입힙니다."
+baseValues:
+  damage: 8

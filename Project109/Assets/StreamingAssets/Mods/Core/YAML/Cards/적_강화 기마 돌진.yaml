@@ -1,0 +1,14 @@
+cardName: "적_강화 기마 돌진"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 4
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+description: "직선으로 최대 4칸 돌진하여 {damage} 피해와 3칸 넉백을 입힙니다. 벽이나 장애물 충돌 시 자가 기절 2초와 취약 3초에 빠집니다."
+baseValues:
+  damage: 24
+  knockback: 3

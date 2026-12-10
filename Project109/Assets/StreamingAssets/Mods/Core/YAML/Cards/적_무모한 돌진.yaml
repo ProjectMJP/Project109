@@ -1,0 +1,14 @@
+cardName: "적_무모한 돌진"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 3
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+description: "직선 1~3칸 돌진하여 {damage} 피해를 입히고 1칸 밀쳐냅니다."
+baseValues:
+  damage: 16
+  knockback: 1

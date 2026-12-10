@@ -1,0 +1,14 @@
+cardName: "적_위압의 태세"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+intentType: "Defend"
+description: "방어도를 {shield} 얻고 다음 턴 강력한 직선 강공격을 준비합니다."
+baseValues:
+  shield: 18

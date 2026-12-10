@@ -1,0 +1,13 @@
+cardName: "적_관통 투창"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 2
+targetMaxDistance: 3
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 35
+description: "직선 사거리 2~3 대상에게 {damage} 피해를 입히고 출혈 2와 속박 2초를 부여합니다."
+baseValues:
+  damage: 14

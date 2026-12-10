@@ -1,0 +1,13 @@
+unitId: "DesertRaiderSpearman"
+prefabAddress: "Enemy_SkeletonWarrior"
+className: "Raider"
+monsterType: "Normal"
+appearLevel: 2
+displayName: "사막 약탈자 투창병"
+characterStat:
+  maxHealth: 52
+  maxStamina: 120
+  staminaRegenPerSecond: 40
+  moveRange: 3
+minDropGoldAmount: 16
+maxDropGoldAmount: 24

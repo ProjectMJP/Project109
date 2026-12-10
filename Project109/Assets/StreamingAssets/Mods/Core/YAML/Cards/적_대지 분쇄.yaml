@@ -1,0 +1,16 @@
+cardName: "적_대지 분쇄"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "Directional"
+targetMinDistance: 1
+targetMaxDistance: 3
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+description: "전방 직선 3칸의 대상에게 {damage} 피해를 입히고 기절 1.5초와 버림 더미에 부상 1장을 추가합니다."
+baseValues:
+  damage: 28
+additionalEffectAreaList:
+  - areaType: "DirectionalLine"
+    distance: 3

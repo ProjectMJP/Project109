@@ -1,0 +1,17 @@
+unitId: "OblivionWarden"
+prefabAddress: "Enemy_SkeletonGuard"
+className: "Oblivion"
+monsterType: "Elite"
+appearLevel: 2
+displayName: "망각의 거한"
+isKnockbackImmune: true
+unitTags:
+  - "Large"
+  - "Immovable"
+characterStat:
+  maxHealth: 135
+  maxStamina: 120
+  staminaRegenPerSecond: 35
+  moveRange: 2
+minDropGoldAmount: 35
+maxDropGoldAmount: 50

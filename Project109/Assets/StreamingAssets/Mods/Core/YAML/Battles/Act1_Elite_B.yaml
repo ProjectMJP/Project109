@@ -1,0 +1,15 @@
+battleId: "Act1_Elite_B"
+battleDataName: "그림자 처형귀의 매복"
+encountType: "Elite"
+battleAppearLevel: 2
+battleLocation: "Temple"
+monsterNames:
+  - "ShadowStalker"
+  - "OblivionMinion"
+  - "OblivionMinion"
+  - "OblivionSlime"
+rewards:
+  - name: "Gold"
+    value: 80
+  - name: "Card"
+    value: 4

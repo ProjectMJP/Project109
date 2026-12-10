@@ -1,0 +1,13 @@
+cardName: "적_허술한 방어"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 30
+description: "방어도를 {shield} 얻습니다."
+baseValues:
+  shield: 6

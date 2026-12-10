@@ -1,0 +1,15 @@
+battleId: "Act1_Battle_Early_A"
+battleDataName: "망각의 선봉 분대"
+encountType: "Battle"
+battleAppearLevel: 1
+battleLocation: "Temple"
+monsterNames:
+  - "OblivionMinion"
+  - "OblivionMinion"
+  - "OblivionMinion"
+  - "AmnesiacShieldbearer"
+rewards:
+  - name: "Gold"
+    value: 60
+  - name: "Card"
+    value: 4

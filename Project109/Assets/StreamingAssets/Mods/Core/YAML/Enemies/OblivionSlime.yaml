@@ -1,0 +1,13 @@
+unitId: "OblivionSlime"
+prefabAddress: "Enemy_SkeletonWarrior"
+className: "Oblivion"
+monsterType: "Minion"
+appearLevel: 2
+displayName: "망각의 점액"
+characterStat:
+  maxHealth: 28
+  maxStamina: 120
+  staminaRegenPerSecond: 25
+  moveRange: 2
+minDropGoldAmount: 10
+maxDropGoldAmount: 16

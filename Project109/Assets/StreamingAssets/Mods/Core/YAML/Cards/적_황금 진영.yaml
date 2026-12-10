@@ -1,0 +1,14 @@
+cardName: "적_황금 진영"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+intentType: "Defend"
+description: "방어도 {shield}과 힘 +2를 얻습니다."
+baseValues:
+  shield: 20

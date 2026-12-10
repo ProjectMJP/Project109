@@ -37,6 +37,7 @@ public class GameMap : MonoBehaviour
     public GameObject prefabTile;
     public GameObject moveRangeIndicatorPrefab;
     private MapMoveRangeIndicator moveRangeIndicator;
+    private readonly List<TimedTileZone> _timedZones = new List<TimedTileZone>();
     private Tile _hoveredTile;
     private bool _isHoverInputSubscribed;
 
@@ -1193,6 +1194,236 @@ public class GameMap : MonoBehaviour
         dest.Initialize(Mathf.Max(1f, maxHealth));
         dest.BindToTile(tile);
         return dest;
+    }
+
+    #endregion
+
+    #region Timed Tile Zones & Boss/AI Spatial Helpers
+
+    /// <summary>
+    /// 지정 좌표 타일에 시간제 또는 전투 종료까지 유지되는 전술 장판(TimedTileZone)을 설치합니다.
+    /// 동일 ID 장판이 이미 존재하면 갱신합니다.
+    /// </summary>
+    public TimedTileZone SpawnTimedZone(
+        Vector2Int coord,
+        string hazardId,
+        Character owner,
+        HazardTargetFaction targetFaction,
+        float damageAmount,
+        float durationSeconds,
+        int moveRangePenalty = 0,
+        string statusEffectId = null,
+        int statusEffectStacks = 0,
+        float statusEffectDuration = 0f)
+    {
+        Tile tile = GetTile(coord);
+        if (tile == null || !tile.isWalkable) return null;
+
+        TimedTileZone zone = new TimedTileZone(
+            hazardId,
+            owner,
+            targetFaction,
+            damageAmount,
+            durationSeconds,
+            moveRangePenalty,
+            statusEffectId,
+            statusEffectStacks,
+            statusEffectDuration);
+
+        ITileHazard registered = tile.AddOrRefreshZone(zone);
+        if (registered is TimedTileZone registeredTimed)
+        {
+            if (ReferenceEquals(registeredTimed, zone))
+            {
+                zone.InitializeOnTile(tile);
+                _timedZones.Add(zone);
+            }
+            return registeredTimed;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 맵에 설치된 모든 시간제 장판의 지속시간을 갱신하고 만료된 장판을 제거합니다.
+    /// </summary>
+    public void TickTimedZones(float dt)
+    {
+        if (dt <= 0f || _timedZones.Count == 0) return;
+
+        for (int i = _timedZones.Count - 1; i >= 0; i--)
+        {
+            TimedTileZone zone = _timedZones[i];
+            if (zone == null || zone.Tick(dt))
+            {
+                _timedZones.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 전투 종료 시 맵에 설치된 모든 시간제 장판을 해제·제거합니다.
+    /// </summary>
+    public void ClearTimedZones()
+    {
+        for (int i = _timedZones.Count - 1; i >= 0; i--)
+        {
+            TimedTileZone zone = _timedZones[i];
+            if (zone != null)
+            {
+                zone.Disarm();
+                if (zone.OccupiedTile != null)
+                {
+                    zone.OccupiedTile.RemoveZone(zone);
+                }
+            }
+        }
+        _timedZones.Clear();
+    }
+
+    /// <summary>
+    /// 맵 외곽 테두리를 제외한 내부의 모든 장애물(Obstacle/DestructibleObject)을 일괄 파괴하여 Walkable로 개방합니다.
+    /// (1막 보스 2페이즈 전환 지형 파괴용)
+    /// </summary>
+    public int DestroyAllInteriorObstacles()
+    {
+        if (tileMap == null || tileMap.Count == 0) return 0;
+
+        int destroyedCount = 0;
+        int cols = tileMap.Count;
+        for (int x = 1; x < cols - 1; x++)
+        {
+            List<Tile> col = tileMap[x];
+            if (col == null) continue;
+            int rows = col.Count;
+            for (int y = 1; y < rows - 1; y++)
+            {
+                Tile tile = col[y];
+                if (tile == null) continue;
+
+                bool hadObstacle = tile.terrainType == TerrainType.Obstacle || tile.occupyingDestructible != null;
+                if (!hadObstacle) continue;
+
+                if (tile.occupyingDestructible != null)
+                {
+                    DestructibleObject dest = tile.occupyingDestructible;
+                    tile.occupyingDestructible = null;
+                    if (Application.isPlaying)
+                    {
+                        Destroy(dest.gameObject);
+                    }
+                    else
+                    {
+                        DestroyImmediate(dest.gameObject);
+                    }
+                }
+
+                if (tile.terrainType != TerrainType.Walkable)
+                {
+                    tile.terrainType = TerrainType.Walkable;
+                }
+                destroyedCount++;
+            }
+        }
+
+        return destroyedCount;
+    }
+
+    /// <summary>
+    /// 맵 외곽 테두리(x == 0, x == cols-1, y == 0, y == rows-1)의 Walkable 타일에 지속 장판을 일괄 배치합니다.
+    /// </summary>
+    public int SpawnPerimeterZones(string hazardId, Character owner, float damageAmount, float durationSeconds)
+    {
+        if (tileMap == null || tileMap.Count == 0) return 0;
+
+        int spawnedCount = 0;
+        int cols = tileMap.Count;
+        for (int x = 0; x < cols; x++)
+        {
+            List<Tile> col = tileMap[x];
+            if (col == null) continue;
+            int rows = col.Count;
+            for (int y = 0; y < rows; y++)
+            {
+                bool isPerimeter = (x == 0 || x == cols - 1 || y == 0 || y == rows - 1);
+                if (!isPerimeter) continue;
+
+                Tile tile = col[y];
+                if (tile == null || !tile.isWalkable) continue;
+
+                TimedTileZone zone = SpawnTimedZone(
+                    tile.GetCoord(),
+                    hazardId,
+                    owner,
+                    HazardTargetFaction.HostileOnly,
+                    damageAmount,
+                    durationSeconds);
+                if (zone != null)
+                {
+                    spawnedCount++;
+                }
+            }
+        }
+
+        return spawnedCount;
+    }
+
+    /// <summary>
+    /// 대상 캐릭터의 정후면 1칸 타일이 유효하고 진입 가능하면 반환하고, 벽/장애물/유닛 점유 시 null을 반환합니다.
+    /// (그림자 처형귀 '그림자 밟기' 순간이동용)
+    /// </summary>
+    public Tile GetDirectBackTile(Character target, Character mover = null)
+    {
+        if (target == null || target.characterMove == null) return null;
+
+        Vector2Int targetCoord = target.GetGridPosition();
+        LookDirection backDir = HexMath.GetOpposite(target.characterMove.facingDirection);
+        Vector2Int backCoord = HexMath.Step(targetCoord, backDir, 1);
+
+        Tile backTile = GetTile(backCoord);
+        if (backTile == null) return null;
+
+        if (mover != null && mover.characterMove != null)
+        {
+            return backTile.CanEnter(mover.characterMove) ? backTile : null;
+        }
+
+        return backTile.isWalkable && (backTile.occupyingCharacter == null || backTile.occupyingCharacter.isDead)
+            ? backTile
+            : null;
+    }
+
+    /// <summary>
+    /// 현재 맵에서 보행 가능한(Walkable) 타일 중 최대 count개를 중복 없이 무작위 선정합니다.
+    /// </summary>
+    public List<Tile> PickRandomWalkableTiles(int count)
+    {
+        List<Tile> result = new List<Tile>();
+        if (tileMap == null || count <= 0) return result;
+
+        List<Tile> candidates = new List<Tile>();
+        for (int x = 0; x < tileMap.Count; x++)
+        {
+            List<Tile> col = tileMap[x];
+            if (col == null) continue;
+            for (int y = 0; y < col.Count; y++)
+            {
+                Tile tile = col[y];
+                if (tile != null && tile.isWalkable)
+                {
+                    candidates.Add(tile);
+                }
+            }
+        }
+
+        int pickCount = Mathf.Min(count, candidates.Count);
+        for (int i = 0; i < pickCount; i++)
+        {
+            int idx = UnityEngine.Random.Range(0, candidates.Count);
+            result.Add(candidates[idx]);
+            candidates.RemoveAt(idx);
+        }
+
+        return result;
     }
 
     #endregion

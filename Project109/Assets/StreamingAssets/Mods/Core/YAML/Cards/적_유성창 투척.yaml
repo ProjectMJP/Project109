@@ -1,0 +1,14 @@
+cardName: "적_유성창 투척"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "Self"
+targetMinDistance: 0
+targetMaxDistance: 0
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+intentType: "Attack"
+description: "무작위 3개 타일에 유성창을 투척해 {damage} 피해와 지속 화염 장판을 남기고 플레이어 버림 더미에 화상 1장을 추가합니다."
+baseValues:
+  damage: 18

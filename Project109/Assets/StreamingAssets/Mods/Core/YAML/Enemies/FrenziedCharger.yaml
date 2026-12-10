@@ -1,0 +1,13 @@
+unitId: "FrenziedCharger"
+prefabAddress: "Enemy_SkeletonWarrior"
+className: "Raider"
+monsterType: "Normal"
+appearLevel: 1
+displayName: "광기의 돌격병"
+characterStat:
+  maxHealth: 58
+  maxStamina: 120
+  staminaRegenPerSecond: 40
+  moveRange: 3
+minDropGoldAmount: 16
+maxDropGoldAmount: 24

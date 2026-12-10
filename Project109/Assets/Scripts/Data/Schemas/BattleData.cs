@@ -8,6 +8,7 @@ public class BattleData : IIdentifiable
     public string dataPath;
     public int battleAppearLevel;
     public string battleLocation;
+    public string encountType = "Battle";
     public List<string> monsterNames;
     public List<RewardItem> rewards;
 

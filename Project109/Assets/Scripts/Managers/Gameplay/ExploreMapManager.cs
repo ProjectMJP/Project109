@@ -13,7 +13,7 @@ public class ExploreMapManager
     public int StoreNumber = 1;
     public int RestoreNumber = 2;
     public int ForgeNumber = 1;
-    public int SecretNumber = 4;
+    public int SecretNumber = 5;
     public int BoxNumber = 1;
     public int EliteNumber = 2;
 
@@ -112,8 +112,8 @@ public class ExploreMapManager
                     node.encounterData.locationType = locationType;
                     node.encounterData.encountType = EncountType.Battle;
                     floorData.nodes.Add(node);
-                    // 1층은 고정 일반 전투 보장: 반구간 특수 노드 덮어쓰기 대상에서 제외
-                    if (index != 1)
+                    // 1층(고정 일반 전투) 및 보스 직전 층(고정 망각의 샘)은 반구간 특수 노드 덮어쓰기 대상에서 제외
+                    if (index != 1 && index != mapLength - 2)
                     {
                         exploreNodeListInSection[sectionIndex].Add(node);
                     }
@@ -346,56 +346,80 @@ public class ExploreMapManager
 
     /// <summary>
     /// 섹션 내에서 아직 변경되지 않은 일반 전투 노드를 안전하게 탐색하여 반환합니다.
-    /// do-while 무한 루프를 방지하기 위해 최대 시도 횟수를 제한하고 후보 리스트 순회 폴백을 제공합니다.
+    /// 층별 전투/비전투 편중을 방지해 15층 기준 경로 평균 전투 비중이 6~7회에 수렴하도록 분산 배치합니다.
     /// </summary>
     private ExploreNode PickAvailableBattleNode(List<ExploreNode> sectionNodes, int startIndex, int maxAttempts = 100)
     {
         if (sectionNodes == null || sectionNodes.Count == 0) return null;
         startIndex = Mathf.Clamp(startIndex, 0, sectionNodes.Count - 1);
 
-        // 1. 빠른 무작위 시도 (기존 확률 분포 유지)
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
-        {
-            int randIdx = Random.Range(startIndex, sectionNodes.Count);
-            ExploreNode candidate = sectionNodes[randIdx];
-            if (candidate != null && candidate.encounterData != null && 
-                candidate.encounterData.encountType == EncountType.Battle && !candidate.isNodeChanged)
-            {
-                return candidate;
-            }
-        }
-
-        // 2. 랜덤 시도 실패 시 startIndex 이후 사용 가능한 모든 후보 직접 순회 검색
+        // startIndex 이후 사용 가능한 후보를 수집하고, 현재 미변경(Battle) 비율이 가장 높은 층을 우선 선택
+        List<ExploreNode> candidates = new List<ExploreNode>();
         for (int i = startIndex; i < sectionNodes.Count; i++)
         {
-            ExploreNode candidate = sectionNodes[i];
-            if (candidate != null && candidate.encounterData != null && 
-                candidate.encounterData.encountType == EncountType.Battle && !candidate.isNodeChanged)
+            ExploreNode node = sectionNodes[i];
+            if (node != null && node.encounterData != null &&
+                node.encounterData.encountType == EncountType.Battle && !node.isNodeChanged)
             {
-                return candidate;
+                candidates.Add(node);
             }
         }
 
-        // 3. 만약 startIndex 이후에 남은 전투 노드가 없다면 전체 범위에서 폴백 검색
-        for (int i = 0; i < sectionNodes.Count; i++)
+        if (candidates.Count == 0)
         {
-            ExploreNode candidate = sectionNodes[i];
-            if (candidate != null && candidate.encounterData != null && 
-                candidate.encounterData.encountType == EncountType.Battle && !candidate.isNodeChanged)
+            for (int i = 0; i < sectionNodes.Count; i++)
             {
-                return candidate;
+                ExploreNode node = sectionNodes[i];
+                if (node != null && node.encounterData != null &&
+                    node.encounterData.encountType == EncountType.Battle && !node.isNodeChanged)
+                {
+                    candidates.Add(node);
+                }
             }
         }
 
-        // 4. 섹션 내에 조건을 만족하는 노드가 전혀 없는 경우
-        Debug.LogWarning("[ExploreMapManager] 해당 섹션 내에 변경 가능한 Battle 노드가 부족하여 특수 노드 배정을 건너뜁니다.");
-        return null;
+        if (candidates.Count == 0)
+        {
+            Debug.LogWarning("[ExploreMapManager] 해당 섹션 내에 변경 가능한 Battle 노드가 부족하여 특수 노드 배정을 건너뜁니다.");
+            return null;
+        }
+
+        // 층별 미변경 Battle 잔여 수가 가장 많은 층의 후보들 중에서 무작위 선택(층 균등 분산)
+        Dictionary<int, int> floorRemainingBattles = new Dictionary<int, int>();
+        int maxRemainingInFloor = 0;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            int fl = candidates[i].floor;
+            int nextCount = floorRemainingBattles.TryGetValue(fl, out int existing) ? existing + 1 : 1;
+            floorRemainingBattles[fl] = nextCount;
+            if (nextCount > maxRemainingInFloor)
+            {
+                maxRemainingInFloor = nextCount;
+            }
+        }
+
+        List<ExploreNode> topFloorCandidates = new List<ExploreNode>();
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (floorRemainingBattles[candidates[i].floor] == maxRemainingInFloor)
+            {
+                topFloorCandidates.Add(candidates[i]);
+            }
+        }
+
+        return topFloorCandidates[Random.Range(0, topFloorCandidates.Count)];
     }
 
     private void SetBattleNodeData()
     {
         if (MapData == null || MapData.floors == null) return;
         EnsureBattleItemPicker();
+
+        List<BattleData> allBattles = (ModLoader.Instance != null && ModLoader.Instance.BattleDatabase != null)
+            ? new List<BattleData>(ModLoader.Instance.BattleDatabase.Values)
+            : new List<BattleData>();
+
+        Dictionary<string, RandomItemPicker<BattleData>> poolPickers = new Dictionary<string, RandomItemPicker<BattleData>>();
 
         for (int i = 0; i < MapData.floors.Count; i++)
         {
@@ -404,28 +428,107 @@ public class ExploreMapManager
 
             for (int j = 0; j < floorNodes.Count; j++)
             {
-                if (floorNodes[j] == null || floorNodes[j].encounterData == null) continue;
-                var enc = floorNodes[j].encounterData;
-                if (enc.encountType.IsCombat())
+                ExploreNode node = floorNodes[j];
+                if (node == null || node.encounterData == null) continue;
+                var enc = node.encounterData;
+                if (!enc.encountType.IsCombat()) continue;
+
+                string locationKey = enc.locationType.ToString();
+                bool isEarlyNormal = enc.encountType == EncountType.Battle && node.floor <= 5;
+                string poolKey = $"{locationKey}|{enc.encountType}|{(isEarlyNormal ? "Early" : "Late")}";
+
+                if (!poolPickers.TryGetValue(poolKey, out RandomItemPicker<BattleData> picker))
                 {
-                    if (battleItemPicker != null)
+                    List<BattleData> filtered = FilterBattlePool(allBattles, locationKey, enc.encountType, node.floor);
+                    picker = new RandomItemPicker<BattleData>(filtered);
+                    poolPickers[poolKey] = picker;
+                }
+
+                if (picker.TryGetNext(out BattleData data))
+                {
+                    enc.battleDataId = data.ID;
+                }
+                else
+                {
+                    picker.Reset();
+                    if (picker.TryGetNext(out BattleData newData))
                     {
-                        if (battleItemPicker.TryGetNext(out BattleData data))
-                        {
-                            enc.battleDataId = data.ID;
-                        }
-                        else
-                        {
-                            battleItemPicker.Reset();
-                            if (battleItemPicker.TryGetNext(out BattleData newData))
-                            {
-                                enc.battleDataId = newData.ID;
-                            }
-                        }
+                        enc.battleDataId = newData.ID;
+                    }
+                    else if (battleItemPicker != null && battleItemPicker.TryGetNext(out BattleData fallbackData))
+                    {
+                        enc.battleDataId = fallbackData.ID;
                     }
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 노드의 지역(battleLocation), 인카운터 타입(Battle/Elite/Boss), 층수(초반 1~5층 vs 중후반 6~14층)에 따라
+    /// BattleData 조우 풀을 엄격하게 분리 필터링합니다.
+    /// </summary>
+    private static List<BattleData> FilterBattlePool(
+        List<BattleData> allBattles,
+        string locationKey,
+        EncountType targetType,
+        int floor)
+    {
+        List<BattleData> result = new List<BattleData>();
+        if (allBattles == null || allBattles.Count == 0) return result;
+
+        string expectedTypeStr = targetType.ToString();
+        bool wantEarly = targetType == EncountType.Battle && floor <= 5;
+
+        // 1순위: 지역 + encountType + 층 티어(초반 1~5층: level <= 1, 중후반 6~14층: level >= 2) 모두 일치
+        for (int i = 0; i < allBattles.Count; i++)
+        {
+            BattleData b = allBattles[i];
+            if (b == null) continue;
+            if (!MatchesBattleLocation(b, locationKey)) continue;
+            if (!MatchesBattleEncountType(b, expectedTypeStr)) continue;
+            if (targetType == EncountType.Battle && !MatchesNormalTier(b, wantEarly)) continue;
+            result.Add(b);
+        }
+        if (result.Count > 0) return result;
+
+        // 2순위: 지역 + encountType 일치 (층 티어 완화)
+        for (int i = 0; i < allBattles.Count; i++)
+        {
+            BattleData b = allBattles[i];
+            if (b == null) continue;
+            if (!MatchesBattleLocation(b, locationKey)) continue;
+            if (!MatchesBattleEncountType(b, expectedTypeStr)) continue;
+            result.Add(b);
+        }
+        if (result.Count > 0) return result;
+
+        // 3순위: 지역 무관 동일 encountType 일치 (테스트 DB 및 향후 2~3막 폴백)
+        for (int i = 0; i < allBattles.Count; i++)
+        {
+            BattleData b = allBattles[i];
+            if (b == null) continue;
+            if (!MatchesBattleEncountType(b, expectedTypeStr)) continue;
+            result.Add(b);
+        }
+        return result;
+    }
+
+    private static bool MatchesBattleLocation(BattleData battle, string locationKey)
+    {
+        if (string.IsNullOrEmpty(battle.battleLocation) || string.IsNullOrEmpty(locationKey)) return true;
+        return string.Equals(battle.battleLocation, locationKey, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatchesBattleEncountType(BattleData battle, string expectedTypeStr)
+    {
+        string actual = string.IsNullOrWhiteSpace(battle.encountType) ? "Battle" : battle.encountType.Trim();
+        return string.Equals(actual, expectedTypeStr, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatchesNormalTier(BattleData battle, bool wantEarly)
+    {
+        return wantEarly ? battle.battleAppearLevel <= 1 : battle.battleAppearLevel >= 2;
     }
 
     /// <summary>

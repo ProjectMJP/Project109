@@ -1,0 +1,17 @@
+battleId: "Act1_Battle_Late_D"
+battleDataName: "점액과 광기의 무리"
+encountType: "Battle"
+battleAppearLevel: 2
+battleLocation: "Temple"
+monsterNames:
+  - "OblivionSlime"
+  - "OblivionSlime"
+  - "OblivionMinion"
+  - "OblivionMinion"
+  - "FrenziedCharger"
+  - "FrenziedCharger"
+rewards:
+  - name: "Gold"
+    value: 60
+  - name: "Card"
+    value: 4

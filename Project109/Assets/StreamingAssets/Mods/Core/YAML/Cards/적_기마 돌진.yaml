@@ -1,0 +1,14 @@
+cardName: "적_기마 돌진"
+weaponClasses:
+  - Common
+cardType: "Attack"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 4
+rarity: "Common"
+obtainSource: "TestOnly"
+stamina: 40
+description: "직선으로 최대 4칸 돌진하여 경로상의 대상에게 {damage} 피해와 3칸 넉백을 입힙니다. 경로에 벽이나 장애물이 있으면 스스로 기절 2초와 취약 3초에 빠집니다."
+baseValues:
+  damage: 20
+  knockback: 3

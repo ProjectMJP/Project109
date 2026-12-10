@@ -1,0 +1,13 @@
+unitId: "OblivionMinion"
+prefabAddress: "Enemy_SkeletonWarrior"
+className: "Oblivion"
+monsterType: "Minion"
+appearLevel: 1
+displayName: "망각의 졸병"
+characterStat:
+  maxHealth: 26
+  maxStamina: 120
+  staminaRegenPerSecond: 30
+  moveRange: 3
+minDropGoldAmount: 8
+maxDropGoldAmount: 14

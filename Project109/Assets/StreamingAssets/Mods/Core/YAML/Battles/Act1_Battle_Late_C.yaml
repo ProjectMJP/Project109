@@ -1,0 +1,16 @@
+battleId: "Act1_Battle_Late_C"
+battleDataName: "사막 약탈 혼성대"
+encountType: "Battle"
+battleAppearLevel: 2
+battleLocation: "Temple"
+monsterNames:
+  - "OblivionMinion"
+  - "OblivionMinion"
+  - "OblivionThrower"
+  - "AmnesiacShieldbearer"
+  - "DesertRaiderSpearman"
+rewards:
+  - name: "Gold"
+    value: 60
+  - name: "Card"
+    value: 4

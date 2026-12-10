@@ -1,0 +1,13 @@
+unitId: "AmnesiacShieldbearer"
+prefabAddress: "Enemy_SkeletonGuard"
+className: "Oblivion"
+monsterType: "Normal"
+appearLevel: 1
+displayName: "기억을 잃은 방패병"
+characterStat:
+  maxHealth: 64
+  maxStamina: 120
+  staminaRegenPerSecond: 40
+  moveRange: 2
+minDropGoldAmount: 16
+maxDropGoldAmount: 24

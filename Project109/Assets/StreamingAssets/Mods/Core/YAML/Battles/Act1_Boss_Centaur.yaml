@@ -1,0 +1,14 @@
+battleId: "Act1_Boss_Centaur"
+battleDataName: "황금빛 켄타우로스 장군"
+encountType: "Boss"
+battleAppearLevel: 3
+battleLocation: "Temple"
+monsterNames:
+  - "GoldenCentaurGeneral"
+  - "OblivionMinion"
+  - "OblivionMinion"
+rewards:
+  - name: "Gold"
+    value: 150
+  - name: "Card"
+    value: 4

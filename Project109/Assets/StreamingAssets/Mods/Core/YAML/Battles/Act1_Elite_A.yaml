@@ -1,0 +1,14 @@
+battleId: "Act1_Elite_A"
+battleDataName: "망각의 거한과 투척수"
+encountType: "Elite"
+battleAppearLevel: 2
+battleLocation: "Temple"
+monsterNames:
+  - "OblivionWarden"
+  - "OblivionThrower"
+  - "OblivionThrower"
+rewards:
+  - name: "Gold"
+    value: 80
+  - name: "Card"
+    value: 4
