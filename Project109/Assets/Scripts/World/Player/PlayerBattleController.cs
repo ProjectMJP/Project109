@@ -13,6 +13,38 @@ public enum PlayerControlState
 }
 
 /// <summary>
+/// 전투 일반(카드) 모드에서 플레이어 시선 록온 상태를 표현하는 불변 스냅샷입니다.
+/// </summary>
+public readonly struct FacingLockState
+{
+    public readonly bool IsLocked;
+    public readonly Character LockedCharacter;
+    public readonly Tile LockedTile;
+    public readonly bool IsHoveredForUnlock;
+
+    public FacingLockState(bool isLocked, Character lockedCharacter, Tile lockedTile, bool isHoveredForUnlock)
+    {
+        IsLocked = isLocked;
+        LockedCharacter = lockedCharacter;
+        LockedTile = lockedTile;
+        IsHoveredForUnlock = isHoveredForUnlock;
+    }
+
+    public Tile ResolvedTile =>
+        LockedCharacter != null && LockedCharacter.characterMove != null
+            ? LockedCharacter.characterMove.GetCurrentTile()
+            : LockedTile;
+
+    public bool EqualsState(FacingLockState other)
+    {
+        return IsLocked == other.IsLocked &&
+               ReferenceEquals(LockedCharacter, other.LockedCharacter) &&
+               ReferenceEquals(LockedTile, other.LockedTile) &&
+               IsHoveredForUnlock == other.IsHoveredForUnlock;
+    }
+}
+
+/// <summary>
 /// 전투 중 플레이어 캐릭터의 턴을 제어하는 컨트롤러.
 /// 전투 시작 ~ 전투 종료까지 유지된다.
 /// </summary>
@@ -68,6 +100,11 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     /// </summary>
     public event System.Action<Card> OnKeyboardSelectedCardChanged;
 
+    /// <summary>
+    /// 일반(카드) 모드에서 시선 록온 대상 또는 호버 해제 암시 상태가 변경되었을 때 발행되는 이벤트입니다.
+    /// </summary>
+    public event System.Action<FacingLockState> OnFacingLockStateChanged;
+
     public const int TargetingZoomMinSingleRange = 2;
     public const float TargetingZoomMultiplierMidSingle = 1.16f;
     public const float TargetingZoomMultiplierDefaultArea = 1.18f;
@@ -77,6 +114,51 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     private Card _lastNotifiedTargetingCard;
     private Card _keyboardSelectedCard;
     private bool _isTargetingZoomActive;
+
+    private Character _lockedFacingCharacter;
+    private Tile _lockedFacingTile;
+    private bool _hasLockedFacingCharacter;
+    private bool _hasLockedFacingTile;
+    private bool _isHoveringLockedFacingTarget;
+    private FacingLockState _lastNotifiedFacingLockState;
+
+    /// <summary>
+    /// 현재 시선 록온 상태인지 여부입니다.
+    /// </summary>
+    public bool IsFacingLocked =>
+        (_lockedFacingCharacter != null && !_lockedFacingCharacter.isDead) ||
+        _lockedFacingTile != null;
+
+    /// <summary>
+    /// 현재 시선이 록온된 캐릭터입니다. 타일 록온 또는 록 오프 상태이면 null입니다.
+    /// </summary>
+    public Character LockedFacingCharacter =>
+        (_lockedFacingCharacter != null && !_lockedFacingCharacter.isDead) ? _lockedFacingCharacter : null;
+
+    /// <summary>
+    /// 현재 시선이 록온된 타일입니다. 캐릭터 록온 또는 록 오프 상태이면 null입니다.
+    /// </summary>
+    public Tile LockedFacingTile => _lockedFacingTile;
+
+    /// <summary>
+    /// 현재 마우스 커서가 록온된 대상 위에 올라가 있어 재클릭 해제 암시 상태인지 여부입니다.
+    /// </summary>
+    public bool IsHoveringLockedFacingTarget => _isHoveringLockedFacingTarget && IsFacingLocked;
+
+    /// <summary>
+    /// 현재 시선 록온 상태 스냅샷을 반환합니다.
+    /// </summary>
+    public FacingLockState CurrentFacingLockState
+    {
+        get
+        {
+            Character lockedChar = LockedFacingCharacter;
+            Tile lockedTile = lockedChar == null ? _lockedFacingTile : null;
+            bool isLocked = lockedChar != null || lockedTile != null;
+            bool showIndicator = isLocked && controlState == PlayerControlState.Normal;
+            return new FacingLockState(showIndicator, showIndicator ? lockedChar : null, showIndicator ? lockedTile : null, showIndicator && _isHoveringLockedFacingTarget);
+        }
+    }
 
     /// <summary>
     /// 카드 타깃팅 유형과 사거리/광역 범위에 따라 시야 확보용 자동 줌아웃 필요 여부와 배율을 계산합니다.
@@ -156,6 +238,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         OnCardPlayRejected = null;
         OnTargetingStateChanged = null;
         OnKeyboardSelectedCardChanged = null;
+        OnFacingLockStateChanged = null;
     }
 
     private void SetKeyboardSelectedCard(Card card)
@@ -364,6 +447,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             playerMove.ClearCanMoveTiles();
         }
         controlState = PlayerControlState.Normal;
+        ClearFacingLock();
         _targetingPreviewer.ResetHoverCache();
         bonusDrawThisTurn = 0;
         SetKeyboardSelectedCard(null);
@@ -457,6 +541,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             playerMove.ClearCanMoveTiles();
         }
         controlState = PlayerControlState.Normal;
+        ClearFacingLock();
         _targetingPreviewer.ResetHoverCache();
         SetKeyboardSelectedCard(null);
         NotifyTargetingStateChanged(null);
@@ -549,6 +634,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             }
         }
         controlState = PlayerControlState.Normal;
+        ClearFacingLock();
         _targetingPreviewer.ResetHoverCache();
         bonusDrawThisTurn = 0;
 
@@ -600,6 +686,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             playerMove.ClearCanMoveTiles();
         }
         controlState = PlayerControlState.Normal;
+        ClearFacingLock();
 
         OnTurnActiveChanged?.Invoke(false);
 
@@ -700,6 +787,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             _multiSelectedTargets.Clear();
             controlState = PlayerControlState.TargetSelection;
             activeCardForTargeting = card;
+            _isHoveringLockedFacingTarget = false;
+            NotifyFacingLockStateChanged();
             if (GameMap.current != null)
             {
                 GameMap.current.IsHoverExternallyControlled = true;
@@ -787,9 +876,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     private int _lastBattleCancelFrame = -1;
 
     /// <summary>
-    /// 현재 배틀 컨트롤러가 이동, 타깃팅 또는 키보드 카드 선택 등 ESC/우클릭으로 취소 가능한 하위 조작 상태인지 반환합니다.
+    /// 현재 배틀 컨트롤러가 이동, 타깃팅, 키보드 카드 선택 또는 시선 록온 등 ESC/우클릭으로 취소 가능한 하위 조작 상태인지 반환합니다.
     /// </summary>
-    public bool HasActiveBattleCancelTarget => controlState != PlayerControlState.Normal || _keyboardSelectedCard != null;
+    public bool HasActiveBattleCancelTarget => controlState != PlayerControlState.Normal || _keyboardSelectedCard != null || IsFacingLocked;
 
     /// <summary>
     /// 현재 프레임에 배틀 타깃팅/이동 취소가 이미 소비되었는지 반환합니다.
@@ -960,6 +1049,11 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                 _lastBattleCancelFrame = Time.frameCount;
                 SetKeyboardSelectedCard(null);
             }
+            else if (IsFacingLocked)
+            {
+                _lastBattleCancelFrame = Time.frameCount;
+                ClearFacingLock();
+            }
             NotifyTargetingStateChanged(null);
             return;
         }
@@ -996,6 +1090,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
 
         controlState = PlayerControlState.Normal;
+        NotifyFacingLockStateChanged();
         NotifyTargetingStateChanged(null);
         OnHandModeRequested?.Invoke();
         OnCardPlayabilityRefreshRequested?.Invoke();
@@ -1028,6 +1123,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         SetKeyboardSelectedCard(null);
         playerMove.CheckCanMoveTiles();
         controlState = PlayerControlState.Move;
+        _isHoveringLockedFacingTarget = false;
+        NotifyFacingLockStateChanged();
 
         OnMoveModeRequested?.Invoke();
 
@@ -1048,6 +1145,9 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             return;
         }
+
+        // 캐릭터가 이동을 마쳤을 때 기존 시선 록온 자동 해제
+        ClearFacingLock();
 
         OnMoveStatsRefreshRequested?.Invoke();
 
@@ -1088,16 +1188,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
-    /// 일반 전투 모드(Normal)에서 스태미나나 턴 행동을 소모하지 않고 플레이어 캐릭터를 지정된 대상 방향으로 회전시킵니다.
+    /// 일반(카드) 모드에서 플레이어 캐릭터의 시선을 자유 회전/록온할 수 있는 상태인지 판정합니다.
     /// </summary>
-    public bool TryRotatePlayerTowardCharacter(Character target)
+    private bool CanRotatePlayerInNormalMode()
     {
         if (controlState != PlayerControlState.Normal) return false;
         if (controlledCharacter == null || controlledCharacter.isDead || controlledCharacter.currentState != CharacterState.Idle || controlledCharacter.characterMove == null || controlledCharacter.IsAnchored())
-        {
-            return false;
-        }
-        if (target == null || target.isDead || ReferenceEquals(target, controlledCharacter))
         {
             return false;
         }
@@ -1109,6 +1205,163 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             RunManager.instance.battleManager != null &&
             RunManager.instance.battleManager.currentTurnController != null &&
             !ReferenceEquals(RunManager.instance.battleManager.currentTurnController, this))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    private void NotifyFacingLockStateChanged(bool force = false)
+    {
+        FacingLockState nextState = CurrentFacingLockState;
+        if (!force && nextState.EqualsState(_lastNotifiedFacingLockState))
+        {
+            return;
+        }
+
+        _lastNotifiedFacingLockState = nextState;
+        OnFacingLockStateChanged?.Invoke(nextState);
+    }
+
+    private void UnsubscribeLockedCharacterEvents()
+    {
+        if (_lockedFacingCharacter != null)
+        {
+            _lockedFacingCharacter.OnCharacterStateChanged -= HandleLockedCharacterStateChanged;
+            if (_lockedFacingCharacter.characterMove != null)
+            {
+                _lockedFacingCharacter.characterMove.OnTileChanged -= HandleLockedCharacterTileChanged;
+            }
+        }
+    }
+
+    private void PruneInvalidFacingLock()
+    {
+        if ((_hasLockedFacingCharacter && (_lockedFacingCharacter == null || _lockedFacingCharacter.isDead)) ||
+            (_hasLockedFacingTile && _lockedFacingTile == null))
+        {
+            ClearFacingLock();
+        }
+    }
+
+    /// <summary>
+    /// 현재 활성화된 시선 록온 상태를 해제(록 오프)합니다.
+    /// </summary>
+    public void ClearFacingLock()
+    {
+        UnsubscribeLockedCharacterEvents();
+        bool hadState = _hasLockedFacingCharacter || _hasLockedFacingTile || _isHoveringLockedFacingTarget;
+        _lockedFacingCharacter = null;
+        _lockedFacingTile = null;
+        _hasLockedFacingCharacter = false;
+        _hasLockedFacingTile = false;
+        _isHoveringLockedFacingTarget = false;
+
+        if (hadState || _lastNotifiedFacingLockState.IsLocked)
+        {
+            NotifyFacingLockStateChanged();
+        }
+    }
+
+    /// <summary>
+    /// 지정된 캐릭터에 시선을 록온합니다. 대상이 이동하면 시선도 함께 추적하며, 사망 시 자동 해제됩니다.
+    /// </summary>
+    public bool LockFacingOnCharacter(Character target)
+    {
+        if (!TryRotatePlayerTowardCharacter(target))
+        {
+            return false;
+        }
+
+        UnsubscribeLockedCharacterEvents();
+        _lockedFacingCharacter = target;
+        _lockedFacingTile = null;
+        _hasLockedFacingCharacter = true;
+        _hasLockedFacingTile = false;
+        _isHoveringLockedFacingTarget = false;
+
+        target.OnCharacterStateChanged -= HandleLockedCharacterStateChanged;
+        target.OnCharacterStateChanged += HandleLockedCharacterStateChanged;
+        if (target.characterMove != null)
+        {
+            target.characterMove.OnTileChanged -= HandleLockedCharacterTileChanged;
+            target.characterMove.OnTileChanged += HandleLockedCharacterTileChanged;
+        }
+
+        NotifyFacingLockStateChanged(force: true);
+        return true;
+    }
+
+    /// <summary>
+    /// 지정된 타일 방향에 시선을 록온합니다.
+    /// </summary>
+    public bool LockFacingOnTile(Tile targetTile)
+    {
+        if (targetTile == null || !CanRotatePlayerInNormalMode())
+        {
+            return false;
+        }
+
+        Tile playerTile = controlledCharacter.characterMove.GetCurrentTile();
+        if (playerTile != null && ReferenceEquals(playerTile, targetTile))
+        {
+            return false;
+        }
+
+        Vector3 diff = targetTile.transform.position - controlledCharacter.transform.position;
+        if (diff.sqrMagnitude <= 0.0001f)
+        {
+            return false;
+        }
+
+        controlledCharacter.characterMove.LookAtTile(targetTile);
+        RefreshKeyboardSelectedImmediatePreview();
+
+        UnsubscribeLockedCharacterEvents();
+        _lockedFacingCharacter = null;
+        _lockedFacingTile = targetTile;
+        _hasLockedFacingCharacter = false;
+        _hasLockedFacingTile = true;
+        _isHoveringLockedFacingTarget = false;
+
+        NotifyFacingLockStateChanged(force: true);
+        return true;
+    }
+
+    private void HandleLockedCharacterStateChanged(Character character, CharacterState state)
+    {
+        if (character == null || character.isDead || state == CharacterState.Die || !ReferenceEquals(character, _lockedFacingCharacter))
+        {
+            ClearFacingLock();
+        }
+    }
+
+    private void HandleLockedCharacterTileChanged(Character character, Tile previousTile, Tile nextTile)
+    {
+        if (character == null || character.isDead || !ReferenceEquals(character, _lockedFacingCharacter))
+        {
+            ClearFacingLock();
+            return;
+        }
+
+        if (CanRotatePlayerInNormalMode())
+        {
+            TryRotatePlayerTowardCharacter(character);
+        }
+
+        NotifyFacingLockStateChanged(force: true);
+    }
+
+    /// <summary>
+    /// 일반 전투 모드(Normal)에서 스태미나나 턴 행동을 소모하지 않고 플레이어 캐릭터를 지정된 대상 방향으로 회전시킵니다.
+    /// </summary>
+    public bool TryRotatePlayerTowardCharacter(Character target)
+    {
+        if (!CanRotatePlayerInNormalMode())
+        {
+            return false;
+        }
+        if (target == null || target.isDead || ReferenceEquals(target, controlledCharacter))
         {
             return false;
         }
@@ -1137,10 +1390,16 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
-    /// 이동 모드 및 타깃팅 모드 중 마우스 커서 이동에 따라 이동 루트 미리보기 또는 폭발 범위(AoE) 타일·피격 예정 유닛 하이라이트를 갱신합니다.
+    /// 일반(카드) 모드, 이동 모드 및 타깃팅 모드 중 마우스 커서 이동에 따라 자유 시선 추적, 록온 호버 해제 암시, 이동 루트 미리보기 또는 폭발 범위(AoE) 타일·피격 예정 유닛 하이라이트를 갱신합니다.
     /// </summary>
     private void HandlePointerHover(Vector2 screenPos)
     {
+        if (controlState == PlayerControlState.Normal)
+        {
+            HandleNormalModePointerHover(screenPos);
+            return;
+        }
+
         if (controlState == PlayerControlState.Move)
         {
             HandleMoveModePointerHover(screenPos);
@@ -1216,6 +1475,99 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             directHoveredChar);
     }
 
+    private void HandleNormalModePointerHover(Vector2 screenPos)
+    {
+        PruneInvalidFacingLock();
+
+        // 커서가 UI 위에 있거나 월드 호버가 차단된 경우 회전 추적을 일시 정지하고 마지막 방향 유지
+        if ((PlayerInputController.HasInstance && PlayerInputController.instance.IsPointerHoverBlocked) ||
+            (UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()))
+        {
+            if (_isHoveringLockedFacingTarget)
+            {
+                _isHoveringLockedFacingTarget = false;
+                NotifyFacingLockStateChanged();
+            }
+            return;
+        }
+
+        // 록온 상태: 회전 추적은 중단하고, 록온 대상 위에 커서가 다시 올라갔는지(재클릭 해제 암시)만 갱신
+        if (IsFacingLocked)
+        {
+            Tile lockHoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
+            Character lockHoveredChar = _worldPicker.TryGetCharacterFromScreenPosition(screenPos, lockHoveredTile);
+            bool isHoveringLocked = false;
+
+            if (_lockedFacingCharacter != null)
+            {
+                isHoveringLocked = ReferenceEquals(lockHoveredChar, _lockedFacingCharacter);
+                if (!isHoveringLocked && lockHoveredChar == null && lockHoveredTile != null && _lockedFacingCharacter.characterMove != null)
+                {
+                    isHoveringLocked = ReferenceEquals(lockHoveredTile, _lockedFacingCharacter.characterMove.GetCurrentTile());
+                }
+            }
+            else if (_lockedFacingTile != null)
+            {
+                isHoveringLocked = lockHoveredChar == null && ReferenceEquals(lockHoveredTile, _lockedFacingTile);
+            }
+
+            if (_isHoveringLockedFacingTarget != isHoveringLocked)
+            {
+                _isHoveringLockedFacingTarget = isHoveringLocked;
+                NotifyFacingLockStateChanged();
+            }
+            return;
+        }
+
+        // 록 오프(자유 추적) 상태: 커서 방향으로 캐릭터 회전
+        if (!CanRotatePlayerInNormalMode())
+        {
+            return;
+        }
+
+        Tile hoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
+        Character hoveredChar = _worldPicker.TryGetCharacterFromScreenPosition(screenPos, hoveredTile);
+
+        if (hoveredChar != null && !ReferenceEquals(hoveredChar, controlledCharacter))
+        {
+            TryRotatePlayerTowardCharacter(hoveredChar);
+            return;
+        }
+
+        if (hoveredTile != null)
+        {
+            Tile playerTile = controlledCharacter.characterMove.GetCurrentTile();
+            if (playerTile == null || !ReferenceEquals(hoveredTile, playerTile))
+            {
+                Vector3 diff = hoveredTile.transform.position - controlledCharacter.transform.position;
+                if (diff.sqrMagnitude > 0.0001f)
+                {
+                    controlledCharacter.characterMove.LookAtTile(hoveredTile);
+                    RefreshKeyboardSelectedImmediatePreview();
+                }
+            }
+            return;
+        }
+
+        // 맵 바깥 빈 공간을 가리킬 때도 지면 평면 교차점 방향으로 자연스럽게 회전
+        if (Camera.main != null)
+        {
+            Ray ray = Camera.main.ScreenPointToRay(screenPos);
+            Plane groundPlane = new Plane(Vector3.up, new Vector3(0f, controlledCharacter.transform.position.y, 0f));
+            if (groundPlane.Raycast(ray, out float enter))
+            {
+                Vector3 hitWorld = ray.GetPoint(enter);
+                Vector3 diff = hitWorld - controlledCharacter.transform.position;
+                diff.y = 0f;
+                if (diff.sqrMagnitude > 0.04f)
+                {
+                    controlledCharacter.characterMove.SetFacingDirection(CharacterMove.GetDirectionFromVector(diff), true);
+                    RefreshKeyboardSelectedImmediatePreview();
+                }
+            }
+        }
+    }
+
     private void HandleMoveModePointerHover(Vector2 screenPos)
     {
         if (controlState != PlayerControlState.Move || playerMove == null)
@@ -1267,6 +1619,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     private void HandlePointerHoverExit()
     {
+        if (_isHoveringLockedFacingTarget)
+        {
+            _isHoveringLockedFacingTarget = false;
+            NotifyFacingLockStateChanged();
+        }
+
         if (controlState == PlayerControlState.Move && playerMove != null)
         {
             playerMove.ClearMoveRoutePreview();
@@ -1355,28 +1713,65 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         if (controlState == PlayerControlState.Normal)
         {
+            PruneInvalidFacingLock();
+
             Character clickedChar = _worldPicker.TryGetCharacterFromScreenPosition(pos, targetTile);
             if (clickedChar != null)
             {
-                if (!ReferenceEquals(clickedChar, controlledCharacter))
+                if (ReferenceEquals(clickedChar, controlledCharacter))
                 {
-                    TryRotatePlayerTowardCharacter(clickedChar);
+                    if (IsFacingLocked)
+                    {
+                        ClearFacingLock();
+                    }
+                    RequestBattleCameraFocus(clickedChar.transform.position);
+                    return;
                 }
+
+                if (ReferenceEquals(_lockedFacingCharacter, clickedChar))
+                {
+                    ClearFacingLock();
+                }
+                else
+                {
+                    LockFacingOnCharacter(clickedChar);
+                }
+
                 RequestBattleCameraFocus(clickedChar.transform.position);
                 return;
             }
 
             if (targetTile != null)
             {
-                // 일반 모드: 클릭 시 해당 타일 방향으로 회전 (Anchored 고정 상태에서는 수동 회전 차단)
-                if (controlledCharacter != null && controlledCharacter.characterMove != null && !controlledCharacter.IsAnchored())
+                if (playerTile != null && ReferenceEquals(targetTile, playerTile))
                 {
-                    Vector3 diff = targetTile.transform.position - controlledCharacter.transform.position;
-                    LookDirection targetDir = CharacterMove.GetDirectionFromVector(diff);
-                    controlledCharacter.characterMove.LookAtTile(targetTile);
-                    RefreshKeyboardSelectedImmediatePreview();
-                    Debug.Log($"[PlayerBattleController] 바라보기 회전: {targetDir} (diff: ({diff.x:F2}, {diff.z:F2}))");
+                    if (IsFacingLocked)
+                    {
+                        ClearFacingLock();
+                    }
+                    return;
                 }
+
+                if (_lockedFacingCharacter == null && ReferenceEquals(_lockedFacingTile, targetTile))
+                {
+                    ClearFacingLock();
+                }
+                else
+                {
+                    if (LockFacingOnTile(targetTile))
+                    {
+                        Vector3 diff = targetTile.transform.position - controlledCharacter.transform.position;
+                        LookDirection targetDir = CharacterMove.GetDirectionFromVector(diff);
+                        Debug.Log($"[PlayerBattleController] 시선 록온 회전: {targetDir} (diff: ({diff.x:F2}, {diff.z:F2}))");
+                    }
+                }
+                return;
+            }
+
+            // 맵 바깥 빈 공간 클릭 시 록온 해제
+            if (IsFacingLocked)
+            {
+                ClearFacingLock();
             }
             return;
         }
@@ -1413,6 +1808,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                             }
                         }))
                         {
+                            ClearFacingLock();
                             playerMove.ClearCanMoveTiles();
                             OnMoveStatsRefreshRequested?.Invoke();
 
@@ -1467,6 +1863,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                                     }
                                     controlState = PlayerControlState.Normal;
                                     _targetingPreviewer.ClearTargetingHighlights();
+                                    PruneInvalidFacingLock();
+                                    NotifyFacingLockStateChanged();
                                     NotifyTargetingStateChanged(null);
                                 }
                                 else if (targetType == TargetType.MultiEnemy && _multiSelectedTargets.Count > 0)

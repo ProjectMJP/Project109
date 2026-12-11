@@ -100,6 +100,7 @@ public class CardModeRotateAndTargetingHighlightTests
 
         SetStaticField<PlayerInputController>("_instance", null);
         SetStaticField<PlayerInputController>("_isShuttingDown", false);
+        BattleFacingLockIndicator.IsEnabled = true;
         SetStaticField<TooltipManager>("instance", null);
         TooltipManager.SetTooltipEnabled(true);
 
@@ -1020,4 +1021,228 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.IsNotNull(method, $"메서드 '{methodName}'를 {target.GetType().Name}에서 찾을 수 없습니다.");
         return (T)method.Invoke(target, args);
     }
+
+    #region (d) Facing Lock-On / Free-Aim / Auto-Unlock / Indicator
+
+    [Test]
+    public void NormalMode_FreeAimHoverRotatesTowardCursor_AndPausesOverUI()
+    {
+        GameMap map = CreateTestGameMap(5, 5);
+        int tileLayer = LayerMask.NameToLayer("Tile");
+        for (int x = 0; x < 5; x++)
+        {
+            for (int y = 0; y < 5; y++)
+            {
+                Tile t = map.GetTile(x, y);
+                if (tileLayer >= 0) t.gameObject.layer = tileLayer;
+                BoxCollider col = t.gameObject.AddComponent<BoxCollider>();
+                col.size = new Vector3(1f, 0.1f, 1f);
+            }
+        }
+
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 2));
+        playerChar.characterMove.SetFacingDirection(LookDirection.West, true);
+
+        Camera cam = CreateSlantedTestMainCamera(new Vector3(2f, 8f, -6f), new Vector3(2f, 0f, 2f));
+        Physics.SyncTransforms();
+
+        var (_, controller) = CreateTestPlayerController(playerChar);
+        CreateTestRunAndBattleManager(controller);
+
+        // 록 오프 기본 상태: 동쪽 타일 호버 시 East로 자유 회전
+        Vector2 eastScreenPos = cam.WorldToScreenPoint(map.GetTile(4, 2).transform.position);
+        InvokePrivateMethod(controller, "HandlePointerHover", eastScreenPos);
+        Assert.IsFalse(controller.IsFacingLocked);
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
+
+        // UI 위 호버 차단 상태: 서쪽 타일 위치로 커서가 가도 마지막 방향(East) 유지
+        GameObject inputGo = Track(new GameObject("TestInputController"));
+        PlayerInputController inputCtrl = inputGo.AddComponent<PlayerInputController>();
+        SetStaticField<PlayerInputController>("_instance", inputCtrl);
+        inputCtrl.PointerOverUIOverrideForTest = () => true;
+
+        Vector2 westScreenPos = cam.WorldToScreenPoint(map.GetTile(0, 2).transform.position);
+        InvokePrivateMethod(controller, "HandlePointerHover", westScreenPos);
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection, "UI 위에서는 커서 회전 추적이 일시 정지되어야 합니다.");
+
+        // UI 이탈 후 서쪽 타일 호버 시 West로 자유 회전 재개
+        inputCtrl.PointerOverUIOverrideForTest = () => false;
+        InvokePrivateMethod(controller, "HandlePointerHover", westScreenPos);
+        Assert.AreEqual(LookDirection.West, playerChar.characterMove.facingDirection);
+    }
+
+    [Test]
+    public void NormalMode_ClickLockOn_SwitchesTarget_TogglesOffOnReclick_EmptySpace_AndCancel()
+    {
+        GameMap map = CreateTestGameMap(5, 5);
+        int tileLayer = LayerMask.NameToLayer("Tile");
+        for (int x = 0; x < 5; x++)
+        {
+            for (int y = 0; y < 5; y++)
+            {
+                Tile t = map.GetTile(x, y);
+                if (tileLayer >= 0) t.gameObject.layer = tileLayer;
+                BoxCollider col = t.gameObject.AddComponent<BoxCollider>();
+                col.size = new Vector3(1f, 0.1f, 1f);
+            }
+        }
+
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 2));
+        Character enemyEast = CreateTestCharacter("EnemyEast", CharacterFaction.Enemy, map.GetTile(4, 2));
+        Character enemyWest = CreateTestCharacter("EnemyWest", CharacterFaction.Enemy, map.GetTile(0, 2));
+        int enemyLayer = LayerMask.NameToLayer("Enemy");
+        foreach (Character enemy in new[] { enemyEast, enemyWest })
+        {
+            if (enemyLayer >= 0) enemy.gameObject.layer = enemyLayer;
+            BoxCollider col = enemy.gameObject.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 1f, 0f);
+            col.size = new Vector3(0.8f, 2f, 0.8f);
+        }
+
+        Camera cam = CreateSlantedTestMainCamera(new Vector3(2f, 8f, -6f), new Vector3(2f, 0f, 2f));
+        Physics.SyncTransforms();
+
+        var (_, controller) = CreateTestPlayerController(playerChar);
+        CreateTestRunAndBattleManager(
+            controller,
+            new ICharacterController[] { new StubCharacterController(enemyEast), new StubCharacterController(enemyWest) });
+
+        Vector2 eastEnemyPos = cam.WorldToScreenPoint(enemyEast.transform.position + Vector3.up);
+        Vector2 westEnemyPos = cam.WorldToScreenPoint(enemyWest.transform.position + Vector3.up);
+        Vector2 northTilePos = cam.WorldToScreenPoint(map.GetTile(3, 4).transform.position);
+
+        // 1. EnemyEast 클릭 -> 록온 + East 회전
+        InvokePrivateMethod(controller, "HandleGlobalClick", eastEnemyPos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(enemyEast, controller.LockedFacingCharacter);
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
+
+        // 2. 록온 중 다른 곳 호버해도 회전하지 않음
+        InvokePrivateMethod(controller, "HandlePointerHover", westEnemyPos);
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
+
+        // 3. 다른 유닛(EnemyWest) 클릭 -> 록 오프 거치지 않고 즉시 전환
+        InvokePrivateMethod(controller, "HandleGlobalClick", westEnemyPos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(enemyWest, controller.LockedFacingCharacter);
+        Assert.AreEqual(LookDirection.West, playerChar.characterMove.facingDirection);
+
+        // 4. 동일 대상(EnemyWest) 재클릭 -> 록 오프
+        InvokePrivateMethod(controller, "HandleGlobalClick", westEnemyPos);
+        Assert.IsFalse(controller.IsFacingLocked);
+        Assert.IsNull(controller.LockedFacingCharacter);
+
+        // 5. 타일 클릭 -> 타일 록온, 동일 타일 재클릭 -> 록 오프
+        InvokePrivateMethod(controller, "HandleGlobalClick", northTilePos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(map.GetTile(3, 4), controller.LockedFacingTile);
+
+        InvokePrivateMethod(controller, "HandleGlobalClick", northTilePos);
+        Assert.IsFalse(controller.IsFacingLocked);
+
+        // 6. 우클릭/ESC 취소 입력 -> 록 오프 및 취소 소비
+        InvokePrivateMethod(controller, "HandleGlobalClick", eastEnemyPos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.IsTrue(controller.HasActiveBattleCancelTarget);
+
+        InvokePrivateMethod(controller, "HandleCancelInput");
+        Assert.IsFalse(controller.IsFacingLocked);
+        Assert.IsTrue(controller.IsBattleCancelConsumedThisFrame);
+    }
+
+    [Test]
+    public void FacingLock_AutoUnlocksOnTargetDeath_TurnEnd_AndMoveCompletion_AndTracksTargetMovement()
+    {
+        GameMap map = CreateTestGameMap(5, 5);
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 2));
+        Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, map.GetTile(4, 2));
+
+        var (_, controller) = CreateTestPlayerController(playerChar);
+        CreateTestRunAndBattleManager(controller, new ICharacterController[] { new StubCharacterController(enemy) });
+
+        // 유닛 록온 후 적이 반대편으로 이동하면 시선이 자동 추적
+        Assert.IsTrue(controller.LockFacingOnCharacter(enemy));
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
+
+        enemy.characterMove.SetCurrentTile(map.GetTile(0, 2));
+        enemy.transform.position = map.GetTile(0, 2).transform.position;
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreEqual(LookDirection.West, playerChar.characterMove.facingDirection, "록온된 유닛 이동 시 시선이 자동 추적되어야 합니다.");
+
+        // 록온된 유닛 사망 시 자동 록 오프
+        enemy.isDead = true;
+        enemy.currentState = CharacterState.Die;
+        Assert.IsFalse(controller.IsFacingLocked, "록온된 유닛 사망 시 자동 록 오프되어야 합니다.");
+
+        // 타일 록온 후 턴 종료 시 자동 록 오프
+        Assert.IsTrue(controller.LockFacingOnTile(map.GetTile(4, 2)));
+        Assert.IsTrue(controller.IsFacingLocked);
+        controller.OnTurnEnd();
+        Assert.IsFalse(controller.IsFacingLocked, "턴 종료 시 자동 록 오프되어야 합니다.");
+
+        // 타일 록온 후 이동 완료 시 자동 록 오프
+        Assert.IsTrue(controller.LockFacingOnTile(map.GetTile(4, 2)));
+        Assert.IsTrue(controller.IsFacingLocked);
+        SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
+        int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
+        controller.HandleBattleMoveCompleted(moveToken);
+        Assert.IsFalse(controller.IsFacingLocked, "이동 완료 시 자동 록 오프되어야 합니다.");
+    }
+
+    [Test]
+    public void FacingLockIndicator_ShowsLockedRing_AndExpandsOnHoverForUnlock()
+    {
+        GameMap map = CreateTestGameMap(5, 5);
+        int tileLayer = LayerMask.NameToLayer("Tile");
+        for (int x = 0; x < 5; x++)
+        {
+            for (int y = 0; y < 5; y++)
+            {
+                Tile t = map.GetTile(x, y);
+                if (tileLayer >= 0) t.gameObject.layer = tileLayer;
+                BoxCollider col = t.gameObject.AddComponent<BoxCollider>();
+                col.size = new Vector3(1f, 0.1f, 1f);
+            }
+        }
+
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 2));
+        Tile targetTile = map.GetTile(4, 2);
+
+        Camera cam = CreateSlantedTestMainCamera(new Vector3(2f, 8f, -6f), new Vector3(2f, 0f, 2f));
+        Physics.SyncTransforms();
+
+        var (_, controller) = CreateTestPlayerController(playerChar);
+        CreateTestRunAndBattleManager(controller);
+
+        GameObject indicatorGo = Track(new GameObject("TestFacingLockIndicator"));
+        BattleFacingLockIndicator indicator = indicatorGo.AddComponent<BattleFacingLockIndicator>();
+        InvokePrivateMethod(indicator, "Awake");
+        controller.OnFacingLockStateChanged += indicator.ApplyState;
+
+        Assert.IsFalse(indicator.IsVisible);
+
+        // 타일 록온 -> 인디케이터 표시
+        Assert.IsTrue(controller.LockFacingOnTile(targetTile));
+        Assert.IsTrue(indicator.IsVisible);
+        Assert.IsFalse(indicator.IsShowingUnlockHover);
+        float lockedRadius = indicator.CurrentRadius;
+
+        // 록온된 타일 위에 마우스 호버 -> 해제 암시(링 확장 및 상태 전환)
+        Vector2 lockedTileScreenPos = cam.WorldToScreenPoint(targetTile.transform.position);
+        InvokePrivateMethod(controller, "HandlePointerHover", lockedTileScreenPos);
+        Assert.IsTrue(controller.IsHoveringLockedFacingTarget);
+        Assert.IsTrue(indicator.IsShowingUnlockHover);
+        Assert.Greater(indicator.CurrentRadius, lockedRadius, "호버 해제 암시 시 링 반경이 살짝 벌어져야 합니다.");
+
+        // 호버 이탈 -> 일반 록온 표시 복귀
+        InvokePrivateMethod(controller, "HandlePointerHoverExit");
+        Assert.IsFalse(controller.IsHoveringLockedFacingTarget);
+        Assert.IsFalse(indicator.IsShowingUnlockHover);
+
+        // 록 오프 -> 인디케이터 숨김
+        controller.ClearFacingLock();
+        Assert.IsFalse(indicator.IsVisible);
+    }
+
+    #endregion
 }

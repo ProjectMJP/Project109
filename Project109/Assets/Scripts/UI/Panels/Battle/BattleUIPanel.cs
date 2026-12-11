@@ -35,6 +35,10 @@ public class BattleUIPanel : UIPanelBase
     [SerializeField] private CardUI targetingPreviewCardUI;
     [SerializeField] private UnityEngine.UI.Button cancelTargetingButton;
 
+    [Header("Facing Lock Indicator")]
+    [SerializeField] private BattleFacingLockIndicator facingLockIndicator;
+    private bool _ownsRuntimeFacingLockIndicator;
+
     public BattleHandPanel HandPanel => battleHandPanel;
     public BattleMovePanel MovePanel => battleMovePanel;
     public UnityEngine.UI.Button EndTurnButton => endTurnButton;
@@ -218,6 +222,7 @@ public class BattleUIPanel : UIPanelBase
 
         _isEndTurnHovered = false;
         HandleTargetingStateChanged(null);
+        HandleFacingLockStateChanged(default);
 
         if (BattleTimelinePanel.Instance != null)
         {
@@ -234,6 +239,20 @@ public class BattleUIPanel : UIPanelBase
         if (_boundCharacter != null)
         {
             _boundCharacter.OnCharacterStaminaChanged -= HandlePlayerStaminaChanged;
+        }
+
+        if (_ownsRuntimeFacingLockIndicator && facingLockIndicator != null)
+        {
+            if (Application.isPlaying)
+            {
+                Destroy(facingLockIndicator.gameObject);
+            }
+            else
+            {
+                DestroyImmediate(facingLockIndicator.gameObject);
+            }
+            facingLockIndicator = null;
+            _ownsRuntimeFacingLockIndicator = false;
         }
     }
 
@@ -253,6 +272,7 @@ public class BattleUIPanel : UIPanelBase
         controller.OnMoveStatsRefreshRequested += RefreshMoveStats;
         controller.OnActionInteractableRefreshRequested += RefreshActionInteractableState;
         controller.OnCardPlayabilityRefreshRequested += RefreshCardPlayability;
+        controller.OnFacingLockStateChanged += HandleFacingLockStateChanged;
     }
 
     private void UnsubscribeControllerEvents(PlayerBattleController controller)
@@ -270,6 +290,28 @@ public class BattleUIPanel : UIPanelBase
         controller.OnMoveStatsRefreshRequested -= RefreshMoveStats;
         controller.OnActionInteractableRefreshRequested -= RefreshActionInteractableState;
         controller.OnCardPlayabilityRefreshRequested -= RefreshCardPlayability;
+        controller.OnFacingLockStateChanged -= HandleFacingLockStateChanged;
+    }
+
+    private void HandleFacingLockStateChanged(FacingLockState state)
+    {
+        if (!state.IsLocked || !BattleFacingLockIndicator.IsEnabled)
+        {
+            if (facingLockIndicator != null)
+            {
+                facingLockIndicator.Hide();
+            }
+            return;
+        }
+
+        if (facingLockIndicator == null)
+        {
+            GameObject indicatorObj = new GameObject("[BattleFacingLockIndicator]");
+            facingLockIndicator = indicatorObj.AddComponent<BattleFacingLockIndicator>();
+            _ownsRuntimeFacingLockIndicator = true;
+        }
+
+        facingLockIndicator.ApplyState(state);
     }
 
     private void HandleHandModeRequested()
@@ -625,6 +667,7 @@ public class BattleUIPanel : UIPanelBase
         }
 
         HandleTargetingStateChanged(_controller != null ? _controller.ActiveTargetingCard : null);
+        HandleFacingLockStateChanged(_controller != null ? _controller.CurrentFacingLockState : default);
         RefreshActionInteractableState();
         RefreshPlayerStaminaDisplay(force: true);
     }

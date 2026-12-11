@@ -3071,6 +3071,7 @@ MonoBehaviour:
   targetingPreviewContainer: {fileID: 1686328036961881712}
   targetingPreviewCardUI: {fileID: 4368274481386964654}
   cancelTargetingButton: {fileID: 3517145978372594384}
+  facingLockIndicator: {fileID: 0}
 --- !u!1 &8915923466444490896
 GameObject:
   m_ObjectHideFlags: 0
