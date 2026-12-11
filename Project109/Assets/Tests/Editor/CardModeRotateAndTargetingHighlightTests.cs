@@ -1025,7 +1025,7 @@ public class CardModeRotateAndTargetingHighlightTests
     #region (d) Facing Lock-On / Free-Aim / Auto-Unlock / Indicator
 
     [Test]
-    public void NormalMode_FreeAimHoverRotatesTowardCursor_AndPausesOverUI()
+    public void NormalMode_HoverWithoutLockOn_DoesNotAutoRotatePlayer()
     {
         GameMap map = CreateTestGameMap(5, 5);
         int tileLayer = LayerMask.NameToLayer("Tile");
@@ -1049,26 +1049,76 @@ public class CardModeRotateAndTargetingHighlightTests
         var (_, controller) = CreateTestPlayerController(playerChar);
         CreateTestRunAndBattleManager(controller);
 
-        // 록 오프 기본 상태: 동쪽 타일 호버 시 East로 자유 회전
+        // 프리룩 제거 정책: 록 오프 상태에서 다른 타일을 호버해도 자동 회전하지 않아야 함
         Vector2 eastScreenPos = cam.WorldToScreenPoint(map.GetTile(4, 2).transform.position);
         InvokePrivateMethod(controller, "HandlePointerHover", eastScreenPos);
         Assert.IsFalse(controller.IsFacingLocked);
-        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
+        Assert.AreEqual(LookDirection.West, playerChar.characterMove.facingDirection, "프리룩 제거 후 록 오프 상태의 호버만으로는 회전하지 않아야 합니다.");
+    }
 
-        // UI 위 호버 차단 상태: 서쪽 타일 위치로 커서가 가도 마지막 방향(East) 유지
-        GameObject inputGo = Track(new GameObject("TestInputController"));
-        PlayerInputController inputCtrl = inputGo.AddComponent<PlayerInputController>();
-        SetStaticField<PlayerInputController>("_instance", inputCtrl);
-        inputCtrl.PointerOverUIOverrideForTest = () => true;
+    [Test]
+    public void NormalMode_OverlappingCharacters_TileOccupantWinsAndPlayerColliderDoesNotBlockLockOn()
+    {
+        GameMap map = CreateTestGameMap(6, 6);
+        int tileLayer = LayerMask.NameToLayer("Tile");
+        for (int x = 0; x < 6; x++)
+        {
+            for (int y = 0; y < 6; y++)
+            {
+                Tile t = map.GetTile(x, y);
+                if (tileLayer >= 0) t.gameObject.layer = tileLayer;
+                BoxCollider col = t.gameObject.AddComponent<BoxCollider>();
+                col.size = new Vector3(1f, 0.1f, 1f);
+            }
+        }
 
-        Vector2 westScreenPos = cam.WorldToScreenPoint(map.GetTile(0, 2).transform.position);
-        InvokePrivateMethod(controller, "HandlePointerHover", westScreenPos);
-        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection, "UI 위에서는 커서 회전 추적이 일시 정지되어야 합니다.");
+        // 플레이어 (2, 1) — 키 큰 콜라이더를 부착해 뒤쪽 타일((2, 2)) 시선을 가리도록 배치
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 1));
+        playerChar.characterMove.SetFacingDirection(LookDirection.West, true);
+        int playerLayer = LayerMask.NameToLayer("Player");
+        if (playerLayer >= 0) playerChar.gameObject.layer = playerLayer;
+        BoxCollider playerCol = playerChar.gameObject.AddComponent<BoxCollider>();
+        playerCol.center = new Vector3(0f, 1.2f, 0f);
+        playerCol.size = new Vector3(0.9f, 2.8f, 0.9f);
 
-        // UI 이탈 후 서쪽 타일 호버 시 West로 자유 회전 재개
-        inputCtrl.PointerOverUIOverrideForTest = () => false;
-        InvokePrivateMethod(controller, "HandlePointerHover", westScreenPos);
-        Assert.AreEqual(LookDirection.West, playerChar.characterMove.facingDirection);
+        // 앞쪽 적(frontEnemy: (4, 1))이 뒤쪽 적(backEnemy: (4, 2))의 타일 위 시선을 3D 콜라이더로 가리도록 배치
+        Character frontEnemy = CreateTestCharacter("FrontEnemy", CharacterFaction.Enemy, map.GetTile(4, 1));
+        Character backEnemy = CreateTestCharacter("BackEnemy", CharacterFaction.Enemy, map.GetTile(4, 2));
+        Character behindPlayerEnemy = CreateTestCharacter("BehindPlayerEnemy", CharacterFaction.Enemy, map.GetTile(2, 2));
+        int enemyLayer = LayerMask.NameToLayer("Enemy");
+        foreach (Character enemy in new[] { frontEnemy, backEnemy, behindPlayerEnemy })
+        {
+            if (enemyLayer >= 0) enemy.gameObject.layer = enemyLayer;
+            BoxCollider col = enemy.gameObject.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 1.2f, 0f);
+            col.size = new Vector3(0.9f, 2.8f, 0.9f);
+        }
+
+        // 남쪽에서 북쪽을 내려다보는 경사 카메라: (4,1) 콜라이더가 (4,2) 타일을, (2,1) 플레이어가 (2,2) 타일을 가림
+        Camera cam = CreateSlantedTestMainCamera(new Vector3(3f, 3.2f, -3.5f), new Vector3(3f, 0f, 2.0f));
+        Physics.SyncTransforms();
+
+        var (_, controller) = CreateTestPlayerController(playerChar);
+        CreateTestRunAndBattleManager(
+            controller,
+            new ICharacterController[]
+            {
+                new StubCharacterController(frontEnemy),
+                new StubCharacterController(backEnemy),
+                new StubCharacterController(behindPlayerEnemy)
+            });
+
+        // 1. 앞쪽 적의 3D 콜라이더가 가리고 있어도 뒤쪽 적의 타일 클릭 시 뒤쪽 적(backEnemy)이 우선 록온되어야 함
+        Vector2 backEnemyTileScreen = cam.WorldToScreenPoint(map.GetTile(4, 2).transform.position);
+        InvokePrivateMethod(controller, "HandleGlobalClick", backEnemyTileScreen);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(backEnemy, controller.LockedFacingCharacter, "겹친 캐릭터 상황에서는 클릭한 타일의 점유 유닛(backEnemy)이 우선 록온되어야 합니다.");
+
+        // 2. 플레이어 본인의 3D 콜라이더가 가리고 있어도 뒤쪽 적(behindPlayerEnemy) 타일 클릭 시 정상 록온되어야 함
+        Vector2 behindPlayerTileScreen = cam.WorldToScreenPoint(map.GetTile(2, 2).transform.position);
+        InvokePrivateMethod(controller, "HandleGlobalClick", behindPlayerTileScreen);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(behindPlayerEnemy, controller.LockedFacingCharacter, "플레이어 본인 콜라이더가 뒤쪽 유닛 록온을 가로채지 않아야 합니다.");
     }
 
     [Test]

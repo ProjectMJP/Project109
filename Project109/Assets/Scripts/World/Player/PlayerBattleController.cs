@@ -1475,11 +1475,54 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             directHoveredChar);
     }
 
+    /// <summary>
+    /// 일반(카드) 모드에서 록온 대상 캐릭터를 판정합니다.
+    /// 1) 클릭한 타일 위에 다른 생존 유닛이 있으면 겹침 방지를 위해 해당 타일의 점유 유닛을 최우선 반환합니다.
+    /// 2) 타일에 다른 유닛이 없을 때만 플레이어 본인 콜라이더를 제외한 3D 콜라이더 히트(상체 클릭)로 폴백합니다.
+    /// 3) 플레이어 본인의 타일을 클릭한 경우에만 플레이어를 반환합니다.
+    /// </summary>
+    private Character ResolveNormalModeTargetCharacter(Vector2 screenPos, Tile targetTile)
+    {
+        if (targetTile != null &&
+            targetTile.occupyingCharacter != null &&
+            !targetTile.occupyingCharacter.isDead &&
+            !ReferenceEquals(targetTile.occupyingCharacter, controlledCharacter))
+        {
+            return targetTile.occupyingCharacter;
+        }
+
+        Character directOther = _worldPicker.TryGetCharacterFromScreenPosition(
+            screenPos,
+            fallbackTile: null,
+            filterTargetType: null,
+            excludeCharacter: controlledCharacter);
+        if (directOther != null)
+        {
+            return directOther;
+        }
+
+        if (targetTile != null &&
+            controlledCharacter != null &&
+            !controlledCharacter.isDead &&
+            ReferenceEquals(targetTile.occupyingCharacter, controlledCharacter))
+        {
+            return controlledCharacter;
+        }
+
+        return null;
+    }
+
     private void HandleNormalModePointerHover(Vector2 screenPos)
     {
         PruneInvalidFacingLock();
 
-        // 커서가 UI 위에 있거나 월드 호버가 차단된 경우 회전 추적을 일시 정지하고 마지막 방향 유지
+        // 프리룩 제거: 록 오프 상태에서는 호버만으로 회전하지 않음
+        if (!IsFacingLocked)
+        {
+            return;
+        }
+
+        // 커서가 UI 위에 있거나 월드 호버가 차단된 경우 호버 해제 암시만 해제
         if ((PlayerInputController.HasInstance && PlayerInputController.instance.IsPointerHoverBlocked) ||
             (UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()))
         {
@@ -1491,80 +1534,28 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        // 록온 상태: 회전 추적은 중단하고, 록온 대상 위에 커서가 다시 올라갔는지(재클릭 해제 암시)만 갱신
-        if (IsFacingLocked)
+        // 록온 상태: 록온 대상 위에 커서가 다시 올라갔는지(재클릭 해제 암시)만 갱신
+        Tile lockHoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
+        Character lockHoveredChar = ResolveNormalModeTargetCharacter(screenPos, lockHoveredTile);
+        bool isHoveringLocked = false;
+
+        if (_lockedFacingCharacter != null)
         {
-            Tile lockHoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
-            Character lockHoveredChar = _worldPicker.TryGetCharacterFromScreenPosition(screenPos, lockHoveredTile);
-            bool isHoveringLocked = false;
-
-            if (_lockedFacingCharacter != null)
+            isHoveringLocked = ReferenceEquals(lockHoveredChar, _lockedFacingCharacter);
+            if (!isHoveringLocked && lockHoveredChar == null && lockHoveredTile != null && _lockedFacingCharacter.characterMove != null)
             {
-                isHoveringLocked = ReferenceEquals(lockHoveredChar, _lockedFacingCharacter);
-                if (!isHoveringLocked && lockHoveredChar == null && lockHoveredTile != null && _lockedFacingCharacter.characterMove != null)
-                {
-                    isHoveringLocked = ReferenceEquals(lockHoveredTile, _lockedFacingCharacter.characterMove.GetCurrentTile());
-                }
+                isHoveringLocked = ReferenceEquals(lockHoveredTile, _lockedFacingCharacter.characterMove.GetCurrentTile());
             }
-            else if (_lockedFacingTile != null)
-            {
-                isHoveringLocked = lockHoveredChar == null && ReferenceEquals(lockHoveredTile, _lockedFacingTile);
-            }
-
-            if (_isHoveringLockedFacingTarget != isHoveringLocked)
-            {
-                _isHoveringLockedFacingTarget = isHoveringLocked;
-                NotifyFacingLockStateChanged();
-            }
-            return;
+        }
+        else if (_lockedFacingTile != null)
+        {
+            isHoveringLocked = lockHoveredChar == null && ReferenceEquals(lockHoveredTile, _lockedFacingTile);
         }
 
-        // 록 오프(자유 추적) 상태: 커서 방향으로 캐릭터 회전
-        if (!CanRotatePlayerInNormalMode())
+        if (_isHoveringLockedFacingTarget != isHoveringLocked)
         {
-            return;
-        }
-
-        Tile hoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
-        Character hoveredChar = _worldPicker.TryGetCharacterFromScreenPosition(screenPos, hoveredTile);
-
-        if (hoveredChar != null && !ReferenceEquals(hoveredChar, controlledCharacter))
-        {
-            TryRotatePlayerTowardCharacter(hoveredChar);
-            return;
-        }
-
-        if (hoveredTile != null)
-        {
-            Tile playerTile = controlledCharacter.characterMove.GetCurrentTile();
-            if (playerTile == null || !ReferenceEquals(hoveredTile, playerTile))
-            {
-                Vector3 diff = hoveredTile.transform.position - controlledCharacter.transform.position;
-                if (diff.sqrMagnitude > 0.0001f)
-                {
-                    controlledCharacter.characterMove.LookAtTile(hoveredTile);
-                    RefreshKeyboardSelectedImmediatePreview();
-                }
-            }
-            return;
-        }
-
-        // 맵 바깥 빈 공간을 가리킬 때도 지면 평면 교차점 방향으로 자연스럽게 회전
-        if (Camera.main != null)
-        {
-            Ray ray = Camera.main.ScreenPointToRay(screenPos);
-            Plane groundPlane = new Plane(Vector3.up, new Vector3(0f, controlledCharacter.transform.position.y, 0f));
-            if (groundPlane.Raycast(ray, out float enter))
-            {
-                Vector3 hitWorld = ray.GetPoint(enter);
-                Vector3 diff = hitWorld - controlledCharacter.transform.position;
-                diff.y = 0f;
-                if (diff.sqrMagnitude > 0.04f)
-                {
-                    controlledCharacter.characterMove.SetFacingDirection(CharacterMove.GetDirectionFromVector(diff), true);
-                    RefreshKeyboardSelectedImmediatePreview();
-                }
-            }
+            _isHoveringLockedFacingTarget = isHoveringLocked;
+            NotifyFacingLockStateChanged();
         }
     }
 
@@ -1715,7 +1706,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             PruneInvalidFacingLock();
 
-            Character clickedChar = _worldPicker.TryGetCharacterFromScreenPosition(pos, targetTile);
+            Character clickedChar = ResolveNormalModeTargetCharacter(pos, targetTile);
             if (clickedChar != null)
             {
                 if (ReferenceEquals(clickedChar, controlledCharacter))

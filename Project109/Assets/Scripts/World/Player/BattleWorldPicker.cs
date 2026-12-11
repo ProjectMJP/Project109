@@ -100,7 +100,7 @@ public class BattleWorldPicker
     /// 화면 스크린 좌표로부터 캐릭터(플레이어/적) 콜라이더를 우선 레이캐스트하고, 미스 시 타일 점유 캐릭터로 폴백 감지합니다.
     /// 적 지정형 타깃팅 중 카메라 앞쪽의 플레이어/아군 콜라이더가 뒤편 적을 가리는 경우를 방지하기 위해 RaycastNonAlloc으로 유효 대상만 필터링합니다.
     /// </summary>
-    public Character TryGetCharacterFromScreenPosition(Vector2 pos, Tile fallbackTile, TargetType? filterTargetType = null)
+    public Character TryGetCharacterFromScreenPosition(Vector2 pos, Tile fallbackTile, TargetType? filterTargetType = null, Character excludeCharacter = null)
     {
         if (Camera.main != null)
         {
@@ -131,6 +131,7 @@ public class BattleWorldPicker
                     if (hitCollider == null) continue;
 
                     Character hitChar = hitCollider.GetComponentInParent<Character>();
+                    if (excludeCharacter != null && ReferenceEquals(hitChar, excludeCharacter)) continue;
                     if (!IsCharacterEligibleForScreenSnap(hitChar, filterTargetType)) continue;
 
                     float dist = _characterRaycastHits[i].distance;
@@ -148,7 +149,9 @@ public class BattleWorldPicker
             }
         }
 
-        if (fallbackTile != null && IsCharacterEligibleForScreenSnap(fallbackTile.occupyingCharacter, filterTargetType))
+        if (fallbackTile != null &&
+            (excludeCharacter == null || !ReferenceEquals(fallbackTile.occupyingCharacter, excludeCharacter)) &&
+            IsCharacterEligibleForScreenSnap(fallbackTile.occupyingCharacter, filterTargetType))
         {
             return fallbackTile.occupyingCharacter;
         }
