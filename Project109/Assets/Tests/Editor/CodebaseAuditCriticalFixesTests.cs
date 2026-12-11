@@ -490,36 +490,21 @@ public class CodebaseAuditCriticalFixesTests
         Character target = CreateTestCharacter("Target", CharacterFaction.Enemy, 100f);
 
         Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("검격", out CardData strikeData));
-        // 1회 분기 강화([114]) 개편 전까지 upgradeSteps 기반 EffectiveValue 실행/설명 파이프라인 회귀 검증 유지
-        List<CardUpgradeStepData> originalSteps = strikeData.upgradeSteps;
-        strikeData.upgradeSteps = new List<CardUpgradeStepData>
-        {
-            new CardUpgradeStepData { valueDeltas = new Dictionary<string, float> { { "damage", 3f } } },
-            new CardUpgradeStepData { valueDeltas = new Dictionary<string, float> { { "damage", 3f } } }
-        };
-        try
-        {
-            Card strike = ModObjectFactory.CreateCard(strikeData, caster, 1);
-            _createdCards.Add(strike);
+        Card strike = ModObjectFactory.CreateCard(strikeData, caster, 1);
+        _createdCards.Add(strike);
 
-            float baseDamage = strike.GetEffectiveValue("damage");
-            Assert.IsTrue(strike.ApplyUpgradeStep(), "검격 +1 강화가 성공해야 합니다.");
-            Assert.IsTrue(strike.ApplyUpgradeStep(), "검격 +2 강화가 성공해야 합니다.");
-            float upgradedDamage = strike.GetEffectiveValue("damage");
-            Assert.Greater(upgradedDamage, baseDamage, "검격 +2 강화 수치가 기본 수치보다 커야 합니다.");
+        float baseDamage = strike.GetEffectiveValue("damage");
+        Assert.IsTrue(strike.ApplyBranchUpgrade("generic_damage_boost"), "검격 1회 분기 강화(위력 연마)가 성공해야 합니다.");
+        float upgradedDamage = strike.GetEffectiveValue("damage");
+        Assert.Greater(upgradedDamage, baseDamage, "검격 강화 수치가 기본 수치보다 커야 합니다.");
 
-            string desc = strike.GetDescription();
-            StringAssert.Contains(((int)upgradedDamage).ToString(), desc, "강화된 검격 설명에 강화된 피해 수치가 반영되어야 합니다.");
+        string desc = strike.GetDescription();
+        StringAssert.Contains(((int)upgradedDamage).ToString(), desc, "강화된 검격 설명에 강화된 피해 수치가 반영되어야 합니다.");
 
-            CardInfo info = new CardInfo(caster, new List<Character> { target }, Vector2Int.zero, strike, CardFlag.Normal);
-            strike.Execute(info);
+        CardInfo info = new CardInfo(caster, new List<Character> { target }, Vector2Int.zero, strike, CardFlag.Normal);
+        strike.Execute(info);
 
-            Assert.AreEqual(100f - upgradedDamage, target.curHealth, 0.01f, "강화된 검격 Lua 실행 시 기본값이 아닌 강화 피해량이 적용되어야 합니다.");
-        }
-        finally
-        {
-            strikeData.upgradeSteps = originalSteps;
-        }
+        Assert.AreEqual(100f - upgradedDamage, target.curHealth, 0.01f, "강화된 검격 Lua 실행 시 기본값이 아닌 강화 피해량이 적용되어야 합니다.");
     }
 
     [Test]

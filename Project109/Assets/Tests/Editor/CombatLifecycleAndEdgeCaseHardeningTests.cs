@@ -393,12 +393,13 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
             targetType = "AreaSelf",
             stamina = 10,
             additionalEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "Single", distance = 0 } },
-            masteryOptions = new List<CardMasteryOptionData>
+            specialUpgrades = new List<CardUpgradeOptionData>
             {
-                new CardMasteryOptionData
+                new CardUpgradeOptionData
                 {
-                    masteryId = "Opt_AoE",
-                    displayName = "광역 개조",
+                    upgradeId = "Opt_AoE",
+                    displayName = "광역 분기",
+                    tier = CardUpgradeTier.Special,
                     overrideEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } }
                 }
             }
@@ -412,69 +413,33 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
         Assert.IsTrue(player.battleDeck.drawPile[0].IsEventBoundToCharacter, "BattleDeck 복제 카드는 이벤트 버스에 정상 바인딩되어야 합니다.");
 
         // 4-B. Card.GetEffectiveEffectAreaList() -> GameMap.CalculateCardAoECoords 반영 검증
-        Card masteryCard = new Card(baseCardData, playerChar, null, -501);
-        _createdCards.Add(masteryCard);
-        List<Vector2Int> baseCoords = map.CalculateCardAoECoords(new Vector2Int(2, 2), new Vector2Int(2, 2), masteryCard, LookDirection.East);
+        Card upgradedCard = new Card(baseCardData, playerChar, null, -501);
+        _createdCards.Add(upgradedCard);
+        List<Vector2Int> baseCoords = map.CalculateCardAoECoords(new Vector2Int(2, 2), new Vector2Int(2, 2), upgradedCard, LookDirection.East);
         Assert.AreEqual(1, baseCoords.Count);
 
-        Assert.IsTrue(masteryCard.ApplyMasteryOption("Opt_AoE"));
-        List<Vector2Int> masteryCoords = map.CalculateCardAoECoords(new Vector2Int(2, 2), new Vector2Int(2, 2), masteryCard, LookDirection.East);
-        Assert.Greater(masteryCoords.Count, 1, "희귀 개조 overrideEffectAreaList가 GameMap.CalculateCardAoECoords에 반영되어야 합니다.");
+        Assert.IsTrue(upgradedCard.ApplyBranchUpgrade("Opt_AoE"));
+        List<Vector2Int> upgradedCoords = map.CalculateCardAoECoords(new Vector2Int(2, 2), new Vector2Int(2, 2), upgradedCard, LookDirection.East);
+        Assert.Greater(upgradedCoords.Count, 1, "1회 분기 강화 overrideEffectAreaList가 GameMap.CalculateCardAoECoords에 반영되어야 합니다.");
 
-        // 4-C. UpgradeCard evolveCardId 진화 시 진화 카드에 없는 기존 appliedMasteryId 제거 + ApplyMastery 진화 세이브 호환성 통과
-        CardData evolvedUpgradeData = new CardData { cardName = "진화_검격_104", displayName = "진화 검격", cardType = "Attack", stamina = 20 };
-        CardData evolvedMasteryData = new CardData { cardName = "개조진화_검격_104", displayName = "개조진화 검격", cardType = "Attack", stamina = 20 };
-        CardData srcData = new CardData
-        {
-            cardName = "원본_검격_104",
-            displayName = "원본 검격",
-            cardType = "Attack",
-            stamina = 30,
-            upgradeSteps = new List<CardUpgradeStepData>
-            {
-                new CardUpgradeStepData { evolveCardId = evolvedUpgradeData.cardName }
-            },
-            masteryOptions = new List<CardMasteryOptionData>
-            {
-                new CardMasteryOptionData { masteryId = "Opt_PowerOnly", displayName = "힘" },
-                new CardMasteryOptionData { masteryId = "Opt_ToEvolve", displayName = "진화", evolveCardId = evolvedMasteryData.cardName }
-            }
-        };
-
+        // 4-C. 1회 분기 강화 세이브 고아 ID 검증 정상 통과
         var cardDb = ModLoader.Instance.CardDatabase;
-        cardDb[evolvedUpgradeData.cardName] = evolvedUpgradeData;
-        cardDb[evolvedMasteryData.cardName] = evolvedMasteryData;
-        cardDb[srcData.cardName] = srcData;
+        cardDb[baseCardData.cardName] = baseCardData;
         try
         {
-            Card c1 = player.deck.AddCard(srcData);
-            Assert.IsTrue(player.deck.ApplyMastery(c1, "Opt_PowerOnly"));
-            Assert.IsTrue(player.deck.UpgradeCard(c1.runtimeID));
-            Card evolvedC1 = player.deck.GetCardByID(evolvedUpgradeData.cardName);
-            Assert.IsNotNull(evolvedC1);
-            Assert.IsTrue(string.IsNullOrEmpty(evolvedC1.appliedMasteryId), "진화 대상 카드에 존재하지 않는 기존 appliedMasteryId는 승계되면 안 됩니다.");
-
-            Card c2 = player.deck.AddCard(srcData);
-            Assert.IsTrue(player.deck.ApplyMastery(c2, "Opt_ToEvolve"));
-            Card evolvedC2 = player.deck.GetCardByID(evolvedMasteryData.cardName);
-            Assert.IsNotNull(evolvedC2);
-            Assert.AreEqual("Opt_ToEvolve", evolvedC2.appliedMasteryId);
-
             RunSaveData save = new RunSaveData
             {
                 playerDeckCards = new List<CardSaveEntry>
                 {
-                    new CardSaveEntry { cardId = evolvedC2.cardName, upgradeLevel = 0, appliedMasteryId = evolvedC2.appliedMasteryId }
+                    new CardSaveEntry { cardId = baseCardData.cardName, appliedUpgradeId = "Opt_AoE" }
                 }
             };
             SaveOrphanValidationResult orphanReport = SaveSystem.ValidateSaveOrphans(save, cardDb: cardDb);
-            Assert.AreEqual(0, orphanReport.MissingMasteryIds.Count, "ApplyMastery evolveCardId 진화 카드의 appliedMasteryId가 고아 ID로 오탐되면 안 됩니다.");
+            Assert.AreEqual(0, orphanReport.MissingUpgradeIds.Count, "유효한 특수 분기 appliedUpgradeId가 고아 ID로 오탐되면 안 됩니다.");
         }
         finally
         {
-            cardDb.Remove(evolvedUpgradeData.cardName);
-            cardDb.Remove(evolvedMasteryData.cardName);
-            cardDb.Remove(srcData.cardName);
+            cardDb.Remove(baseCardData.cardName);
         }
 
         // 4-D. Destroy 카드 ResolvePlayedCard(deferDispose: true) -> CardPlayAction AfterUseCard 시점 생존 후 종료 시 Dispose

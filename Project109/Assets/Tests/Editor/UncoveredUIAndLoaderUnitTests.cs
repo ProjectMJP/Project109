@@ -240,15 +240,14 @@ public class UncoveredUIAndLoaderUnitTests
             cardName = "테스트_강화가능_109",
             displayName = "강화가능",
             cardType = "Attack",
-            stamina = 20,
-            upgradeSteps = new List<CardUpgradeStepData> { new CardUpgradeStepData { costDelta = -5 } }
+            stamina = 20
         };
         CardData nonUpgradableData = new CardData
         {
             cardName = "테스트_강화불가_109",
             displayName = "강화불가",
-            cardType = "Skill",
-            stamina = 10
+            cardType = "Curse",
+            stamina = 0
         };
         Card upgradableCard = player.deck.AddCard(upgradableData);
         Card nonUpgradableCard = player.deck.AddCard(nonUpgradableData);

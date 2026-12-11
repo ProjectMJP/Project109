@@ -157,8 +157,6 @@ public class GodClassDecompositionTests
         Assert.AreSame(primary, RunManager.instance);
         Assert.IsTrue(primary.HasPendingRewards);
         Assert.AreEqual(1, primary.PendingRewardCount);
-        Assert.AreEqual(RewardType.MasterySlot, PendingRewardCoordinator.DetermineEliteGuaranteedRewardType(true, 0.75f));
-        Assert.AreEqual(RewardType.Relic, PendingRewardCoordinator.DetermineEliteGuaranteedRewardType(false, 0.99f));
     }
 
     [Test]
