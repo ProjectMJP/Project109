@@ -5,8 +5,7 @@ using System.Collections.Generic;
 public class CardSaveEntry
 {
     public string cardId;
-    public int upgradeLevel;
-    public string appliedMasteryId;
+    public string appliedUpgradeId;
 }
 
 [Serializable]
@@ -135,7 +134,7 @@ public sealed class SaveOrphanValidationResult
     public List<string> MissingModIds { get; } = new List<string>();
     public string MissingStarterKitId { get; set; }
     public List<string> MissingCardIds { get; } = new List<string>();
-    public List<string> MissingMasteryIds { get; } = new List<string>();
+    public List<string> MissingUpgradeIds { get; } = new List<string>();
     public List<string> MissingRelicIds { get; } = new List<string>();
     public List<string> MissingBattleIds { get; } = new List<string>();
     public List<string> MissingInteractableIds { get; } = new List<string>();
@@ -145,7 +144,7 @@ public sealed class SaveOrphanValidationResult
     public bool HasOrphanContentIds =>
         !string.IsNullOrEmpty(MissingStarterKitId) ||
         MissingCardIds.Count > 0 ||
-        MissingMasteryIds.Count > 0 ||
+        MissingUpgradeIds.Count > 0 ||
         MissingRelicIds.Count > 0 ||
         MissingBattleIds.Count > 0 ||
         MissingInteractableIds.Count > 0 ||
@@ -167,8 +166,8 @@ public sealed class SaveOrphanValidationResult
             lines.Add($"• 장착 무기 키트: {MissingStarterKitId}");
         if (MissingCardIds.Count > 0)
             lines.Add($"• 카드({MissingCardIds.Count}건): {FormatPreview(MissingCardIds)}");
-        if (MissingMasteryIds.Count > 0)
-            lines.Add($"• 카드 개조({MissingMasteryIds.Count}건): {FormatPreview(MissingMasteryIds)}");
+        if (MissingUpgradeIds.Count > 0)
+            lines.Add($"• 카드 강화({MissingUpgradeIds.Count}건): {FormatPreview(MissingUpgradeIds)}");
         if (MissingRelicIds.Count > 0)
             lines.Add($"• 유물({MissingRelicIds.Count}건): {FormatPreview(MissingRelicIds)}");
         if (MissingBattleIds.Count > 0)

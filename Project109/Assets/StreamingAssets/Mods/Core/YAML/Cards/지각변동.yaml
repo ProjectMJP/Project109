@@ -19,3 +19,11 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "HexCone"
     distance: 2
+specialUpgrades:
+  - upgradeId: "spec_cataclysm_pillars"
+    displayName: "대지 융기"
+    description: "생성되는 바위 기둥 최대 수가 3개에서 4개로 증가하고 피해가 +6 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      pillarCount: 1
+      damage: 6

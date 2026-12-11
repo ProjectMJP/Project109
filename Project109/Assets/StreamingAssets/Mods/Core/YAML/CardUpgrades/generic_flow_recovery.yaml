@@ -1,0 +1,11 @@
+upgradeId: "generic_flow_recovery"
+displayName: "호흡 조절"
+description: "카드 시전 시 스태미나를 5 회복합니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+extraStamina: 5

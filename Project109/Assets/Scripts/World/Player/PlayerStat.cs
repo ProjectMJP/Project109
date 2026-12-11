@@ -51,7 +51,7 @@ public class PlayerStat
     public int MapRevealRandomCount { get; set; }
     public int RewardCardCount { get; set; } = 4;
     public int RewardRelicCount { get; set; } = 3;
-    public int MasteryChoiceCount { get; set; } = 3;
+    public int UpgradeChoiceCount { get; set; } = 3;
     public int BaseDrawCount { get; set; } = 5;
     public int BonusShopCardCount { get; set; } = 0;
     public int BonusShopRelicCount { get; set; } = 0;
@@ -78,7 +78,7 @@ public class PlayerStat
         MapRevealRandomCount = 0;
         RewardCardCount = 4;
         RewardRelicCount = 3;
-        MasteryChoiceCount = 3;
+        UpgradeChoiceCount = 3;
         BaseDrawCount = 5;
         BonusShopCardCount = 0;
         BonusShopRelicCount = 0;

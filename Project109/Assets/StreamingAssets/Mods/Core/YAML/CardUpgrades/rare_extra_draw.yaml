@@ -1,0 +1,11 @@
+upgradeId: "rare_extra_draw"
+displayName: "예리한 순환"
+description: "카드 시전 시 카드를 1장 추가로 드로우합니다."
+tier: "Rare"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+extraDraw: 1

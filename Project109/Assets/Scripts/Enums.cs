@@ -87,7 +87,6 @@ namespace GameItem.Types
         SpecificRelic,  // 특정 유물 획득
         Potion,         // 포션 획득
         Heal,           // 체력 회복
-        MasterySlot,    // 희귀 특수 개조 슬롯 개방 (카드당 1회)
 
         // 가독성 및 UI/아이템 일원화를 위한 별칭
         Card = CardChoice

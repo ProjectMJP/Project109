@@ -12,3 +12,11 @@ description: "체력을 {hpLoss} 소모하여 방어도를 {shield} 획득합니
 baseValues:
   hpLoss: 8
   shield: 20
+specialUpgrades:
+  - upgradeId: "spec_blood_armor_efficient"
+    displayName: "응고된 혈갑"
+    description: "체력 소모가 8에서 4로 감소하고 방어도가 +6 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      hpLoss: -4
+      shield: 6

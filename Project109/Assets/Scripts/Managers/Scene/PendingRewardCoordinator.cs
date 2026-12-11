@@ -81,35 +81,6 @@ public sealed class PendingRewardCoordinator
         _notifyNodeContextChanged?.Invoke();
     }
 
-    /// <summary>
-    /// 엘리트 몬스터 격파 시 확정 보장 보상을 결정합니다 (희귀 유물 또는 희귀 특수 개조 슬롯 개방).
-    /// 덱에 개조 가능한 카드가 없으면 희귀 유물을 확정 지급합니다.
-    /// </summary>
-    public static RewardType DetermineEliteGuaranteedRewardType(bool hasEligibleMasteryCard, float roll01)
-    {
-        if (hasEligibleMasteryCard && roll01 >= 0.5f)
-        {
-            return RewardType.MasterySlot;
-        }
-        return RewardType.Relic;
-    }
-
-    private static bool HasAnyMasteryEligibleCardInDeck()
-    {
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        if (player == null || player.deck == null) return false;
-
-        IReadOnlyList<Card> cards = player.deck.GetCards();
-        for (int i = 0; i < cards.Count; i++)
-        {
-            if (cards[i] != null && cards[i].CanApplyMastery)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public void PopulateBattleVictoryRewards(int bonusGold = 0)
     {
         PendingRewardSession session = _getOrCreateSession();
@@ -147,18 +118,9 @@ public sealed class PendingRewardCoordinator
                 case EncountType.Elite:
                     totalGold = 80;
                     baseMemorySharp = 5;
-                    // 엘리트 전투: 카드 4택 2회 (각각 스킵 가능)
+                    // 엘리트 전투: 카드 4택 2회 (각각 스킵 가능) + 희귀 이상 유물 확정 보장
                     defaultCardChoiceDraws = 2;
-                    // 엘리트 확정 보장: 희귀 이상 유물(Rare_Relic_Table) 또는 희귀 특수 개조 슬롯 개방(MasterySlot)
-                    RewardType eliteGuaranteed = DetermineEliteGuaranteedRewardType(HasAnyMasteryEligibleCardInDeck(), UnityEngine.Random.value);
-                    if (eliteGuaranteed == RewardType.MasterySlot)
-                    {
-                        session.AddMasterySlotReward();
-                    }
-                    else
-                    {
-                        session.AddRelicReward("Rare_Relic_Table");
-                    }
+                    session.AddRelicReward("Rare_Relic_Table");
                     break;
 
                 case EncountType.Boss:
@@ -404,41 +366,6 @@ public sealed class PendingRewardCoordinator
 
             default:
                 return false;
-        }
-
-        session.RemoveEntry(entryId);
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_REWARD_CLAIM, 0.04f);
-
-        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
-        {
-            _saveGame?.Invoke();
-        }
-
-        _notifyNodeContextChanged?.Invoke();
-        return true;
-    }
-
-    /// <summary>
-    /// 미수령 희귀 특수 개조 슬롯 보상을 지정한 카드와 개조 분기로 수령 확정합니다.
-    /// </summary>
-    public bool TryClaimMasterySlotReward(string entryId, Card targetCard, string masteryId)
-    {
-        PendingRewardSession session = _getSession();
-        PendingRewardEntry entry = session != null ? session.FindEntry(entryId) : null;
-        if (entry == null || entry.rewardType != RewardType.MasterySlot)
-        {
-            return false;
-        }
-
-        Player player = GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-        if (player == null || player.deck == null || targetCard == null)
-        {
-            return false;
-        }
-
-        if (!player.deck.ApplyMastery(targetCard, masteryId))
-        {
-            return false;
         }
 
         session.RemoveEntry(entryId);

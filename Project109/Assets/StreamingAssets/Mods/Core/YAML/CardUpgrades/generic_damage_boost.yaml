@@ -1,0 +1,11 @@
+upgradeId: "generic_damage_boost"
+displayName: "위력 연마"
+description: "카드의 기본 피해량이 30% 증가합니다 (최소 +3)."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "damage"
+valuePercentBoosts:
+  damage: 0.30
+minPercentBoostAmount: 3

@@ -12,3 +12,11 @@ description: "방어도를 {shield} 얻고 철벽 {fortress}을 획득합니다.
 baseValues:
   shield: 18
   fortress: 1
+specialUpgrades:
+  - upgradeId: "spec_iron_fortress_extend"
+    displayName: "영구 요새"
+    description: "철벽 지속 스택이 +1 증가하고 방어도가 +4 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      fortress: 1
+      shield: 4

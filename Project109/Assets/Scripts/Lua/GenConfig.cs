@@ -13,8 +13,8 @@ public static class GenConfig
         typeof(PlayerStat),
         typeof(CharacterStat),
         typeof(CardData),
-        typeof(CardUpgradeStepData),
-        typeof(CardMasteryOptionData),
+        typeof(CardUpgradeTier),
+        typeof(CardUpgradeOptionData),
         typeof(Card),
         typeof(BattleDeck),
         typeof(PlayerBattleController),
@@ -122,6 +122,7 @@ public static class GenConfig
         typeof(CharacterFaction),
         typeof(EventStructs.DefaultDamageTypeID),
         typeof(EncountType),
+        typeof(CardUpgradeTier),
     };
 
     // XLua가 C#에서 Lua(인터페이스/델리게이트 프록시)를 호출할 때 필요한 코드를 생성할 타입 목록
@@ -222,7 +223,6 @@ public static class GenConfig
         typeof(IOnAddCard),
         typeof(IOnRemoveCard),
         typeof(IOnCardUpgrade),
-        typeof(IOnCardMasteryUpgrade),
         typeof(IOnCardsRefreshed),
         typeof(IOnAddGold),
         typeof(IOnRemoveGold),

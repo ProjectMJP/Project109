@@ -17,6 +17,9 @@ public class ModLoader
     // Key: cardName (고유 ID), Value: CardData
     public Dictionary<string, CardData> CardDatabase { get; private set; } = new Dictionary<string, CardData>();
 
+    // Key: upgradeId (고유 ID), Value: CardUpgradeOptionData (일반·희귀 공용 강화 풀)
+    public Dictionary<string, CardUpgradeOptionData> CardUpgradeDatabase { get; private set; } = new Dictionary<string, CardUpgradeOptionData>();
+
     // Key: loadoutId (고유 ID), Value: StarterKitData
     public Dictionary<string, StarterKitData> StarterKitDatabase { get; private set; } = new Dictionary<string, StarterKitData>();
 
@@ -109,6 +112,7 @@ public class ModLoader
         EffectDatabase.Clear();
         RelicDatabase.Clear();
         CardDatabase.Clear();
+        CardUpgradeDatabase.Clear();
         StarterKitDatabase.Clear();
         NPCUnitDatabase.Clear();
         BattleDatabase.Clear();
@@ -146,7 +150,7 @@ public class ModLoader
             GameItemRewardManager.instance.InitializeDatabases(CardDatabase, RelicDatabase, DropTableDatabase);
         }
 
-        Debug.Log($"[ModLoader] 총 {EffectDatabase.Count}개의 이펙트 데이터, {RelicDatabase.Count}개의 유물 데이터, {CardDatabase.Count}개의 카드 데이터, {StarterKitDatabase.Count}개의 시작 키트 데이터, {NPCUnitDatabase.Count}개의 적 데이터, {BattleDatabase.Count}개의 전투 데이터, {InteractableDatabase.Count}개의 상호작용 데이터, {DropTableDatabase.Count}개의 드롭 테이블 데이터가 로드되었습니다.");
+        Debug.Log($"[ModLoader] 총 {EffectDatabase.Count}개의 이펙트 데이터, {RelicDatabase.Count}개의 유물 데이터, {CardDatabase.Count}개의 카드 데이터, {CardUpgradeDatabase.Count}개의 공용 강화 모듈 데이터, {StarterKitDatabase.Count}개의 시작 키트 데이터, {NPCUnitDatabase.Count}개의 적 데이터, {BattleDatabase.Count}개의 전투 데이터, {InteractableDatabase.Count}개의 상호작용 데이터, {DropTableDatabase.Count}개의 드롭 테이블 데이터가 로드되었습니다.");
     }
 
     /// <summary>
@@ -261,6 +265,13 @@ public class ModLoader
         if (Directory.Exists(cardsPath))
         {
             LoadDataFromPath(cardsPath, modDir, CardDatabase, d => d.cardName, "카드");
+        }
+
+        // [공용 카드 강화 풀(CardUpgrades) 로딩]
+        string cardUpgradesPath = Path.Combine(modDir, "YAML", "CardUpgrades");
+        if (Directory.Exists(cardUpgradesPath))
+        {
+            LoadDataFromPath(cardUpgradesPath, modDir, CardUpgradeDatabase, d => d.upgradeId, "카드 강화");
         }
 
         // [시작 키트(StarterKit) 로딩]

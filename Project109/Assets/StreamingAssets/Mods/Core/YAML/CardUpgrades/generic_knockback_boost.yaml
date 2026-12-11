@@ -1,0 +1,11 @@
+upgradeId: "generic_knockback_boost"
+displayName: "충격 증폭"
+description: "적의 넉백 거리가 1칸 증가합니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+requiredValueKeys:
+  - "knockback"
+valueDeltas:
+  knockback: 1

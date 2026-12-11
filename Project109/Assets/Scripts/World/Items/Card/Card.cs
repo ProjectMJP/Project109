@@ -23,7 +23,7 @@ public class Card : IDescribable, ILuaOwnedResource
     // 런타임 고유 식별 ID
     public int runtimeID { get; private set; }
 
-    // 전투 중 실시간 변동이 반영되는 카드 비용 (기본값: Data.stamina + upgradeSteps + appliedMastery)
+    // 전투 중 실시간 변동이 반영되는 카드 비용 (기본값: Data.stamina + appliedUpgradeId)
     private int? _customCost;
     public int currentCost
     {
@@ -52,29 +52,17 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 기본 스태미나에 강화 단계(upgradeSteps) 및 개조 슬롯(appliedMasteryId) 코스트 보정을 합산한 기준 비용을 반환합니다.
+    /// 카드 기본 스태미나에 1회 분기 강화(appliedUpgradeId) 코스트 보정을 합산한 기준 비용을 반환합니다.
     /// </summary>
     public int GetEffectiveCost()
     {
         if (cardData == null) return 0;
 
         int cost = cardData.stamina;
-        if (cardData.upgradeSteps != null)
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null)
         {
-            int appliedSteps = Math.Min(upgradeLevel, cardData.upgradeSteps.Count);
-            for (int i = 0; i < appliedSteps; i++)
-            {
-                if (cardData.upgradeSteps[i] != null)
-                {
-                    cost += cardData.upgradeSteps[i].costDelta;
-                }
-            }
-        }
-
-        CardMasteryOptionData mastery = AppliedMasteryOption;
-        if (mastery != null)
-        {
-            cost += mastery.costDelta;
+            cost += upgrade.costDelta;
         }
 
         float costMod = GetEffectiveValue("cost");
@@ -140,70 +128,92 @@ public class Card : IDescribable, ILuaOwnedResource
     // 전투 중 임시로 생성된 카드인지 여부
     public bool isTemporary { get; set; }
 
-    // 개별 카드 인스턴스 독립 소유 성장 상태 (동명 카드 공유 금지)
-    public int upgradeLevel { get; private set; } = 0;
-    public string appliedMasteryId { get; private set; } = string.Empty;
+    // 개별 카드 인스턴스 독립 소유 1회 분기 강화 상태 (동명 카드 공유 금지, 평생 1회 제한)
+    public string appliedUpgradeId { get; private set; } = string.Empty;
+    private CardUpgradeOptionData _cachedAppliedUpgrade;
 
-    public bool HasAppliedMastery => !string.IsNullOrEmpty(appliedMasteryId);
-    public CardMasteryOptionData AppliedMasteryOption => HasAppliedMastery && cardData != null ? cardData.GetMasteryOption(appliedMasteryId) : null;
+    public bool IsUpgraded => !string.IsNullOrEmpty(appliedUpgradeId);
+    public bool CanUpgrade => cardData != null && cardData.CanEverBeUpgraded && !IsUpgraded;
 
-    /// <summary>이 카드 인스턴스가 지정한 희귀 개조(masteryId)를 장착 중인지 조회합니다. (Lua 호출 지원)</summary>
-    public bool HasMastery(string masteryId)
+    public CardUpgradeOptionData AppliedUpgradeOption
     {
-        return !string.IsNullOrEmpty(masteryId) && string.Equals(appliedMasteryId, masteryId, StringComparison.Ordinal);
+        get
+        {
+            if (!IsUpgraded) return null;
+            if (_cachedAppliedUpgrade != null &&
+                string.Equals(_cachedAppliedUpgrade.upgradeId, appliedUpgradeId, StringComparison.Ordinal))
+            {
+                return _cachedAppliedUpgrade;
+            }
+
+            _cachedAppliedUpgrade = ResolveUpgradeOption(cardData, appliedUpgradeId);
+            return _cachedAppliedUpgrade;
+        }
     }
 
-    /// <summary>다음 강화 시 특수 진화 대상 카드 ID가 지정되어 있다면 반환합니다.</summary>
-    public string GetPendingEvolveCardId()
-    {
-        if (cardData == null) return null;
+    public int ExtraDrawOnPlay => AppliedUpgradeOption != null ? Math.Max(0, AppliedUpgradeOption.extraDraw) : 0;
+    public int ExtraShieldOnPlay => AppliedUpgradeOption != null ? Math.Max(0, AppliedUpgradeOption.extraShield) : 0;
+    public int ExtraStaminaOnPlay => AppliedUpgradeOption != null ? Math.Max(0, AppliedUpgradeOption.extraStamina) : 0;
 
-        if (cardData.upgradeSteps != null && upgradeLevel >= 0 && upgradeLevel < cardData.upgradeSteps.Count)
+    /// <summary>이 카드 인스턴스가 지정한 분기 강화(upgradeId)를 보유 중인지 조회합니다. (Lua 호출 지원)</summary>
+    public bool HasUpgrade(string upgradeId)
+    {
+        return !string.IsNullOrEmpty(upgradeId) && string.Equals(appliedUpgradeId, upgradeId, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 카드별 특수 분기 또는 공용 강화 풀(ModLoader.CardUpgradeDatabase)에서 upgradeId에 대응하는 옵션을 조회합니다.
+    /// </summary>
+    public static CardUpgradeOptionData ResolveUpgradeOption(
+        CardData data,
+        string upgradeId,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    {
+        if (string.IsNullOrEmpty(upgradeId)) return null;
+
+        if (data != null)
         {
-            CardUpgradeStepData nextStep = cardData.upgradeSteps[upgradeLevel];
-            if (nextStep != null && !string.IsNullOrEmpty(nextStep.evolveCardId))
-            {
-                return nextStep.evolveCardId;
-            }
+            CardUpgradeOptionData special = data.GetSpecialUpgrade(upgradeId);
+            if (special != null) return special;
         }
 
-        if (upgradeLevel >= cardData.MaxSupportedUpgradeLevel && !string.IsNullOrEmpty(cardData.evolveCardId))
+        if (genericPoolOverride != null && genericPoolOverride.TryGetValue(upgradeId, out CardUpgradeOptionData overrideOpt))
         {
-            return cardData.evolveCardId;
+            return overrideOpt;
+        }
+
+        if (ModLoader.Instance != null &&
+            ModLoader.Instance.CardUpgradeDatabase != null &&
+            ModLoader.Instance.CardUpgradeDatabase.TryGetValue(upgradeId, out CardUpgradeOptionData dbOpt))
+        {
+            return dbOpt;
         }
 
         return null;
     }
 
-    /// <summary>이 카드 인스턴스가 추가 다회 수치 강화(+1~+3) 또는 특수 진화를 진행할 수 있는지 여부입니다.</summary>
-    public bool CanUpgrade => cardData != null &&
-        (upgradeLevel < cardData.MaxSupportedUpgradeLevel || !string.IsNullOrEmpty(GetPendingEvolveCardId()));
-
-    /// <summary>이 카드 인스턴스가 희귀 특수 개조 슬롯(카드당 1회)을 장착할 수 있는지 여부입니다.</summary>
-    public bool CanApplyMastery => cardData != null && !HasAppliedMastery && cardData.HasMasteryOptions;
-
-    /// <summary>강화 단계(+1~+3)와 희귀 개조(★) 표기가 반영된 카드 표시 이름을 반환합니다.</summary>
+    /// <summary>1회 분기 강화 여부가 반영된 카드 표시 이름을 반환합니다 (일반: '카드명+', 희귀/특수: '★카드명+').</summary>
     public string GetDisplayName()
     {
         string baseName = cardData != null ? cardData.LocalizedName : string.Empty;
-        if (upgradeLevel > 0)
+        if (!IsUpgraded) return baseName;
+
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null && upgrade.IsRareOrSpecial)
         {
-            baseName = $"{baseName} +{upgradeLevel}";
+            return "\u2605" + baseName + "+";
         }
-        if (HasAppliedMastery)
-        {
-            baseName = "\u2605" + baseName;
-        }
-        return baseName;
+
+        return baseName + "+";
     }
 
-    /// <summary>희귀 개조의 AoE 오버라이드가 있으면 우선 반환하고, 없으면 기본 additionalEffectAreaList를 반환합니다.</summary>
+    /// <summary>강화 분기의 AoE 오버라이드가 있으면 우선 반환하고, 없으면 기본 additionalEffectAreaList를 반환합니다.</summary>
     public IReadOnlyList<EffectArea> GetEffectiveEffectAreaList()
     {
-        CardMasteryOptionData mastery = AppliedMasteryOption;
-        if (mastery != null && mastery.overrideEffectAreaList != null && mastery.overrideEffectAreaList.Count > 0)
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null && upgrade.overrideEffectAreaList != null && upgrade.overrideEffectAreaList.Count > 0)
         {
-            return mastery.overrideEffectAreaList;
+            return upgrade.overrideEffectAreaList;
         }
         return cardData != null ? cardData.additionalEffectAreaList : null;
     }
@@ -354,8 +364,10 @@ public class Card : IDescribable, ILuaOwnedResource
         Character resolvedOwner = newOwner != null ? newOwner : this.owner;
         Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id, fallbackToPrototypeWithoutLuaManager: true, bindCharacterEvents: true);
 
-        // 2. 개별 성장 상태 값 복사 (공유 참조 완전 차단)
-        clonedCard.RestoreGrowthState(this.upgradeLevel, this.appliedMasteryId);
+        // 2. 개별 1회 분기 강화 상태 값 복사 (공유 참조 완전 차단)
+        clonedCard.RestoreUpgradeState(this.appliedUpgradeId, _cachedAppliedUpgrade != null
+            ? new Dictionary<string, CardUpgradeOptionData> { { _cachedAppliedUpgrade.upgradeId, _cachedAppliedUpgrade } }
+            : null);
 
         // 3. 붙어 있던 추가 동적 태그 복사 (AddTag를 통해 C# 및 Lua 로직 바인딩)
         if (this.tagNames != null)
@@ -416,7 +428,7 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 인스턴스의 기본 수치(baseValues)에 다회 수치 강화(upgradeLevel) 및 희귀 개조 슬롯(appliedMasteryId) 증분을 합산한 최종 수치를 계산합니다.
+    /// 카드 인스턴스의 기본 수치(baseValues)에 1회 분기 강화(appliedUpgradeId) 보정을 반영한 최종 수치를 계산합니다.
     /// </summary>
     public float GetEffectiveValue(string valueKey)
     {
@@ -428,43 +440,91 @@ public class Card : IDescribable, ILuaOwnedResource
             val = baseVal;
         }
 
-        if (cardData.upgradeSteps != null && upgradeLevel > 0)
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null)
         {
-            int appliedSteps = Math.Min(upgradeLevel, cardData.upgradeSteps.Count);
-            for (int i = 0; i < appliedSteps; i++)
-            {
-                CardUpgradeStepData step = cardData.upgradeSteps[i];
-                if (step != null && step.valueDeltas != null && step.valueDeltas.TryGetValue(valueKey, out float stepDelta))
-                {
-                    val += stepDelta;
-                }
-            }
-        }
-
-        CardMasteryOptionData mastery = AppliedMasteryOption;
-        if (mastery != null && mastery.valueDeltas != null && mastery.valueDeltas.TryGetValue(valueKey, out float masteryDelta))
-        {
-            val += masteryDelta;
+            val = upgrade.ComputeEffectiveValue(cardData, valueKey, val);
         }
 
         return val;
     }
 
     /// <summary>
-    /// YAML description 템플릿을 Lua에 넘겨 토큰 치환을 위임합니다.
+    /// YAML description 템플릿을 Lua에 넘겨 토큰 치환을 위임하고, 공용 강화 추가 효과(드로우/방어도/스태미나/태그)를 자동 병기합니다.
     /// </summary>
     public string GetDescription()
     {
         string template = cardData?.LocalizedDescription ?? string.Empty;
+        string resolved = template;
 
         if (luaTable != null && !LuaManager.IsShuttingDown && !LuaManager.IsDisposing)
         {
             var luaFunc = luaTable.Get<Func<LuaTable, Card, string, string>>("GetDescription");
             if (luaFunc != null)
-                return luaFunc(luaTable, this, template);
+            {
+                resolved = luaFunc(luaTable, this, template);
+            }
         }
 
-        return template;
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null)
+        {
+            List<string> appended = null;
+
+            if (upgrade.addTags != null)
+            {
+                for (int i = 0; i < upgrade.addTags.Count; i++)
+                {
+                    string tagLabel = GetKoreanTagLabel(upgrade.addTags[i]);
+                    if (!string.IsNullOrEmpty(tagLabel) &&
+                        (string.IsNullOrEmpty(resolved) || resolved.IndexOf(tagLabel, StringComparison.Ordinal) < 0))
+                    {
+                        appended ??= new List<string>();
+                        appended.Add($"[{tagLabel}]");
+                    }
+                }
+            }
+
+            if (upgrade.extraShield > 0)
+            {
+                appended ??= new List<string>();
+                appended.Add($"방어도 +{upgrade.extraShield}");
+            }
+            if (upgrade.extraStamina > 0)
+            {
+                appended ??= new List<string>();
+                appended.Add($"스태미나 +{upgrade.extraStamina}");
+            }
+            if (upgrade.extraDraw > 0)
+            {
+                appended ??= new List<string>();
+                appended.Add($"카드 {upgrade.extraDraw}장 드로우");
+            }
+
+            if (appended != null && appended.Count > 0)
+            {
+                resolved = string.IsNullOrEmpty(resolved)
+                    ? string.Join(", ", appended)
+                    : $"{resolved}\n<color=#8BE9FD>+{string.Join(" · ", appended)}</color>";
+            }
+        }
+
+        return resolved;
+    }
+
+    private static string GetKoreanTagLabel(string tagName)
+    {
+        return tagName switch
+        {
+            "Preserve" => "보존",
+            "Echo" => "메아리",
+            "Exhaust" => "소멸",
+            "Ethereal" => "휘발",
+            "SingleUse" => "일회성",
+            "Finale" => "피날레",
+            "Unplayable" => "사용 불가",
+            _ => tagName
+        };
     }
 
     /// <summary>
@@ -604,70 +664,74 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 이 카드 인스턴스의 수치 강화 단계(upgradeLevel)를 1단계 상승시킵니다 (+1 ~ +3).
+    /// 이 카드 인스턴스에 1회 분기 강화(appliedUpgradeId)를 영구 적용합니다.
+    /// 이미 강화된 카드(IsUpgraded == true)이거나 강화 불가 카드(저주/방해)면 false를 반환합니다.
     /// </summary>
-    public bool ApplyUpgradeStep()
+    public bool ApplyBranchUpgrade(string upgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
     {
-        if (cardData == null || upgradeLevel >= cardData.MaxSupportedUpgradeLevel)
+        if (!CanUpgrade || string.IsNullOrEmpty(upgradeId))
         {
             return false;
         }
 
-        upgradeLevel++;
-        _customCost = null;
-        return true;
-    }
-
-    /// <summary>
-    /// 이 카드 인스턴스의 희귀 특수 개조 슬롯(카드당 1회)에 지정한 masteryId를 장착합니다.
-    /// 이미 개조가 적용되었거나 존재하지 않는 옵션이면 false를 반환합니다.
-    /// </summary>
-    public bool ApplyMasteryOption(string masteryId)
-    {
-        if (cardData == null || HasAppliedMastery || string.IsNullOrEmpty(masteryId))
-        {
-            return false;
-        }
-
-        CardMasteryOptionData option = cardData.GetMasteryOption(masteryId);
+        CardUpgradeOptionData option = ResolveUpgradeOption(cardData, upgradeId, genericPoolOverride);
         if (option == null)
         {
             return false;
         }
 
-        appliedMasteryId = option.masteryId;
+        appliedUpgradeId = option.upgradeId;
+        _cachedAppliedUpgrade = option;
         _customCost = null;
+
+        ApplyUpgradeTagModifications(option);
+        return true;
+    }
+
+    /// <summary>
+    /// 세이브 파일 또는 Clone()으로부터 개별 카드 인스턴스의 1회 분기 강화 상태를 복원합니다.
+    /// </summary>
+    public void RestoreUpgradeState(string savedUpgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    {
+        appliedUpgradeId = string.Empty;
+        _cachedAppliedUpgrade = null;
+        _customCost = null;
+
+        if (string.IsNullOrEmpty(savedUpgradeId))
+        {
+            return;
+        }
+
+        CardUpgradeOptionData option = ResolveUpgradeOption(cardData, savedUpgradeId, genericPoolOverride);
+        if (option != null)
+        {
+            appliedUpgradeId = option.upgradeId;
+            _cachedAppliedUpgrade = option;
+            ApplyUpgradeTagModifications(option);
+        }
+        else
+        {
+            appliedUpgradeId = savedUpgradeId;
+        }
+    }
+
+    private void ApplyUpgradeTagModifications(CardUpgradeOptionData option)
+    {
+        if (option == null) return;
+
+        if (option.removeTags != null)
+        {
+            for (int i = 0; i < option.removeTags.Count; i++)
+            {
+                RemoveTag(option.removeTags[i]);
+            }
+        }
 
         if (option.addTags != null)
         {
             for (int i = 0; i < option.addTags.Count; i++)
             {
                 AddTag(option.addTags[i]);
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// 세이브 파일 또는 Clone()으로부터 개별 카드 인스턴스의 강화 단계와 희귀 개조 슬롯 상태를 복원합니다.
-    /// </summary>
-    public void RestoreGrowthState(int savedUpgradeLevel, string savedMasteryId)
-    {
-        int maxLevel = cardData != null ? cardData.MaxSupportedUpgradeLevel : CardData.MaxUpgradeLevel;
-        upgradeLevel = UnityEngine.Mathf.Clamp(savedUpgradeLevel, 0, Math.Max(0, maxLevel));
-        appliedMasteryId = string.Empty;
-        _customCost = null;
-
-        if (!string.IsNullOrEmpty(savedMasteryId))
-        {
-            if (cardData != null && cardData.GetMasteryOption(savedMasteryId) != null)
-            {
-                ApplyMasteryOption(savedMasteryId);
-            }
-            else
-            {
-                appliedMasteryId = savedMasteryId;
             }
         }
     }
@@ -767,30 +831,180 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 이 카드 인스턴스에 적용 가능한 희귀 특수 개조 슬롯 선택지 목록을 최대 optionCount개 무작위 반환합니다.
-    /// 이미 개조가 적용된 카드(HasAppliedMastery == true)는 빈 목록을 반환합니다.
+    /// stageSeed 기반으로 이 카드 인스턴스에 대한 1회 분기 강화 3택 후보를 결정론적으로 추첨합니다.
+    /// 슬롯 1~2는 일반 공용 강화 풀에서 매칭 추첨하며, 슬롯 3은 rareSlotChance(기본 40%, 제단 확정 시 100%) 확률로
+    /// 카드별 특수 분기(최우선) 또는 희귀 공용 풀에서 추첨하고 미당첨 시 일반 공용 3번째 옵션으로 채웁니다.
     /// </summary>
-    public List<CardMasteryOptionData> GetAvailableMasteryOptions(int optionCount = 3)
+    public static List<CardUpgradeOptionData> RollBranchUpgradeChoices(
+        Card card,
+        int stageSeed,
+        bool guaranteeSpecialSlot = false,
+        int choiceCount = 3,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
+        float rareSlotChance = 0.4f)
     {
-        List<CardMasteryOptionData> available = new List<CardMasteryOptionData>();
-        if (cardData == null || HasAppliedMastery || !cardData.HasMasteryOptions || optionCount <= 0)
+        List<CardUpgradeOptionData> result = new List<CardUpgradeOptionData>();
+        if (card == null || card.cardData == null || !card.CanUpgrade || choiceCount <= 0)
         {
-            return available;
+            return result;
         }
 
-        for (int i = 0; i < cardData.masteryOptions.Count; i++)
+        IReadOnlyDictionary<string, CardUpgradeOptionData> pool = genericPoolOverride;
+        if (pool == null && ModLoader.Instance != null)
         {
-            CardMasteryOptionData opt = cardData.masteryOptions[i];
-            if (opt != null && !string.IsNullOrEmpty(opt.masteryId))
+            pool = ModLoader.Instance.CardUpgradeDatabase;
+        }
+
+        List<CardUpgradeOptionData> commonCandidates = new List<CardUpgradeOptionData>();
+        List<CardUpgradeOptionData> rareCandidates = new List<CardUpgradeOptionData>();
+        List<CardUpgradeOptionData> specialCandidates = new List<CardUpgradeOptionData>();
+
+        if (pool != null)
+        {
+            foreach (CardUpgradeOptionData opt in pool.Values)
             {
-                available.Add(opt);
+                if (opt == null || string.IsNullOrEmpty(opt.upgradeId)) continue;
+                if (!opt.MatchesCard(card.cardData)) continue;
+
+                if (opt.tier == CardUpgradeTier.Rare)
+                {
+                    rareCandidates.Add(opt);
+                }
+                else if (opt.tier == CardUpgradeTier.Common)
+                {
+                    commonCandidates.Add(opt);
+                }
             }
         }
 
-        if (available.Count > optionCount)
+        if (card.cardData.specialUpgrades != null)
         {
-            return available.OrderBy(_ => UnityEngine.Random.value).Take(optionCount).ToList();
+            for (int i = 0; i < card.cardData.specialUpgrades.Count; i++)
+            {
+                CardUpgradeOptionData spec = card.cardData.specialUpgrades[i];
+                if (spec != null && !string.IsNullOrEmpty(spec.upgradeId))
+                {
+                    specialCandidates.Add(spec);
+                }
+            }
         }
-        return available;
+
+        // 결정론 보장을 위해 항상 upgradeId 사전순 정렬 후 시드 기반 셔플
+        commonCandidates.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
+        rareCandidates.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
+        specialCandidates.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
+
+        int deterministicSeed = ComputeDeterministicUpgradeSeed(stageSeed, card.cardName, card.runtimeID);
+        System.Random rng = new System.Random(deterministicSeed);
+
+        ShuffleDeterministic(commonCandidates, rng);
+        ShuffleDeterministic(rareCandidates, rng);
+        ShuffleDeterministic(specialCandidates, rng);
+
+        HashSet<string> usedIds = new HashSet<string>(StringComparer.Ordinal);
+        int commonSlotTarget = Math.Max(0, choiceCount - 1);
+
+        // 슬롯 1 ~ (choiceCount - 1): 일반 공용 강화 풀
+        for (int i = 0; i < commonCandidates.Count && result.Count < commonSlotTarget; i++)
+        {
+            CardUpgradeOptionData opt = commonCandidates[i];
+            if (usedIds.Add(opt.upgradeId))
+            {
+                result.Add(opt);
+            }
+        }
+
+        // 슬롯 3 (마지막 슬롯): 희귀/특수 분기 (제단 확정 또는 40% 확률) vs 일반 공용 3번째 옵션
+        bool shouldUseRareOrSpecial = guaranteeSpecialSlot || (rng.NextDouble() < rareSlotChance);
+        if (shouldUseRareOrSpecial)
+        {
+            TryAddFirstUnused(result, usedIds, specialCandidates);
+            if (result.Count < choiceCount)
+            {
+                TryAddFirstUnused(result, usedIds, rareCandidates);
+            }
+        }
+        else
+        {
+            TryAddFirstUnused(result, usedIds, commonCandidates);
+        }
+
+        // 부족분 폴백: 목표 choiceCount를 채울 수 있으면 남은 풀(Common → Special → Rare)에서 보충
+        if (result.Count < choiceCount)
+        {
+            FillRemainingUnused(result, usedIds, commonCandidates, choiceCount);
+        }
+        if (result.Count < choiceCount)
+        {
+            FillRemainingUnused(result, usedIds, specialCandidates, choiceCount);
+        }
+        if (result.Count < choiceCount)
+        {
+            FillRemainingUnused(result, usedIds, rareCandidates, choiceCount);
+        }
+
+        return result;
+    }
+
+    private static void TryAddFirstUnused(
+        List<CardUpgradeOptionData> target,
+        HashSet<string> usedIds,
+        List<CardUpgradeOptionData> source)
+    {
+        for (int i = 0; i < source.Count; i++)
+        {
+            CardUpgradeOptionData opt = source[i];
+            if (opt != null && usedIds.Add(opt.upgradeId))
+            {
+                target.Add(opt);
+                return;
+            }
+        }
+    }
+
+    private static void FillRemainingUnused(
+        List<CardUpgradeOptionData> target,
+        HashSet<string> usedIds,
+        List<CardUpgradeOptionData> source,
+        int limit)
+    {
+        for (int i = 0; i < source.Count && target.Count < limit; i++)
+        {
+            CardUpgradeOptionData opt = source[i];
+            if (opt != null && usedIds.Add(opt.upgradeId))
+            {
+                target.Add(opt);
+            }
+        }
+    }
+
+    private static void ShuffleDeterministic<T>(List<T> list, System.Random rng)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    /// <summary>
+    /// 프로세스 간에도 동일한 FNV-1a 기반 결정론 시드를 생성합니다.
+    /// </summary>
+    private static int ComputeDeterministicUpgradeSeed(int stageSeed, string cardName, int runtimeId)
+    {
+        unchecked
+        {
+            uint hash = 2166136261u;
+            hash = (hash ^ (uint)stageSeed) * 16777619u;
+            hash = (hash ^ (uint)runtimeId) * 16777619u;
+            if (!string.IsNullOrEmpty(cardName))
+            {
+                for (int i = 0; i < cardName.Length; i++)
+                {
+                    hash = (hash ^ cardName[i]) * 16777619u;
+                }
+            }
+            return (int)hash;
+        }
     }
 }

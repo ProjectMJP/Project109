@@ -164,6 +164,23 @@ public class CardPlayAction : BattleAction
                 if (caster != null && !caster.isDead && !caster.IsIncapacitated())
                 {
                     DamageDestructiblesInRange(info);
+
+                    // 1회 분기 강화 공용 추가 효과 정산 (방어도/스태미나/드로우)
+                    if (card.ExtraShieldOnPlay > 0)
+                    {
+                        caster.TakeShield(caster, card.ExtraShieldOnPlay);
+                    }
+                    if (card.ExtraStaminaOnPlay > 0)
+                    {
+                        caster.TakeStamina(caster, card.ExtraStaminaOnPlay);
+                    }
+                    if (card.ExtraDrawOnPlay > 0 && !IsBattleEnded() &&
+                        GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
+                        GameSceneManager.instance.player.character == caster &&
+                        GameSceneManager.instance.player.battleDeck != null)
+                    {
+                        GameSceneManager.instance.player.battleDeck.DrawCards(card.ExtraDrawOnPlay);
+                    }
                 }
             }
 

@@ -1,0 +1,14 @@
+upgradeId: "rare_preserve"
+displayName: "보존 각인"
+description: "카드에 [보존] 태그를 부여합니다. 턴 종료 시 버려지지 않고 손패에 유지됩니다."
+tier: "Rare"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Preserve"
+  - "Ethereal"
+  - "Unplayable"
+addTags:
+  - "Preserve"

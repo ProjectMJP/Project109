@@ -1,0 +1,21 @@
+upgradeId: "generic_buff_boost"
+displayName: "투지 고취"
+description: "카드가 제공하는 버프·회복 수치가 1 증가합니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "thorns"
+  - "frenzy"
+  - "strength"
+  - "vigor"
+  - "heal"
+targetValueKeys:
+  - "thorns"
+  - "frenzy"
+  - "strength"
+  - "vigor"
+  - "heal"
+targetKeyFlatDelta: 1

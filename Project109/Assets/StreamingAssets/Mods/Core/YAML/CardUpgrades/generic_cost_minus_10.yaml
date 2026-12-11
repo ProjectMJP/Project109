@@ -1,0 +1,10 @@
+upgradeId: "generic_cost_minus_10"
+displayName: "경량화"
+description: "스태미나 소모량이 10 감소합니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+minCost: 60
+costDelta: -10

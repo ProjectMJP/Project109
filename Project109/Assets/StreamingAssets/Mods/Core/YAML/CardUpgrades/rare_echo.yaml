@@ -1,0 +1,13 @@
+upgradeId: "rare_echo"
+displayName: "메아리 각인"
+description: "카드에 [메아리] 태그를 부여합니다. 시전 시 이번 턴 휘발 복사본 1장을 손패에 생성합니다."
+tier: "Rare"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+excludeTags:
+  - "Echo"
+  - "SingleUse"
+  - "Unplayable"
+addTags:
+  - "Echo"

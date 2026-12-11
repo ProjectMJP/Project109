@@ -1,0 +1,23 @@
+upgradeId: "generic_debuff_boost"
+displayName: "악화 각인"
+description: "카드가 부여하는 디버프·출혈 수치가 1 증가합니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "bleed"
+  - "vulnerable"
+  - "weak"
+  - "slow"
+  - "shatter"
+  - "burn"
+targetValueKeys:
+  - "bleed"
+  - "vulnerable"
+  - "weak"
+  - "slow"
+  - "shatter"
+  - "burn"
+targetKeyFlatDelta: 1

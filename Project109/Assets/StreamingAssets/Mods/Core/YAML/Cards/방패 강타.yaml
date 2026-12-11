@@ -15,3 +15,10 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "HexCone"
     distance: 1
+specialUpgrades:
+  - upgradeId: "spec_shield_bash_heavy"
+    displayName: "중장 방패 강타"
+    description: "방어도 피해 계수가 50%에서 75%로 대폭 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      shieldRatio: 25

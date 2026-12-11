@@ -12,3 +12,11 @@ description: "전방 1칸 적에게 {damage} + 지난 내 턴 종료 이후 보�
 baseValues:
   damage: 12
   maxBonus: 40
+specialUpgrades:
+  - upgradeId: "spec_retribution_cap"
+    displayName: "끝없는 응징"
+    description: "누적 보호막 피해 상한이 40에서 60으로 확장되고 기본 피해가 +4 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      maxBonus: 20
+      damage: 4

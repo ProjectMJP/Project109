@@ -11,8 +11,6 @@ public interface IOnRemoveRelic : IPlayerEvent { void OnRemoveRelic(RelicData re
 public interface IOnAddCard : IPlayerEvent { void OnAddCard(Card cardData); }
 public interface IOnRemoveCard : IPlayerEvent { void OnRemoveCard(Card cardData); }
 public interface IOnCardUpgrade : IPlayerEvent { void OnCardUpgrade(Card cardData); }
-// 마스터리 레벨업 이벤트 (upgrade와 다른 시스템)
-public interface IOnCardMasteryUpgrade : IPlayerEvent { void OnCardMasteryUpgrade(Card card, string masteryId); }
 public interface IOnCardsRefreshed : IPlayerEvent { void OnCardsRefreshed(); }
 #endregion
 

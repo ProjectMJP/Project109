@@ -13,3 +13,10 @@ description: "전방 1칸 적에게 {damage}의 피해를 {hits}회 입힙니다
 baseValues:
   damage: 12
   hits: 3
+specialUpgrades:
+  - upgradeId: "spec_fury_barrage_hits"
+    displayName: "광란의 연격"
+    description: "기본 타격 횟수가 3회에서 4회로 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      hits: 1

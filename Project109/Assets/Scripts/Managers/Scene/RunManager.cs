@@ -428,13 +428,6 @@ public class RunManager : MonoBehaviour
 
     public void RestorePendingRewardsFromSave(List<PendingRewardEntry> savedEntries) => RewardCoordinator.RestorePendingRewardsFromSave(savedEntries);
 
-    /// <summary>
-    /// 엘리트 몬스터 격파 시 확정 보장 보상을 결정합니다 (희귀 유물 또는 희귀 특수 개조 슬롯 개방).
-    /// 덱에 개조 가능한 카드가 없으면 희귀 유물을 확정 지급합니다.
-    /// </summary>
-    public static RewardType DetermineEliteGuaranteedRewardType(bool hasEligibleMasteryCard, float roll01)
-        => PendingRewardCoordinator.DetermineEliteGuaranteedRewardType(hasEligibleMasteryCard, roll01);
-
     public void PopulateBattleVictoryRewards(int bonusGold = 0) => RewardCoordinator.PopulateBattleVictoryRewards(bonusGold);
 
     public void PopulateRewardDataToSession(RewardData rewardData, int bonusGold = 0) => RewardCoordinator.PopulateRewardDataToSession(rewardData, bonusGold);
@@ -446,12 +439,6 @@ public class RunManager : MonoBehaviour
 
     public bool TryClaimPendingReward(string entryId, CardData selectedCard = null, RelicData resolvedRelic = null)
         => RewardCoordinator.TryClaimPendingReward(entryId, selectedCard, resolvedRelic);
-
-    /// <summary>
-    /// 미수령 희귀 특수 개조 슬롯 보상을 지정한 카드와 개조 분기로 수령 확정합니다.
-    /// </summary>
-    public bool TryClaimMasterySlotReward(string entryId, Card targetCard, string masteryId)
-        => RewardCoordinator.TryClaimMasterySlotReward(entryId, targetCard, masteryId);
 
     public void CloseNodeRewardAndShopPanels() => RewardCoordinator.CloseNodeRewardAndShopPanels();
 

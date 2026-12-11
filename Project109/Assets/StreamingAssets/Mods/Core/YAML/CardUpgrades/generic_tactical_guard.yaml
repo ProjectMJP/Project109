@@ -1,0 +1,11 @@
+upgradeId: "generic_tactical_guard"
+displayName: "전술적 방비"
+description: "카드 시전 시 방어도 4를 추가로 얻습니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+extraShield: 4

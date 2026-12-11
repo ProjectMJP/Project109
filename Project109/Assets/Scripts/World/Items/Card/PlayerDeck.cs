@@ -120,117 +120,31 @@ public class PlayerDeck
     }
 
     /// <summary>
-    /// 지정한 카드 인스턴스 1장을 다회 수치 강화(+1~+3) 또는 특수 진화(evolveCardId)로 영구 성장시킵니다.
-    /// 동명 카드 간 상태를 공유하지 않으며 오직 해당 runtimeID 인스턴스만 갱신됩니다.
+    /// 지정한 카드 인스턴스 1장에 1회 분기 강화(upgradeId)를 영구 적용합니다.
+    /// 동명 카드 간 상태를 공유하지 않으며 이미 강화된 카드는 재강화할 수 없습니다.
     /// </summary>
-    public bool UpgradeCard(int runtimeID)
+    public bool UpgradeCard(int runtimeID, string upgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
     {
         Card cardToUpgrade = cards.FirstOrDefault(c => c != null && c.runtimeID == runtimeID);
-        if (cardToUpgrade == null || cardToUpgrade.cardData == null || !cardToUpgrade.CanUpgrade)
-        {
-            return false;
-        }
-
-        string evolveId = cardToUpgrade.GetPendingEvolveCardId();
-        if (!string.IsNullOrEmpty(evolveId) &&
-            ModLoader.Instance != null &&
-            ModLoader.Instance.CardDatabase != null &&
-            ModLoader.Instance.CardDatabase.TryGetValue(evolveId, out CardData evolvedCardData))
-        {
-            Card evolvedCard = CreateNewCard(evolvedCardData, runtimeID);
-            if (!string.IsNullOrEmpty(cardToUpgrade.appliedMasteryId) &&
-                evolvedCardData.GetMasteryOption(cardToUpgrade.appliedMasteryId) != null)
-            {
-                evolvedCard.RestoreGrowthState(0, cardToUpgrade.appliedMasteryId);
-            }
-            if (cardToUpgrade.tagNames != null)
-            {
-                foreach (var tag in cardToUpgrade.tagNames)
-                {
-                    evolvedCard.AddTag(tag);
-                }
-            }
-
-            int index = cards.IndexOf(cardToUpgrade);
-            if (index >= 0)
-            {
-                cards[index] = evolvedCard;
-                cardToUpgrade.Dispose();
-            }
-
-            PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, evolvedCard);
-            RequestAllCardRefresh();
-            return true;
-        }
-
-        if (cardToUpgrade.ApplyUpgradeStep())
-        {
-            PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, cardToUpgrade);
-            RequestAllCardRefresh();
-            return true;
-        }
-
-        return false;
+        return UpgradeCard(cardToUpgrade, upgradeId, genericPoolOverride);
     }
 
     /// <summary>
-    /// 지정한 카드 인스턴스 1장에 희귀 특수 개조 슬롯(카드당 1회)을 적용합니다.
-    /// 동명 카드와 상태를 공유하지 않으며, 개조 옵션에 evolveCardId가 지정된 경우 특수 진화 카드로 교체합니다.
+    /// 지정한 카드 인스턴스 1장에 1회 분기 강화(upgradeId)를 영구 적용합니다.
     /// </summary>
-    public bool ApplyMastery(Card card, string masteryId)
+    public bool UpgradeCard(Card card, string upgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
     {
-        if (card == null || card.cardData == null || !cards.Contains(card) || !card.CanApplyMastery)
+        if (card == null || card.cardData == null || !cards.Contains(card) || !card.CanUpgrade)
         {
             return false;
         }
 
-        CardMasteryOptionData option = card.cardData.GetMasteryOption(masteryId);
-        if (option == null)
+        if (!card.ApplyBranchUpgrade(upgradeId, genericPoolOverride))
         {
             return false;
         }
 
-        if (!string.IsNullOrEmpty(option.evolveCardId) &&
-            ModLoader.Instance != null &&
-            ModLoader.Instance.CardDatabase != null &&
-            ModLoader.Instance.CardDatabase.TryGetValue(option.evolveCardId, out CardData evolvedData))
-        {
-            int originalRuntimeId = card.runtimeID;
-            Card evolvedCard = CreateNewCard(evolvedData, originalRuntimeId);
-            evolvedCard.RestoreGrowthState(card.upgradeLevel, option.masteryId);
-            if (card.tagNames != null)
-            {
-                foreach (var tag in card.tagNames)
-                {
-                    evolvedCard.AddTag(tag);
-                }
-            }
-            if (option.addTags != null)
-            {
-                for (int i = 0; i < option.addTags.Count; i++)
-                {
-                    evolvedCard.AddTag(option.addTags[i]);
-                }
-            }
-
-            int index = cards.IndexOf(card);
-            if (index >= 0)
-            {
-                cards[index] = evolvedCard;
-                card.Dispose();
-            }
-
-            PlayerEventDispatcher.DispatchCardMasteryUpgrade(owner.eventBus, evolvedCard, masteryId);
-            RequestAllCardRefresh();
-            return true;
-        }
-
-        if (!card.ApplyMasteryOption(masteryId))
-        {
-            return false;
-        }
-
-        PlayerEventDispatcher.DispatchCardMasteryUpgrade(owner.eventBus, card, masteryId);
+        PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, card);
         RequestAllCardRefresh();
         return true;
     }

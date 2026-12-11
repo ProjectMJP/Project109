@@ -16,3 +16,12 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "HexRing"
     distance: 1
+specialUpgrades:
+  - upgradeId: "spec_blood_whirlwind_no_self_dmg"
+    displayName: "혈기 제어"
+    description: "자가 피해를 완전히 제거하고 출혈 부여량이 +1 증가합니다."
+    tier: "Special"
+    valueOverrides:
+      selfDamage: 0
+    valueDeltas:
+      bleed: 1

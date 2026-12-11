@@ -130,7 +130,7 @@ public static class SaveSystem
                 data.playerCharacterStat = permanentStat;
             }
 
-            // 플레이어 덱 저장 (인스턴스별 독립 cardId + upgradeLevel + appliedMasteryId)
+            // 플레이어 덱 저장 (인스턴스별 독립 cardId + appliedUpgradeId)
             if (player.deck != null)
             {
                 foreach (var card in player.deck.GetCards())
@@ -140,8 +140,7 @@ public static class SaveSystem
                     data.playerDeckCards.Add(new CardSaveEntry
                     {
                         cardId = card.cardData.cardName,
-                        upgradeLevel = card.upgradeLevel,
-                        appliedMasteryId = card.appliedMasteryId ?? string.Empty
+                        appliedUpgradeId = card.appliedUpgradeId ?? string.Empty
                     });
                 }
             }
@@ -285,7 +284,7 @@ public static class SaveSystem
             result.MissingStarterKitId = data.selectedStarterKitId;
         }
 
-        // 3. 플레이어 덱 카드 및 개조 슬롯 검증
+        // 3. 플레이어 덱 카드 및 1회 분기 강화 검증
         if (data.playerDeckCards != null && effectiveCardDb != null && effectiveCardDb.Count > 0)
         {
             for (int i = 0; i < data.playerDeckCards.Count; i++)
@@ -297,10 +296,10 @@ public static class SaveSystem
                 {
                     AddUnique(result.MissingCardIds, entry.cardId);
                 }
-                else if (!string.IsNullOrEmpty(entry.appliedMasteryId) &&
-                         !IsValidAppliedMasteryForCard(cardData, entry.appliedMasteryId, effectiveCardDb))
+                else if (!string.IsNullOrEmpty(entry.appliedUpgradeId) &&
+                         !IsValidAppliedUpgradeForCard(cardData, entry.appliedUpgradeId))
                 {
-                    AddUnique(result.MissingMasteryIds, $"{entry.cardId}:{entry.appliedMasteryId}");
+                    AddUnique(result.MissingUpgradeIds, $"{entry.cardId}:{entry.appliedUpgradeId}");
                 }
             }
         }
@@ -456,41 +455,14 @@ public static class SaveSystem
         return result;
     }
 
-    private static bool IsValidAppliedMasteryForCard(
-        CardData cardData,
-        string masteryId,
-        IReadOnlyDictionary<string, CardData> cardDatabase)
+    private static bool IsValidAppliedUpgradeForCard(CardData cardData, string upgradeId)
     {
-        if (cardData == null || string.IsNullOrEmpty(masteryId))
+        if (cardData == null || string.IsNullOrEmpty(upgradeId))
         {
             return false;
         }
 
-        if (cardData.GetMasteryOption(masteryId) != null)
-        {
-            return true;
-        }
-
-        // 특수 진화(ApplyMastery evolveCardId)로 교체된 카드는 원본 카드의 masteryId가 기록되어 있으므로 유효로 인정
-        if (cardDatabase != null && !string.IsNullOrEmpty(cardData.cardName))
-        {
-            foreach (CardData sourceCard in cardDatabase.Values)
-            {
-                if (sourceCard == null || sourceCard.masteryOptions == null) continue;
-                for (int i = 0; i < sourceCard.masteryOptions.Count; i++)
-                {
-                    CardMasteryOptionData option = sourceCard.masteryOptions[i];
-                    if (option != null &&
-                        string.Equals(option.masteryId, masteryId, StringComparison.Ordinal) &&
-                        string.Equals(option.evolveCardId, cardData.cardName, StringComparison.Ordinal))
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        return false;
+        return Card.ResolveUpgradeOption(cardData, upgradeId) != null;
     }
 
     private static void AddUnique(List<string> list, string value)
@@ -808,7 +780,7 @@ public static class SaveSystem
             player.character.InitializeStat(CloneCharacterStat(data.playerCharacterStat));
         }
 
-        // 3. 덱 및 개별 카드 성장 상태 복원 (인스턴스별 독립 upgradeLevel + appliedMasteryId)
+        // 3. 덱 및 개별 카드 1회 분기 강화 상태 복원 (인스턴스별 독립 appliedUpgradeId)
         if (player.deck != null && data.playerDeckCards != null)
         {
             player.deck.Clear();
@@ -821,7 +793,7 @@ public static class SaveSystem
                     Card newCard = player.deck.AddCard(cardData);
                     if (newCard != null)
                     {
-                        newCard.RestoreGrowthState(cardEntry.upgradeLevel, cardEntry.appliedMasteryId);
+                        newCard.RestoreUpgradeState(cardEntry.appliedUpgradeId);
                     }
                 }
             }

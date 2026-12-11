@@ -12,3 +12,11 @@ description: "전방 1칸 적에게 {damage}의 피해를 입힙니다. 대상 �
 baseValues:
   damage: 26
   heal: 8
+specialUpgrades:
+  - upgradeId: "spec_execute_sustain"
+    displayName: "단두대의 심판"
+    description: "기본 피해가 +6 증가하고 처치 시 체력 회복량이 +4 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      damage: 6
+      heal: 4

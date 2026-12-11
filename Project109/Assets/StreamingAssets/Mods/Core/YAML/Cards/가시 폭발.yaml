@@ -16,3 +16,11 @@ baseValues:
 additionalEffectAreaList:
   - areaType: "HexRing"
     distance: 1
+specialUpgrades:
+  - upgradeId: "spec_thorns_burst_mult"
+    displayName: "만개하는 가시"
+    description: "가시 피해 배율이 3배에서 4배로 증가하고 방어도가 +4 증가합니다."
+    tier: "Special"
+    valueDeltas:
+      thornsMult: 1
+      shield: 4

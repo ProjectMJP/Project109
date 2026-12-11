@@ -17,11 +17,13 @@ function card:Execute(cardInfo)
     local dmg = self.base:GetEffectiveValue("damage")
     local bleed = math.floor(self.base:GetEffectiveValue("bleed"))
 
-    -- 자가 피해 (실드 상쇄, 피격 시너지 정상 발동)
-    local selfInfo = EventStructs.DamageInfo(caster, caster, selfDmg, EventStructs.DamageFlag.NoCasterEvents)
-    selfInfo:SetIgnoreFacing()
-    caster:TakeDamage(selfInfo)
-    if caster.isDead then return end
+    -- 자가 피해 (실드 상쇄, 피격 시너지 정상 발동; 혈기 제어 특수 강화 시 0으로 생략)
+    if selfDmg > 0 then
+        local selfInfo = EventStructs.DamageInfo(caster, caster, selfDmg, EventStructs.DamageFlag.NoCasterEvents)
+        selfInfo:SetIgnoreFacing()
+        caster:TakeDamage(selfInfo)
+        if caster.isDead then return end
+    end
 
     local hitCount = 0
     if cardInfo.targets ~= nil then
