@@ -1,37 +1,100 @@
-using System.Collections;
+using System;
+using LitMotion;
 using TMPro;
 using UnityEngine;
 
 public class DamageIndicator : MonoBehaviour
 {
-    [SerializeField] private TextMeshPro _textMesh;
-    
-    // 연출 파라미터
-    private Vector3 _velocity;
-    private float _gravity = 9.8f;
-    private float _duration = 1.0f;
-    private Color _originalColor;
-    
-    private System.Action<DamageIndicator> _onComplete;
-
-    public void Setup(string text, Color color, float scaleMultiplier, Vector3 startPos, System.Action<DamageIndicator> onComplete)
+    public enum IndicatorPhase
     {
-        transform.position = startPos;
-        transform.localScale = Vector3.one * scaleMultiplier;
-        
+        Idle = 0,
+        Hold = 1,
+        RisingOpaque = 2,
+        RisingFadeOut = 3
+    }
+
+    [SerializeField] private TextMeshPro _textMesh;
+
+    [Header("연출 파라미터 (Hold → Rise)")]
+    [Tooltip("생성 직후 제자리에서 완전 불투명으로 머무는 시간(초)")]
+    [SerializeField] private float _holdDuration = 0.3f;
+
+    [Tooltip("체류 종료 후 위로 상승하며 퇴장하는 시간(초)")]
+    [SerializeField] private float _riseDuration = 0.55f;
+
+    [Tooltip("상승 구간 동안 위로 이동하는 거리(월드 유닛)")]
+    [SerializeField] private float _riseDistance = 1.15f;
+
+    [Tooltip("상승 구간(0~1) 중 페이드아웃이 시작되는 시점 비율 (후반부 전용)")]
+    [Range(0.1f, 0.95f)]
+    [SerializeField] private float _fadeStartRatio = 0.55f;
+
+    [Tooltip("생성 직후 숫자 강조를 위한 초기 펀치 스케일 배수")]
+    [SerializeField] private float _punchScaleMultiplier = 1.25f;
+
+    [Tooltip("초기 펀치 스케일이 기본 스케일로 복원되는 시간(초)")]
+    [SerializeField] private float _punchDuration = 0.12f;
+
+    private Vector3 _startPosition;
+    private Vector3 _baseScale = Vector3.one;
+    private Color _originalColor = Color.white;
+    private Action<DamageIndicator> _onComplete;
+
+    private MotionHandle _motionHandle;
+    private Action<float> _onMotionUpdate;
+    private Action _onMotionComplete;
+
+    private bool _isPlaying;
+    private float _elapsed;
+    private float _currentAlpha = 1f;
+    private IndicatorPhase _currentPhase = IndicatorPhase.Idle;
+
+    public bool IsPlaying => _isPlaying;
+    public IndicatorPhase CurrentPhase => _currentPhase;
+    public float CurrentAlpha => _currentAlpha;
+    public float ElapsedTime => _elapsed;
+    public float HoldDuration => Mathf.Max(0f, _holdDuration);
+    public float RiseDuration => Mathf.Max(0.01f, _riseDuration);
+    public float TotalDuration => HoldDuration + RiseDuration;
+    public float RiseDistance => _riseDistance;
+    public float FadeStartRatio => Mathf.Clamp(_fadeStartRatio, 0.1f, 0.95f);
+
+    private void Awake()
+    {
+        EnsureDelegates();
+    }
+
+    private void OnDisable()
+    {
+        CancelMotion(clearCallback: true);
+    }
+
+    private void OnDestroy()
+    {
+        CancelMotion(clearCallback: true);
+    }
+
+    public void Setup(string text, Color color, float scaleMultiplier, Vector3 startPos, Action<DamageIndicator> onComplete)
+    {
+        EnsureDelegates();
+        CancelMotion(clearCallback: false);
+
+        _startPosition = startPos;
+        _baseScale = Vector3.one * scaleMultiplier;
+        _originalColor = new Color(color.r, color.g, color.b, 1f);
+        _onComplete = onComplete;
+
+        transform.position = _startPosition;
+
+        float punchMultiplier = Mathf.Max(1f, _punchScaleMultiplier);
+        transform.localScale = _punchDuration > 0.0001f ? _baseScale * punchMultiplier : _baseScale;
+
         if (_textMesh != null)
         {
             _textMesh.text = text;
-            _textMesh.color = color;
+            _textMesh.color = _originalColor;
+            _textMesh.alpha = 1f;
         }
-        _originalColor = color;
-        
-        _onComplete = onComplete;
-
-        // 좌우 무작위 각도와 위 방향으로 튀기는 포물선 초기 속도 부여
-        float angle = Random.Range(-30f, 30f) * Mathf.Deg2Rad;
-        float speed = Random.Range(3.5f, 5.0f);
-        _velocity = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0) * speed;
 
         // 카메라 방향을 바라보도록 정방향 빌보드 정렬
         if (Camera.main != null)
@@ -39,46 +102,153 @@ public class DamageIndicator : MonoBehaviour
             transform.forward = Camera.main.transform.forward;
         }
 
-        StopAllCoroutines();
-        StartCoroutine(AnimateRoutine());
+        _elapsed = 0f;
+        _currentAlpha = 1f;
+        _isPlaying = true;
+        _currentPhase = HoldDuration > 0f ? IndicatorPhase.Hold : IndicatorPhase.RisingOpaque;
+
+        EvaluateAt(0f);
+
+        float totalDuration = TotalDuration;
+        if (Application.isPlaying)
+        {
+            _motionHandle = LMotion.Create(0f, totalDuration, totalDuration)
+                .WithOnComplete(_onMotionComplete)
+                .Bind(_onMotionUpdate);
+        }
     }
 
-    private IEnumerator AnimateRoutine()
+    /// <summary>
+    /// EditMode 단위 테스트에서 프레임 경과를 결정론적으로 진행하기 위한 헬퍼입니다.
+    /// </summary>
+    public void AdvanceMotionForTest(float deltaTime)
     {
-        float elapsed = 0f;
-
-        // 초기 튀어오르는 "크리티컬 펀치" 연출 (크기가 살짝 순간 확대됐다가 제자리로)
-        Vector3 baseScale = transform.localScale;
-        transform.localScale = baseScale * 1.3f;
-        
-        while (elapsed < _duration)
+        if (!_isPlaying || deltaTime <= 0f)
         {
-            float dt = Time.deltaTime;
-            elapsed += dt;
-
-            // 1. 물리 궤적 연산 (중력 반영)
-            _velocity.y -= _gravity * dt;
-            transform.position += _velocity * dt;
-
-            // 2. 부드러운 축소 복원
-            if (elapsed < 0.15f)
-            {
-                transform.localScale = Vector3.Lerp(baseScale * 1.3f, baseScale, elapsed / 0.15f);
-            }
-
-            // 3. 후반부 알파 페이드아웃
-            if (elapsed > _duration * 0.5f && _textMesh != null)
-            {
-                float t = (elapsed - _duration * 0.5f) / (_duration * 0.5f);
-                Color c = _originalColor;
-                c.a = Mathf.Lerp(1f, 0f, t);
-                _textMesh.color = c;
-            }
-
-            yield return null;
+            return;
         }
 
-        // 반환 콜백 호출
-        _onComplete?.Invoke(this);
+        _elapsed += deltaTime;
+        float totalDuration = TotalDuration;
+        if (_elapsed >= totalDuration)
+        {
+            EvaluateAt(totalDuration);
+            CompleteMotion();
+            return;
+        }
+
+        EvaluateAt(_elapsed);
+    }
+
+    private void EnsureDelegates()
+    {
+        if (_onMotionUpdate == null)
+        {
+            _onMotionUpdate = EvaluateAt;
+        }
+
+        if (_onMotionComplete == null)
+        {
+            _onMotionComplete = CompleteMotion;
+        }
+    }
+
+    private void EvaluateAt(float elapsed)
+    {
+        if (!_isPlaying)
+        {
+            return;
+        }
+
+        _elapsed = Mathf.Max(0f, elapsed);
+
+        float holdDuration = HoldDuration;
+        float riseDuration = RiseDuration;
+        float punchDuration = Mathf.Max(0f, _punchDuration);
+        float punchMultiplier = Mathf.Max(1f, _punchScaleMultiplier);
+
+        // 1. 초기 펀치 스케일 복원 (체류 초반부 내 부드럽게 기본 크기로 수렴)
+        if (punchDuration > 0.0001f && _elapsed < punchDuration)
+        {
+            float punchT = Mathf.Clamp01(_elapsed / punchDuration);
+            float easedPunchT = 1f - (1f - punchT) * (1f - punchT);
+            transform.localScale = Vector3.Lerp(_baseScale * punchMultiplier, _baseScale, easedPunchT);
+        }
+        else
+        {
+            transform.localScale = _baseScale;
+        }
+
+        // 2. 제자리 체류 구간 (Hold): 위치 고정 + 완전 불투명(Alpha = 1.0)
+        if (_elapsed < holdDuration)
+        {
+            _currentPhase = IndicatorPhase.Hold;
+            transform.position = _startPosition;
+            ApplyAlpha(1f);
+            return;
+        }
+
+        // 3. 상승 구간 (Rise): 부드러운 Ease-Out 상승 + 후반부 페이드아웃
+        float riseElapsed = _elapsed - holdDuration;
+        float riseT = Mathf.Clamp01(riseElapsed / riseDuration);
+        float easedRiseT = 1f - (1f - riseT) * (1f - riseT);
+        transform.position = _startPosition + Vector3.up * (_riseDistance * easedRiseT);
+
+        float fadeStartRatio = FadeStartRatio;
+        if (riseT < fadeStartRatio)
+        {
+            _currentPhase = IndicatorPhase.RisingOpaque;
+            ApplyAlpha(1f);
+        }
+        else
+        {
+            _currentPhase = IndicatorPhase.RisingFadeOut;
+            float fadeT = Mathf.Clamp01((riseT - fadeStartRatio) / (1f - fadeStartRatio));
+            ApplyAlpha(Mathf.Lerp(1f, 0f, fadeT));
+        }
+    }
+
+    private void ApplyAlpha(float alpha)
+    {
+        _currentAlpha = Mathf.Clamp01(alpha);
+        if (_textMesh != null)
+        {
+            Color color = _originalColor;
+            color.a = _currentAlpha;
+            _textMesh.color = color;
+        }
+    }
+
+    private void CompleteMotion()
+    {
+        if (!_isPlaying)
+        {
+            return;
+        }
+
+        _isPlaying = false;
+        _currentPhase = IndicatorPhase.Idle;
+        _motionHandle = default;
+
+        Action<DamageIndicator> callback = _onComplete;
+        _onComplete = null;
+        callback?.Invoke(this);
+    }
+
+    private void CancelMotion(bool clearCallback)
+    {
+        if (_motionHandle.IsActive())
+        {
+            _motionHandle.Cancel();
+        }
+        _motionHandle = default;
+
+        _isPlaying = false;
+        _currentPhase = IndicatorPhase.Idle;
+
+        if (clearCallback)
+        {
+            _onComplete = null;
+        }
     }
 }
