@@ -30,6 +30,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     private bool _hasDamagePreview = false;
     private Renderer[] _cachedRenderers;
     private readonly RendererPulseHighlighter _targetingHighlighter = new RendererPulseHighlighter();
+    private CharacterHitFeedback _hitFeedback;
 
     private static readonly Dictionary<Character, CharacterUIController> _controllersByCharacter = new Dictionary<Character, CharacterUIController>();
 
@@ -83,10 +84,11 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
     /// <summary>
     /// 테스트 및 외부 수동 프레임 갱신에서 타깃팅 점멸 하이라이트를 지정한 시간만큼 진행합니다.
+    /// 피격 플래시가 진행 중일 때는 MaterialPropertyBlock 덮어쓰기를 보류합니다.
     /// </summary>
     public void TickTargetingHighlight(float unscaledDeltaTime)
     {
-        if (_isTargetingHighlighted)
+        if (_isTargetingHighlighted && !IsHitFlashActive())
         {
             _targetingHighlighter.Tick(unscaledDeltaTime);
         }
@@ -196,7 +198,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             effectListUI.RefreshDurations();
         }
 
-        if (_isTargetingHighlighted)
+        if (_isTargetingHighlighted && !IsHitFlashActive())
         {
             _targetingHighlighter.Tick(Time.unscaledDeltaTime);
         }
@@ -299,6 +301,8 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             character.eventBus.Add<IOnBattleEnd>(this);
             _isEventBusRegistered = true;
         }
+
+        EnsureHitFeedbackBound();
     }
 
     private void UnregisterEvents()
@@ -326,6 +330,11 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             character.eventBus.Remove<IOnBattleStart>(this);
             character.eventBus.Remove<IOnBattleEnd>(this);
             _isEventBusRegistered = false;
+        }
+
+        if (_hitFeedback != null)
+        {
+            _hitFeedback.OnHitFlashEnded -= HandleHitFlashEnded;
         }
     }
 
@@ -574,17 +583,20 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             targetingHighlightRingObj.SetActive(highlighted);
         }
 
+        bool hitFlashActive = IsHitFlashActive();
+
         if (highlighted)
         {
             EnsureHighlightCache();
             _targetingHighlighter.SetRenderers(_cachedRenderers);
             _targetingHighlighter.BeginPulse(IsHostileAppearance()
                 ? RendererPulseHighlighter.PulseColorProfile.HostileTarget
-                : RendererPulseHighlighter.PulseColorProfile.FriendlyTarget);
+                : RendererPulseHighlighter.PulseColorProfile.FriendlyTarget,
+                applyImmediately: !hitFlashActive);
         }
         else
         {
-            _targetingHighlighter.Clear();
+            _targetingHighlighter.Clear(resetPropertyBlock: !hitFlashActive);
         }
     }
 
@@ -680,6 +692,43 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         if (worldUiLayer >= 0 && r.gameObject.layer == worldUiLayer) return false;
         if (targetingHighlightRingObj != null && (r.gameObject == targetingHighlightRingObj || r.transform.IsChildOf(targetingHighlightRingObj.transform))) return false;
         return true;
+    }
+
+    private void EnsureHitFeedbackBound()
+    {
+        if (_hitFeedback == null)
+        {
+            _hitFeedback = GetComponent<CharacterHitFeedback>();
+        }
+
+        if (_hitFeedback != null)
+        {
+            if (targetingHighlightRingObj != null)
+            {
+                _hitFeedback.SetExcludedRendererRoot(targetingHighlightRingObj);
+            }
+
+            _hitFeedback.OnHitFlashEnded -= HandleHitFlashEnded;
+            _hitFeedback.OnHitFlashEnded += HandleHitFlashEnded;
+        }
+    }
+
+    private bool IsHitFlashActive()
+    {
+        EnsureHitFeedbackBound();
+        return _hitFeedback != null && _hitFeedback.IsFlashActive;
+    }
+
+    private void HandleHitFlashEnded(CharacterHitFeedback feedback)
+    {
+        if (!_isTargetingHighlighted || !isActiveAndEnabled)
+        {
+            return;
+        }
+
+        EnsureHighlightCache();
+        _targetingHighlighter.SetRenderers(_cachedRenderers);
+        _targetingHighlighter.Reapply();
     }
 
     /// <summary>

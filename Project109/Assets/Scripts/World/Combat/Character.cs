@@ -267,6 +267,10 @@ public class Character : MonoBehaviour, IDamageable
         effectManager = new EffectManager(this);
         characterMove = new CharacterMove(this);
         EnsureBaseStatInitialized();
+        if (Application.isPlaying && GetComponent<CharacterHitFeedback>() == null)
+        {
+            gameObject.AddComponent<CharacterHitFeedback>();
+        }
         LuaManager.OnBeforeLuaEnvDispose -= CleanupLuaResources;
         LuaManager.OnBeforeLuaEnvDispose += CleanupLuaResources;
     }
@@ -581,6 +585,7 @@ public class Character : MonoBehaviour, IDamageable
     public event Action<Character> OnCharacterLeftBattle;
     public event Action<EnemyIntentInfo> OnIntentChanged;
     public event Action<DamagePreviewInfo> OnDamagePreviewChanged;
+    public event Action<Character, DamageInfo> OnCharacterHitVisual;
 
     public EnemyIntentInfo CurrentIntent { get; private set; }
     public DamagePreviewInfo CurrentDamagePreview { get; private set; }
@@ -1070,6 +1075,13 @@ public class Character : MonoBehaviour, IDamageable
 
             // 데미지 표시기 이벤트 트리거 (UI 계층 직접 의존 탈피)
             OnCharacterDamagedIndicator?.Invoke(this, info.hpDamageAmount, info.damageFlags);
+
+            // 피격 비주얼 연출(플래시/휘청거림) 이벤트 트리거 (프리뷰 피해 제외)
+            if (!info.damageFlags.HasFlag(DamageFlag.Preview) &&
+                (info.hpDamageAmount > 0f || info.shieldDamageAmount > 0f))
+            {
+                OnCharacterHitVisual?.Invoke(this, info);
+            }
 
             // 4. 결과 기록 및 즉시 사망 플래그 선반영 (후속 이벤트에서 죽은 유닛 재피격 방어)
             if (curHealth <= 0f)

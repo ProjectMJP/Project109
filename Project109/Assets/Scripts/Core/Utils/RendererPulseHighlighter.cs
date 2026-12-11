@@ -69,7 +69,7 @@ public sealed class RendererPulseHighlighter
         _renderers = renderers;
     }
 
-    public void BeginPulse(in PulseColorProfile profile, float initialPhase = 0.75f)
+    public void BeginPulse(in PulseColorProfile profile, float initialPhase = 0.75f, bool applyImmediately = true)
     {
         _activeProfile = profile;
         _isActive = true;
@@ -77,7 +77,28 @@ public sealed class RendererPulseHighlighter
 
         float clampedPhase = Mathf.Clamp01(initialPhase);
         _phaseOffset = Mathf.Asin(Mathf.Clamp(2f * clampedPhase - 1f, -1f, 1f));
-        ApplyPulseFactor(clampedPhase);
+        _currentPulseFactor = clampedPhase;
+        _lastAppliedTint = Color.Lerp(_activeProfile.minTintColor, _activeProfile.maxTintColor, clampedPhase);
+        _lastAppliedEmission = Color.Lerp(_activeProfile.minEmissionColor, _activeProfile.maxEmissionColor, clampedPhase);
+
+        if (applyImmediately)
+        {
+            ApplyPulseFactor(clampedPhase);
+        }
+    }
+
+    /// <summary>
+    /// 외부 연출(예: 피격 플래시)이 MaterialPropertyBlock을 일시 점유한 뒤 종료되었을 때
+    /// 현재 활성 펄스 상태를 대상 렌더러에 즉시 재적용합니다.
+    /// </summary>
+    public void Reapply()
+    {
+        if (!_isActive)
+        {
+            return;
+        }
+
+        ApplyPulseFactor(_currentPulseFactor);
     }
 
     public void Tick(float unscaledDeltaTime)
@@ -92,9 +113,9 @@ public sealed class RendererPulseHighlighter
         ApplyPulseFactor(pulse);
     }
 
-    public void Clear()
+    public void Clear(bool resetPropertyBlock = true)
     {
-        if (_hasAppliedBlock && _renderers != null)
+        if (resetPropertyBlock && _hasAppliedBlock && _renderers != null)
         {
             for (int i = 0; i < _renderers.Length; i++)
             {
