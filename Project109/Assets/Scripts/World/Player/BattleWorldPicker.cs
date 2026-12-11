@@ -39,9 +39,9 @@ public class BattleWorldPicker
             }
         }
 
-        // 2. Tile 레이어 히트 실패 시 일반 레이캐스트 (장애물 레이어 제외)
-        int obstacleLayerMask = LayerMask.GetMask("Obstacle");
-        int generalMask = Physics.DefaultRaycastLayers & ~obstacleLayerMask;
+        // 2. Tile 레이어 히트 실패 시 일반 레이캐스트 (장애물 및 캐릭터 콜라이더 레이어 제외)
+        int excludedLayerMask = LayerMask.GetMask("Obstacle", "Player", "Enemy", "NPC");
+        int generalMask = Physics.DefaultRaycastLayers & ~excludedLayerMask;
         if (targetTile == null && Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, generalMask))
         {
             targetTile = generalHit.collider.GetComponentInParent<Tile>();
@@ -100,7 +100,7 @@ public class BattleWorldPicker
     /// 화면 스크린 좌표로부터 캐릭터(플레이어/적) 콜라이더를 우선 레이캐스트하고, 미스 시 타일 점유 캐릭터로 폴백 감지합니다.
     /// 적 지정형 타깃팅 중 카메라 앞쪽의 플레이어/아군 콜라이더가 뒤편 적을 가리는 경우를 방지하기 위해 RaycastNonAlloc으로 유효 대상만 필터링합니다.
     /// </summary>
-    public Character TryGetCharacterFromScreenPosition(Vector2 pos, Tile fallbackTile, TargetType? filterTargetType = null, Character excludeCharacter = null)
+    public Character TryGetCharacterFromScreenPosition(Vector2 pos, Tile fallbackTile, TargetType? filterTargetType = null)
     {
         if (Camera.main != null)
         {
@@ -131,7 +131,6 @@ public class BattleWorldPicker
                     if (hitCollider == null) continue;
 
                     Character hitChar = hitCollider.GetComponentInParent<Character>();
-                    if (excludeCharacter != null && ReferenceEquals(hitChar, excludeCharacter)) continue;
                     if (!IsCharacterEligibleForScreenSnap(hitChar, filterTargetType)) continue;
 
                     float dist = _characterRaycastHits[i].distance;
@@ -149,9 +148,7 @@ public class BattleWorldPicker
             }
         }
 
-        if (fallbackTile != null &&
-            (excludeCharacter == null || !ReferenceEquals(fallbackTile.occupyingCharacter, excludeCharacter)) &&
-            IsCharacterEligibleForScreenSnap(fallbackTile.occupyingCharacter, filterTargetType))
+        if (fallbackTile != null && IsCharacterEligibleForScreenSnap(fallbackTile.occupyingCharacter, filterTargetType))
         {
             return fallbackTile.occupyingCharacter;
         }
@@ -177,28 +174,5 @@ public class BattleWorldPicker
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// 타깃팅 모드 중 35도 경사 카메라에서 3D 캐릭터 콜라이더를 우선 감지하고, 단일/아군 지정형 카드의 경우 해당 캐릭터 타일로 좌표를 보정합니다.
-    /// </summary>
-    public Tile ResolveTargetingTileWithCharacterSnap(Vector2 screenPos, Tile rayTile, TargetType targetType, out Character directChar)
-    {
-        bool shouldFilterSnap = targetType == TargetType.SingleEnemy
-            || targetType == TargetType.MultiEnemy
-            || targetType == TargetType.SingleAlly;
-        directChar = TryGetCharacterFromScreenPosition(screenPos, rayTile, shouldFilterSnap ? targetType : (TargetType?)null);
-        if (shouldFilterSnap
-            && directChar != null
-            && !directChar.isDead
-            && directChar.characterMove != null)
-        {
-            Tile charTile = directChar.characterMove.GetCurrentTile();
-            if (charTile != null)
-            {
-                return charTile;
-            }
-        }
-        return rayTile;
     }
 }

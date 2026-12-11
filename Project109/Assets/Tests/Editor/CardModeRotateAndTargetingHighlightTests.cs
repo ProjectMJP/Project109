@@ -437,11 +437,11 @@ public class CardModeRotateAndTargetingHighlightTests
     }
 
     [Test]
-    public void HandleGlobalClick_NormalMode_3DColliderClickRotatesTowardEnemyEvenWhenBehindTileUnderCursor()
+    public void HandleGlobalClick_NormalMode_PureTilePickingLocksBehindEmptyTileEvenWhenEnemyBodyOverlaps()
     {
         GameMap map = CreateTestGameMap(6, 6);
 
-        // 모든 타일에 Tile 레이어 박스 콜라이더를 부여하여 경사 카메라 레이캐스트 시 뒤쪽 타일이 히트되도록 구성
+        // 모든 타일에 Tile 레이어 박스 콜라이더를 부여하여 경사 카메라 레이캐스트 시 뒤쪽 빈 타일이 히트되도록 구성
         int tileLayer = LayerMask.NameToLayer("Tile");
         for (int x = 0; x < 6; x++)
         {
@@ -454,7 +454,7 @@ public class CardModeRotateAndTargetingHighlightTests
             }
         }
 
-        // 플레이어 (2, 1), 적 (4, 1) -> 플레이어가 적을 바라보면 East여야 함
+        // 플레이어 (2, 1), 적 (4, 1)
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 1));
         playerChar.characterMove.SetFacingDirection(LookDirection.West, true);
 
@@ -465,7 +465,7 @@ public class CardModeRotateAndTargetingHighlightTests
         enemyCol.center = new Vector3(0f, 1.2f, 0f);
         enemyCol.size = new Vector3(0.8f, 2.4f, 0.8f);
 
-        // 35도 경사 카메라를 배치해 적 상단을 클릭할 때 뒤쪽 타일((5,4) 영역)을 관통하도록 설정
+        // 35도 경사 카메라를 배치해 적 상단 영역이 뒤쪽 빈 타일을 가리도록 설정
         Camera cam = CreateSlantedTestMainCamera(new Vector3(3.2f, 4.5f, -3.8f), new Vector3(3.5f, 0f, 2.0f));
         Physics.SyncTransforms();
 
@@ -475,15 +475,23 @@ public class CardModeRotateAndTargetingHighlightTests
         Vector3 enemyHeadWorld = enemyChar.transform.position + new Vector3(0f, 1.6f, 0f);
         Vector2 clickScreenPos = cam.WorldToScreenPoint(enemyHeadWorld);
 
-        // 뒤쪽 타일이 실제로 적 타일과 다른지 검증
-        Tile rayTile = controller.WorldPicker.GetTileFromScreenPosition(clickScreenPos);
-        if (rayTile != null)
-        {
-            Assert.AreNotSame(map.GetTile(4, 1), rayTile, "경사 카메라에서 적 상단 클릭 시 뒤쪽 타일이 맞도록 구성되어야 합니다.");
-        }
+        // 적 상단 너머의 뒤쪽 빈 타일 검증
+        Tile behindTile = controller.WorldPicker.GetTileFromScreenPosition(clickScreenPos);
+        Assert.IsNotNull(behindTile, "적 상단 너머에 뒤쪽 타일이 존재해야 합니다.");
+        Assert.AreNotSame(map.GetTile(4, 1), behindTile, "경사 카메라에서 적 상단 클릭 시 뒤쪽 타일이 맞도록 구성되어야 합니다.");
 
+        // 1. 일반 모드(대안 2 순수 타일 기준): 적 상체가 가린 뒤쪽 빈 타일 클릭 시 앞쪽 적이 아닌 뒤쪽 빈 타일에 록온
         InvokePrivateMethod(controller, "HandleGlobalClick", clickScreenPos);
-        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection, "3D 콜라이더 히트 시 뒤쪽 타일이 아닌 적 유닛 방향으로 회전해야 합니다.");
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.IsNull(controller.LockedFacingCharacter, "일반 모드 순수 타일 기준에서는 적 상체가 가린 뒤쪽 빈 타일 클릭 시 앞쪽 적이 가로채지 않아야 합니다.");
+        Assert.AreSame(behindTile, controller.LockedFacingTile, "클릭한 뒤쪽 빈 타일에 정상 록온되어야 합니다.");
+
+        // 2. 적의 바닥 타일 클릭 시에는 해당 적 유닛에 록온 및 East 회전
+        Vector2 enemyTileScreenPos = cam.WorldToScreenPoint(map.GetTile(4, 1).transform.position);
+        InvokePrivateMethod(controller, "HandleGlobalClick", enemyTileScreenPos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(enemyChar, controller.LockedFacingCharacter);
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
     }
 
     #endregion
@@ -930,16 +938,16 @@ public class CardModeRotateAndTargetingHighlightTests
             new ICharacterController[] { new StubCharacterController(enemyA), new StubCharacterController(enemyB) });
         playerChar.curStamina = 80f;
 
-        // MultiEnemy (2명 선택) 진입 -> 호버 시 35도 스냅 하이라이트 + 1번째 적 클릭 시 _multiSelectedTargets 유지 + 하이라이트 유지
+        // MultiEnemy (2명 선택) 진입 -> 바닥 타일 호버 시 하이라이트 + 1번째 적 타일 클릭 시 _multiSelectedTargets 유지 + 하이라이트 유지
         Card multiCard = CreateTestCard("DualStrike", "MultiEnemy", minDistance: 1, maxDistance: 5, targetCount: 2, allowDuplicateTarget: false);
         controller.TryUseCard(multiCard);
         Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState);
 
-        Vector2 hoverEnemyA = cam.WorldToScreenPoint(enemyA.transform.position + new Vector3(0f, 1.5f, 0f));
+        Vector2 hoverEnemyA = cam.WorldToScreenPoint(enemyA.transform.position);
         InvokePrivateMethod(controller, "HandlePointerHover", hoverEnemyA);
-        Assert.IsTrue(ctrlA.IsTargetingHighlighted, "타깃팅 호버 시 35도 스냅으로 적 하이라이트가 즉시 활성화되어야 합니다.");
+        Assert.IsTrue(ctrlA.IsTargetingHighlighted, "타깃팅 호버 시 적 타일 기준으로 적 하이라이트가 즉시 활성화되어야 합니다.");
 
-        Vector2 clickEnemyA = cam.WorldToScreenPoint(enemyA.transform.position + new Vector3(0f, 1.5f, 0f));
+        Vector2 clickEnemyA = cam.WorldToScreenPoint(enemyA.transform.position);
         InvokePrivateMethod(controller, "HandleGlobalClick", clickEnemyA);
 
         Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState, "MultiEnemy 1/2 선택 시 타겟팅 모드가 유지되어야 합니다.");
@@ -947,8 +955,8 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.AreSame(enemyA, controller.MultiSelectedTargets[0]);
         Assert.IsTrue(ctrlA.IsTargetingHighlighted, "확정된 첫 번째 다중 타깃은 하이라이트가 유지되어야 합니다.");
 
-        // 2번째 적 클릭 시 카드 시전 완료 및 모든 타깃팅 하이라이트 해제
-        Vector2 clickEnemyB = cam.WorldToScreenPoint(enemyB.transform.position + new Vector3(0f, 1.5f, 0f));
+        // 2번째 적 타일 클릭 시 카드 시전 완료 및 모든 타깃팅 하이라이트 해제
+        Vector2 clickEnemyB = cam.WorldToScreenPoint(enemyB.transform.position);
         InvokePrivateMethod(controller, "HandleGlobalClick", clickEnemyB);
 
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
@@ -1157,8 +1165,8 @@ public class CardModeRotateAndTargetingHighlightTests
             controller,
             new ICharacterController[] { new StubCharacterController(enemyEast), new StubCharacterController(enemyWest) });
 
-        Vector2 eastEnemyPos = cam.WorldToScreenPoint(enemyEast.transform.position + Vector3.up);
-        Vector2 westEnemyPos = cam.WorldToScreenPoint(enemyWest.transform.position + Vector3.up);
+        Vector2 eastEnemyPos = cam.WorldToScreenPoint(enemyEast.transform.position);
+        Vector2 westEnemyPos = cam.WorldToScreenPoint(enemyWest.transform.position);
         Vector2 northTilePos = cam.WorldToScreenPoint(map.GetTile(3, 4).transform.position);
 
         // 1. EnemyEast 클릭 -> 록온 + East 회전

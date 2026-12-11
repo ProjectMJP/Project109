@@ -657,19 +657,19 @@ public class BattleCameraFocusAndUIIntegrationTests
         playerChar.curStamina = 10f;
         battleManager.RequestTurnStart(playerChar);
 
-        // 1. 월드 유닛 클릭 포커싱 + 플레이어 회전 (Normal 모드)
-        Vector2 enemyScreenPos = mainCam.WorldToScreenPoint(enemyChar.transform.position + new Vector3(0f, 1f, 0f));
+        // 1. 월드 유닛 타일 클릭 포커싱 + 플레이어 회전 (Normal 모드 — 순수 타일 기준)
+        Vector2 enemyScreenPos = mainCam.WorldToScreenPoint(enemyTile.transform.position);
         InvokePrivateMethod(playerCtrl, "HandleGlobalClick", enemyScreenPos);
         Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
         Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
         camCtrl.StepCamera(1f);
         AssertViewportCentered(mainCam, enemyChar.transform.position);
 
-        // 2. 타깃팅 모드 중 월드 적 클릭 -> 카드 시전 진행 (일반 모드 클릭과 비충돌)
+        // 2. 타깃팅 모드 중 월드 적 타일 클릭 -> 카드 시전 진행 (일반 모드 클릭과 비충돌)
         Card snipeCard = CreateCard("Snipe", "SingleEnemy", 1, 6);
         playerCtrl.TryUseCard(snipeCard);
         Assert.AreEqual(PlayerControlState.TargetSelection, playerCtrl.controlState);
-        Vector2 enemyScreenAfterFocus = mainCam.WorldToScreenPoint(enemyChar.transform.position + new Vector3(0f, 1f, 0f));
+        Vector2 enemyScreenAfterFocus = mainCam.WorldToScreenPoint(enemyTile.transform.position);
         InvokePrivateMethod(playerCtrl, "HandleGlobalClick", enemyScreenAfterFocus);
         Assert.AreEqual(PlayerControlState.Normal, playerCtrl.controlState);
 

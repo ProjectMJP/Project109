@@ -1421,11 +1421,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
-        Tile rayTile = _worldPicker.GetTileFromScreenPosition(screenPos);
-        TargetType targetType = activeCardForTargeting.cardData != null
-            ? activeCardForTargeting.cardData.parsedTargetType
-            : TargetType.SingleEnemy;
-        Tile hoveredTile = _worldPicker.ResolveTargetingTileWithCharacterSnap(screenPos, rayTile, targetType, out Character directHoveredChar);
+        Tile hoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
+        Character tileHoveredChar = (hoveredTile != null &&
+                                     hoveredTile.occupyingCharacter != null &&
+                                     !hoveredTile.occupyingCharacter.isDead)
+            ? hoveredTile.occupyingCharacter
+            : null;
         Vector2Int hoveredCoord = hoveredTile != null ? hoveredTile.GetCoord() : new Vector2Int(-999, -999);
 
         if (GameMap.current != null)
@@ -1433,8 +1434,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             GameMap.current.SetHoveredTile(hoveredTile);
         }
 
-        // 타일 좌표와 직접 호버 캐릭터가 모두 동일할 때만 중복 갱신 스킵
-        if (!_targetingPreviewer.TryUpdateHoverCache(hoveredCoord, directHoveredChar))
+        // 타일 좌표와 타일 점유 캐릭터가 모두 동일할 때만 중복 갱신 스킵
+        if (!_targetingPreviewer.TryUpdateHoverCache(hoveredCoord, tileHoveredChar))
         {
             return;
         }
@@ -1472,41 +1473,21 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             hoveredTile,
             hoveredCoord,
             isInRange,
-            directHoveredChar);
+            tileHoveredChar);
     }
 
     /// <summary>
-    /// 일반(카드) 모드에서 록온 대상 캐릭터를 판정합니다.
-    /// 1) 클릭한 타일 위에 다른 생존 유닛이 있으면 겹침 방지를 위해 해당 타일의 점유 유닛을 최우선 반환합니다.
-    /// 2) 타일에 다른 유닛이 없을 때만 플레이어 본인 콜라이더를 제외한 3D 콜라이더 히트(상체 클릭)로 폴백합니다.
-    /// 3) 플레이어 본인의 타일을 클릭한 경우에만 플레이어를 반환합니다.
+    /// 일반(카드) 모드에서 록온 대상 캐릭터를 순수 바닥 타일 기준으로 판정합니다.
+    /// 3D 캐릭터 상체 콜라이더가 뒤쪽 빈 타일을 가리는 문제를 원천 차단하기 위해
+    /// 클릭/호버된 타일의 점유 유닛만 반환합니다. (카드 타깃팅 모드의 3D 콜라이더 스냅은 별도 유지)
     /// </summary>
-    private Character ResolveNormalModeTargetCharacter(Vector2 screenPos, Tile targetTile)
+    private Character ResolveNormalModeTargetCharacter(Tile targetTile)
     {
         if (targetTile != null &&
             targetTile.occupyingCharacter != null &&
-            !targetTile.occupyingCharacter.isDead &&
-            !ReferenceEquals(targetTile.occupyingCharacter, controlledCharacter))
+            !targetTile.occupyingCharacter.isDead)
         {
             return targetTile.occupyingCharacter;
-        }
-
-        Character directOther = _worldPicker.TryGetCharacterFromScreenPosition(
-            screenPos,
-            fallbackTile: null,
-            filterTargetType: null,
-            excludeCharacter: controlledCharacter);
-        if (directOther != null)
-        {
-            return directOther;
-        }
-
-        if (targetTile != null &&
-            controlledCharacter != null &&
-            !controlledCharacter.isDead &&
-            ReferenceEquals(targetTile.occupyingCharacter, controlledCharacter))
-        {
-            return controlledCharacter;
         }
 
         return null;
@@ -1536,7 +1517,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
         // 록온 상태: 록온 대상 위에 커서가 다시 올라갔는지(재클릭 해제 암시)만 갱신
         Tile lockHoveredTile = _worldPicker.GetTileFromScreenPosition(screenPos);
-        Character lockHoveredChar = ResolveNormalModeTargetCharacter(screenPos, lockHoveredTile);
+        Character lockHoveredChar = ResolveNormalModeTargetCharacter(lockHoveredTile);
         bool isHoveringLocked = false;
 
         if (_lockedFacingCharacter != null)
@@ -1706,7 +1687,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             PruneInvalidFacingLock();
 
-            Character clickedChar = ResolveNormalModeTargetCharacter(pos, targetTile);
+            Character clickedChar = ResolveNormalModeTargetCharacter(targetTile);
             if (clickedChar != null)
             {
                 if (ReferenceEquals(clickedChar, controlledCharacter))
@@ -1765,14 +1746,6 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                 ClearFacingLock();
             }
             return;
-        }
-
-        if (controlState == PlayerControlState.TargetSelection && activeCardForTargeting != null)
-        {
-            TargetType snapTargetType = activeCardForTargeting.cardData != null
-                ? activeCardForTargeting.cardData.parsedTargetType
-                : TargetType.SingleEnemy;
-            targetTile = _worldPicker.ResolveTargetingTileWithCharacterSnap(pos, targetTile, snapTargetType, out _);
         }
 
         if (targetTile != null)

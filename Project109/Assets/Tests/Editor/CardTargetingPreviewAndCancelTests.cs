@@ -622,14 +622,14 @@ public class CardTargetingPreviewAndCancelTests
 
         Physics.SyncTransforms();
 
-        // 플레이어 콜라이더가 적 콜라이더를 정면으로 가리는 시선(카메라 -> 플레이어 -> 적 일직선) 배치
+        // 플레이어 콜라이더가 적 타일 앞을 가리는 경사 시선(카메라 -> 플레이어 콜라이더 -> 적 타일) 배치
         Camera cam = CreateTestMainCamera(playerTile.transform.position);
-        Vector3 enemyCenter = enemyTile.transform.position + new Vector3(0f, 0.8f, 0f);
+        Vector3 enemyFloor = enemyTile.transform.position;
         Vector3 playerCenter = playerTile.transform.position + new Vector3(0f, 0.8f, 0f);
-        Vector3 camDir = (playerCenter - enemyCenter).normalized;
+        Vector3 camDir = (playerCenter - enemyFloor).normalized;
         cam.orthographic = false;
-        cam.transform.position = playerCenter + camDir * 4f;
-        cam.transform.LookAt(enemyCenter);
+        cam.transform.position = playerCenter + camDir * 3.5f;
+        cam.transform.LookAt(enemyFloor);
 
         Player player = new Player(playerChar);
         player.InitBattleDeck();
@@ -654,8 +654,8 @@ public class CardTargetingPreviewAndCancelTests
         controller.TryUseCard(chargeCard);
         Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState);
 
-        // 플레이어 콜라이더와 적 콜라이더가 겹치는 스크린 좌표를 클릭
-        Vector2 occludedScreenPos = cam.WorldToScreenPoint(enemyCenter);
+        // 플레이어 콜라이더가 앞을 가리는 적 타일 스크린 좌표를 클릭
+        Vector2 occludedScreenPos = cam.WorldToScreenPoint(enemyFloor);
         InvokePrivateMethod(controller, "HandleGlobalClick", occludedScreenPos);
 
         Assert.AreEqual(
