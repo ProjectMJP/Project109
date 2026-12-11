@@ -14,11 +14,19 @@ public class CardUpgradePanel : UIPanelBase
     private Action _onUpgradeCompleted;
     private Action _onCanceled;
     private bool _upgradeCompletedThisOpen = false;
+    private int _stageSeed = 0;
+    private bool _guaranteeSpecialSlot = false;
 
-    public void ConfigureCallbacks(Action onUpgradeCompleted, Action onCanceled)
+    public void ConfigureCallbacks(
+        Action onUpgradeCompleted,
+        Action onCanceled,
+        int stageSeed = 0,
+        bool guaranteeSpecialSlot = false)
     {
         _onUpgradeCompleted = onUpgradeCompleted;
         _onCanceled = onCanceled;
+        _stageSeed = stageSeed;
+        _guaranteeSpecialSlot = guaranteeSpecialSlot;
         _upgradeCompletedThisOpen = false;
     }
 
@@ -85,7 +93,7 @@ public class CardUpgradePanel : UIPanelBase
 
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
-            // 개별 카드 인스턴스 단위 독립 강화(+1~+3) 지원: 동명 카드도 모두 개별 표시
+            // 개별 카드 인스턴스 단위 1회 분기 강화 지원: 미강화 카드 인스턴스만 개별 표시
             foreach (Card card in GameSceneManager.instance.player.deck.GetCards())
             {
                 if (card != null && card.CanUpgrade)
@@ -112,18 +120,40 @@ public class CardUpgradePanel : UIPanelBase
 
     void CheckUpgradeCard(Card card)
     {
-        if (card == null || card.cardData == null)
+        if (card == null || card.cardData == null || !card.CanUpgrade)
         {
-            Debug.LogWarning("CheckUpgradeCard: card or cardData is null");
+            Debug.LogWarning("CheckUpgradeCard: card is null or cannot be upgraded");
             return;
         }
 
-        if (upgradeCardCheckHandler == null)
+        if (UIManager.instance == null)
         {
-            Debug.LogWarning("CheckUpgradeCard: upgradeCardCheckHandler is null");
+            Debug.LogWarning("CheckUpgradeCard: UIManager.instance is null");
             return;
         }
-        upgradeCardCheckHandler.OnCardCheckUI(card);
+
+        // 기존 3택 분기 선택 팝업 프리팹을 재활용해 즉시 3택 선택지 표시
+        CardMasteryUpgradePanel branchPanel = UIManager.instance.OpenUI<CardMasteryUpgradePanel>(
+            UIConstants.PANEL_MASTERY_UPGRADE,
+            UILayerType.Popup,
+            true);
+        if (branchPanel == null)
+        {
+            Debug.LogWarning("CheckUpgradeCard: CardMasteryUpgradePanel을 열 수 없습니다.");
+            return;
+        }
+
+        branchPanel.CreateUpgradeChoices(card, _stageSeed, _guaranteeSpecialSlot, (selectedCard, upgradeId) =>
+        {
+            if (GameSceneManager.instance != null &&
+                GameSceneManager.instance.player != null &&
+                GameSceneManager.instance.player.deck != null &&
+                GameSceneManager.instance.player.deck.UpgradeCard(selectedCard, upgradeId))
+            {
+                NotifyUpgradeCompleted();
+                Close();
+            }
+        });
     }
 
     public override void OnClose()

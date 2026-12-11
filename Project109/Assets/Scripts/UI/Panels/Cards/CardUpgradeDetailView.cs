@@ -52,52 +52,40 @@ public class CardUpgradeDetailView : MonoBehaviour
         currentCard.UpdateCardInstance(card);
         currentCard.bIsCardHighlight = false;
 
-        string evolveId = card.GetPendingEvolveCardId();
-        if (!string.IsNullOrEmpty(evolveId) &&
-            ModLoader.Instance != null &&
-            ModLoader.Instance.CardDatabase != null &&
-            ModLoader.Instance.CardDatabase.TryGetValue(evolveId, out CardData evolvedData))
-        {
-            upgradeCard.UpdateCardData(evolvedData);
-            upgradeCard.bIsCardHighlight = false;
-        }
-        else if (card.CanUpgrade)
-        {
-            _previewUpgradedCard = card.Clone(card.owner);
-            _previewUpgradedCard.ApplyUpgradeStep();
-            upgradeCard.UpdateCardInstance(_previewUpgradedCard);
-            upgradeCard.bIsCardHighlight = false;
-        }
+        upgradeCard.UpdateCardInstance(card);
+        upgradeCard.bIsCardHighlight = false;
 
         gameObject.SetActive(true);
     }
 
     public void StartUpgradeCards()
     {
-        bool upgraded = false;
-        if (currentCardInstance != null && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
+        if (currentCardInstance != null && UIManager.instance != null && currentCardInstance.CanUpgrade)
         {
-            upgraded = GameSceneManager.instance.player.deck.UpgradeCard(currentCardInstance.runtimeID);
+            int stageSeed = RunManager.instance != null && RunManager.instance.currentExploreNode != null && RunManager.instance.currentExploreNode.encounterData != null
+                ? RunManager.instance.currentExploreNode.encounterData.stageSeed
+                : 0;
+            CardMasteryUpgradePanel branchPanel = UIManager.instance.OpenUI<CardMasteryUpgradePanel>(
+                UIConstants.PANEL_MASTERY_UPGRADE,
+                UILayerType.Popup,
+                true);
+            if (branchPanel != null)
+            {
+                CardUpgradePanel upgradePanel = GetComponentInParent<CardUpgradePanel>();
+                branchPanel.CreateUpgradeChoices(currentCardInstance, stageSeed, false, (selectedCard, upgradeId) =>
+                {
+                    if (GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
+                        GameSceneManager.instance.player.deck.UpgradeCard(selectedCard, upgradeId))
+                    {
+                        if (upgradePanel != null)
+                        {
+                            upgradePanel.NotifyUpgradeCompleted();
+                            upgradePanel.Close();
+                        }
+                    }
+                });
+            }
         }
-
-        CardUpgradePanel upgradePanel = GetComponentInParent<CardUpgradePanel>();
-        if (upgraded && upgradePanel != null)
-        {
-            upgradePanel.NotifyUpgradeCompleted();
-        }
-
-        UIPanelBase parentPanel = upgradePanel != null ? (UIPanelBase)upgradePanel : GetComponentInParent<UIPanelBase>();
-        if (parentPanel != null)
-        {
-            parentPanel.Close();
-        }
-        else if (transform.parent != null)
-        {
-            Destroy(transform.parent.gameObject);
-        }
-        else
-        {
-            Destroy(gameObject);
-        }
+        gameObject.SetActive(false);
     }
 }

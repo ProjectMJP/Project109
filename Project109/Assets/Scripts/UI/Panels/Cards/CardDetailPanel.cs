@@ -85,16 +85,17 @@ public class CardDetailPanel : UIPanelBase
             Destroy(child.gameObject);
         }
 
-        // 카드 희귀 개조 슬롯 장착 정보 표시 (CardData.masteryOptions에서 표시명/설명 조회)
-        if (card.HasAppliedMastery && card.cardData != null && detailDescriptionUIPrefab != null && detailDescriptionUITransform != null)
+        // 1회 분기 강화 적용 정보 표시 (분기명 + 구체 설명)
+        if (card.IsUpgraded && card.cardData != null && detailDescriptionUIPrefab != null && detailDescriptionUITransform != null)
         {
-            CardMasteryOptionData option = card.AppliedMasteryOption;
+            CardUpgradeOptionData option = card.AppliedUpgradeOption;
             string displayName = (option != null && !string.IsNullOrEmpty(option.displayName))
                 ? option.displayName
-                : card.appliedMasteryId;
-            string descText = (option != null && !string.IsNullOrEmpty(option.description))
-                ? $"{displayName}: {option.description}"
-                : displayName;
+                : card.appliedUpgradeId;
+            string descBody = option != null ? option.BuildPreviewDescription(card.cardData) : string.Empty;
+            string descText = !string.IsNullOrEmpty(descBody)
+                ? $"[강화 분기] {displayName}\n{descBody}"
+                : $"[강화 분기] {displayName}";
 
             GameObject detailDescriptionUIObj = Instantiate(detailDescriptionUIPrefab, detailDescriptionUITransform);
             MasteryUpgradeDescriptionUI detailDescriptionUI = detailDescriptionUIObj.GetComponent<MasteryUpgradeDescriptionUI>();

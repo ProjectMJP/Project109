@@ -545,7 +545,7 @@ public class DialogueManager : MonoBehaviour
             confirmLabel: "제거 승인");
     }
 
-    public void OpenUpgradeCardUI()
+    public void OpenUpgradeCardUI(bool guaranteeSpecialSlot = false)
     {
         PauseDialogue();
         if (UIManager.instance != null)
@@ -553,6 +553,12 @@ public class DialogueManager : MonoBehaviour
             CardUpgradePanel upgradePanel = UIManager.instance.OpenUI<CardUpgradePanel>(UIConstants.PANEL_UPGRADE_CARD_DECK, UILayerType.Normal, true);
             if (upgradePanel != null)
             {
+                int stageSeed = RunManager.instance != null &&
+                                RunManager.instance.currentExploreNode != null &&
+                                RunManager.instance.currentExploreNode.encounterData != null
+                    ? RunManager.instance.currentExploreNode.encounterData.stageSeed
+                    : 0;
+
                 upgradePanel.ConfigureCallbacks(
                     onUpgradeCompleted: () =>
                     {
@@ -569,7 +575,9 @@ public class DialogueManager : MonoBehaviour
                     onCanceled: () =>
                     {
                         CancelPausedChoice();
-                    });
+                    },
+                    stageSeed: stageSeed,
+                    guaranteeSpecialSlot: guaranteeSpecialSlot);
             }
             else
             {

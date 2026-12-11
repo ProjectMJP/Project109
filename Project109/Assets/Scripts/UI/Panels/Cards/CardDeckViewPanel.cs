@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// 단일 통합 카드 목록 및 그리드 선택 UI 패널 (슬레이 더 스파이어의 GridCardSelectScreen 모델).
 /// 마스터 덱, 뽑을 덱, 버린 덱, 소멸 덱 열람(ViewOnly) 및 카드 제거/선택(Single/MultiSelect), 강화(UpgradeSelect), 카드 도감을 통합 처리합니다.
 /// </summary>
-public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCardUpgrade, IOnCardsRefreshed, IOnCardMasteryUpgrade
+public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCardUpgrade, IOnCardsRefreshed
 {
     [Header("UI References")]
     public Transform contentTransform;
@@ -115,7 +115,6 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             p.eventBus.Add<IOnRemoveCard>(this);
             p.eventBus.Add<IOnCardUpgrade>(this);
             p.eventBus.Add<IOnCardsRefreshed>(this);
-            p.eventBus.Add<IOnCardMasteryUpgrade>(this);
         }
     }
 
@@ -128,7 +127,6 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             p.eventBus.Remove<IOnRemoveCard>(this);
             p.eventBus.Remove<IOnCardUpgrade>(this);
             p.eventBus.Remove<IOnCardsRefreshed>(this);
-            p.eventBus.Remove<IOnCardMasteryUpgrade>(this);
         }
     }
 
@@ -779,12 +777,6 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             }
             ApplyFilterSortAndRefreshUI();
         }
-    }
-
-    public void OnCardMasteryUpgrade(Card card, string masteryId)
-    {
-        if (!_isMasterDeckMode) return;
-        OnCardsRefreshed();
     }
 
     #endregion

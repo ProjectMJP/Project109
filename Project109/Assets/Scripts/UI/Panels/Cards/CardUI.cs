@@ -819,7 +819,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         if (masteryUpgradeAvailableUI != null)
         {
-            masteryUpgradeAvailableUI.SetActive(cardInstance.HasAppliedMastery);
+            CardUpgradeOptionData applied = cardInstance.AppliedUpgradeOption;
+            masteryUpgradeAvailableUI.SetActive(cardInstance.IsUpgraded && applied != null && applied.IsRareOrSpecial);
         }
     }
 

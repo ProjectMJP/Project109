@@ -1,13 +1,16 @@
 -- SuspiciousDoor_Light.lua
 function CanSelect(dm)
-    return true
+    return dm:HasUpgradableCard()
 end
 
 function ExecuteChoice(dm)
-    dm:OpenUpgradeCardUI()
+    dm:OpenUpgradeCardUI(false)
     dm:MarkActiveInteractableUsed()
 end
 
 function GetDescription(dm)
-    return "강화를 1 번 진행합니다."
+    if not dm:HasUpgradableCard() then
+        return "강화 가능한 카드가 없습니다."
+    end
+    return "미강화 카드 1장을 1회 분기 강화합니다."
 end
