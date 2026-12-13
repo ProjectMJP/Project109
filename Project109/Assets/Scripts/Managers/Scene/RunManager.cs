@@ -254,9 +254,20 @@ public class RunManager : MonoBehaviour
             }
         }
 
+        if (playerBattleController != null)
+        {
+            playerBattleController.CancelCurrentState();
+            playerBattleController.OnBattleEnd();
+        }
+
         if (battleManager != null)
         {
             battleManager.ClearBattle();
+        }
+
+        if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+        {
+            DialogueManager.Instance.EndDialogue();
         }
 
         ActiveNodeShopNPC = null;
@@ -284,6 +295,7 @@ public class RunManager : MonoBehaviour
 
         if (UIManager.instance != null)
         {
+            UIManager.instance.CloseBattleHUD();
             UIManager.instance.DestroyExploreMap();
             UIManager.instance.ClearWorldUILayer();
             UIManager.instance.ClearEffectAreaTiles();

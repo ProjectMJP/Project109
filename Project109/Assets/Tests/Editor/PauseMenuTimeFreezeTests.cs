@@ -49,6 +49,8 @@ public class PauseMenuTimeFreezeTests
 
         SetStaticAutoProperty<UIManager>("instance", null);
         SetStaticAutoProperty<AssetCacheManager>("instance", null);
+        SetStaticAutoProperty<GameSceneManager>("instance", null);
+        SetStaticAutoProperty<RunManager>("instance", null);
         SetStaticField<TooltipManager>("instance", null);
         SetStaticField<PlayerInputController>("_instance", null);
         SetStaticField<PlayerInputController>("_isShuttingDown", false);
@@ -68,6 +70,8 @@ public class PauseMenuTimeFreezeTests
 
         SetStaticAutoProperty<UIManager>("instance", null);
         SetStaticAutoProperty<AssetCacheManager>("instance", null);
+        SetStaticAutoProperty<GameSceneManager>("instance", null);
+        SetStaticAutoProperty<RunManager>("instance", null);
         SetStaticField<TooltipManager>("instance", null);
         SetStaticField<PlayerInputController>("_instance", null);
         SetStaticField<PlayerInputController>("_isShuttingDown", false);
@@ -488,6 +492,114 @@ public class PauseMenuTimeFreezeTests
         pausePanel.OnClose();
         Assert.IsFalse(tooltipManager.gameObject.activeSelf);
         Assert.AreEqual(1f, Time.timeScale, 0.0001f);
+    }
+
+    [Test]
+    public void PauseMenuPanel_AbandonRunButton_OnlyVisibleInActiveDungeonRun_AndResizesWindow()
+    {
+        PauseMenuPanel pausePanel = CreatePauseMenuFromPrefab();
+        Button abandonBtn = GetPrivateField<Button>(pausePanel, "abandonRunButton");
+        RectTransform windowRect = GetPrivateField<RectTransform>(pausePanel, "windowFrameRect");
+        Vector2 defaultSize = GetPrivateField<Vector2>(pausePanel, "defaultWindowSize");
+        Vector2 inDungeonSize = GetPrivateField<Vector2>(pausePanel, "inDungeonWindowSize");
+        Assert.IsNotNull(abandonBtn, "PauseMenuPanel.prefab에 abandonRunButton이 연결되어야 합니다.");
+
+        // 1. 타이틀 등 GameSceneManager 부재 상태 -> 숨김
+        pausePanel.OnOpen();
+        Assert.IsFalse(abandonBtn.gameObject.activeSelf);
+        Assert.AreEqual(defaultSize, windowRect.sizeDelta);
+        pausePanel.OnClose();
+
+        // 2. 은신처(isInDungeon == false) -> 숨김
+        GameObject gsmGo = Track(new GameObject("[TestGameSceneManager]"));
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        SetStaticAutoProperty<GameSceneManager>("instance", gsm);
+        gsm.SetInDungeonState(false);
+
+        pausePanel.OnOpen();
+        Assert.IsFalse(abandonBtn.gameObject.activeSelf);
+        Assert.AreEqual(defaultSize, windowRect.sizeDelta);
+        pausePanel.OnClose();
+
+        // 3. 던전 런 진입 중(isInDungeon == true) -> 노출 및 창 높이 확장
+        gsm.SetInDungeonState(true);
+        pausePanel.OnOpen();
+        Assert.IsTrue(abandonBtn.gameObject.activeSelf);
+        Assert.IsTrue(abandonBtn.interactable);
+        Assert.AreEqual(inDungeonSize, windowRect.sizeDelta);
+        pausePanel.OnClose();
+    }
+
+    [Test]
+    public void PauseMenuPanel_AbandonRunButton_ShowsConfirmDialog_CancelPreservesRun_ConfirmFinalizesAndRestoresTime()
+    {
+        const int testSlot = 99;
+        int prevSelectedSlot = GameSceneManager.selectedSaveSlot;
+        try
+        {
+            GameSceneManager.selectedSaveSlot = testSlot;
+
+            UIManager uiManager = CreateTestUIManager();
+            GameObject cacheGo = Track(new GameObject("[TestAssetCacheManager]"));
+            AssetCacheManager cache = cacheGo.AddComponent<AssetCacheManager>();
+            SetStaticAutoProperty<AssetCacheManager>("instance", cache);
+
+            GameObject dialogPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/ConfirmDialog.prefab");
+            Assert.IsNotNull(dialogPrefab, "ConfirmDialog.prefab을 찾을 수 없습니다.");
+            SetPrivateField(cache, "uiDict", new Dictionary<string, GameObject>
+            {
+                { UIConstants.PANEL_CONFIRM_DIALOG, dialogPrefab }
+            });
+
+            GameObject gsmGo = Track(new GameObject("[TestGameSceneManager]"));
+            GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+            InvokePrivateMethod(gsm, "Awake");
+            gsm.SetInDungeonState(true);
+
+            PauseMenuPanel pausePanel = CreatePauseMenuFromPrefab(uiManager.popupUILayer.transform);
+            pausePanel.gameObject.SetActive(false);
+            var cachedPanels = GetPrivateField<Dictionary<string, UIPanelBase>>(uiManager, "_cachedPanels");
+            cachedPanels[UIConstants.PANEL_PAUSE_MENU] = pausePanel;
+
+            // 일시정지 메뉴 열기
+            uiManager.OpenPauseMenu();
+            Assert.IsTrue(pausePanel.gameObject.activeInHierarchy);
+            Assert.AreEqual(0f, Time.timeScale, 0.0001f);
+
+            Button abandonBtn = GetPrivateField<Button>(pausePanel, "abandonRunButton");
+            Assert.IsNotNull(abandonBtn);
+            Assert.IsTrue(abandonBtn.gameObject.activeInHierarchy);
+
+            // 1. 런 포기 클릭 -> 확인 팝업 표시 -> 취소 클릭 시 런 및 일시정지 유지
+            abandonBtn.onClick.Invoke();
+            UIDialogPanel dialog = uiManager.popupUILayer.GetComponentInChildren<UIDialogPanel>(true);
+            Assert.IsNotNull(dialog, "이번 런 포기 클릭 시 UIDialogPanel 확인 팝업이 열려야 합니다.");
+
+            Button cancelBtn = GetPrivateField<Button>(dialog, "cancelButton");
+            cancelBtn.onClick.Invoke();
+            Assert.IsTrue(gsm.isInDungeon, "확인 팝업 취소 시 던전 런 상태가 유지되어야 합니다.");
+            Assert.IsTrue(pausePanel.gameObject.activeInHierarchy, "취소 후 일시정지 메뉴가 유지되어야 합니다.");
+            Assert.AreEqual(0f, Time.timeScale, 0.0001f, "취소 후 Time.timeScale == 0f가 유지되어야 합니다.");
+
+            // 2. 다시 런 포기 클릭 -> 확인 클릭 시 팝업 닫힘, 타임스케일 복원, 런 종료 초기화(isInDungeon == false)
+            abandonBtn.onClick.Invoke();
+            UIDialogPanel confirmDialog = uiManager.popupUILayer.GetComponentInChildren<UIDialogPanel>(true);
+            Assert.IsNotNull(confirmDialog);
+
+            Button confirmBtn = GetPrivateField<Button>(confirmDialog, "confirmButton");
+            LogAssert.Expect(LogType.Error, "[SaveSystem] GameSceneManager에 플레이어 정보가 없어 저장할 수 없습니다.");
+            LogAssert.Expect(LogType.Error, "[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+            confirmBtn.onClick.Invoke();
+
+            Assert.IsFalse(pausePanel.gameObject.activeInHierarchy, "런 포기 확정 시 일시정지 메뉴가 닫혀야 합니다.");
+            Assert.AreEqual(1f, Time.timeScale, 0.0001f, "런 포기 확정 시 Time.timeScale이 복원되어야 합니다.");
+            Assert.IsFalse(gsm.isInDungeon, "런 포기 확정 시 FinalizeRunToHideoutState로 isInDungeon이 false가 되어야 합니다.");
+        }
+        finally
+        {
+            GameSceneManager.selectedSaveSlot = prevSelectedSlot;
+            SaveSystem.DeleteSaveFile(testSlot);
+        }
     }
 
     private static T GetPrivateField<T>(object target, string fieldName)

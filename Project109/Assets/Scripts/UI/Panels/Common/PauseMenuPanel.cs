@@ -23,6 +23,7 @@ public class PauseMenuPanel : UIPanelBase
     [Header("Window Layout")]
     [SerializeField] private RectTransform windowFrameRect;
     [SerializeField] private Vector2 defaultWindowSize = new Vector2(460f, 520f);
+    [SerializeField] private Vector2 inDungeonWindowSize = new Vector2(460f, 588f);
     [SerializeField] private Vector2 settingsWindowSize = new Vector2(460f, 700f);
     [SerializeField] private Vector2 relicCompendiumWindowSize = new Vector2(1420f, 840f);
 
@@ -40,6 +41,7 @@ public class PauseMenuPanel : UIPanelBase
     [SerializeField] private Button compendiumButton;
     [SerializeField] private Button relicCompendiumButton;
     [SerializeField] private Button settingsButton;
+    [SerializeField] private Button abandonRunButton;
     [SerializeField] private Button returnToTitleButton;
 
     [Header("Settings Controls")]
@@ -139,8 +141,11 @@ public class PauseMenuPanel : UIPanelBase
         TooltipManager.OnTooltipEnabledChanged += HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged += HandleHotkeyHintSettingChanged;
+        GameSceneManager.OnSceneLocationChanged -= HandleSceneLocationChanged;
+        GameSceneManager.OnSceneLocationChanged += HandleSceneLocationChanged;
         SyncTooltipSettingUI(TooltipManager.IsTooltipEnabled);
         SyncHotkeyHintSettingUI(HotkeyHintSettings.ShowHotkeyHints);
+        RefreshAbandonRunButtonVisibility();
     }
 
     protected override void OnDisable()
@@ -148,6 +153,7 @@ public class PauseMenuPanel : UIPanelBase
         base.OnDisable();
         TooltipManager.OnTooltipEnabledChanged -= HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
+        GameSceneManager.OnSceneLocationChanged -= HandleSceneLocationChanged;
         // 비정상 비활성화·씬 언로드 시에도 게임 시간이 0에 고착되지 않도록 복원합니다.
         RestoreGameTime(forceFallbackIfZero: false);
     }
@@ -157,6 +163,7 @@ public class PauseMenuPanel : UIPanelBase
         RestoreGameTime(forceFallbackIfZero: false);
         TooltipManager.OnTooltipEnabledChanged -= HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
+        GameSceneManager.OnSceneLocationChanged -= HandleSceneLocationChanged;
         UnbindListeners();
         UnbindRelicFilterSortListeners();
         ClearSpawnedRelicRows();
@@ -205,6 +212,7 @@ public class PauseMenuPanel : UIPanelBase
             returnToTitleButton.interactable = true;
         }
 
+        RefreshAbandonRunButtonVisibility();
         ClearStatusMessage();
         RefreshSettingsUI();
         SwitchViewMode(ViewMode.Main);
@@ -236,6 +244,7 @@ public class PauseMenuPanel : UIPanelBase
         if (compendiumButton != null) compendiumButton.onClick.AddListener(OnCompendiumClicked);
         if (relicCompendiumButton != null) relicCompendiumButton.onClick.AddListener(OnRelicCompendiumClicked);
         if (settingsButton != null) settingsButton.onClick.AddListener(OnSettingsClicked);
+        if (abandonRunButton != null) abandonRunButton.onClick.AddListener(OnAbandonRunClicked);
         if (returnToTitleButton != null) returnToTitleButton.onClick.AddListener(OnReturnToTitleClicked);
         if (settingsBackButton != null) settingsBackButton.onClick.AddListener(OnBackToMainClicked);
         if (relicBackButton != null) relicBackButton.onClick.AddListener(OnBackToMainClicked);
@@ -277,6 +286,7 @@ public class PauseMenuPanel : UIPanelBase
         if (compendiumButton != null) compendiumButton.onClick.RemoveListener(OnCompendiumClicked);
         if (relicCompendiumButton != null) relicCompendiumButton.onClick.RemoveListener(OnRelicCompendiumClicked);
         if (settingsButton != null) settingsButton.onClick.RemoveListener(OnSettingsClicked);
+        if (abandonRunButton != null) abandonRunButton.onClick.RemoveListener(OnAbandonRunClicked);
         if (returnToTitleButton != null) returnToTitleButton.onClick.RemoveListener(OnReturnToTitleClicked);
         if (settingsBackButton != null) settingsBackButton.onClick.RemoveListener(OnBackToMainClicked);
         if (relicBackButton != null) relicBackButton.onClick.RemoveListener(OnBackToMainClicked);
@@ -297,6 +307,11 @@ public class PauseMenuPanel : UIPanelBase
         if (settingsGroup != null) settingsGroup.SetActive(mode == ViewMode.Settings);
         if (relicCompendiumGroup != null) relicCompendiumGroup.SetActive(mode == ViewMode.RelicCompendium);
 
+        if (mode == ViewMode.Main)
+        {
+            RefreshAbandonRunButtonVisibility();
+        }
+
         if (windowFrameRect != null)
         {
             switch (mode)
@@ -308,7 +323,7 @@ public class PauseMenuPanel : UIPanelBase
                     windowFrameRect.sizeDelta = relicCompendiumWindowSize;
                     break;
                 default:
-                    windowFrameRect.sizeDelta = defaultWindowSize;
+                    windowFrameRect.sizeDelta = IsInActiveDungeonRun() ? inDungeonWindowSize : defaultWindowSize;
                     break;
             }
         }
@@ -410,6 +425,86 @@ public class PauseMenuPanel : UIPanelBase
             TooltipManager.Instance.HideTooltip();
         }
         SwitchViewMode(ViewMode.Main);
+    }
+
+    private static bool IsInActiveDungeonRun()
+    {
+        return GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon;
+    }
+
+    private void HandleSceneLocationChanged()
+    {
+        RefreshAbandonRunButtonVisibility();
+        if (mainMenuGroup != null && mainMenuGroup.activeSelf && windowFrameRect != null)
+        {
+            windowFrameRect.sizeDelta = IsInActiveDungeonRun() ? inDungeonWindowSize : defaultWindowSize;
+        }
+    }
+
+    private void RefreshAbandonRunButtonVisibility()
+    {
+        if (abandonRunButton == null)
+        {
+            return;
+        }
+
+        bool isInDungeon = IsInActiveDungeonRun();
+        abandonRunButton.gameObject.SetActive(isInDungeon);
+        abandonRunButton.interactable = isInDungeon && !_isTransitioning;
+    }
+
+    private void OnAbandonRunClicked()
+    {
+        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_UI_CLICK);
+        if (_isTransitioning || !IsInActiveDungeonRun())
+        {
+            return;
+        }
+
+        ClearStatusMessage();
+
+        if (UIManager.instance == null)
+        {
+            ShowStatusMessage("확인 팝업을 열 수 없어 런을 포기할 수 없습니다.");
+            return;
+        }
+
+        UIManager.instance.ShowConfirmDialog(
+            "이번 런 포기",
+            "현재 진행 중인 던전 런을 포기하고 은신처로 귀환하시겠습니까?\n이번 런에서 획득한 카드·유물·골드는 초기화되며, 영구 성장 요소는 보존됩니다.",
+            onConfirm: ExecuteAbandonRun,
+            onCancel: null,
+            confirmLabel: "런 포기",
+            cancelLabel: "취소");
+    }
+
+    private void ExecuteAbandonRun()
+    {
+        if (_isTransitioning || !IsInActiveDungeonRun())
+        {
+            return;
+        }
+
+        _isTransitioning = true;
+        if (abandonRunButton != null)
+        {
+            abandonRunButton.interactable = false;
+        }
+        if (returnToTitleButton != null)
+        {
+            returnToTitleButton.interactable = false;
+        }
+
+        // 1. 시간 배율 복원 및 팝업 닫기
+        RestoreGameTime(forceFallbackIfZero: true);
+        CloseOpenedDeckPanelIfNeeded();
+        Close();
+
+        // 2. 런 종료 공통 정리 및 은신처 귀환은 GameSceneManager 커맨드에 위임
+        if (GameSceneManager.instance != null)
+        {
+            GameSceneManager.instance.AbandonRunToHideout();
+        }
     }
 
     private void OnReturnToTitleClicked()
@@ -894,6 +989,11 @@ public class PauseMenuPanel : UIPanelBase
         if (windowFrameRect == null || mainMenuGroup == null || settingsGroup == null || relicCompendiumGroup == null)
         {
             Debug.LogError("[PauseMenuPanel] 필수 레이아웃 컨테이너 참조가 누락되었습니다. PauseMenuPanel.prefab 직렬화 슬롯을 확인하세요.", this);
+        }
+
+        if (abandonRunButton == null)
+        {
+            Debug.LogError("[PauseMenuPanel] abandonRunButton 참조가 누락되었습니다. PauseMenuPanel.prefab 직렬화 슬롯을 확인하세요.", this);
         }
 
         if (masterVolumeSlider == null || bgmVolumeSlider == null || sfxVolumeSlider == null ||

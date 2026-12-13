@@ -747,11 +747,20 @@ public class GameSceneManager : MonoBehaviour
         {
             RunManager.instance.ResetRunProgress();
         }
-        else if (UIManager.instance != null)
+        else
         {
-            UIManager.instance.DestroyExploreMap();
-            UIManager.instance.ClearWorldUILayer();
-            UIManager.instance.ClearEffectAreaTiles();
+            if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+            {
+                DialogueManager.Instance.EndDialogue();
+            }
+
+            if (UIManager.instance != null)
+            {
+                UIManager.instance.CloseBattleHUD();
+                UIManager.instance.DestroyExploreMap();
+                UIManager.instance.ClearWorldUILayer();
+                UIManager.instance.ClearEffectAreaTiles();
+            }
         }
 
         if (player != null)
