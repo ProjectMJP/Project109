@@ -34,6 +34,12 @@ public class CameraController : MonoBehaviour
     [SerializeField, Min(1f)] private float minZoomSize = 2.5f;
     [SerializeField, Min(2f)] private float maxZoomSize = 40f;
 
+    [Header("Screen Shake & HitStop")]
+    [SerializeField, Min(0.1f)] private float maxShakeIntensity = 0.6f;
+    [SerializeField, Min(1f)] private float shakeFrequency = 38f;
+    [SerializeField, Min(0.01f)] private float maxHitStopDuration = 0.14f;
+    [SerializeField, Range(0.01f, 0.5f)] private float defaultHitStopTimeScale = 0.05f;
+
     // CameraDragGuardTests 등 테스트 리플렉션 호환을 위해 필드명 유지
     private Camera mainCamera;
     private Camera _boundCamera;
@@ -64,6 +70,19 @@ public class CameraController : MonoBehaviour
     private bool _hasDragOriginGround;
     private Vector3 _dragOriginWorld;
 
+    // 스크린 셰이크 상태 (기본 카메라 위치에서 오프셋만 분리 적용하여 드리프트 방지)
+    private float _shakeIntensity;
+    private float _shakeDuration;
+    private float _shakeElapsed;
+    private float _shakeSeed;
+    private Vector3 _appliedShakeOffset;
+
+    // 히트스톱 상태 (unscaledDeltaTime 기반, PauseMenuPanel Time.timeScale == 0 충돌 방어)
+    private bool _isHitStopActive;
+    private float _hitStopRemaining;
+    private float _hitStopPreTimeScale = 1f;
+    private bool _restoreTimeScaleOnUnpause;
+
     public CameraControlMode CurrentMode { get; private set; } = CameraControlMode.Free;
     public Transform FollowTarget => _followTarget;
     public bool HasBounds => _hasBounds;
@@ -73,6 +92,10 @@ public class CameraController : MonoBehaviour
     public bool IsZoomOverridden => _hasZoomOverride;
     public float BaseZoomSize => _baseZoomSize;
     public float TargetZoomSize => _hasZoomOverride ? _zoomOverrideSize : _baseZoomSize;
+    public bool IsShaking => _shakeDuration > 0f && _shakeElapsed < _shakeDuration && _shakeIntensity > 0f;
+    public Vector3 CurrentShakeOffset => _appliedShakeOffset;
+    public bool IsHitStopActive => _isHitStopActive;
+    public float HitStopRemaining => _hitStopRemaining;
 
     /// <summary>
     /// 사용자가 실제로 우클릭 드래그 임계치를 넘어 수동 팬을 시작할 때 발행됩니다.
@@ -110,12 +133,16 @@ public class CameraController : MonoBehaviour
     private void OnDisable()
     {
         CancelPanState();
+        ClearShakeImmediate();
+        CancelHitStopImmediate();
         UnsubscribeInputEvents();
     }
 
     private void OnDestroy()
     {
         CancelPanState();
+        ClearShakeImmediate();
+        CancelHitStopImmediate();
         UnsubscribeInputEvents();
         OnManualPanStarted = null;
 
@@ -127,7 +154,11 @@ public class CameraController : MonoBehaviour
 
     private void LateUpdate()
     {
-        StepCamera(Time.deltaTime);
+        float unscaledDt = Time.unscaledDeltaTime;
+        StepHitStop(unscaledDt);
+        // 일시정지(Time.timeScale == 0) 중에는 셰이크도 정지하고, 히트스톱 중에는 미세 진동이 살아있도록 unscaledDt 사용
+        float shakeDt = Time.timeScale > 0f ? unscaledDt : 0f;
+        StepCamera(Time.deltaTime, shakeDt);
     }
 
     private void SubscribeInputEvents()
@@ -251,12 +282,16 @@ public class CameraController : MonoBehaviour
 
         if (immediate || effectiveDuration <= 0f)
         {
+            RemoveAppliedShakeOffset();
             mainCamera.transform.position = targetCamPos;
+            ReapplyShakeOffset();
             CurrentMode = CameraControlMode.Free;
             return;
         }
 
+        RemoveAppliedShakeOffset();
         _focusStartPos = mainCamera.transform.position;
+        ReapplyShakeOffset();
         _focusTargetPos = targetCamPos;
         _focusElapsed = 0f;
         _focusDuration = effectiveDuration;
@@ -285,7 +320,9 @@ public class CameraController : MonoBehaviour
 
         if (snapImmediately && EnsureCameraBound())
         {
+            RemoveAppliedShakeOffset();
             mainCamera.transform.position = ClampCameraPosition(CalculateCameraPositionForGroundTarget(target.position));
+            ReapplyShakeOffset();
         }
     }
 
@@ -391,43 +428,242 @@ public class CameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// 지정한 델타 타임만큼 카메라 포커싱·추적·줌 보간을 진행합니다.
-    /// LateUpdate에서 자동 호출되며 EditMode 테스트에서도 직접 호출할 수 있습니다.
+    /// 카메라 스크린 셰이크를 추가합니다.
+    /// 연속 피격 시 더 강한 셰이크 강도를 우선 채택하고 지속 시간을 갱신하며, 기본 카메라 위치 드리프트를 방지합니다.
     /// </summary>
-    public void StepCamera(float deltaTime)
+    public void AddShake(float intensity, float duration)
     {
-        if (deltaTime <= 0f || !EnsureCameraBound())
+        if (intensity <= 0f || duration <= 0f || !EnsureCameraBound())
         {
             return;
         }
 
-        float scaledDt = deltaTime * _timeScale;
-        UpdateZoom(scaledDt);
+        float clampedIntensity = Mathf.Min(intensity, maxShakeIntensity);
+        float scaledDuration = Mathf.Max(0.03f, duration / Mathf.Max(0.1f, _timeScale));
 
-        if (CurrentMode == CameraControlMode.Focusing)
+        if (IsShaking)
         {
-            _focusElapsed += scaledDt;
-            float t = _focusDuration > 0f ? Mathf.Clamp01(_focusElapsed / _focusDuration) : 1f;
-            float easeOut = 1f - Mathf.Pow(1f - t, 3f);
-            mainCamera.transform.position = Vector3.Lerp(_focusStartPos, _focusTargetPos, easeOut);
+            _shakeIntensity = Mathf.Min(maxShakeIntensity, Mathf.Max(_shakeIntensity, clampedIntensity));
+            float remaining = Mathf.Max(0f, _shakeDuration - _shakeElapsed);
+            _shakeDuration = Mathf.Max(remaining, scaledDuration);
+            _shakeElapsed = 0f;
+        }
+        else
+        {
+            _shakeIntensity = clampedIntensity;
+            _shakeDuration = scaledDuration;
+            _shakeElapsed = 0f;
+            _shakeSeed += 17.31f;
+        }
+    }
 
-            if (t >= 1f)
+    /// <summary>
+    /// 진행 중인 스크린 셰이크를 즉시 해제하고 카메라 위치를 기준 위치로 원복합니다.
+    /// </summary>
+    public void ClearShakeImmediate()
+    {
+        RemoveAppliedShakeOffset();
+        _shakeIntensity = 0f;
+        _shakeDuration = 0f;
+        _shakeElapsed = 0f;
+    }
+
+    /// <summary>
+    /// 강타·배후(1.5x)·충돌·처치 시 짧은 히트스톱(Time.timeScale 순간 감속)을 발동합니다.
+    /// 이미 일시정지(Time.timeScale <= 0) 상태이면 개입하지 않아 PauseMenuPanel과 충돌하지 않습니다.
+    /// </summary>
+    public void TriggerHitStop(float unscaledDuration, float slowTimeScale = -1f)
+    {
+        if (unscaledDuration <= 0f)
+        {
+            return;
+        }
+
+        // 일시정지 중에는 Time.timeScale을 건드리지 않습니다.
+        if (Time.timeScale <= 0f)
+        {
+            return;
+        }
+
+        float clampedDuration = Mathf.Min(unscaledDuration, maxHitStopDuration);
+        float targetScale = slowTimeScale > 0f
+            ? Mathf.Clamp(slowTimeScale, 0.01f, 0.5f)
+            : defaultHitStopTimeScale;
+
+        if (!_isHitStopActive)
+        {
+            _hitStopPreTimeScale = Time.timeScale;
+            _isHitStopActive = true;
+            _hitStopRemaining = clampedDuration;
+            _restoreTimeScaleOnUnpause = false;
+            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
+        }
+        else
+        {
+            _hitStopRemaining = Mathf.Max(_hitStopRemaining, clampedDuration);
+            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
+        }
+    }
+
+    /// <summary>
+    /// 진행 중인 히트스톱을 즉시 중단하고 이전 Time.timeScale로 원복합니다.
+    /// (현재 일시정지 상태라면 Time.timeScale == 0을 유지하고 일시정지 해제 시 복원합니다.)
+    /// </summary>
+    public void CancelHitStopImmediate()
+    {
+        if (!_isHitStopActive)
+        {
+            _restoreTimeScaleOnUnpause = false;
+            return;
+        }
+
+        _isHitStopActive = false;
+        _hitStopRemaining = 0f;
+
+        if (Time.timeScale > 0f)
+        {
+            Time.timeScale = _hitStopPreTimeScale > 0f ? _hitStopPreTimeScale : 1f;
+            _restoreTimeScaleOnUnpause = false;
+        }
+        else
+        {
+            _restoreTimeScaleOnUnpause = true;
+        }
+    }
+
+    /// <summary>
+    /// 히트스톱 타이머를 unscaledDeltaTime만큼 진행합니다. LateUpdate에서 자동 호출되며 EditMode 테스트에서도 직접 호출할 수 있습니다.
+    /// </summary>
+    public void StepHitStop(float unscaledDeltaTime)
+    {
+        if (_restoreTimeScaleOnUnpause)
+        {
+            if (Time.timeScale > 0f)
             {
-                mainCamera.transform.position = _focusTargetPos;
-                CurrentMode = CameraControlMode.Free;
+                Time.timeScale = _hitStopPreTimeScale > 0f ? _hitStopPreTimeScale : 1f;
+                _restoreTimeScaleOnUnpause = false;
+            }
+            return;
+        }
+
+        if (!_isHitStopActive)
+        {
+            return;
+        }
+
+        // 히트스톱 도중 PauseMenuPanel 등으로 일시정지(Time.timeScale == 0)가 개입되면 즉시 양보하고 해제 시 복원을 예약합니다.
+        if (Time.timeScale <= 0f)
+        {
+            _isHitStopActive = false;
+            _hitStopRemaining = 0f;
+            _restoreTimeScaleOnUnpause = true;
+            return;
+        }
+
+        float dt = Mathf.Max(0f, unscaledDeltaTime);
+        _hitStopRemaining -= dt;
+        if (_hitStopRemaining <= 0f)
+        {
+            _isHitStopActive = false;
+            _hitStopRemaining = 0f;
+            Time.timeScale = _hitStopPreTimeScale > 0f ? _hitStopPreTimeScale : 1f;
+        }
+    }
+
+    /// <summary>
+    /// 지정한 델타 타임만큼 카메라 포커싱·추적·줌 보간 및 스크린 셰이크를 진행합니다.
+    /// LateUpdate에서 자동 호출되며 EditMode 테스트에서도 직접 호출할 수 있습니다.
+    /// </summary>
+    public void StepCamera(float deltaTime, float shakeDeltaTime = -1f)
+    {
+        float effectiveShakeDt = shakeDeltaTime >= 0f ? shakeDeltaTime : deltaTime;
+        if ((deltaTime <= 0f && effectiveShakeDt <= 0f) || !EnsureCameraBound())
+        {
+            return;
+        }
+
+        // 이전 프레임 셰이크 오프셋을 제거한 순수 기준 위치에서 포커스/추적 보간을 수행하여 드리프트를 방지합니다.
+        RemoveAppliedShakeOffset();
+
+        if (deltaTime > 0f)
+        {
+            float scaledDt = deltaTime * _timeScale;
+            UpdateZoom(scaledDt);
+
+            if (CurrentMode == CameraControlMode.Focusing)
+            {
+                _focusElapsed += scaledDt;
+                float t = _focusDuration > 0f ? Mathf.Clamp01(_focusElapsed / _focusDuration) : 1f;
+                float easeOut = 1f - Mathf.Pow(1f - t, 3f);
+                mainCamera.transform.position = Vector3.Lerp(_focusStartPos, _focusTargetPos, easeOut);
+
+                if (t >= 1f)
+                {
+                    mainCamera.transform.position = _focusTargetPos;
+                    CurrentMode = CameraControlMode.Free;
+                }
+            }
+            else if (CurrentMode == CameraControlMode.Following)
+            {
+                if (_followTarget == null)
+                {
+                    CurrentMode = CameraControlMode.Free;
+                }
+                else
+                {
+                    Vector3 desiredCamPos = ClampCameraPosition(CalculateCameraPositionForGroundTarget(_followTarget.position));
+                    float alpha = 1f - Mathf.Exp(-followSmoothSpeed * scaledDt);
+                    mainCamera.transform.position = Vector3.Lerp(mainCamera.transform.position, desiredCamPos, alpha);
+                }
             }
         }
-        else if (CurrentMode == CameraControlMode.Following)
-        {
-            if (_followTarget == null)
-            {
-                CurrentMode = CameraControlMode.Free;
-                return;
-            }
 
-            Vector3 desiredCamPos = ClampCameraPosition(CalculateCameraPositionForGroundTarget(_followTarget.position));
-            float alpha = 1f - Mathf.Exp(-followSmoothSpeed * scaledDt);
-            mainCamera.transform.position = Vector3.Lerp(mainCamera.transform.position, desiredCamPos, alpha);
+        UpdateShake(effectiveShakeDt);
+    }
+
+    private void UpdateShake(float deltaTime)
+    {
+        if (_shakeDuration <= 0f || _shakeIntensity <= 0f)
+        {
+            _appliedShakeOffset = Vector3.zero;
+            return;
+        }
+
+        _shakeElapsed += deltaTime;
+        if (_shakeElapsed >= _shakeDuration)
+        {
+            _shakeIntensity = 0f;
+            _shakeDuration = 0f;
+            _shakeElapsed = 0f;
+            _appliedShakeOffset = Vector3.zero;
+            return;
+        }
+
+        float normalized = Mathf.Clamp01(_shakeElapsed / _shakeDuration);
+        float damping = (1f - normalized) * (1f - normalized);
+        float phase = (_shakeElapsed * shakeFrequency) + _shakeSeed;
+
+        float offsetX = (Mathf.PerlinNoise(phase, 0.37f) * 2f - 1f) * _shakeIntensity * damping;
+        float offsetY = (Mathf.PerlinNoise(0.73f, phase) * 2f - 1f) * _shakeIntensity * damping;
+
+        _appliedShakeOffset = mainCamera.transform.right * offsetX + mainCamera.transform.up * offsetY;
+        mainCamera.transform.position += _appliedShakeOffset;
+    }
+
+    private void RemoveAppliedShakeOffset()
+    {
+        if (_appliedShakeOffset != Vector3.zero && mainCamera != null)
+        {
+            mainCamera.transform.position -= _appliedShakeOffset;
+            _appliedShakeOffset = Vector3.zero;
+        }
+    }
+
+    private void ReapplyShakeOffset()
+    {
+        if (_appliedShakeOffset != Vector3.zero && mainCamera != null)
+        {
+            mainCamera.transform.position += _appliedShakeOffset;
         }
     }
 
@@ -536,7 +772,9 @@ public class CameraController : MonoBehaviour
             dragDelta.y = 0f;
         }
 
+        RemoveAppliedShakeOffset();
         mainCamera.transform.position = ClampCameraPosition(mainCamera.transform.position + dragDelta);
+        ReapplyShakeOffset();
 
         // 이동 후 동일 지점 기준으로 다음 프레임 팬 기준점을 갱신합니다.
         _hasDragOriginGround = TryScreenToGroundPoint(screenPos, out _dragOriginGroundPoint);

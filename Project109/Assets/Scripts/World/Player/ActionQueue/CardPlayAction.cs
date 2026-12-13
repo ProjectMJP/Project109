@@ -6,23 +6,20 @@ using UnityEngine;
 
 public class CardPlayAction : BattleAction
 {
-    private static readonly WaitForSeconds[] _playDelays = CreateScaledDelays(0.4f);
-    private static readonly WaitForSeconds[] _postPlayDelays = CreateScaledDelays(0.3f);
+    private const float FallbackLungeAnticipation = 0.16f;
+    private const float FallbackLungeRecover = 0.22f;
+    private const float FallbackCastAnticipation = 0.18f;
+    private const float FallbackCastRecover = 0.20f;
+    private const float FallbackBraceAnticipation = 0.14f;
+    private const float FallbackBraceRecover = 0.20f;
 
-    private static WaitForSeconds[] CreateScaledDelays(float baseSeconds)
-    {
-        float[] steps = BattleManager.SpeedSteps;
-        WaitForSeconds[] delays = new WaitForSeconds[steps.Length];
-        for (int i = 0; i < steps.Length; i++)
-        {
-            delays[i] = new WaitForSeconds(baseSeconds / Mathf.Max(0.1f, steps[i]));
-        }
-        return delays;
-    }
+    private static readonly Color AoEImpactFlashColor = new Color(1.00f, 0.56f, 0.30f, 1f);
 
     public Card card { get; private set; }
     public List<Character> targets { get; private set; }
     public Vector2Int targetPosition { get; private set; }
+    public CharacterActionMotion.ActionMotionType LastResolvedMotionType { get; private set; } = CharacterActionMotion.ActionMotionType.None;
+    public CharacterActionMotion.MotionTiming LastResolvedTiming { get; private set; }
     private int _castSessionId;
     private bool _hasResolutionScope;
     private bool _hasCommittedCardZone;
@@ -107,15 +104,24 @@ public class CardPlayAction : BattleAction
             yield break;
         }
 
-        // 2. 캐릭터 공격/스킬 애니메이션 트리거 및 상태 전이
+        // 2. 캐릭터 프로시저럴 시전 모션(Anticipation → Impact → Recover) 시작 및 카메라 포커스
         caster.currentState = CharacterState.Skill;
-        if (TryResolveActionFocusPosition(out Vector3 focusPos))
+        bool hasFocusPos = TryResolveActionFocusPosition(out Vector3 focusPos);
+        if (hasFocusPos)
         {
             RequestActionCameraFocus(focusPos);
         }
 
-        // 3. 연출을 위한 인게임 대기 (예: 투사체 날아가는 시간, 이펙트 시작 등)
-        yield return _playDelays[Mathf.Clamp(BattleManager.CurrentSpeedIndex, 0, _playDelays.Length - 1)];
+        CharacterActionMotion.ActionMotionType motionType = CharacterActionMotion.ResolveMotionTypeForCard(card, caster, targetPosition);
+        LastResolvedMotionType = motionType;
+        CharacterActionMotion actionMotion = caster.GetComponent<CharacterActionMotion>();
+        CharacterActionMotion.MotionTiming timing = actionMotion != null
+            ? actionMotion.PlayActionMotion(motionType, hasFocusPos ? focusPos : (Vector3?)null)
+            : ComputeFallbackTiming(motionType);
+        LastResolvedTiming = timing;
+
+        // 3. 선딜(Anticipation) 대기 — 모션 타격 정점(Impact)에 맞춰 데미지/효과 정산을 동기화합니다.
+        yield return WaitForActionPhaseRoutine(timing.anticipationSeconds);
 
         // 대기 중 시전자가 사망·기절했거나 전투가 종료되었으면 이미 커밋된 카드만 정산하고 즉시 중단
         if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
@@ -164,6 +170,7 @@ public class CardPlayAction : BattleAction
                 if (caster != null && !caster.isDead && !caster.IsIncapacitated())
                 {
                     DamageDestructiblesInRange(info);
+                    TriggerAoETileImpactsIfNeeded(info, motionType);
 
                     // 1회 분기 강화 공용 추가 효과 정산 (방어도/스태미나/드로우)
                     if (card.ExtraShieldOnPlay > 0)
@@ -232,8 +239,8 @@ public class CardPlayAction : BattleAction
             yield break;
         }
 
-        // 6. 후처리 연출 대기 (애니메이션 마무리 동작)
-        yield return _postPlayDelays[Mathf.Clamp(BattleManager.CurrentSpeedIndex, 0, _postPlayDelays.Length - 1)];
+        // 6. 후딜(Recover) 대기 — 프로시저럴 모션 복귀 구간과 동기화
+        yield return WaitForActionPhaseRoutine(timing.recoverSeconds);
 
         if (IsBattleEnded())
         {
@@ -289,6 +296,65 @@ public class CardPlayAction : BattleAction
     }
 
     private const float MaxMovementVisualWaitSeconds = 3.0f;
+
+    /// <summary>
+    /// CharacterActionMotion 컴포넌트가 없는 경우(테스트/경량 유닛)에 사용할 배속 연동 기본 선딜·후딜 시간을 계산합니다.
+    /// </summary>
+    public static CharacterActionMotion.MotionTiming ComputeFallbackTiming(CharacterActionMotion.ActionMotionType motionType)
+    {
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        switch (motionType)
+        {
+            case CharacterActionMotion.ActionMotionType.MeleeLunge:
+                return new CharacterActionMotion.MotionTiming(FallbackLungeAnticipation / battleSpeed, FallbackLungeRecover / battleSpeed);
+            case CharacterActionMotion.ActionMotionType.Brace:
+                return new CharacterActionMotion.MotionTiming(FallbackBraceAnticipation / battleSpeed, FallbackBraceRecover / battleSpeed);
+            case CharacterActionMotion.ActionMotionType.CastHop:
+            default:
+                return new CharacterActionMotion.MotionTiming(FallbackCastAnticipation / battleSpeed, FallbackCastRecover / battleSpeed);
+        }
+    }
+
+    private IEnumerator WaitForActionPhaseRoutine(float durationSeconds)
+    {
+        float remaining = Mathf.Max(0f, durationSeconds);
+        while (remaining > 0f && !IsBattleEnded() && caster != null && !caster.isDead && !caster.IsIncapacitated())
+        {
+            remaining -= Time.deltaTime;
+            yield return null;
+        }
+    }
+
+    private void TriggerAoETileImpactsIfNeeded(CardInfo info, CharacterActionMotion.ActionMotionType motionType)
+    {
+        if (GameMap.current == null || card == null || card.cardData == null || motionType == CharacterActionMotion.ActionMotionType.Brace)
+        {
+            return;
+        }
+
+        IReadOnlyList<EffectArea> effectiveAreas = card.GetEffectiveEffectAreaList();
+        TargetType targetType = card.cardData.parsedTargetType;
+        bool isAoECard = (effectiveAreas != null && effectiveAreas.Count > 0) ||
+                         targetType == TargetType.AreaGround ||
+                         targetType == TargetType.AreaSelf ||
+                         targetType == TargetType.Directional;
+
+        if (!isAoECard)
+        {
+            return;
+        }
+
+        Vector2Int originCoord = GameMap.current.GetCharacterCoordinate(caster);
+        LookDirection facing = (caster != null && caster.characterMove != null)
+            ? caster.characterMove.facingDirection
+            : LookDirection.East;
+
+        List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing);
+        if (aoeCoords != null && aoeCoords.Count > 0)
+        {
+            GameMap.current.PlayTileImpacts(aoeCoords, intensity: 0.9f, flashColor: AoEImpactFlashColor);
+        }
+    }
 
     private IEnumerator WaitForActiveMovementVisualsRoutine(bool includeCasterMove)
     {
@@ -353,6 +419,14 @@ public class CardPlayAction : BattleAction
     public override void OnCanceled()
     {
         base.OnCanceled();
+        if (caster != null)
+        {
+            CharacterActionMotion actionMotion = caster.GetComponent<CharacterActionMotion>();
+            if (actionMotion != null)
+            {
+                actionMotion.CancelActionMotionIfNotDeath(restoreTransform: true);
+            }
+        }
         ReleaseResolutionScope();
         CompleteCastSessionIfActive(applyRotations: false);
         DisposeDeferredCardIfAny();

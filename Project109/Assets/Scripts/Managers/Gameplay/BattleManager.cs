@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using EventStructs;
 using UnityEngine;
 
 public enum BattleState
@@ -778,9 +779,14 @@ public class BattleManager : IInitializable, IDisposable
 
     #region Enemy Intent Synchronization
 
+    private readonly List<Character> _dyingVisualCharacters = new List<Character>(8);
+
     private void SubscribeCombatantIntentEvents(Character character)
     {
         if (character == null) return;
+
+        character.OnCharacterHitVisual -= HandleCombatantHitVisual;
+        character.OnCharacterHitVisual += HandleCombatantHitVisual;
 
         if (character.characterMove != null)
         {
@@ -807,6 +813,8 @@ public class BattleManager : IInitializable, IDisposable
     {
         if (character == null) return;
 
+        character.OnCharacterHitVisual -= HandleCombatantHitVisual;
+
         if (character.characterMove != null)
         {
             character.characterMove.OnTileChanged -= HandleCombatantTileChanged;
@@ -819,6 +827,159 @@ public class BattleManager : IInitializable, IDisposable
             character.effectManager.OnEffectStacked -= HandleCombatantEffectChanged;
             character.effectManager.OnEffectRemoved -= HandleCombatantEffectChanged;
         }
+    }
+
+    private static readonly Color TileFlashHealthColor = new Color(1.00f, 0.58f, 0.36f, 1f);
+    private static readonly Color TileFlashShieldColor = new Color(0.58f, 0.88f, 1.00f, 1f);
+    private static readonly Color TileFlashBackstabColor = new Color(1.00f, 0.80f, 0.25f, 1f);
+    private static readonly Color TileFlashFatalColor = new Color(1.00f, 0.28f, 0.24f, 1f);
+
+    /// <summary>
+    /// 피격 정보(DamageInfo)에 따라 카메라 셰이크·히트스톱·타일 임팩트 강도를 결정론적으로 산출합니다.
+    /// 일반 피격은 마이크로 셰이크(히트스톱 없음), 강타·배후(1.5x)·충돌·처치 시 차등 강화합니다.
+    /// </summary>
+    public static void EvaluateHitJuice(
+        Character target,
+        in DamageInfo info,
+        out float shakeIntensity,
+        out float shakeDuration,
+        out float hitStopDuration,
+        out float tileIntensity,
+        out Color tileFlashColor)
+    {
+        shakeIntensity = 0f;
+        shakeDuration = 0f;
+        hitStopDuration = 0f;
+        tileIntensity = 0f;
+        tileFlashColor = TileFlashHealthColor;
+
+        if (info.damageFlags.HasFlag(DamageFlag.Preview))
+        {
+            return;
+        }
+
+        bool hasHpDamage = info.hpDamageAmount > 0f;
+        bool hasShieldDamage = info.shieldDamageAmount > 0f;
+        if (!hasHpDamage && !hasShieldDamage)
+        {
+            return;
+        }
+
+        if (info.isFatal)
+        {
+            shakeIntensity = 0.34f;
+            shakeDuration = 0.25f;
+            hitStopDuration = 0.07f;
+            tileIntensity = 1.45f;
+            tileFlashColor = TileFlashFatalColor;
+            return;
+        }
+
+        if (info.isBackstab)
+        {
+            shakeIntensity = 0.28f;
+            shakeDuration = 0.22f;
+            hitStopDuration = 0.055f;
+            tileIntensity = 1.30f;
+            tileFlashColor = TileFlashBackstabColor;
+            return;
+        }
+
+        if (info.damageFlags.HasFlag(DamageFlag.Collision))
+        {
+            shakeIntensity = 0.22f;
+            shakeDuration = 0.18f;
+            hitStopDuration = 0.045f;
+            tileIntensity = 1.20f;
+            tileFlashColor = TileFlashHealthColor;
+            return;
+        }
+
+        bool isHeavyHit = hasHpDamage &&
+                          (info.finalDamageAmount >= 15 ||
+                           (target != null && target.maxHealth > 0f && info.hpDamageAmount >= target.maxHealth * 0.25f));
+        if (isHeavyHit)
+        {
+            shakeIntensity = 0.20f;
+            shakeDuration = 0.18f;
+            hitStopDuration = 0.04f;
+            tileIntensity = 1.15f;
+            tileFlashColor = TileFlashHealthColor;
+            return;
+        }
+
+        if (hasHpDamage)
+        {
+            shakeIntensity = 0.10f;
+            shakeDuration = 0.12f;
+            hitStopDuration = 0f;
+            tileIntensity = 0.85f;
+            tileFlashColor = TileFlashHealthColor;
+            return;
+        }
+
+        // 실드 완전 흡수 피격
+        shakeIntensity = 0.06f;
+        shakeDuration = 0.09f;
+        hitStopDuration = 0f;
+        tileIntensity = 0.60f;
+        tileFlashColor = TileFlashShieldColor;
+    }
+
+    private void HandleCombatantHitVisual(Character target, DamageInfo info)
+    {
+        EvaluateHitJuice(
+            target,
+            in info,
+            out float shakeIntensity,
+            out float shakeDuration,
+            out float hitStopDuration,
+            out float tileIntensity,
+            out Color tileFlashColor);
+
+        if (CameraController.instance != null)
+        {
+            if (shakeIntensity > 0f && shakeDuration > 0f)
+            {
+                CameraController.instance.AddShake(shakeIntensity, shakeDuration);
+            }
+
+            if (hitStopDuration > 0f)
+            {
+                CameraController.instance.TriggerHitStop(hitStopDuration);
+            }
+        }
+
+        if (tileIntensity > 0f && target != null && target.characterMove != null)
+        {
+            Tile tile = target.characterMove.GetCurrentTile();
+            if (tile != null)
+            {
+                tile.PlayImpactFeedback(tileIntensity, tileFlashColor);
+            }
+        }
+    }
+
+    private void FlushDyingVisualCharactersImmediate()
+    {
+        for (int i = 0; i < _dyingVisualCharacters.Count; i++)
+        {
+            Character c = _dyingVisualCharacters[i];
+            if (c == null) continue;
+
+            CharacterActionMotion actionMotion = c.GetComponent<CharacterActionMotion>();
+            if (actionMotion != null)
+            {
+                actionMotion.CancelMotionImmediate(restoreTransform: true, invokeDeathCallback: false);
+            }
+
+            if (c.gameObject.activeSelf)
+            {
+                c.gameObject.SetActive(false);
+            }
+        }
+
+        _dyingVisualCharacters.Clear();
     }
 
     private void HandleCombatantTileChanged(Character character, Tile previousTile, Tile newTile)
@@ -1218,7 +1379,29 @@ public class BattleManager : IInitializable, IDisposable
                 deadCharacter.effectManager.ClearAllEffects(true);
             }
             deadCharacter.NotifyLeftBattle();
-            deadCharacter.gameObject.SetActive(false);
+
+            CharacterActionMotion actionMotion = Application.isPlaying ? deadCharacter.GetComponent<CharacterActionMotion>() : null;
+            if (actionMotion != null && deadCharacter.gameObject.activeInHierarchy)
+            {
+                if (!_dyingVisualCharacters.Contains(deadCharacter))
+                {
+                    _dyingVisualCharacters.Add(deadCharacter);
+                }
+
+                Character capturedDead = deadCharacter;
+                actionMotion.PlayDeathMotion(() =>
+                {
+                    _dyingVisualCharacters.Remove(capturedDead);
+                    if (capturedDead != null)
+                    {
+                        capturedDead.gameObject.SetActive(false);
+                    }
+                });
+            }
+            else
+            {
+                deadCharacter.gameObject.SetActive(false);
+            }
 
             if (enemyController is IDisposable disposable)
             {
@@ -1341,6 +1524,7 @@ public class BattleManager : IInitializable, IDisposable
             }
         }
 
+        FlushDyingVisualCharactersImmediate();
         playerTeam.Clear();
         enemyTeam.Clear();
         _turnReadyQueue.Clear();
@@ -1358,6 +1542,7 @@ public class BattleManager : IInitializable, IDisposable
     private void CleanupCombatantsForShutdown()
     {
         currentTurnController = null;
+        FlushDyingVisualCharactersImmediate();
 
         for (int i = 0; i < playerTeam.Count; i++)
         {
@@ -1507,6 +1692,12 @@ public class BattleManager : IInitializable, IDisposable
         if (!zoomHandled && CameraController.instance != null)
         {
             CameraController.instance.ResetZoom();
+        }
+
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.ClearShakeImmediate();
+            CameraController.instance.CancelHitStopImmediate();
         }
     }
 

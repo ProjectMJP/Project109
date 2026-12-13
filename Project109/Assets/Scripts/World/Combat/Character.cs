@@ -271,6 +271,10 @@ public class Character : MonoBehaviour, IDamageable
         {
             gameObject.AddComponent<CharacterHitFeedback>();
         }
+        if (Application.isPlaying && GetComponent<CharacterActionMotion>() == null)
+        {
+            gameObject.AddComponent<CharacterActionMotion>();
+        }
         LuaManager.OnBeforeLuaEnvDispose -= CleanupLuaResources;
         LuaManager.OnBeforeLuaEnvDispose += CleanupLuaResources;
     }
@@ -1088,13 +1092,6 @@ public class Character : MonoBehaviour, IDamageable
             // 데미지 표시기 이벤트 트리거 (UI 계층 직접 의존 탈피)
             OnCharacterDamagedIndicator?.Invoke(this, info.hpDamageAmount, info.damageFlags);
 
-            // 피격 비주얼 연출(플래시/휘청거림) 이벤트 트리거 (프리뷰 피해 제외)
-            if (!info.damageFlags.HasFlag(DamageFlag.Preview) &&
-                (info.hpDamageAmount > 0f || info.shieldDamageAmount > 0f))
-            {
-                OnCharacterHitVisual?.Invoke(this, info);
-            }
-
             // 4. 결과 기록 및 즉시 사망 플래그 선반영 (후속 이벤트에서 죽은 유닛 재피격 방어)
             if (curHealth <= 0f)
             {
@@ -1111,6 +1108,13 @@ public class Character : MonoBehaviour, IDamageable
                         tile.occupyingCharacter = null;
                     }
                 }
+            }
+
+            // 피격 비주얼 연출(플래시/휘청거림/셰이크·히트스톱 브릿지) 이벤트 트리거 (isFatal 확정 후 발행, 프리뷰 피해 제외)
+            if (!info.damageFlags.HasFlag(DamageFlag.Preview) &&
+                (info.hpDamageAmount > 0f || info.shieldDamageAmount > 0f))
+            {
+                OnCharacterHitVisual?.Invoke(this, info);
             }
 
             // 전투 파이프라인 디버그 감사 로그 (에디터 및 Development Build 전용)

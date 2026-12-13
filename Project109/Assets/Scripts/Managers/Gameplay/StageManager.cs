@@ -207,7 +207,15 @@ public class StageManager : IInitializable, System.IDisposable
         {
             if (cell.terrainID != "Empty")
             {
-                GenerateObjectInMap(cell.terrainID, cell.position);
+                GameObject terrainObj = GenerateObjectInMap(cell.terrainID, cell.position);
+                if (terrainObj != null && currentGameMap != null)
+                {
+                    Tile terrainTile = currentGameMap.GetTile(cell.position);
+                    if (terrainTile != null)
+                    {
+                        terrainTile.BindTerrainVisual(terrainObj);
+                    }
+                }
             }
 
             GameObject spawnedObj = null;

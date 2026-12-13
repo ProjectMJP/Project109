@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using LitMotion;
 using UnityEngine;
 
 /// <summary>
@@ -127,13 +128,57 @@ public class Tile : MonoBehaviour
 
     public GameObject canMoveAreaTextureObject;
 
+    // =========================================================================
+    // Layer 4: 타일 임팩트 피드백 (물리 바운스 + MaterialPropertyBlock 순간 섬광)
+    // =========================================================================
+
+    private static readonly int ImpactBaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int ImpactColorId = Shader.PropertyToID("_Color");
+    private static readonly int ImpactEmissionColorId = Shader.PropertyToID("_EmissionColor");
+
+    private static readonly Color DefaultImpactFlashColor = new Color(1.00f, 0.72f, 0.42f, 1f);
+    private static readonly Color NeutralTileTint = Color.white;
+    private static readonly Color NeutralTileEmission = Color.black;
+
+    private const float BaseImpactDuration = 0.24f;
+    private const float BaseImpactDepressDepth = 0.11f;
+
+    private Transform _terrainVisualTransform;
+    private Vector3 _terrainVisualRestLocalPos;
+    private bool _hasCapturedTerrainRestPos;
+    private Renderer[] _terrainVisualRenderers;
+    private MaterialPropertyBlock _impactPropertyBlock;
+    private MotionHandle _impactMotionHandle;
+    private Action<float> _onImpactUpdate;
+    private Action _onImpactComplete;
+
+    private bool _isImpactActive;
+    private bool _hasAppliedImpactBlock;
+    private float _impactDurationCurrent;
+    private float _impactElapsedForTest;
+    private float _activeDepressDepth;
+    private Color _activeFlashColor = DefaultImpactFlashColor;
+    private Color _lastAppliedImpactEmission;
+
+    public bool IsImpactActive => _isImpactActive;
+    public bool HasAppliedImpactBlock => _hasAppliedImpactBlock;
+    public Transform TerrainVisualTransform => _terrainVisualTransform;
+    public Vector3 TerrainVisualRestLocalPos => _terrainVisualRestLocalPos;
+    public Color LastAppliedImpactEmission => _lastAppliedImpactEmission;
+
     private void Awake()
     {
         UpdateLayerByTerrain();
     }
 
+    private void OnDisable()
+    {
+        ResetImpactImmediate();
+    }
+
     private void OnDestroy()
     {
+        ResetImpactImmediate();
         ClearTile();
     }
 
@@ -464,10 +509,269 @@ public class Tile : MonoBehaviour
     }
 
     /// <summary>
+    /// 이 타일의 바닥 3D 지형 비주얼 오브젝트를 바인딩하여 타격 임팩트(바운스·순간 섬광)를 적용할 수 있게 합니다.
+    /// </summary>
+    public void BindTerrainVisual(GameObject visualRoot)
+    {
+        ResetImpactImmediate();
+
+        if (visualRoot == null)
+        {
+            _terrainVisualTransform = null;
+            _hasCapturedTerrainRestPos = false;
+            _terrainVisualRenderers = null;
+            return;
+        }
+
+        _terrainVisualTransform = visualRoot.transform;
+        _terrainVisualRestLocalPos = _terrainVisualTransform.localPosition;
+        _hasCapturedTerrainRestPos = true;
+        CacheTerrainVisualRenderers(visualRoot);
+    }
+
+    /// <summary>
+    /// 피격 또는 광역 적중 시 육각 바닥 타일이 순간 눌렸다 탄성 복원(Y축 바운스)되고
+    /// MaterialPropertyBlock으로 순간 섬광을 발하는 프로시저럴 피드백을 재생합니다.
+    /// </summary>
+    public void PlayImpactFeedback(float intensity = 1f, Color? flashColor = null)
+    {
+        EnsureImpactVisualResolved();
+        if (_terrainVisualTransform == null && (_terrainVisualRenderers == null || _terrainVisualRenderers.Length == 0))
+        {
+            return;
+        }
+
+        if (_onImpactUpdate == null)
+        {
+            _onImpactUpdate = EvaluateImpactAt;
+        }
+        if (_onImpactComplete == null)
+        {
+            _onImpactComplete = CompleteImpact;
+        }
+
+        // 연속 적중 시 기존 트윈을 취소하고 기준 높이로 복원한 뒤 재시작(드리프트 방지)
+        CancelImpactMotion(clearPropertyBlock: false, restorePosition: true);
+
+        float clampedIntensity = Mathf.Clamp(intensity, 0.35f, 1.8f);
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+
+        _impactDurationCurrent = Mathf.Max(0.06f, BaseImpactDuration / battleSpeed);
+        _impactElapsedForTest = 0f;
+        _activeDepressDepth = BaseImpactDepressDepth * clampedIntensity;
+        _activeFlashColor = flashColor ?? DefaultImpactFlashColor;
+        _isImpactActive = true;
+
+        EvaluateImpactAt(0f);
+
+        if (Application.isPlaying)
+        {
+            _impactMotionHandle = LMotion.Create(0f, 1f, _impactDurationCurrent)
+                .WithOnComplete(_onImpactComplete)
+                .Bind(_onImpactUpdate);
+        }
+    }
+
+    /// <summary>
+    /// EditMode 단위 테스트에서 타일 임팩트 진행을 프레임 독립적으로 검증하기 위한 수동 시간 진행 API입니다.
+    /// </summary>
+    public void AdvanceImpactForTest(float deltaTime)
+    {
+        if (!_isImpactActive)
+        {
+            return;
+        }
+
+        float dt = Mathf.Max(0f, deltaTime);
+        _impactElapsedForTest += dt;
+        float t = _impactDurationCurrent > 0.0001f
+            ? Mathf.Clamp01(_impactElapsedForTest / _impactDurationCurrent)
+            : 1f;
+
+        if (t >= 1f)
+        {
+            CompleteImpact();
+        }
+        else
+        {
+            EvaluateImpactAt(t);
+        }
+    }
+
+    /// <summary>
+    /// 진행 중인 타일 임팩트 바운스 및 섬광을 즉시 중단하고 위치와 MaterialPropertyBlock을 원복합니다.
+    /// </summary>
+    public void ResetImpactImmediate()
+    {
+        CancelImpactMotion(clearPropertyBlock: true, restorePosition: true);
+    }
+
+    private void EnsureImpactVisualResolved()
+    {
+        if (_terrainVisualTransform != null && _hasCapturedTerrainRestPos)
+        {
+            return;
+        }
+
+        // 별도 바인딩이 없는 경우, canMoveAreaTextureObject를 제외한 자체 자식 렌더러를 폴백으로 탐색합니다.
+        Renderer[] renderers = GetComponentsInChildren<Renderer>(false);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null) continue;
+            if (canMoveAreaTextureObject != null &&
+                (r.gameObject == canMoveAreaTextureObject || r.transform.IsChildOf(canMoveAreaTextureObject.transform)))
+            {
+                continue;
+            }
+
+            _terrainVisualTransform = r.transform;
+            _terrainVisualRestLocalPos = r.transform.localPosition;
+            _hasCapturedTerrainRestPos = true;
+            _terrainVisualRenderers = new[] { r };
+            return;
+        }
+    }
+
+    private void CacheTerrainVisualRenderers(GameObject visualRoot)
+    {
+        int worldUiLayer = LayerMask.NameToLayer("WorldUI");
+        Renderer[] all = visualRoot.GetComponentsInChildren<Renderer>(true);
+        int count = 0;
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && (worldUiLayer < 0 || all[i].gameObject.layer != worldUiLayer))
+            {
+                count++;
+            }
+        }
+
+        _terrainVisualRenderers = new Renderer[count];
+        int writeIdx = 0;
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && (worldUiLayer < 0 || all[i].gameObject.layer != worldUiLayer))
+            {
+                _terrainVisualRenderers[writeIdx++] = all[i];
+            }
+        }
+    }
+
+    private void EvaluateImpactAt(float normalizedTime)
+    {
+        if (!_isImpactActive)
+        {
+            return;
+        }
+
+        float t = Mathf.Clamp01(normalizedTime);
+
+        // 1. Y축 바운스: 0~0.25 빠른 눌림, 0.25~1.0 감쇠 탄성 복원
+        if (_terrainVisualTransform != null && _hasCapturedTerrainRestPos)
+        {
+            float yOffset;
+            if (t < 0.25f)
+            {
+                float u = t / 0.25f;
+                float easeOut = 1f - (1f - u) * (1f - u);
+                yOffset = -_activeDepressDepth * easeOut;
+            }
+            else
+            {
+                float u = (t - 0.25f) / 0.75f;
+                float damping = (1f - u) * (1f - u);
+                // 음수 눌림에서 시작해 살짝 반동 후 0으로 수렴
+                yOffset = -_activeDepressDepth * damping * Mathf.Cos(u * Mathf.PI * 1.5f);
+            }
+
+            _terrainVisualTransform.localPosition = _terrainVisualRestLocalPos + new Vector3(0f, yOffset, 0f);
+        }
+
+        // 2. MaterialPropertyBlock 순간 섬광 (0~0.30 피크 → 0.30~1.0 원복)
+        if (_terrainVisualRenderers != null && _terrainVisualRenderers.Length > 0)
+        {
+            float flashWeight = t < 0.30f ? 1f : Mathf.Clamp01(1f - ((t - 0.30f) / 0.70f));
+            Color tint = Color.Lerp(NeutralTileTint, _activeFlashColor, flashWeight * 0.65f);
+            Color emission = Color.Lerp(NeutralTileEmission, _activeFlashColor * 0.85f, flashWeight);
+            ApplyImpactFlash(tint, emission);
+        }
+    }
+
+    private void ApplyImpactFlash(Color tint, Color emission)
+    {
+        _lastAppliedImpactEmission = emission;
+
+        if (_impactPropertyBlock == null)
+        {
+            _impactPropertyBlock = new MaterialPropertyBlock();
+        }
+
+        _impactPropertyBlock.Clear();
+        _impactPropertyBlock.SetColor(ImpactBaseColorId, tint);
+        _impactPropertyBlock.SetColor(ImpactColorId, tint);
+        _impactPropertyBlock.SetColor(ImpactEmissionColorId, emission);
+
+        for (int i = 0; i < _terrainVisualRenderers.Length; i++)
+        {
+            Renderer r = _terrainVisualRenderers[i];
+            if (r != null)
+            {
+                r.SetPropertyBlock(_impactPropertyBlock);
+                _hasAppliedImpactBlock = true;
+            }
+        }
+    }
+
+    private void ClearImpactPropertyBlock()
+    {
+        if (_hasAppliedImpactBlock && _terrainVisualRenderers != null)
+        {
+            for (int i = 0; i < _terrainVisualRenderers.Length; i++)
+            {
+                Renderer r = _terrainVisualRenderers[i];
+                if (r != null)
+                {
+                    r.SetPropertyBlock(null);
+                }
+            }
+        }
+
+        _hasAppliedImpactBlock = false;
+        _lastAppliedImpactEmission = default;
+    }
+
+    private void CompleteImpact()
+    {
+        CancelImpactMotion(clearPropertyBlock: true, restorePosition: true);
+    }
+
+    private void CancelImpactMotion(bool clearPropertyBlock, bool restorePosition)
+    {
+        if (_impactMotionHandle.IsActive())
+        {
+            _impactMotionHandle.Cancel();
+        }
+
+        _isImpactActive = false;
+        _impactElapsedForTest = 0f;
+
+        if (restorePosition && _hasCapturedTerrainRestPos && _terrainVisualTransform != null)
+        {
+            _terrainVisualTransform.localPosition = _terrainVisualRestLocalPos;
+        }
+
+        if (clearPropertyBlock)
+        {
+            ClearImpactPropertyBlock();
+        }
+    }
+
+    /// <summary>
     /// 타일이 리셋/정리될 때 모든 점유 참조와 위험 요소를 해제합니다.
     /// </summary>
     public void ClearTile()
     {
+        ResetImpactImmediate();
         _occupyingCharacter = null;
         _occupyingDestructible = null;
         _occupyingTrap = null;

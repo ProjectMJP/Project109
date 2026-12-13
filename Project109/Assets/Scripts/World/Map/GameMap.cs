@@ -1426,5 +1426,44 @@ public class GameMap : MonoBehaviour
         return result;
     }
 
+    /// <summary>
+    /// 지정 좌표 타일에 물리 바운스 및 순간 섬광 피드백을 재생합니다.
+    /// </summary>
+    public bool PlayTileImpact(Vector2Int coord, float intensity = 1f, Color? flashColor = null)
+    {
+        Tile tile = GetTile(coord);
+        if (tile == null)
+        {
+            return false;
+        }
+
+        tile.PlayImpactFeedback(intensity, flashColor);
+        return true;
+    }
+
+    /// <summary>
+    /// 광역(AoE) 적중 등 복수 타일 좌표에 물리 바운스 및 순간 섬광 피드백을 일괄 재생합니다.
+    /// </summary>
+    public int PlayTileImpacts(IReadOnlyList<Vector2Int> coords, float intensity = 1f, Color? flashColor = null)
+    {
+        if (coords == null || coords.Count == 0)
+        {
+            return 0;
+        }
+
+        int triggered = 0;
+        for (int i = 0; i < coords.Count; i++)
+        {
+            Tile tile = GetTile(coords[i]);
+            if (tile != null)
+            {
+                tile.PlayImpactFeedback(intensity, flashColor);
+                triggered++;
+            }
+        }
+
+        return triggered;
+    }
+
     #endregion
 }

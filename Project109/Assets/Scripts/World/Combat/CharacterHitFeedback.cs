@@ -251,6 +251,17 @@ public class CharacterHitFeedback : MonoBehaviour
     }
 
     /// <summary>
+    /// 외부 비주얼 모션(CharacterActionMotion 등)과 자식 Transform이 경합하지 않도록 진행 중인 휘청거림만 취소하고 원복합니다.
+    /// </summary>
+    public void CancelStaggerForExternalMotion()
+    {
+        if (_isStaggerActive)
+        {
+            CancelStaggerMotion(restoreTransform: true);
+        }
+    }
+
+    /// <summary>
     /// 진행 중인 모든 피격 플래시 및 휘청거림을 즉시 중단하고 MaterialPropertyBlock과 로컬 Transform을 원복합니다.
     /// </summary>
     public void ResetFeedbackImmediate()
@@ -506,6 +517,17 @@ public class CharacterHitFeedback : MonoBehaviour
         if (target == null)
         {
             return;
+        }
+
+        // 사망 모션이 진행 중이면 휘청거림으로 덮어쓰지 않고, 일반 시전 모션은 안전하게 취소합니다.
+        CharacterActionMotion actionMotion = GetComponent<CharacterActionMotion>();
+        if (actionMotion != null)
+        {
+            if (actionMotion.IsPlayingDeathMotion)
+            {
+                return;
+            }
+            actionMotion.CancelActionMotionIfNotDeath(restoreTransform: true);
         }
 
         // 연속 피격 시 이전 휘청거림을 취소하고 반드시 초기 기준 포즈로 복원 후 재시작 (드리프트 방지)
