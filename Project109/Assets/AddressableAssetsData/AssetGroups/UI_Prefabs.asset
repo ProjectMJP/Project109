@@ -81,6 +81,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 1bf8e5f02b2f5534e955d42f37510b90
+    m_Address: UIStyleButtonBase
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 2607af12d43847438e779e256e80a159
     m_Address: StarterKitShowcasePanel
     m_ReadOnly: 0
@@ -237,6 +243,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: cbbe200e6f8e6864db717655493e4301
+    m_Address: UIStylePanelBase
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: cdb320f131a6d344baf34c9dfc4e5e80
     m_Address: TopHUDPanel
     m_ReadOnly: 0
@@ -251,6 +263,12 @@ MonoBehaviour:
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: d9dbc46413b1d774f8363c14e432c236
     m_Address: ExtraInfomationBox
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: d9efea7243c4f0542aacada892727840
+    m_Address: UIStyleDividerBase
     m_ReadOnly: 0
     m_SerializedLabels:
     - UI

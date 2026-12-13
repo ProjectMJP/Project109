@@ -134,6 +134,7 @@ public class DialogueManager : MonoBehaviour
             nodeMap[node.nodeID] = node;
         }
 
+        dialogueUI.ResetDialogueVisuals();
         dialogueUI.Open();
 
         string initialNodeID = !string.IsNullOrEmpty(overrideStartNodeID) && nodeMap.ContainsKey(overrideStartNodeID)
@@ -190,17 +191,15 @@ public class DialogueManager : MonoBehaviour
     {
         if (currentNode == null || dialogueUI == null) return;
 
+        dialogueUI.SetSpeaker(currentNode.speakerName);
+
         if (currentNode.lines != null && currentLineIndex < currentNode.lines.Count)
         {
             _isWaitingForChoice = false;
+            dialogueUI.SetChoiceMode(false);
             dialogueUI.ClearChoiceButton();
             dialogueUI.SetDescription(currentNode.lines[currentLineIndex]);
-
-            Button nextBtn = dialogueUI.CreateChoiceButton("▶");
-            if (nextBtn != null)
-            {
-                nextBtn.onClick.AddListener(HandleAdvanceRequested);
-            }
+            dialogueUI.ConfigureAdvanceButton(HandleAdvanceRequested);
         }
         else
         {
@@ -235,6 +234,7 @@ public class DialogueManager : MonoBehaviour
     private void SetupChoiceButtons()
     {
         dialogueUI.ClearChoiceButton();
+        dialogueUI.SetChoiceMode(true);
 
         List<ChoiceData> choicesToDisplay = new List<ChoiceData>();
         if (currentNode.choices != null)
@@ -246,14 +246,19 @@ public class DialogueManager : MonoBehaviour
 
         if (choicesToDisplay.Count == 0)
         {
-            Button closeBtn = dialogueUI.CreateChoiceButton("대화를 끝마친다.");
-            closeBtn.onClick.AddListener(EndDialogue);
+            Button closeBtn = dialogueUI.CreateChoiceButton("대화를 끝마친다.", string.Empty, isSelectable: true, staggerIndex: 0);
+            if (closeBtn != null)
+            {
+                closeBtn.onClick.AddListener(EndDialogue);
+            }
             return;
         }
 
+        int visibleIndex = 0;
         foreach (var choice in choicesToDisplay)
         {
-            string finalDescription = choice.description;
+            string choiceTitle = choice.description;
+            string extraDesc = string.Empty;
             bool isSelectable = true;
 
             if (!string.IsNullOrEmpty(choice.luaScript))
@@ -265,11 +270,7 @@ public class DialogueManager : MonoBehaviour
                 }
                 if (getDesc != null)
                 {
-                    string extraDesc = getDesc(this);
-                    if (!string.IsNullOrEmpty(extraDesc))
-                    {
-                        finalDescription += "\n" + extraDesc;
-                    }
+                    extraDesc = getDesc(this) ?? string.Empty;
                 }
                 if (canSelect != null)
                 {
@@ -277,11 +278,11 @@ public class DialogueManager : MonoBehaviour
                 }
             }
 
-            Button choiceBtn = dialogueUI.CreateChoiceButton(finalDescription);
+            Button choiceBtn = dialogueUI.CreateChoiceButton(choiceTitle, extraDesc, isSelectable, visibleIndex);
             if (choiceBtn != null)
             {
-                choiceBtn.interactable = isSelectable;
                 choiceBtn.onClick.AddListener(() => OnChoiceClicked(choice));
+                visibleIndex++;
             }
         }
     }
