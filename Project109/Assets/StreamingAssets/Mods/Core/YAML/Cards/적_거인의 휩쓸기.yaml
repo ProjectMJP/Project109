@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 40
-description: "주변 6칸 피해 {damage}. 밀치기 1칸."
+description: "주변 6칸 피해 {damage}. [keyword.Knockback] 1칸."
 baseValues:
   damage: 16
   knockback: 1

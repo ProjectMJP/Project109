@@ -1,0 +1,4 @@
+keywordId: "Collision"
+displayName: "충돌"
+category: "CombatAction"
+description: "강제 이동 중 벽·장애물에 부딪히면 선행 공격 피해의 50%, 다른 유닛과 부딪히면 양쪽 모두 25%의 추가 피해를 입습니다."

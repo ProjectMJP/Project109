@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 80
-description: "지속: 밀치기 대신 모든 공격에 벽 충돌 강제 발동. 충돌 피해의 50% 자가 피해(보호막 상쇄)."
+description: "지속: [keyword.Knockback] 대신 모든 공격에 벽 [keyword.Collision] 강제 발동. [keyword.Collision] 피해의 50% 자가 피해(보호막 상쇄)."
 baseValues: {}

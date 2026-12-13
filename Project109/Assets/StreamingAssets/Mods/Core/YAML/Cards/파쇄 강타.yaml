@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 80
-description: "피해 {damage}. 밀치기 {knockback}칸. 보호막 2배 피해, 충돌 피해 배율 100%."
+description: "피해 {damage}. [keyword.Knockback] {knockback}칸. 보호막 2배 피해, [keyword.Collision] 피해 배율 100%."
 baseValues:
   damage: 24
   knockback: 2

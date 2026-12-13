@@ -71,6 +71,47 @@ public enum UIButtonStyleVariant
 }
 
 /// <summary>
+/// 툴팁 및 본문 키워드 강조의 시맨틱 카테고리입니다.
+/// 버프 / 디버프 / 카드 태그 / 전투 행동 키워드(돌진 등) / 카드 / 유물을 고유 색상으로 분리합니다.
+/// </summary>
+public enum TooltipSemanticCategory
+{
+    /// <summary>일반 툴팁 (기본 앤틱 골드)</summary>
+    Default = 0,
+
+    /// <summary>버프 상태이상 ([effect.*] Buff)</summary>
+    Buff = 1,
+
+    /// <summary>디버프 상태이상 ([effect.*] Debuff)</summary>
+    Debuff = 2,
+
+    /// <summary>카드 태그 ([cardtag.*]: 소멸, 보존 등)</summary>
+    CardTag = 3,
+
+    /// <summary>전투 행동 키워드 ([keyword.*]: 돌진, 밀치기, 충돌 등)</summary>
+    CombatAction = 4,
+
+    /// <summary>카드 링크 ([card.*])</summary>
+    Card = 5,
+
+    /// <summary>유물 링크 ([relic.*])</summary>
+    Relic = 6
+}
+
+/// <summary>
+/// 툴팁 패널에 카테고리 시맨틱 컬러를 적용하는 시각 스타일 모드입니다.
+/// 인게임 확인 후 단일 설정 전환만으로 박스 전체 강조와 타이틀 강조를 즉시 비교할 수 있습니다.
+/// </summary>
+public enum TooltipCategoryStyleMode
+{
+    /// <summary>다크 슬레이트 박스를 유지하고 내부 타이틀(및 액센트 바)에만 카테고리 색상 적용</summary>
+    TitleAndAccentOnly = 0,
+
+    /// <summary>툴팁 박스 전체(은은한 틴트 배경 + 카테고리 테두리 + 타이틀·액센트 바)에 카테고리 색상 적용</summary>
+    FullBox = 1
+}
+
+/// <summary>
 /// Project109 전역 UI 스타일(다크 슬레이트 &amp; 골드)의 단일 기준(SSOT) 토큰 상수 및 헬퍼입니다.
 /// 컬러 팔레트, 상태색, 8px 여백 그리드, 3단계 타이포그래피, LitMotion 모션 템포를 일원화합니다.
 /// </summary>
@@ -159,6 +200,39 @@ public static class UIStyleTokens
     public const string HEX_STATE_POSITIVE = "#4ADE80";
     public const string HEX_STATE_NEGATIVE = "#F87171";
     public const string HEX_STATE_DISABLED = "#8A878266";
+
+    // -------------------------------------------------------------------------
+    // 2-1. 툴팁·키워드 카테고리별 시맨틱 컬러 중앙 팔레트
+    // -------------------------------------------------------------------------
+
+    /// <summary>버프 카테고리 색상 (#4ADE80, 에메랄드 그린)</summary>
+    public static readonly Color TooltipCategoryBuff = StatePositive;
+
+    /// <summary>디버프 카테고리 색상 (#F87171, 코랄 레드)</summary>
+    public static readonly Color TooltipCategoryDebuff = StateNegative;
+
+    /// <summary>카드 태그 카테고리 색상 (#FFCC00, 웜 앰버 골드)</summary>
+    public static readonly Color TooltipCategoryCardTag = new Color(255f / 255f, 204f / 255f, 0f / 255f, 1.0f);
+
+    /// <summary>전투 행동 키워드 카테고리 색상 (#38BDF8, 스카이 시안)</summary>
+    public static readonly Color TooltipCategoryCombatAction = new Color(56f / 255f, 189f / 255f, 248f / 255f, 1.0f);
+
+    /// <summary>카드 링크 카테고리 색상 (#32CD32, 라임 그린)</summary>
+    public static readonly Color TooltipCategoryCard = new Color(50f / 255f, 205f / 255f, 50f / 255f, 1.0f);
+
+    /// <summary>유물 링크 카테고리 색상 (#DA70D6, 오키드 퍼플)</summary>
+    public static readonly Color TooltipCategoryRelic = new Color(218f / 255f, 112f / 255f, 214f / 255f, 1.0f);
+
+    /// <summary>FullBox 모드에서 다크 슬레이트 배경에 카테고리 색상을 섞는 틴트 비율</summary>
+    public const float TooltipBoxTintStrength = 0.16f;
+
+    public const string HEX_TOOLTIP_DEFAULT = HEX_ACCENT_GOLD;
+    public const string HEX_TOOLTIP_BUFF = HEX_STATE_POSITIVE;
+    public const string HEX_TOOLTIP_DEBUFF = HEX_STATE_NEGATIVE;
+    public const string HEX_TOOLTIP_CARD_TAG = "#FFCC00";
+    public const string HEX_TOOLTIP_COMBAT_ACTION = "#38BDF8";
+    public const string HEX_TOOLTIP_CARD = "#32CD32";
+    public const string HEX_TOOLTIP_RELIC = "#DA70D6";
 
     // -------------------------------------------------------------------------
     // 3. 형태 & 8px 여백 그리드 (Shape & Spacing Grid)
@@ -493,5 +567,72 @@ public static class UIStyleTokens
         }
 
         return $"<color={hex}>{content}</color>";
+    }
+
+    /// <summary>
+    /// 툴팁 시맨틱 카테고리에 대응하는 중앙 팔레트 Color를 반환합니다.
+    /// </summary>
+    public static Color GetTooltipCategoryColor(TooltipSemanticCategory category)
+    {
+        switch (category)
+        {
+            case TooltipSemanticCategory.Buff:
+                return TooltipCategoryBuff;
+            case TooltipSemanticCategory.Debuff:
+                return TooltipCategoryDebuff;
+            case TooltipSemanticCategory.CardTag:
+                return TooltipCategoryCardTag;
+            case TooltipSemanticCategory.CombatAction:
+                return TooltipCategoryCombatAction;
+            case TooltipSemanticCategory.Card:
+                return TooltipCategoryCard;
+            case TooltipSemanticCategory.Relic:
+                return TooltipCategoryRelic;
+            case TooltipSemanticCategory.Default:
+            default:
+                return AccentGold;
+        }
+    }
+
+    /// <summary>
+    /// 툴팁 시맨틱 카테고리에 대응하는 TMP Rich Text용 Hex 문자열을 반환합니다.
+    /// </summary>
+    public static string GetTooltipCategoryHex(TooltipSemanticCategory category)
+    {
+        switch (category)
+        {
+            case TooltipSemanticCategory.Buff:
+                return HEX_TOOLTIP_BUFF;
+            case TooltipSemanticCategory.Debuff:
+                return HEX_TOOLTIP_DEBUFF;
+            case TooltipSemanticCategory.CardTag:
+                return HEX_TOOLTIP_CARD_TAG;
+            case TooltipSemanticCategory.CombatAction:
+                return HEX_TOOLTIP_COMBAT_ACTION;
+            case TooltipSemanticCategory.Card:
+                return HEX_TOOLTIP_CARD;
+            case TooltipSemanticCategory.Relic:
+                return HEX_TOOLTIP_RELIC;
+            case TooltipSemanticCategory.Default:
+            default:
+                return HEX_TOOLTIP_DEFAULT;
+        }
+    }
+
+    /// <summary>
+    /// FullBox 스타일 모드에서 툴팁 박스 배경에 적용할 은은한 카테고리 틴트 색상을 계산합니다.
+    /// 본문 가독성을 해치지 않도록 다크 슬레이트 기본 배경 위에 약한 비율로 혼합합니다.
+    /// </summary>
+    public static Color GetTooltipBoxBackgroundColor(TooltipSemanticCategory category)
+    {
+        if (category == TooltipSemanticCategory.Default)
+        {
+            return PanelBackground;
+        }
+
+        Color accent = GetTooltipCategoryColor(category);
+        Color tinted = Color.Lerp(PanelBackground, accent, TooltipBoxTintStrength);
+        tinted.a = PanelBackground.a;
+        return tinted;
     }
 }

@@ -11,6 +11,17 @@ public class TooltipPanel : MonoBehaviour
     [SerializeField] private LayoutElement _layoutElement;
     [SerializeField] private float _preferredWidthValue = 350f;
 
+    [Header("Category Style Targets (Optional — 미지정 시 루트 Image/Outline 자동 참조)")]
+    [SerializeField] private Image _backgroundImage;
+    [SerializeField] private Outline _borderOutline;
+    [SerializeField] private Image _accentBarImage;
+
+    private TooltipSemanticCategory _currentCategory = TooltipSemanticCategory.Default;
+    private TooltipCategoryStyleMode _currentStyleMode = TooltipCategoryStyleMode.TitleAndAccentOnly;
+
+    public TooltipSemanticCategory CurrentCategory => _currentCategory;
+    public TooltipCategoryStyleMode CurrentStyleMode => _currentStyleMode;
+
     private void Awake()
     {
         if (_headerText != null)
@@ -39,9 +50,28 @@ public class TooltipPanel : MonoBehaviour
                 Debug.LogError("[TooltipPanel] LayoutElement가 바인딩되지 않았습니다! TooltipPanel 프리팹을 확인하세요.", this);
             }
         }
+
+        ResolveStyleTargets();
     }
 
-    public void Setup(string header, string body)
+    private void ResolveStyleTargets()
+    {
+        if (_backgroundImage == null)
+        {
+            _backgroundImage = GetComponent<Image>();
+        }
+
+        if (_borderOutline == null)
+        {
+            _borderOutline = GetComponent<Outline>();
+        }
+    }
+
+    public void Setup(
+        string header,
+        string body,
+        TooltipSemanticCategory category = TooltipSemanticCategory.Default,
+        TooltipCategoryStyleMode styleMode = TooltipCategoryStyleMode.TitleAndAccentOnly)
     {
         // 1. 헤더 세팅
         if (_headerText != null)
@@ -87,6 +117,57 @@ public class TooltipPanel : MonoBehaviour
             _hintCaptionText.alignment = TextAlignmentOptions.Right;
             _hintCaptionText.gameObject.SetActive(false);
         }
+
+        // 5. 카테고리 시맨틱 컬러 및 스타일 모드(TitleAndAccentOnly / FullBox) 적용
+        ApplyCategoryStyle(category, styleMode);
+    }
+
+    /// <summary>
+    /// 툴팁 카테고리와 스타일 적용 모드에 따라 헤더, 액센트 바, 배경 및 테두리 색상을 갱신합니다.
+    /// 풀링 재사용 시 이전 카테고리 색상이 남지 않도록 매 호출마다 모든 대상을 명시적으로 설정합니다.
+    /// </summary>
+    public void ApplyCategoryStyle(TooltipSemanticCategory category, TooltipCategoryStyleMode styleMode)
+    {
+        ResolveStyleTargets();
+        _currentCategory = category;
+        _currentStyleMode = styleMode;
+
+        Color categoryColor = UIStyleTokens.GetTooltipCategoryColor(category);
+
+        if (_headerText != null)
+        {
+            _headerText.color = categoryColor;
+        }
+
+        if (_accentBarImage != null)
+        {
+            _accentBarImage.color = categoryColor;
+        }
+
+        if (styleMode == TooltipCategoryStyleMode.FullBox)
+        {
+            if (_backgroundImage != null)
+            {
+                _backgroundImage.color = UIStyleTokens.GetTooltipBoxBackgroundColor(category);
+            }
+
+            if (_borderOutline != null)
+            {
+                _borderOutline.effectColor = categoryColor;
+            }
+        }
+        else
+        {
+            if (_backgroundImage != null)
+            {
+                _backgroundImage.color = UIStyleTokens.PanelBackground;
+            }
+
+            if (_borderOutline != null)
+            {
+                _borderOutline.effectColor = UIStyleTokens.AccentGold;
+            }
+        }
     }
 
     /// <summary>
@@ -94,6 +175,7 @@ public class TooltipPanel : MonoBehaviour
     /// </summary>
     public void SetupCompactHint(string caption = "[T] 툴팁 보기")
     {
+        ApplyCategoryStyle(TooltipSemanticCategory.Default, TooltipCategoryStyleMode.TitleAndAccentOnly);
         if (_headerText != null)
         {
             _headerText.gameObject.SetActive(false);

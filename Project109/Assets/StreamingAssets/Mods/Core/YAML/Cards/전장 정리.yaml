@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 60
-description: "전방 3칸 부채꼴 피해 {damage}. 밀치기 {knockback}칸. 충돌 처치당 드로우 {draw}, 스태미나 +{stamina}."
+description: "전방 3칸 부채꼴 피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 처치당 드로우 {draw}, 스태미나 +{stamina}."
 baseValues:
   damage: 14
   knockback: 1

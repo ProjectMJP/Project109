@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "Standard"
 stamina: 40
-description: "피해 {damage}. 밀치기 {knockback}칸. 충돌 시 영구 [effect.Shatter] {shatter}."
+description: "피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 시 영구 [effect.Shatter] {shatter}."
 baseValues:
   damage: 10
   knockback: 1

@@ -1,0 +1,4 @@
+keywordId: "Knockback"
+displayName: "밀치기"
+category: "CombatAction"
+description: "대상을 반대 방향으로 강제 이동시킵니다. 벽·장애물이나 다른 유닛에 부딪히면 [keyword.Collision] 피해가 발생합니다."

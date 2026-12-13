@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 40
-description: "지속: 충돌 피해 적중 시 [effect.Slow] 3초, [effect.Bleeding] 2."
+description: "지속: [keyword.Collision] 피해 적중 시 [effect.Slow] 3초, [effect.Bleeding] 2."
 baseValues: {}

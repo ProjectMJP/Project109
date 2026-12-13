@@ -38,6 +38,9 @@ public class ModLoader
     // Key: dropTableID (고유 ID), Value: DropTableData
     public Dictionary<string, DropTableData> DropTableDatabase { get; private set; } = new Dictionary<string, DropTableData>();
 
+    // Key: keywordId (고유 ID), Value: KeywordData (전투 행동 키워드 툴팁 데이터)
+    public Dictionary<string, KeywordData> KeywordDatabase { get; private set; } = new Dictionary<string, KeywordData>();
+
     private static readonly IDeserializer _yamlDeserializer = new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .Build();
@@ -119,6 +122,7 @@ public class ModLoader
         DialogueDatabase.Clear();
         InteractableDatabase.Clear();
         DropTableDatabase.Clear();
+        KeywordDatabase.Clear();
         LocalizationManager.Clear();
         _loadedModIds.Clear();
 
@@ -150,7 +154,7 @@ public class ModLoader
             GameItemRewardManager.instance.InitializeDatabases(CardDatabase, RelicDatabase, DropTableDatabase);
         }
 
-        Debug.Log($"[ModLoader] 총 {EffectDatabase.Count}개의 이펙트 데이터, {RelicDatabase.Count}개의 유물 데이터, {CardDatabase.Count}개의 카드 데이터, {CardUpgradeDatabase.Count}개의 공용 강화 모듈 데이터, {StarterKitDatabase.Count}개의 시작 키트 데이터, {NPCUnitDatabase.Count}개의 적 데이터, {BattleDatabase.Count}개의 전투 데이터, {InteractableDatabase.Count}개의 상호작용 데이터, {DropTableDatabase.Count}개의 드롭 테이블 데이터가 로드되었습니다.");
+        Debug.Log($"[ModLoader] 총 {EffectDatabase.Count}개의 이펙트 데이터, {RelicDatabase.Count}개의 유물 데이터, {CardDatabase.Count}개의 카드 데이터, {CardUpgradeDatabase.Count}개의 공용 강화 모듈 데이터, {StarterKitDatabase.Count}개의 시작 키트 데이터, {NPCUnitDatabase.Count}개의 적 데이터, {BattleDatabase.Count}개의 전투 데이터, {InteractableDatabase.Count}개의 상호작용 데이터, {DropTableDatabase.Count}개의 드롭 테이블 데이터, {KeywordDatabase.Count}개의 키워드 데이터가 로드되었습니다.");
     }
 
     /// <summary>
@@ -318,6 +322,13 @@ public class ModLoader
         if (Directory.Exists(dropTablesPath))
         {
             LoadDataFromPath(dropTablesPath, modDir, DropTableDatabase, d => d.dropTableID, "드롭 테이블");
+        }
+
+        // [전투 행동 키워드(Keyword) 로딩]
+        string keywordsPath = Path.Combine(modDir, "YAML", "Keywords");
+        if (Directory.Exists(keywordsPath))
+        {
+            LoadDataFromPath(keywordsPath, modDir, KeywordDatabase, d => d.keywordId, "키워드");
         }
         LocalizationManager.LoadFromModDirectory(modDir);
     }

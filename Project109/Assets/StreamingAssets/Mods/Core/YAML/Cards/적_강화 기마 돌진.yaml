@@ -8,7 +8,7 @@ targetMaxDistance: 4
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 40
-description: "직선 최대 4칸 돌진. 피해 {damage}, 밀치기 3칸. 벽·장애물 충돌 시 자가 [effect.Stun] 2초, [effect.Vulnerable] 3초."
+description: "직선 최대 4칸 [keyword.Charge]. 피해 {damage}, [keyword.Knockback] 3칸. 벽·장애물 [keyword.Collision] 시 자가 [effect.Stun] 2초, [effect.Vulnerable] 3초."
 baseValues:
   damage: 24
   knockback: 3

@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 60
-description: "전방 3칸 부채꼴 현재 방어도의 {shieldRatio}% 피해. 밀치기 {knockback}칸."
+description: "전방 3칸 부채꼴 현재 방어도의 {shieldRatio}% 피해. [keyword.Knockback] {knockback}칸."
 baseValues:
   shieldRatio: 50
   knockback: 1

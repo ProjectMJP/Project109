@@ -8,7 +8,7 @@ targetMaxDistance: 3
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 35
-description: "직선 1~3칸 돌진. 피해 {damage}. 밀치기 1칸."
+description: "직선 1~3칸 [keyword.Charge]. 피해 {damage}. [keyword.Knockback] 1칸."
 baseValues:
   damage: 16
   knockback: 1

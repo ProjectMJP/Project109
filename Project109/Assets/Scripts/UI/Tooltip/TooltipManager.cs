@@ -16,11 +16,13 @@ public struct TooltipData
 {
     public string header;
     public string body;
+    public TooltipSemanticCategory category;
 
-    public TooltipData(string header, string body)
+    public TooltipData(string header, string body, TooltipSemanticCategory category = TooltipSemanticCategory.Default)
     {
         this.header = header;
         this.body = body;
+        this.category = category;
     }
 }
 
@@ -95,9 +97,9 @@ public class TooltipManager : MonoBehaviour
         }
     }
 
-    // 네임스페이스 키워드 정규식: [타입.ID] (예: [effect.Bleeding] 3, [cardtag.Exhaust])
+    // 네임스페이스 키워드 정규식: [타입.ID] (예: [effect.Bleeding] 3, [cardtag.Exhaust], [keyword.Charge])
     // 뒤따르는 숫자는 Lookahead로만 캡처하여 ReplaceKeywordsForDisplay 치환 시 본문 숫자가 사라지지 않도록 보존
-    private static readonly Regex KeywordRegex = new Regex(@"\[(effect|card|relic|cardtag)\.([a-zA-Z0-9_]+)\](?=\s*(\d+))?", RegexOptions.Compiled);
+    private static readonly Regex KeywordRegex = new Regex(@"\[(effect|card|relic|cardtag|keyword)\.([a-zA-Z0-9_]+)\](?=\s*(\d+))?", RegexOptions.Compiled);
     private static readonly Regex UnresolvedParenPlaceholderRegex = new Regex(@"\s*\([^)]*\{[^}]+\}[^)]*\)", RegexOptions.Compiled);
     private static readonly Regex UnresolvedCurrentStackSentenceRegex = new Regex(@"\s*현재\s*\{stacks?\}스택\s*보유\s*중\.?", RegexOptions.Compiled);
     private static readonly Regex UnresolvedPlaceholderRegex = new Regex(@"\{[a-zA-Z0-9_]+\}", RegexOptions.Compiled);
@@ -106,6 +108,35 @@ public class TooltipManager : MonoBehaviour
     [SerializeField] private Vector2 mouseOffset = new Vector2(15, -15);
     [SerializeField] private Vector2 targetOffset = new Vector2(12f, 0f);
     [SerializeField] private float padding = 15f;
+
+    [Header("Category Style")]
+    [SerializeField] private TooltipCategoryStyleMode categoryStyleMode = TooltipCategoryStyleMode.TitleAndAccentOnly;
+
+    public TooltipCategoryStyleMode CategoryStyleMode => categoryStyleMode;
+
+    /// <summary>
+    /// 툴팁 카테고리 색상 적용 방식(TitleAndAccentOnly vs FullBox)을 단일 설정으로 전환합니다.
+    /// 현재 툴팁이 표시 중이면 즉시 스타일을 재반영합니다.
+    /// </summary>
+    public void SetCategoryStyleMode(TooltipCategoryStyleMode mode)
+    {
+        if (categoryStyleMode == mode)
+        {
+            return;
+        }
+
+        categoryStyleMode = mode;
+        if (_hasActiveTooltipRequest && _isTooltipEnabled)
+        {
+            for (int i = 0; i < activePanels.Count && i < _cachedTooltips.Count; i++)
+            {
+                if (activePanels[i] != null)
+                {
+                    activePanels[i].ApplyCategoryStyle(_cachedTooltips[i].category, categoryStyleMode);
+                }
+            }
+        }
+    }
 
     private RectTransform rectTransform;
     private Canvas parentCanvas;
@@ -133,8 +164,8 @@ public class TooltipManager : MonoBehaviour
     private bool isInitialized;
 
     /// <summary>
-    /// [type.id] 키워드 텍스트를 유저 화면용 컬러/이름으로 치환해줍니다.
-    /// 예: [effect.burning] ➡ <color=#FF7F00>[화상]</color>
+    /// [type.id] 키워드 텍스트를 유저 화면용 카테고리별 시맨틱 컬러/이름으로 치환해줍니다.
+    /// 예: [keyword.Charge] ➡ <color=#38BDF8>돌진</color>, [effect.Bleeding] ➡ <color=#F87171>출혈</color>
     /// </summary>
     public static string ReplaceKeywordsForDisplay(string text)
     {
@@ -151,7 +182,8 @@ public class TooltipManager : MonoBehaviour
                 return match.Value; // 찾지 못한 경우 원본 복원
             }
 
-            string colorHex = GetColorForType(type);
+            TooltipSemanticCategory category = ResolveKeywordCategory(type, id);
+            string colorHex = UIStyleTokens.GetTooltipCategoryHex(category);
             return $"<color={colorHex}>{displayName}</color>";
         });
     }
@@ -202,19 +234,64 @@ public class TooltipManager : MonoBehaviour
                     }
                 }
                 break;
+            case "keyword":
+                if (ModLoader.Instance != null && ModLoader.Instance.KeywordDatabase != null)
+                {
+                    if (ModLoader.Instance.KeywordDatabase.TryGetValue(id, out KeywordData keywordData))
+                    {
+                        return keywordData.LocalizedName;
+                    }
+                }
+                break;
         }
         return null;
     }
 
-    private static string GetColorForType(string type)
+    /// <summary>
+    /// 키워드 네임스페이스(type)와 식별자(id)를 시맨틱 툴팁 카테고리로 판별합니다.
+    /// </summary>
+    public static TooltipSemanticCategory ResolveKeywordCategory(string type, string id)
     {
+        if (string.IsNullOrEmpty(type))
+        {
+            return TooltipSemanticCategory.Default;
+        }
+
         switch (type.ToLower())
         {
-            case "effect": return "#FF7F00"; // 주황 (버프/디버프)
-            case "card": return "#32CD32";   // 연두 (카드 링크)
-            case "relic": return "#DA70D6";  // 연보라 (유물 링크)
-            case "cardtag": return "#FFCC00";    // 노랑 (카드 태그)
-            default: return "#FFFFFF";
+            case "effect":
+                if (ModLoader.Instance != null &&
+                    ModLoader.Instance.EffectDatabase != null &&
+                    ModLoader.Instance.EffectDatabase.TryGetValue(id, out EffectData effectData))
+                {
+                    return effectData.effectType == EffectType.Debuff
+                        ? TooltipSemanticCategory.Debuff
+                        : TooltipSemanticCategory.Buff;
+                }
+                return TooltipSemanticCategory.Buff;
+
+            case "cardtag":
+                return TooltipSemanticCategory.CardTag;
+
+            case "keyword":
+                if (ModLoader.Instance != null &&
+                    ModLoader.Instance.KeywordDatabase != null &&
+                    ModLoader.Instance.KeywordDatabase.TryGetValue(id, out KeywordData keywordData) &&
+                    !string.IsNullOrEmpty(keywordData.category) &&
+                    System.Enum.TryParse(keywordData.category, true, out TooltipSemanticCategory parsedCategory))
+                {
+                    return parsedCategory;
+                }
+                return TooltipSemanticCategory.CombatAction;
+
+            case "card":
+                return TooltipSemanticCategory.Card;
+
+            case "relic":
+                return TooltipSemanticCategory.Relic;
+
+            default:
+                return TooltipSemanticCategory.Default;
         }
     }
 
@@ -276,13 +353,14 @@ public class TooltipManager : MonoBehaviour
         string title,
         string content,
         RectTransform targetRect = null,
-        TooltipPlacementMode placementMode = TooltipPlacementMode.AutoQuadrant)
+        TooltipPlacementMode placementMode = TooltipPlacementMode.AutoQuadrant,
+        TooltipSemanticCategory primaryCategory = TooltipSemanticCategory.Default)
     {
         // 1. 본문의 [type.id] 키워드를 유저용 강조 텍스트로 치환
         string displayTitle = ReplaceKeywordsForDisplay(title);
         string displayContent = ReplaceKeywordsForDisplay(content);
 
-        List<TooltipData> tooltips = new List<TooltipData> { new TooltipData(displayTitle, displayContent) };
+        List<TooltipData> tooltips = new List<TooltipData> { new TooltipData(displayTitle, displayContent, primaryCategory) };
         
         // 2. 원본 본문(content) 스캔 후 추가 키워드 검출
         AppendKeywordTooltips(content, tooltips);
@@ -386,6 +464,17 @@ public class TooltipManager : MonoBehaviour
                         }
                     }
                     break;
+
+                case "keyword":
+                    if (ModLoader.Instance != null && ModLoader.Instance.KeywordDatabase != null)
+                    {
+                        if (ModLoader.Instance.KeywordDatabase.TryGetValue(id, out KeywordData keywordData))
+                        {
+                            subTitle = keywordData.LocalizedName;
+                            subDescription = keywordData.LocalizedDescription;
+                        }
+                    }
+                    break;
             }
 
             if (!string.IsNullOrEmpty(subTitle))
@@ -393,7 +482,8 @@ public class TooltipManager : MonoBehaviour
                 // 서브 툴팁 본문에 포함된 키워드도 렌더링 치환 적용
                 string finalSubTitle = ReplaceKeywordsForDisplay(subTitle);
                 string finalSubDescription = ReplaceKeywordsForDisplay(subDescription);
-                tooltips.Add(new TooltipData(finalSubTitle, finalSubDescription));
+                TooltipSemanticCategory subCategory = ResolveKeywordCategory(type, id);
+                tooltips.Add(new TooltipData(finalSubTitle, finalSubDescription, subCategory));
             }
         }
     }
@@ -480,7 +570,7 @@ public class TooltipManager : MonoBehaviour
                 TooltipPanel panel = GetOrCreatePanel();
                 if (panel != null)
                 {
-                    panel.Setup(data.header, data.body);
+                    panel.Setup(data.header, data.body, data.category, categoryStyleMode);
                     panel.transform.SetAsLastSibling();
                     panel.gameObject.SetActive(true);
                     activePanels.Add(panel);

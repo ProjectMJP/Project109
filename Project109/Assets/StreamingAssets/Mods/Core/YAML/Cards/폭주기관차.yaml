@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 40
-description: "이번 턴 이동력 0 고정. 공격 카드 사용 시 시선 방향 1칸 전진, 앞 적 밀치기 1칸."
+description: "이번 턴 이동력 0 고정. 공격 카드 사용 시 시선 방향 1칸 전진, 앞 적 [keyword.Knockback] 1칸."
 baseValues: {}

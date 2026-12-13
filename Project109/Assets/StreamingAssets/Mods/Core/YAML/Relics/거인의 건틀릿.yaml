@@ -4,5 +4,5 @@ weaponClasses:
   - "Sword"
 rarity: "Legendary"
 obtainSource: "Standard"
-description: "기본 충돌 피해 배율이 50%에서 75%로 증가합니다."
+description: "기본 [keyword.Collision] 피해 배율이 50%에서 75%로 증가합니다."
 flavorText: "거인의 완력으로 밀쳐진 적은 벽에 닿는 순간 산산조각납니다."

@@ -4,5 +4,5 @@ weaponClasses:
   - "Sword"
 rarity: "Rare"
 obtainSource: "Standard"
-description: "충돌 발생 시 충돌 지점 주변 1칸(HexRing r=1)의 다른 적들에게 충돌 피해의 30%를 확산합니다."
+description: "[keyword.Collision] 발생 시 충돌 지점 주변 1칸(HexRing r=1)의 다른 적들에게 [keyword.Collision] 피해의 30%를 확산합니다."
 flavorText: "울려 퍼지는 타격음이 주변의 진형까지 뒤흔듭니다."

@@ -8,7 +8,7 @@ targetMaxDistance: 3
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 60
-description: "대상 앞 최대 2칸 돌진. 피해 {damage}. 밀치기 {knockback}칸. 충돌 시 [effect.Stun] {stunDuration}초."
+description: "대상 앞 최대 2칸 [keyword.Charge]. 피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 시 [effect.Stun] {stunDuration}초."
 baseValues:
   damage: 16
   knockback: 2

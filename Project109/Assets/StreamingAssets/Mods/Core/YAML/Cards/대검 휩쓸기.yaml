@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "Standard"
 stamina: 60
-description: "전방 3칸 부채꼴 피해 {damage}. 외곽으로 밀치기 {knockback}칸."
+description: "전방 3칸 부채꼴 피해 {damage}. 외곽으로 [keyword.Knockback] {knockback}칸."
 baseValues:
   damage: 14
   knockback: 1

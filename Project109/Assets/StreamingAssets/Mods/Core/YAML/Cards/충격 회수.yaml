@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "Standard"
 stamina: 60
-description: "피해 {damage}. 밀치기 {knockback}칸. 충돌 시 스태미나 +{staminaRefund}."
+description: "피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 시 스태미나 +{staminaRefund}."
 baseValues:
   damage: 16
   knockback: 2

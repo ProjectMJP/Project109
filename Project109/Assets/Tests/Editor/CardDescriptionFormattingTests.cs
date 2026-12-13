@@ -15,7 +15,7 @@ using UnityEngine.UI;
 public class CardDescriptionFormattingTests
 {
     private static readonly Regex UnresolvedCurlyRegex = new Regex(@"\{[a-zA-Z0-9_]+\}", RegexOptions.Compiled);
-    private static readonly Regex UnresolvedKeywordRegex = new Regex(@"\[(effect|card|relic|cardtag)\.[a-zA-Z0-9_]+\]", RegexOptions.Compiled);
+    private static readonly Regex UnresolvedKeywordRegex = new Regex(@"\[(effect|card|relic|cardtag|keyword)\.[a-zA-Z0-9_]+\]", RegexOptions.Compiled);
 
     private readonly List<UnityEngine.Object> _createdObjects = new List<UnityEngine.Object>();
     private LuaManager _createdLuaManager;
@@ -100,13 +100,107 @@ public class CardDescriptionFormattingTests
     {
         EnsureLuaAndCoreModsLoaded();
 
-        string raw = "[cardtag.Exhaust]. 피해 6. [effect.Bleeding] 3, [effect.Thorns] 2.";
+        string raw = "[cardtag.Exhaust]. 3칸 [keyword.Charge]. 피해 6. [effect.Bleeding] 3, [effect.Thorns] 2.";
         string formatted = TooltipManager.ReplaceKeywordsForDisplay(raw);
 
+        string expected =
+            $"<color={UIStyleTokens.HEX_TOOLTIP_CARD_TAG}>소멸</color>. " +
+            $"3칸 <color={UIStyleTokens.HEX_TOOLTIP_COMBAT_ACTION}>돌진</color>. " +
+            $"피해 6. <color={UIStyleTokens.HEX_TOOLTIP_DEBUFF}>출혈</color> 3, " +
+            $"<color={UIStyleTokens.HEX_TOOLTIP_BUFF}>가시</color> 2.";
+
         Assert.AreEqual(
-            "<color=#FFCC00>소멸</color>. 피해 6. <color=#FF7F00>출혈</color> 3, <color=#FF7F00>가시</color> 2.",
+            expected,
             formatted,
-            "키워드 치환 시 뒤따르는 숫자와 공백이 사라지지 않고 그대로 보존되어야 합니다.");
+            "키워드 치환 시 카테고리별 시맨틱 컬러(카드태그/행동키워드/디버프/버프)가 분리 적용되고 뒤따르는 숫자와 공백이 보존되어야 합니다.");
+        Assert.IsFalse(formatted.Contains("[돌진]"), "원본 대괄호 문자열([돌진])이 남아서는 안 됩니다.");
+    }
+
+    [Test]
+    public void ShowKeywordTooltips_AssignsDistinctSemanticCategoriesAndSwitchesStyleModes()
+    {
+        EnsureLuaAndCoreModsLoaded();
+        TooltipManager manager = CreateTestTooltipManager();
+
+        string raw = "[cardtag.Exhaust]. [effect.Thorns] 2, [effect.Bleeding] 3, [keyword.Charge], [keyword.Knockback] 1.";
+        manager.ShowKeywordTooltips(raw);
+
+        var cached = GetPrivateField<List<TooltipData>>(manager, "_cachedTooltips");
+        var activePanels = GetPrivateField<List<TooltipPanel>>(manager, "activePanels");
+        Assert.AreEqual(5, cached.Count, "5개 키워드 서브 툴팁이 순서대로 생성되어야 합니다.");
+        Assert.AreEqual(5, activePanels.Count);
+
+        Assert.AreEqual(TooltipSemanticCategory.CardTag, cached[0].category);
+        Assert.AreEqual(TooltipSemanticCategory.Buff, cached[1].category);
+        Assert.AreEqual(TooltipSemanticCategory.Debuff, cached[2].category);
+        Assert.AreEqual(TooltipSemanticCategory.CombatAction, cached[3].category);
+        Assert.AreEqual(TooltipSemanticCategory.CombatAction, cached[4].category);
+
+        // 기본 모드(TitleAndAccentOnly): 박스 배경/테두리는 기본값 유지, 헤더만 카테고리 색상
+        Assert.AreEqual(TooltipCategoryStyleMode.TitleAndAccentOnly, manager.CategoryStyleMode);
+        for (int i = 0; i < activePanels.Count; i++)
+        {
+            TooltipPanel panel = activePanels[i];
+            TooltipSemanticCategory category = cached[i].category;
+            Image bg = panel.GetComponent<Image>();
+            Outline border = panel.GetComponent<Outline>();
+            TMPro.TextMeshProUGUI headerText = GetPrivateField<TMPro.TextMeshProUGUI>(panel, "_headerText");
+
+            Assert.AreEqual(UIStyleTokens.GetTooltipCategoryColor(category), headerText.color);
+            Assert.AreEqual(UIStyleTokens.PanelBackground, bg.color);
+            Assert.AreEqual(UIStyleTokens.AccentGold, border.effectColor);
+        }
+
+        // FullBox 모드 전환: 배경 틴트 + 테두리 + 헤더 모두 카테고리 색상 반영
+        manager.SetCategoryStyleMode(TooltipCategoryStyleMode.FullBox);
+        Assert.AreEqual(TooltipCategoryStyleMode.FullBox, manager.CategoryStyleMode);
+        for (int i = 0; i < activePanels.Count; i++)
+        {
+            TooltipPanel panel = activePanels[i];
+            TooltipSemanticCategory category = cached[i].category;
+            Image bg = panel.GetComponent<Image>();
+            Outline border = panel.GetComponent<Outline>();
+            TMPro.TextMeshProUGUI headerText = GetPrivateField<TMPro.TextMeshProUGUI>(panel, "_headerText");
+
+            Assert.AreEqual(UIStyleTokens.GetTooltipCategoryColor(category), headerText.color);
+            Assert.AreEqual(UIStyleTokens.GetTooltipBoxBackgroundColor(category), bg.color);
+            Assert.AreEqual(UIStyleTokens.GetTooltipCategoryColor(category), border.effectColor);
+        }
+    }
+
+    [Test]
+    public void CoreMod_ChargeCards_ResolveChargeKeywordAndSubTooltip()
+    {
+        EnsureLuaAndCoreModsLoaded();
+        TooltipManager manager = CreateTestTooltipManager();
+
+        string[] chargeCardIds = { "돌파", "어깨 치기" };
+        for (int i = 0; i < chargeCardIds.Length; i++)
+        {
+            string cardId = chargeCardIds[i];
+            Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue(cardId, out CardData cardData), $"카드 '{cardId}'를 찾을 수 없습니다.");
+
+            string rawDesc = ModObjectFactory.GetCardDescription(cardData);
+            Assert.IsTrue(rawDesc.Contains("[keyword.Charge]"), $"[{cardId}] 설명에 [keyword.Charge] 토큰이 포함되어야 합니다: {rawDesc}");
+
+            string formatted = TooltipManager.ReplaceKeywordsForDisplay(rawDesc);
+            Assert.IsTrue(formatted.Contains($"<color={UIStyleTokens.HEX_TOOLTIP_COMBAT_ACTION}>돌진</color>"), $"[{cardId}] 돌진 키워드 색상 치환 실패: {formatted}");
+            Assert.IsFalse(formatted.Contains("[돌진]"), $"[{cardId}] 날것의 [돌진] 문자열이 남아 있습니다: {formatted}");
+
+            manager.ShowKeywordTooltips(rawDesc);
+            var cached = GetPrivateField<List<TooltipData>>(manager, "_cachedTooltips");
+            bool hasChargeTooltip = false;
+            for (int j = 0; j < cached.Count; j++)
+            {
+                if (cached[j].header == "돌진" && cached[j].category == TooltipSemanticCategory.CombatAction && !string.IsNullOrEmpty(cached[j].body))
+                {
+                    hasChargeTooltip = true;
+                    break;
+                }
+            }
+
+            Assert.IsTrue(hasChargeTooltip, $"[{cardId}] 호버 시 '돌진' CombatAction 서브 툴팁이 생성되어야 합니다.");
+        }
     }
 
     [Test]
