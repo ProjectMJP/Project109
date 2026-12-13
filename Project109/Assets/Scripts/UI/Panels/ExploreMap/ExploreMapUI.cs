@@ -36,9 +36,27 @@ public class ExploreMapUI : UIPanelBase
     private readonly HashSet<ExploreNode> _reachableNodes = new HashSet<ExploreNode>();
     private readonly Queue<ExploreNode> _reachabilityQueue = new Queue<ExploreNode>();
     private readonly List<ArrowEdgeVisual> _arrowEdges = new List<ArrowEdgeVisual>();
+    private ExploreMapData _boundMapData;
     private bool _needsArrowRebuild = false;
 
     public IReadOnlyList<List<ExploreNodeUI>> MapNodes => _exploreMap;
+    public ExploreMapData BoundMapData => _boundMapData;
+
+    /// <summary>
+    /// 현재 생성된 UI 노드 트리가 지정된 탐험 맵 데이터 인스턴스와 일치하는지 확인합니다.
+    /// </summary>
+    public bool IsSyncedWithMapData(ExploreMapData mapData)
+    {
+        return mapData != null && ReferenceEquals(_boundMapData, mapData) && _exploreMap.Count > 0;
+    }
+
+    /// <summary>
+    /// 캐시된 탐험 맵 UI 노드·화살표·바인딩 데이터를 외부에서 명시적으로 파기합니다.
+    /// </summary>
+    public void ClearExploreMap()
+    {
+        EraseExploreMap();
+    }
 
     private void Awake()
     {
@@ -66,6 +84,7 @@ public class ExploreMapUI : UIPanelBase
         ExploreMapData mapData = mapManager.MapData;
         if (mapData == null || mapData.floors == null || ViewLayout == null) return;
 
+        _boundMapData = mapData;
         int floorCount = mapData.floors.Count;
 
         // 노드들을 담아두는 Vertical Layout들을 미리 생성
@@ -145,6 +164,17 @@ public class ExploreMapUI : UIPanelBase
     {
         uiLayerType = UILayerType.Popup;
         base.OnOpen();
+
+        // 재출전 등으로 RunManager의 ExploreMapData가 교체되었거나 초기화된 경우 캐시 UI를 완전히 재구성
+        if (RunManager.instance != null && RunManager.instance.exploreMapManager != null)
+        {
+            ExploreMapData activeMapData = RunManager.instance.exploreMapManager.MapData;
+            if (activeMapData == null || !IsSyncedWithMapData(activeMapData))
+            {
+                CreateExploreMap(15);
+                return;
+            }
+        }
 
         // 비활성화 상태에서 생성되어 화살표가 아직 그려지지 않았거나 재구축이 필요한 경우 생성
         if (_needsArrowRebuild)
@@ -389,6 +419,9 @@ public class ExploreMapUI : UIPanelBase
 
         _exploreMap.Clear();
         _exploreVerticalObjects.Clear();
+        _reachableNodes.Clear();
+        _reachabilityQueue.Clear();
+        _boundMapData = null;
         _needsArrowRebuild = false;
     }
 

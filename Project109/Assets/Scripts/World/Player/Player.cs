@@ -46,6 +46,24 @@ public class Player : IDisposable
     }
 
     /// <summary>
+    /// 런 종료 및 은신처 복귀 시 전투 전용 덱, 버프/디버프, 실드, 스태미나, 사망 상태를 일괄 정리합니다.
+    /// 영구 메타 데이터(기억의 조각, 해금 무장, 도감/로어, 무기군 클리어 기록)는 보존합니다.
+    /// </summary>
+    public void ResetTransientCombatState()
+    {
+        _lastBattleGoldRewardMultiplier = 1f;
+        if (battleDeck != null)
+        {
+            battleDeck.DisposeDeck(suppressEvents: true);
+        }
+
+        if (character != null)
+        {
+            character.ResetCharacterForBattle(clearPermanentEffects: true);
+        }
+    }
+
+    /// <summary>
     /// 현재 손패(또는 직전 전투 종료 스냅샷)의 저주 카드(찬탈자의 탐욕 등)를 반영한 전투 승리 골드 배율을 반환합니다.
     /// </summary>
     public float GetBattleGoldRewardMultiplier()

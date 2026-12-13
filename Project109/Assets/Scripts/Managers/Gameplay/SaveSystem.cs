@@ -492,6 +492,8 @@ public static class SaveSystem
 
         if (player != null)
         {
+            player.ResetTransientCombatState();
+
             if (player.playerStat != null && sourceData != null)
             {
                 player.playerStat.InGameCurrencyMemorySharp = sourceData.playerMemorySharp;
@@ -539,6 +541,11 @@ public static class SaveSystem
             GameSceneManager.instance.SetInDungeonState(false);
         }
 
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.DestroyExploreMap();
+        }
+
         if (player != null && GameSceneManager.instance != null && GameSceneManager.instance.player == player)
         {
             SaveGame(null, slotIndex);
@@ -553,6 +560,7 @@ public static class SaveSystem
             currentMapName = "Temple",
             currentStageLevel = 1,
             currentExploreMapFloor = 0,
+            playerGold = 0,
             playerMemorySharp = sourceData != null ? sourceData.playerMemorySharp : 0,
             selectedStarterKitId = fallbackKitId,
             unlockedStarterKitIds = sourceData != null && sourceData.unlockedStarterKitIds != null
@@ -743,7 +751,20 @@ public static class SaveSystem
             };
 
         player.character.InitializeStat(fallbackStat);
-        Debug.Log($"[SaveSystem] 시작 키트('{kitId}') 미발견으로 기본 폴백 스탯을 적용했습니다.");
+        if (player.playerStat != null)
+        {
+            player.playerStat.ResetSessionDefaults();
+            player.playerStat.InGameCurrencyGold = 0;
+        }
+        if (player.deck != null)
+        {
+            player.deck.Clear();
+        }
+        if (player.relicManager != null)
+        {
+            player.relicManager.ClearRelics();
+        }
+        Debug.Log($"[SaveSystem] 시작 키트('{kitId}') 미발견으로 기본 폴백 스탯 및 은신처 초기 상태(Gold=0)를 적용했습니다.");
     }
 
     /// <summary>

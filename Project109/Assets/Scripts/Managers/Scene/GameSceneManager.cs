@@ -528,6 +528,10 @@ public class GameSceneManager : MonoBehaviour
 
         bool previousInDungeon = isInDungeon;
         isInDungeon = true;
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.DestroyExploreMap();
+        }
         if (LuaManager.Instance != null)
         {
             LuaManager.Instance.ResetAllChoiceStates();
@@ -554,6 +558,13 @@ public class GameSceneManager : MonoBehaviour
             }
 
             transitionSucceeded = true;
+
+            // 새 런 시작 이중 안전망: 플레이어 시작 골드(100G) 지급 및 신규 탐험 맵 강제 생성
+            PreparePlayerForNewDungeonRun();
+            if (currentDungeonManager != null)
+            {
+                currentDungeonManager.PrepareNewRun(15);
+            }
 
             // 던전 진입 세이브 저장
             SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
@@ -593,6 +604,10 @@ public class GameSceneManager : MonoBehaviour
 
         bool previousInDungeon = isInDungeon;
         isInDungeon = false;
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.ResetRunProgress();
+        }
         if (LuaManager.Instance != null)
         {
             LuaManager.Instance.ResetAllChoiceStates();
@@ -620,9 +635,8 @@ public class GameSceneManager : MonoBehaviour
 
             transitionSucceeded = true;
 
-            // 던전에서 은신처로 복귀 시 던전 진입 플래그를 해제하고 은신처 상태로 세이브
-            SaveSystem.SaveGame(null, currentSaveSlot);
-            OnSceneLocationChanged?.Invoke();
+            // 은신처 복귀 확정: 공통 런 초기화(StarterKit 복원, Gold=0, 캐시 UI 정리) 및 은신처 상태 원자 저장
+            FinalizeRunToHideoutState(saveImmediately: true);
         }
         finally
         {
@@ -648,20 +662,83 @@ public class GameSceneManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 전투 패배 등으로 던전 런을 종료하고 즉시 은신처 상태 세이브를 디스크에 기록합니다.
-    /// (타이틀 복귀 경로에서도 사망한 던전 세이브가 잔존하지 않도록 보장합니다.)
+    /// 새 던전 런 입장 시 플레이어의 잔여 전투 상태를 정리하고 시작 골드(100G)를 지급합니다.
     /// </summary>
-    public void FinalizeDefeatedRunState(bool saveImmediately = true)
+    public void PreparePlayerForNewDungeonRun()
+    {
+        if (player == null)
+        {
+            return;
+        }
+
+        player.ResetTransientCombatState();
+
+        if (player.character != null)
+        {
+            player.character.curHealth = player.character.maxHealth;
+        }
+
+        if (player.playerStat != null)
+        {
+            player.playerStat.ShopRerollCount = 0;
+            player.playerStat.ShopCardRemovalCount = 0;
+            player.playerStat.InGameCurrencyGold = StarterKitService.ResolveRunStartGold(player);
+        }
+    }
+
+    /// <summary>
+    /// 모든 런 종료 경로(전투 패배·런 포기·보스 클리어)에서 공통 호출하는 단일 런 초기화 경로입니다.
+    /// 런 귀속 데이터(탐험 맵·노드·미수령 보상·캐시 UI·전투 상태)를 파기하고,
+    /// 현재 장착된 StarterKit 기준으로 덱·유물·최대 HP를 복원하며 Gold=0으로 초기화한 뒤 영구 메타를 보존해 원자 저장합니다.
+    /// </summary>
+    public void FinalizeRunToHideoutState(bool saveImmediately = true)
     {
         isInDungeon = false;
+
         if (LuaManager.Instance != null)
         {
             LuaManager.Instance.ResetAllChoiceStates();
         }
 
+        if (ActionQueueManager.HasInstance)
+        {
+            ActionQueueManager actionQueue = ActionQueueManager.Instance;
+            if (actionQueue != null)
+            {
+                actionQueue.ClearQueue(invokeCanceled: false);
+            }
+        }
+
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.ResetRunProgress();
+        }
+        else if (UIManager.instance != null)
+        {
+            UIManager.instance.DestroyExploreMap();
+            UIManager.instance.ClearWorldUILayer();
+            UIManager.instance.ClearEffectAreaTiles();
+        }
+
         if (player != null)
         {
+            player.ResetTransientCombatState();
             SaveSystem.InitializeDefaultPlayer(player);
+
+            if (player.character != null)
+            {
+                player.character.isDead = false;
+                player.character.currentState = CharacterState.Idle;
+                player.character.shield = 0f;
+                player.character.curHealth = player.character.maxHealth;
+            }
+
+            if (player.playerStat != null)
+            {
+                player.playerStat.InGameCurrencyGold = 0;
+                player.playerStat.ShopRerollCount = 0;
+                player.playerStat.ShopCardRemovalCount = 0;
+            }
         }
 
         if (saveImmediately)
@@ -673,17 +750,26 @@ public class GameSceneManager : MonoBehaviour
     }
 
     /// <summary>
+    /// 전투 패배 등으로 던전 런을 종료하고 즉시 은신처 상태 세이브를 디스크에 기록합니다.
+    /// (타이틀 복귀 경로에서도 사망한 던전 세이브가 잔존하지 않도록 보장합니다.)
+    /// </summary>
+    public void FinalizeDefeatedRunState(bool saveImmediately = true)
+    {
+        FinalizeRunToHideoutState(saveImmediately);
+    }
+
+    /// <summary>
     /// 플레이어 캐릭터의 사망/전투 상태를 복구하고 체력을 최대치로 회복합니다.
     /// </summary>
     public void RestorePlayerCharacterState()
     {
-        if (player != null && player.character != null)
+        if (player != null)
         {
-            Character character = player.character;
-            character.isDead = false;
-            character.currentState = CharacterState.Idle;
-            character.curHealth = character.maxHealth;
-            character.ResetCharacterForBattle(true);
+            player.ResetTransientCombatState();
+            if (player.character != null)
+            {
+                player.character.curHealth = player.character.maxHealth;
+            }
         }
     }
 
@@ -692,19 +778,42 @@ public class GameSceneManager : MonoBehaviour
     /// </summary>
     public void ReturnToHideoutAfterGameOver()
     {
-        RestorePlayerCharacterState();
-
-        if (RunManager.instance != null)
-        {
-            RunManager.instance.ResetRunProgress();
-        }
-
-        if (player != null)
-        {
-            SaveSystem.InitializeDefaultPlayer(player);
-        }
-
+        FinalizeRunToHideoutState(saveImmediately: false);
         TransitionToHideoutAsync(forceTransition: true).Forget();
+    }
+
+    /// <summary>
+    /// 진행 중 런을 포기하고 공통 런 초기화를 거쳐 은신처로 복귀 전환합니다.
+    /// </summary>
+    public void AbandonRunToHideout()
+    {
+        AbandonRunToHideoutAsync().Forget();
+    }
+
+    /// <summary>
+    /// 진행 중 런을 포기하고 공통 런 초기화를 거쳐 은신처로 비동기 복귀합니다.
+    /// </summary>
+    public UniTask AbandonRunToHideoutAsync(CancellationToken cancellationToken = default)
+    {
+        FinalizeRunToHideoutState(saveImmediately: true);
+        return TransitionToHideoutAsync(forceTransition: true, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// 보스 클리어 후 공통 런 초기화를 거쳐 은신처로 복귀 전환합니다.
+    /// </summary>
+    public void CompleteRunToHideout()
+    {
+        CompleteRunToHideoutAsync().Forget();
+    }
+
+    /// <summary>
+    /// 보스 클리어 후 공통 런 초기화를 거쳐 은신처로 비동기 복귀합니다.
+    /// </summary>
+    public UniTask CompleteRunToHideoutAsync(CancellationToken cancellationToken = default)
+    {
+        FinalizeRunToHideoutState(saveImmediately: true);
+        return TransitionToHideoutAsync(forceTransition: true, cancellationToken: cancellationToken);
     }
 
     /// <summary>
@@ -712,14 +821,7 @@ public class GameSceneManager : MonoBehaviour
     /// </summary>
     public void ReturnToTitleAfterGameOver()
     {
-        RestorePlayerCharacterState();
-
-        if (RunManager.instance != null)
-        {
-            RunManager.instance.ResetRunProgress();
-        }
-
-        FinalizeDefeatedRunState(saveImmediately: true);
+        FinalizeRunToHideoutState(saveImmediately: true);
         LoadMainMenuScene();
     }
 

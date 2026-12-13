@@ -7,6 +7,31 @@ using UnityEngine;
 public static class StarterKitService
 {
     /// <summary>
+    /// 새 던전 런 입장 시 지급하는 기본 시작 골드입니다.
+    /// </summary>
+    public const int DefaultRunStartGold = 100;
+
+    /// <summary>
+    /// 현재 장착된 시작 무장을 기준으로 던전 입장 시 지급할 시작 골드를 계산합니다. (기본값 100G)
+    /// </summary>
+    public static int ResolveRunStartGold(Player player, IReadOnlyDictionary<string, StarterKitData> starterKitDb = null)
+    {
+        IReadOnlyDictionary<string, StarterKitData> effectiveDb =
+            starterKitDb ?? (ModLoader.Instance != null ? ModLoader.Instance.StarterKitDatabase : null);
+
+        string kitId = player != null && !string.IsNullOrEmpty(player.selectedStarterKitId)
+            ? player.selectedStarterKitId
+            : "warrior_starter";
+
+        if (effectiveDb != null && effectiveDb.TryGetValue(kitId, out StarterKitData kitData) && kitData != null && kitData.startGold > 0)
+        {
+            return kitData.startGold;
+        }
+
+        return DefaultRunStartGold;
+    }
+
+    /// <summary>
     /// 저장된 키트 ID가 현재 로드된 데이터베이스에 없을 경우 기본 해금 키트로 안전하게 폴백합니다.
     /// </summary>
     public static string ResolveSafeStarterKitId(string savedKitId, IReadOnlyDictionary<string, StarterKitData> starterKitDb)
@@ -75,13 +100,14 @@ public static class StarterKitService
 
         player.character.InitializeStat(initialStat);
 
-        // 재화(골드만 선택적으로 키트 기본값 적용, 기억의 조각은 보존) 및 기본 드로우 수 반영
+        // 재화(은신처 기본 골드 0 초기화, 기억의 조각은 보존) 및 기본 드로우 수 반영
+        // 던전 시작 골드(100G)는 던전 입장(새 런 시작) 시점에 별도 지급한다.
         if (player.playerStat != null)
         {
             player.playerStat.ResetSessionDefaults();
             if (resetGold)
             {
-                player.playerStat.InGameCurrencyGold = kitData.startGold;
+                player.playerStat.InGameCurrencyGold = 0;
             }
 
             player.playerStat.BaseDrawCount = kitData.baseDrawCount > 0 ? kitData.baseDrawCount : 5;
@@ -129,6 +155,9 @@ public static class StarterKitService
         {
             player.playerStat.BattleMapLockBypassCount = 0;
         }
+
+        // 시작 유물의 최대 체력 보너스가 적용된 최종 maxHealth 기준으로 체력을 최대치 회복
+        player.character.curHealth = player.character.maxHealth;
 
         Debug.Log($"[StarterKitService] 시작 키트 적용 완료 (키트: '{kitData.loadoutId}', 체력: {initialStat.maxHealth}, 스태미나: {initialStat.maxStamina}, 이동력: {initialStat.moveRange}).");
         return true;

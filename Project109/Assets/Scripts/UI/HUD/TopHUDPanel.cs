@@ -222,7 +222,10 @@ public class TopHUDPanel : UIPanelBase
 
         if (exploreMapUI != null)
         {
-            if (exploreMapUI.MapNodes == null || exploreMapUI.MapNodes.Count == 0)
+            ExploreMapData activeMapData = (RunManager.instance != null && RunManager.instance.exploreMapManager != null)
+                ? RunManager.instance.exploreMapManager.MapData
+                : null;
+            if (exploreMapUI.MapNodes == null || exploreMapUI.MapNodes.Count == 0 || !exploreMapUI.IsSyncedWithMapData(activeMapData))
             {
                 exploreMapUI.CreateExploreMap(15);
             }

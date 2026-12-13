@@ -240,10 +240,24 @@ public class RunManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 던전 런 종료 시 또는 은신처 복귀 시 층수, 노드, 맵 데이터를 완전히 리셋합니다.
+    /// 던전 런 종료 시 또는 은신처 복귀 시 층수, 노드, 맵 데이터, 캐시된 탐험 맵 UI 및 잔여 전투 큐를 완전히 리셋합니다.
     /// </summary>
     public void ResetRunProgress()
     {
+        if (ActionQueueManager.HasInstance)
+        {
+            ActionQueueManager actionQueue = ActionQueueManager.Instance;
+            if (actionQueue != null)
+            {
+                actionQueue.ClearQueue(invokeCanceled: false);
+            }
+        }
+
+        if (battleManager != null)
+        {
+            battleManager.ClearBattle();
+        }
+
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
         _isNodeTransitioning = false;
@@ -255,12 +269,23 @@ public class RunManager : MonoBehaviour
         currentExploreMapFloor = 0;
         currentExploreNode = null;
         beforeExploreNode = null;
-        OnRunLocationChanged?.Invoke();
-        NotifyNodeContextChanged();
 
         if (exploreMapManager != null)
         {
             exploreMapManager.ClearMap();
+        }
+
+        if (currentExploreUI != null)
+        {
+            currentExploreUI.ClearExploreMap();
+            currentExploreUI = null;
+        }
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.DestroyExploreMap();
+            UIManager.instance.ClearWorldUILayer();
+            UIManager.instance.ClearEffectAreaTiles();
         }
 
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null)
@@ -269,7 +294,37 @@ public class RunManager : MonoBehaviour
             GameSceneManager.instance.player.playerStat.ShopCardRemovalCount = 0;
         }
 
-        Debug.Log("[RunManager] 런 진행 데이터(스테이지, 층수, 탐험 노드, 맵)가 초기화되었습니다.");
+        OnRunLocationChanged?.Invoke();
+        NotifyNodeContextChanged();
+
+        Debug.Log("[RunManager] 런 진행 데이터(스테이지, 층수, 탐험 노드, 맵, 캐시 UI)가 초기화되었습니다.");
+    }
+
+    /// <summary>
+    /// 은신처에서 새 던전 런으로 출격할 때 이전 런 잔재를 완전히 파기하고 신규 시드로 새 탐험 맵을 생성합니다. (이중 안전망)
+    /// </summary>
+    public void PrepareNewRun(int mapLength = 15)
+    {
+        ResetRunProgress();
+
+        if (exploreMapManager == null)
+        {
+            exploreMapManager = new ExploreMapManager();
+        }
+
+        exploreMapManager.GenerateMap(mapLength, currentStageLevel);
+
+        ExploreMapData mapData = exploreMapManager.MapData;
+        if (mapData != null && mapData.floors != null && mapData.floors.Count > 0 &&
+            mapData.floors[0] != null && mapData.floors[0].nodes != null && mapData.floors[0].nodes.Count > 0)
+        {
+            currentExploreNode = mapData.floors[0].nodes[0];
+            currentExploreNode.isVisited = true;
+        }
+
+        OnRunLocationChanged?.Invoke();
+        NotifyNodeContextChanged();
+        Debug.Log("[RunManager] 새 던전 런 초기화 및 신규 탐험 맵 생성을 완료했습니다.");
     }
 
 
@@ -297,7 +352,8 @@ public class RunManager : MonoBehaviour
 
         currentExploreUI = exploreMapUI;
 
-        if (exploreMapUI.MapNodes == null || exploreMapUI.MapNodes.Count == 0)
+        ExploreMapData activeMapData = exploreMapManager != null ? exploreMapManager.MapData : null;
+        if (exploreMapUI.MapNodes == null || exploreMapUI.MapNodes.Count == 0 || !exploreMapUI.IsSyncedWithMapData(activeMapData))
         {
             exploreMapUI.CreateExploreMap(mapLength);
         }
@@ -516,11 +572,14 @@ public class RunManager : MonoBehaviour
             settledMemoryShards = activePlayer.playerStat.InGameCurrencyMemorySharp;
         }
 
-        // GameOver 화면 진입 전 런 종료(isInDungeon = false) 및 메타 정산을 즉시 원자 저장 (강제 종료 퍼마데스 회피·재화 유실 차단)
-        ResetRunProgress();
+        // GameOver 화면 진입 전 런 종료(isInDungeon = false), 플레이어 은신처 복원(Gold=0) 및 메타 정산을 즉시 원자 저장 (강제 종료 퍼마데스 회피·재화 유실 차단)
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.FinalizeDefeatedRunState(saveImmediately: true);
+            GameSceneManager.instance.FinalizeRunToHideoutState(saveImmediately: true);
+        }
+        else
+        {
+            ResetRunProgress();
         }
 
         if (UIManager.instance != null)
