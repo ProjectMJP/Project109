@@ -38,23 +38,16 @@ public class DialogueChoiceButtonUI : MonoBehaviour
 
     private MotionHandle _enterFadeHandle;
     private MotionHandle _enterMoveHandle;
-    private Vector2 _baseContentPosition;
-    private bool _basePositionCaptured;
 
     public Button Button => button != null ? button : GetComponent<Button>();
     public UIStyledButton StyledButton => styledButton != null ? styledButton : GetComponent<UIStyledButton>();
     public TextMeshProUGUI TitleText => titleText;
     public TextMeshProUGUI TagText => tagText;
 
-    private void Awake()
-    {
-        EnsureBasePositionCaptured();
-    }
-
     private void OnDisable()
     {
         CancelEnterMotion();
-        ResetContentTransform();
+        ResetContentVisual();
     }
 
     private void OnDestroy()
@@ -67,9 +60,8 @@ public class DialogueChoiceButtonUI : MonoBehaviour
     /// </summary>
     public void Bind(string title, string rawTagText, bool isSelectable, int staggerIndex)
     {
-        EnsureBasePositionCaptured();
         CancelEnterMotion();
-        ResetContentTransform();
+        ResetContentVisual();
 
         if (titleText != null)
         {
@@ -186,38 +178,24 @@ public class DialogueChoiceButtonUI : MonoBehaviour
 
     private void PlayStaggerEnter(int staggerIndex)
     {
+        // contentRoot는 부모 VerticalLayoutGroup이 RectTransform 위치를 제어하므로
+        // anchoredPosition 슬라이드(레이아웃 좌표 충돌 유발) 대신 순차 페이드(0.05s 스태거)만 적용합니다.
         UIMotionUtility.PlayListItemEnter(
             contentCanvasGroup,
-            contentRoot,
+            null,
             staggerIndex,
             ref _enterFadeHandle,
             ref _enterMoveHandle,
-            slideOffsetY: -UIStyleTokens.SpaceXS,
+            slideOffsetY: 0f,
             duration: UIStyleTokens.MotionPanelDuration,
             staggerInterval: UIStyleTokens.MotionListStaggerInterval);
     }
 
-    private void EnsureBasePositionCaptured()
-    {
-        if (_basePositionCaptured || contentRoot == null)
-        {
-            return;
-        }
-
-        _baseContentPosition = contentRoot.anchoredPosition;
-        _basePositionCaptured = true;
-    }
-
-    private void ResetContentTransform()
+    private void ResetContentVisual()
     {
         if (contentCanvasGroup != null)
         {
             contentCanvasGroup.alpha = 1f;
-        }
-
-        if (_basePositionCaptured && contentRoot != null)
-        {
-            contentRoot.anchoredPosition = _baseContentPosition;
         }
     }
 
