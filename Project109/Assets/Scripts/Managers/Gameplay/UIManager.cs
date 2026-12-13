@@ -615,7 +615,8 @@ public class UIManager : MonoBehaviour
 
         if (panel.DestroyOnClose)
         {
-            _cachedPanels.Remove(panel.name);
+            string panelName = panel.name;
+            _cachedPanels.Remove(panelName);
             if (Application.isPlaying)
             {
                 Destroy(panel.gameObject);
@@ -624,7 +625,7 @@ public class UIManager : MonoBehaviour
             {
                 DestroyImmediate(panel.gameObject);
             }
-            Debug.Log($"[UIManager] Destroyed 1-time panel: {panel.name}. Stack Count: {_popupStack.Count}");
+            Debug.Log($"[UIManager] Destroyed 1-time panel: {panelName}. Stack Count: {_popupStack.Count}");
         }
         else
         {
