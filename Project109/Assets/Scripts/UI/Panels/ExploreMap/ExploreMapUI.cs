@@ -13,6 +13,11 @@ public class ExploreMapUI : UIPanelBase
     [Header("Optional Notice UI")]
     [SerializeField] private TMP_Text moveBlockedNoticeText;
 
+    [Header("Controls")]
+    [SerializeField] private Button closeButton;
+    [SerializeField] private Button debugRevealAllButton;
+    [SerializeField] private TMP_Text debugRevealAllButtonText;
+
     [Header("Prefab")]
     [SerializeField] private GameObject NodePrefab;
     [SerializeField] private GameObject ArrowLinePrefab;
@@ -29,7 +34,11 @@ public class ExploreMapUI : UIPanelBase
     private static readonly Color NextAvailableEdgeColor = Color.white;
     private static readonly Color NextBlockedEdgeColor = new Color(0.60f, 0.60f, 0.60f, 0.70f);
     private static readonly Color FutureReachableEdgeColor = new Color(0.85f, 0.85f, 0.85f, 0.85f);
+    private static readonly Color FoggedReachableEdgeColor = new Color(0.45f, 0.45f, 0.50f, 0.35f);
     private static readonly Color UnreachableEdgeColor = new Color(0.32f, 0.32f, 0.35f, 0.25f);
+
+    private const string DebugRevealOffLabel = "디버그: 전체 맵 보기";
+    private const string DebugRevealOnLabel = "디버그: 시야 규칙 복구";
 
     private readonly List<List<ExploreNodeUI>> _exploreMap = new();
     private readonly List<VerticalLayoutGroup> _exploreVerticalObjects = new();
@@ -38,9 +47,11 @@ public class ExploreMapUI : UIPanelBase
     private readonly List<ArrowEdgeVisual> _arrowEdges = new List<ArrowEdgeVisual>();
     private ExploreMapData _boundMapData;
     private bool _needsArrowRebuild = false;
+    private bool _isDebugRevealAll = false;
 
     public IReadOnlyList<List<ExploreNodeUI>> MapNodes => _exploreMap;
     public ExploreMapData BoundMapData => _boundMapData;
+    public bool IsDebugRevealAllEnabled => _isDebugRevealAll;
 
     /// <summary>
     /// 현재 생성된 UI 노드 트리가 지정된 탐험 맵 데이터 인스턴스와 일치하는지 확인합니다.
@@ -62,6 +73,58 @@ public class ExploreMapUI : UIPanelBase
     {
         uiLayerType = UILayerType.Popup;
         blockWorldInput = true;
+
+        if (closeButton != null)
+        {
+            closeButton.onClick.AddListener(Close);
+        }
+
+        if (debugRevealAllButton != null)
+        {
+            debugRevealAllButton.onClick.AddListener(ToggleDebugRevealAll);
+        }
+
+        UpdateDebugRevealButtonLabel();
+    }
+
+    private void OnDestroy()
+    {
+        if (closeButton != null)
+        {
+            closeButton.onClick.RemoveListener(Close);
+        }
+
+        if (debugRevealAllButton != null)
+        {
+            debugRevealAllButton.onClick.RemoveListener(ToggleDebugRevealAll);
+        }
+    }
+
+    /// <summary>
+    /// 디버그용 전체 맵 표시 / 가리기(현재 표시 규칙 복구) 상태를 전환합니다.
+    /// 원본 ExploreMapData / ExploreNode.isRevealed 상태는 수정하지 않습니다.
+    /// </summary>
+    public void ToggleDebugRevealAll()
+    {
+        SetDebugRevealAll(!_isDebugRevealAll);
+    }
+
+    /// <summary>
+    /// 디버그용 전체 맵 표시 상태를 명시적으로 설정하고 시각 표현을 즉시 갱신합니다.
+    /// </summary>
+    public void SetDebugRevealAll(bool enabled)
+    {
+        _isDebugRevealAll = enabled;
+        UpdateDebugRevealButtonLabel();
+        RefreshMapVisuals();
+    }
+
+    private void UpdateDebugRevealButtonLabel()
+    {
+        if (debugRevealAllButtonText != null)
+        {
+            debugRevealAllButtonText.text = _isDebugRevealAll ? DebugRevealOnLabel : DebugRevealOffLabel;
+        }
     }
 
     public void CreateExploreMap(int mapLength)
@@ -190,6 +253,8 @@ public class ExploreMapUI : UIPanelBase
     /// </summary>
     public void RefreshMapVisuals()
     {
+        UpdateDebugRevealButtonLabel();
+
         if (RunManager.instance == null) return;
 
         ExploreNode currentNode = RunManager.instance.currentExploreNode;
@@ -213,14 +278,15 @@ public class ExploreMapUI : UIPanelBase
                 var nodeUI = _exploreMap[f][i];
                 if (nodeUI == null) continue;
 
-                nodeUI.UpdateVisual();
+                ExploreNode nodeData = nodeUI.NodeData;
+                bool forceReveal = _isDebugRevealAll || (nodeData != null && nodeData == currentNode);
+                nodeUI.UpdateVisual(forceReveal);
 
                 if (nodeUI.ExploreNodeUIHighlightCircleObject != null)
                 {
                     nodeUI.ExploreNodeUIHighlightCircleObject.SetActive(false);
                 }
 
-                ExploreNode nodeData = nodeUI.NodeData;
                 ExploreNodeVisualState visualState = ResolveNodeVisualState(nodeData, currentNode, canMove);
                 nodeUI.ApplyVisualState(visualState);
             }
@@ -274,6 +340,11 @@ public class ExploreMapUI : UIPanelBase
         return ExploreNodeVisualState.Unreachable;
     }
 
+    private bool IsNodeEffectivelyRevealed(ExploreNode node, ExploreNode currentNode)
+    {
+        return node != null && (_isDebugRevealAll || node.isRevealed || node.isVisited || node == currentNode);
+    }
+
     private Color ResolveEdgeColor(ExploreNode fromNode, ExploreNode toNode, ExploreNode currentNode, bool canMove)
     {
         if (fromNode == null || toNode == null)
@@ -293,7 +364,9 @@ public class ExploreMapUI : UIPanelBase
 
         if (_reachableNodes.Contains(fromNode) && _reachableNodes.Contains(toNode))
         {
-            return FutureReachableEdgeColor;
+            bool bothRevealed = IsNodeEffectivelyRevealed(fromNode, currentNode) &&
+                                IsNodeEffectivelyRevealed(toNode, currentNode);
+            return bothRevealed ? FutureReachableEdgeColor : FoggedReachableEdgeColor;
         }
 
         return UnreachableEdgeColor;
@@ -423,6 +496,8 @@ public class ExploreMapUI : UIPanelBase
         _reachabilityQueue.Clear();
         _boundMapData = null;
         _needsArrowRebuild = false;
+        _isDebugRevealAll = false;
+        UpdateDebugRevealButtonLabel();
     }
 
     /// <summary>

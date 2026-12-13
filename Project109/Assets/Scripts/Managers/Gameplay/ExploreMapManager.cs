@@ -730,7 +730,7 @@ public class ExploreMapManager
         if (MapData == null || MapData.floors == null) return;
 
         int checkLength = GameSceneManager.instance != null && GameSceneManager.instance.player != null && GameSceneManager.instance.player.playerStat != null
-            ? GameSceneManager.instance.player.playerStat.MapFloorCheckLength
+            ? Mathf.Max(0, GameSceneManager.instance.player.playerStat.MapFloorCheckLength)
             : 3;
 
         int midFloor = mapLength / 2;
@@ -740,7 +740,8 @@ public class ExploreMapManager
             ExploreFloorData floorData = MapData.floors[floor];
             if (floorData == null || floorData.nodes == null) continue;
 
-            bool shouldReveal = (floor < checkLength) || (floor == midFloor);
+            // 0층 기준 현재 층(0층) + 앞 checkLength층(기본 1~3층) 및 중간 거점(7층) 공개
+            bool shouldReveal = (floor <= checkLength) || (floor == midFloor);
             foreach (var node in floorData.nodes)
             {
                 if (node != null)
@@ -800,9 +801,10 @@ public class ExploreMapManager
     {
         if (MapData == null || MapData.floors == null) return;
 
+        int clampedCheckLength = Mathf.Max(0, checkLength);
         int startFloor = Mathf.Max(0, currentFloor);
-        int endFloor = Mathf.Min(MapData.floors.Count, currentFloor + checkLength);
-        for (int floor = startFloor; floor < endFloor; floor++)
+        int endFloorInclusive = Mathf.Min(MapData.floors.Count - 1, currentFloor + clampedCheckLength);
+        for (int floor = startFloor; floor <= endFloorInclusive; floor++)
         {
             ExploreFloorData floorData = MapData.floors[floor];
             if (floorData == null || floorData.nodes == null) continue;

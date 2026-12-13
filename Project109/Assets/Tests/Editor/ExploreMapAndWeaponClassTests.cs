@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using GameItem.Types;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -38,6 +39,7 @@ public class ExploreMapAndWeaponClassTests
 
         SetStaticSingleton<GameItemRewardManager>("instance", null);
         SetStaticSingleton<GameSceneManager>("instance", null);
+        SetStaticSingleton<RunManager>("instance", null);
     }
 
     private static void SetStaticSingleton<T>(string propertyName, object value)
@@ -270,5 +272,245 @@ public class ExploreMapAndWeaponClassTests
         SaveSystem.RestorePlayerData(loaded, restoredPlayer);
         Assert.IsTrue(restoredPlayer.HasClearedWeaponClass(WeaponClass.Sword));
         Assert.IsTrue(restoredPlayer.HasClearedWeaponClass(WeaponClass.Dagger));
+    }
+
+    [Test]
+    public void ExploreMapManager_FogOfWar_RevealsCurrentFloorPlusThreeFloorsAhead_AndMidFloor()
+    {
+        ExploreMapManager manager = new ExploreMapManager();
+        manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+
+        // 0층 기준 현재 층(0층) + 앞 3층(1, 2, 3층) 및 중간 거점(7층)만 공개되어야 함
+        for (int f = 0; f < manager.MapData.floors.Count; f++)
+        {
+            bool expectedInitialReveal = (f <= 3) || (f == 7);
+            foreach (ExploreNode node in manager.MapData.floors[f].nodes)
+            {
+                Assert.AreEqual(expectedInitialReveal, node.isRevealed,
+                    $"초기 시야(0층, 앞 3층) 불일치: Floor {f}, Index {node.index}");
+            }
+        }
+
+        // 1층 이동 시 앞 3층(2, 3, 4층)까지 공개되고 5층은 여전히 안개 상태여야 함
+        manager.RevealNodesByFloor(1, 3);
+        foreach (ExploreNode node in manager.MapData.floors[4].nodes)
+        {
+            Assert.IsTrue(node.isRevealed, "1층 이동 후 앞 3층에 해당하는 4층 노드가 공개되어야 합니다.");
+        }
+        foreach (ExploreNode node in manager.MapData.floors[5].nodes)
+        {
+            Assert.IsFalse(node.isRevealed, "1층 이동 후 시야 밖인 5층 노드는 미공개 상태를 유지해야 합니다.");
+        }
+    }
+
+    [Test]
+    public void ExploreMapUI_FoggedNodesHideBaseIcon_DimFoggedFutureEdges_AndDebugToggleRestoresWithoutMutation()
+    {
+        // 테스트용 RunManager + ExploreMapData 구성
+        GameObject runGo = Track(new GameObject("TestRunManager_128"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        SetStaticSingleton<RunManager>("instance", runManager);
+        runManager.exploreMapManager = new ExploreMapManager();
+        runManager.currentStage = new StageManager();
+        runManager.currentStage.currentMapState = MapState.None;
+
+        ExploreMapData mapData = new ExploreMapData();
+
+        ExploreFloorData f0 = new ExploreFloorData();
+        ExploreNode n00 = new ExploreNode(0, 0) { isRevealed = true, isVisited = true };
+        n00.nextNodeIndices.Add(0);
+        n00.nextNodeIndices.Add(1);
+        f0.nodes.Add(n00);
+
+        ExploreFloorData f1 = new ExploreFloorData();
+        ExploreNode n10 = new ExploreNode(1, 0) { isRevealed = true, isVisited = true };
+        n10.nextNodeIndices.Add(0);
+        ExploreNode n11 = new ExploreNode(1, 1) { isRevealed = true, isVisited = false };
+        n11.nextNodeIndices.Add(1);
+        f1.nodes.Add(n10);
+        f1.nodes.Add(n11);
+
+        ExploreFloorData f2 = new ExploreFloorData();
+        ExploreNode n20 = new ExploreNode(2, 0) { isRevealed = true, isVisited = false };
+        n20.nextNodeIndices.Add(0);
+        ExploreNode n21 = new ExploreNode(2, 1) { isRevealed = false, isVisited = false };
+        n21.encounterData.encountType = EncountType.Forge;
+        f2.nodes.Add(n20);
+        f2.nodes.Add(n21);
+
+        ExploreFloorData f3 = new ExploreFloorData();
+        ExploreNode n30 = new ExploreNode(3, 0) { isRevealed = false, isVisited = false };
+        n30.nextNodeIndices.Add(0);
+        f3.nodes.Add(n30);
+
+        ExploreFloorData f4 = new ExploreFloorData();
+        ExploreNode n40 = new ExploreNode(4, 0) { isRevealed = false, isVisited = false };
+        f4.nodes.Add(n40);
+
+        mapData.floors.Add(f0);
+        mapData.floors.Add(f1);
+        mapData.floors.Add(f2);
+        mapData.floors.Add(f3);
+        mapData.floors.Add(f4);
+
+        runManager.exploreMapManager.RestoreMapData(mapData);
+        runManager.currentExploreNode = n10;
+        runManager.currentExploreMapFloor = 1;
+
+        // UI 계층 구성
+        GameObject canvasGo = Track(new GameObject("TestCanvas_128", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler)));
+        canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+
+        GameObject mapUiGo = Track(new GameObject("TestExploreMapUI_128", typeof(RectTransform)));
+        mapUiGo.transform.SetParent(canvasGo.transform, false);
+        ExploreMapUI mapUI = mapUiGo.AddComponent<ExploreMapUI>();
+
+        GameObject viewLayout = Track(new GameObject("ViewLayout", typeof(RectTransform), typeof(HorizontalLayoutGroup)));
+        viewLayout.transform.SetParent(mapUiGo.transform, false);
+        GameObject arrowObjects = Track(new GameObject("ArrowObjects", typeof(RectTransform)));
+        arrowObjects.transform.SetParent(mapUiGo.transform, false);
+        GameObject vlgPrefab = Track(new GameObject("VlgPrefab", typeof(RectTransform), typeof(VerticalLayoutGroup)));
+        GameObject arrowLinePrefab = Track(new GameObject("ArrowLinePrefab", typeof(RectTransform), typeof(Image)));
+
+        GameObject nodePrefab = Track(new GameObject("NodePrefab", typeof(RectTransform), typeof(Image), typeof(ExploreNodeUI)));
+        ExploreNodeUI prefabNodeUI = nodePrefab.GetComponent<ExploreNodeUI>();
+        GameObject coverObj = new GameObject("Cover", typeof(RectTransform), typeof(Image));
+        coverObj.transform.SetParent(nodePrefab.transform, false);
+        GameObject hoverObj = new GameObject("Hover", typeof(RectTransform), typeof(Image));
+        hoverObj.transform.SetParent(nodePrefab.transform, false);
+        GameObject curRingObj = new GameObject("CurrentRing", typeof(RectTransform), typeof(Image));
+        curRingObj.transform.SetParent(nodePrefab.transform, false);
+        prefabNodeUI.ExploreNodeUICoverObject = coverObj;
+        prefabNodeUI.ExploreNodeUIHighlightCircleObject = hoverObj;
+        prefabNodeUI.ExploreNodeUICurrentHighlightCircleObject = curRingObj;
+
+        GameObject debugTextGo = Track(new GameObject("DebugBtnText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        debugTextGo.transform.SetParent(mapUiGo.transform, false);
+        TextMeshProUGUI debugBtnText = debugTextGo.GetComponent<TextMeshProUGUI>();
+
+        SetPrivateField(mapUI, "ViewLayout", viewLayout);
+        SetPrivateField(mapUI, "ArrowObjects", arrowObjects);
+        SetPrivateField(mapUI, "ExploreMapVerticalLayoutPrefab", vlgPrefab);
+        SetPrivateField(mapUI, "ArrowLinePrefab", arrowLinePrefab);
+        SetPrivateField(mapUI, "NodePrefab", nodePrefab);
+        SetPrivateField(mapUI, "debugRevealAllButtonText", debugBtnText);
+
+        mapUI.CreateExploreMap(mapData.floors.Count);
+
+        ExploreNodeUI ui20 = mapUI.MapNodes[2][0];
+        ExploreNodeUI ui21 = mapUI.MapNodes[2][1];
+        ExploreNodeUI ui30 = mapUI.MapNodes[3][0];
+        ExploreNodeUI ui40 = mapUI.MapNodes[4][0];
+
+        // 1. 정상 표시 규칙: 미공개 노드(ui21, ui30, ui40)는 본체 이미지가 비활성화되어 반투명 커버 뒤로 아이콘/대장간 틴트가 비치지 않아야 함
+        Assert.IsTrue(ui20.IsVisualRevealed);
+        Assert.IsTrue(ui20.GetComponent<Image>().enabled);
+        Assert.IsFalse(ui20.ExploreNodeUICoverObject.activeSelf);
+
+        Assert.IsFalse(ui21.IsVisualRevealed);
+        Assert.IsFalse(ui21.GetComponent<Image>().enabled, "미공개 도달불가 노드는 반투명 커버 뒤 아이콘 누수를 막기 위해 본체 Image가 비활성화되어야 합니다.");
+        Assert.IsTrue(ui21.ExploreNodeUICoverObject.activeSelf);
+
+        Assert.IsFalse(ui30.IsVisualRevealed);
+        Assert.IsFalse(ui30.GetComponent<Image>().enabled);
+        Assert.IsTrue(ui30.ExploreNodeUICoverObject.activeSelf);
+        ui30.OnPointerEnter(null);
+        Assert.IsFalse(ui30.ExploreNodeUIHighlightCircleObject.activeSelf, "안개에 가려진 미래 노드는 호버 링이 활성화되지 않아야 합니다.");
+
+        // 미공개 노드로 향하는 미래 경로 선(n20->n30, n30->n40)은 밝은 흰색(0.85)이 아닌 안개 감쇠 색상이어야 함
+        Image[] edges = arrowObjects.GetComponentsInChildren<Image>(true);
+        Assert.AreEqual(6, edges.Length);
+        Color foggedEdgeColor = new Color(0.45f, 0.45f, 0.50f, 0.35f);
+        Color futureEdgeColor = new Color(0.85f, 0.85f, 0.85f, 0.85f);
+        Assert.AreEqual(foggedEdgeColor, edges[4].color, "미공개 노드로 연결된 미래 경로 선(n20->n30)은 밝은 흰색으로 강조되지 않아야 합니다.");
+        Assert.AreEqual(foggedEdgeColor, edges[5].color, "미공개 노드 간 경로 선(n30->n40)은 밝은 흰색으로 강조되지 않아야 합니다.");
+
+        // 2. 디버그 전체 맵 표시 ON: 모든 노드와 경로가 공개되되 원본 NodeData.isRevealed는 오염되지 않아야 함
+        mapUI.ToggleDebugRevealAll();
+        Assert.IsTrue(mapUI.IsDebugRevealAllEnabled);
+        Assert.AreEqual("디버그: 시야 규칙 복구", debugBtnText.text);
+
+        Assert.IsTrue(ui21.IsVisualRevealed);
+        Assert.IsTrue(ui21.GetComponent<Image>().enabled);
+        Assert.IsFalse(ui21.ExploreNodeUICoverObject.activeSelf);
+        Assert.IsTrue(ui30.IsVisualRevealed);
+        Assert.IsTrue(ui30.GetComponent<Image>().enabled);
+        Assert.IsFalse(ui30.ExploreNodeUICoverObject.activeSelf);
+        Assert.IsTrue(ui40.IsVisualRevealed);
+        Assert.IsFalse(ui40.ExploreNodeUICoverObject.activeSelf);
+        Assert.AreEqual(futureEdgeColor, edges[4].color);
+        Assert.AreEqual(futureEdgeColor, edges[5].color);
+
+        Assert.IsFalse(n21.isRevealed, "디버그 전체 맵 표시가 원본 ExploreNode.isRevealed 데이터를 오염시키면 안 됩니다.");
+        Assert.IsFalse(n30.isRevealed, "디버그 전체 맵 표시가 원본 ExploreNode.isRevealed 데이터를 오염시키면 안 됩니다.");
+        Assert.IsFalse(n40.isRevealed, "디버그 전체 맵 표시가 원본 ExploreNode.isRevealed 데이터를 오염시키면 안 됩니다.");
+
+        // 3. 디버그 전체 맵 표시 OFF: 현재 표시 규칙으로 즉시 복구되어야 함
+        mapUI.ToggleDebugRevealAll();
+        Assert.IsFalse(mapUI.IsDebugRevealAllEnabled);
+        Assert.AreEqual("디버그: 전체 맵 보기", debugBtnText.text);
+
+        Assert.IsFalse(ui21.IsVisualRevealed);
+        Assert.IsFalse(ui21.GetComponent<Image>().enabled);
+        Assert.IsTrue(ui21.ExploreNodeUICoverObject.activeSelf);
+        Assert.IsFalse(ui30.IsVisualRevealed);
+        Assert.IsFalse(ui30.GetComponent<Image>().enabled);
+        Assert.IsTrue(ui30.ExploreNodeUICoverObject.activeSelf);
+        Assert.IsFalse(ui40.IsVisualRevealed);
+        Assert.IsTrue(ui40.ExploreNodeUICoverObject.activeSelf);
+        Assert.AreEqual(foggedEdgeColor, edges[4].color);
+        Assert.AreEqual(foggedEdgeColor, edges[5].color);
+    }
+
+    [Test]
+    public void ExploreMapPrefab_HasTextCloseButtonStraddlingTopRightBorder_AndDebugRevealToggleBinding()
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/NPC/Map/ExploreMap.prefab");
+        Assert.IsNotNull(prefab, "ExploreMap.prefab을 찾을 수 없습니다.");
+
+        ExploreMapUI mapUI = prefab.GetComponent<ExploreMapUI>();
+        Assert.IsNotNull(mapUI);
+
+        Button closeBtn = GetPrivateField<Button>(mapUI, "closeButton");
+        Button debugBtn = GetPrivateField<Button>(mapUI, "debugRevealAllButton");
+        TMP_Text debugBtnText = GetPrivateField<TMP_Text>(mapUI, "debugRevealAllButtonText");
+
+        Assert.IsNotNull(closeBtn, "ExploreMapUI.closeButton 직렬화 바인딩이 누락되었습니다.");
+        Assert.IsNotNull(debugBtn, "ExploreMapUI.debugRevealAllButton 직렬화 바인딩이 누락되었습니다.");
+        Assert.IsNotNull(debugBtnText, "ExploreMapUI.debugRevealAllButtonText 직렬화 바인딩이 누락되었습니다.");
+
+        // 닫기 버튼: 아이콘(RawImage/BackImage) 제거, "닫기" 텍스트 버튼, 우측 상단 패널 경계 걸침 배치 확인
+        Assert.IsNull(closeBtn.GetComponentInChildren<RawImage>(true), "닫기 버튼의 기존 아이콘(RawImage)은 제거되어야 합니다.");
+        TMP_Text closeLabel = closeBtn.GetComponentInChildren<TMP_Text>(true);
+        Assert.IsNotNull(closeLabel, "닫기 버튼에 TMP_Text 라벨이 존재해야 합니다.");
+        Assert.AreEqual("닫기", closeLabel.text);
+
+        RectTransform closeRect = closeBtn.GetComponent<RectTransform>();
+        Assert.AreEqual(new Vector2(1f, 1f), closeRect.anchorMin);
+        Assert.AreEqual(new Vector2(1f, 1f), closeRect.anchorMax);
+        Assert.AreEqual(new Vector2(0.5f, 0.5f), closeRect.pivot);
+        // 패널 경계(바깥쪽과 안쪽)에 걸치므로 버튼 중심이 경계선(0,0) 또는 절반 이내에 위치해야 함
+        Assert.LessOrEqual(Mathf.Abs(closeRect.anchoredPosition.x), closeRect.sizeDelta.x * 0.5f - 1f,
+            "닫기 버튼이 우측 패널 경계 안팎에 걸쳐 배치되어야 합니다.");
+        Assert.LessOrEqual(Mathf.Abs(closeRect.anchoredPosition.y), closeRect.sizeDelta.y * 0.5f - 1f,
+            "닫기 버튼이 상단 패널 경계 안팎에 걸쳐 배치되어야 합니다.");
+
+        // 디버그 토글 버튼 활성 및 초기 라벨 확인
+        Assert.IsTrue(debugBtn.gameObject.activeSelf);
+        Assert.AreEqual("디버그: 전체 맵 보기", debugBtnText.text);
+    }
+
+    private static void SetPrivateField(object target, string fieldName, object value)
+    {
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(field, $"필드 '{fieldName}'를 찾을 수 없습니다.");
+        field.SetValue(target, value);
+    }
+
+    private static T GetPrivateField<T>(object target, string fieldName) where T : class
+    {
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(field, $"필드 '{fieldName}'를 찾을 수 없습니다.");
+        return field.GetValue(target) as T;
     }
 }

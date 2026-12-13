@@ -37,6 +37,7 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     private static readonly Color NextAvailableNodeColor = Color.white;
     private static readonly Color BlockedNodeColor = new Color(0.55f, 0.55f, 0.55f, 0.8f);
     private static readonly Color FutureReachableNodeColor = new Color(0.92f, 0.92f, 0.92f, 0.95f);
+    private static readonly Color FoggedFutureNodeColor = new Color(0.55f, 0.55f, 0.58f, 0.88f);
     private static readonly Color UnreachableNodeColor = new Color(0.32f, 0.32f, 0.35f, 0.42f);
     private static readonly Color CurrentRingColor = new Color(1f, 0.90f, 0.35f, 1f);
     private static readonly Color VisitedRingColor = new Color(0.75f, 0.75f, 0.75f, 0.75f);
@@ -52,8 +53,15 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     private bool _isMoveBlocked;
     private bool _isShowingMoveBlockedTooltip;
     private bool _usingForgeFallbackTint;
+    private bool _isVisualRevealed;
 
     public ExploreNodeVisualState CurrentVisualState { get; private set; } = ExploreNodeVisualState.FutureReachable;
+
+    /// <summary>
+    /// 현재 UI 상에서 안개가 해제되어 실제 노드 아이콘이 공개되어 있는지 여부입니다.
+    /// (디버그 전체 맵 표시 상태 포함, 원본 NodeData.isRevealed와는 분리됨)
+    /// </summary>
+    public bool IsVisualRevealed => _isVisualRevealed;
 
     /// <summary>
     /// 현재 노드가 전투 또는 대화 제한으로 인해 이동 차단 상태인지 여부입니다.
@@ -213,11 +221,12 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     }
 
     /// <summary>
-    /// 노드의 데이터(NodeData.isRevealed) 상태에 따라 가림막을 갱신합니다.
+    /// 노드의 데이터(NodeData.isRevealed) 또는 디버그 강제 공개(forceReveal) 상태에 따라 가림막을 갱신합니다.
     /// </summary>
-    public void UpdateVisual()
+    public void UpdateVisual(bool forceReveal = false)
     {
-        if (NodeData != null && NodeData.isRevealed)
+        bool shouldReveal = forceReveal || (NodeData != null && (NodeData.isRevealed || NodeData.isVisited));
+        if (shouldReveal)
         {
             RevealNode();
         }
@@ -232,6 +241,17 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     /// </summary>
     public void RevealNode()
     {
+        _isVisualRevealed = true;
+
+        if (_cachedImage == null)
+        {
+            _cachedImage = GetComponent<Image>();
+        }
+        if (_cachedImage != null)
+        {
+            _cachedImage.enabled = true;
+        }
+
         if (ExploreNodeUICoverObject != null)
         {
             ExploreNodeUICoverObject.SetActive(false);
@@ -252,9 +272,21 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
 
     /// <summary>
     /// 노드를 가립니다(안개 처리). 단, 진엔딩 열쇠 노드는 안개 너머에도 전역 마커를 상시 노출합니다.
+    /// 반투명 커버 뒤로 실제 노드 아이콘이나 대장간 대체 틴트가 비쳐 보이지 않도록 본체 이미지를 비활성화합니다.
     /// </summary>
     public void HideNode()
     {
+        _isVisualRevealed = false;
+
+        if (_cachedImage == null)
+        {
+            _cachedImage = GetComponent<Image>();
+        }
+        if (_cachedImage != null)
+        {
+            _cachedImage.enabled = false;
+        }
+
         if (ExploreNodeUICoverObject != null)
         {
             ExploreNodeUICoverObject.SetActive(true);
@@ -299,7 +331,9 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
             }
             if (_coverImage != null)
             {
-                _coverImage.color = targetColor;
+                _coverImage.color = (state == ExploreNodeVisualState.FutureReachable && !_isVisualRevealed)
+                    ? FoggedFutureNodeColor
+                    : targetColor;
             }
         }
 
@@ -444,7 +478,7 @@ public class ExploreNodeUI : MonoBehaviour, IPointerClickHandler, IPointerEnterH
     public void OnPointerEnter(PointerEventData eventData)
     {
         bool allowHoverHighlight = CurrentVisualState == ExploreNodeVisualState.NextAvailable ||
-                                   CurrentVisualState == ExploreNodeVisualState.FutureReachable;
+                                   (CurrentVisualState == ExploreNodeVisualState.FutureReachable && _isVisualRevealed);
         if (!allowHoverHighlight)
         {
             if (ExploreNodeUIHighlightCircleObject != null)
