@@ -416,9 +416,9 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(deadEnemy));
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(null));
 
-        // Move / TargetSelection 상태 거부
+        // Move 상태에서도 자유 회전/록온 허용, TargetSelection 상태는 거부
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
-        Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(enemyEast));
+        Assert.IsTrue(controller.TryRotatePlayerTowardCharacter(enemyEast));
 
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.TargetSelection);
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(enemyEast));
@@ -1238,13 +1238,108 @@ public class CardModeRotateAndTargetingHighlightTests
         controller.OnTurnEnd();
         Assert.IsFalse(controller.IsFacingLocked, "턴 종료 시 자동 록 오프되어야 합니다.");
 
-        // 타일 록온 후 이동 완료 시 자동 록 오프
-        Assert.IsTrue(controller.LockFacingOnTile(map.GetTile(4, 2)));
+        // 타일 록온 후 다른 타일로 이동 완료 시 록온 유지 및 록온 타일 방향 자동 회전
+        Tile lockedTile = map.GetTile(4, 2);
+        Assert.IsTrue(controller.LockFacingOnTile(lockedTile));
         Assert.IsTrue(controller.IsFacingLocked);
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
+        Tile movedTile = map.GetTile(2, 0);
+        playerChar.characterMove.SetCurrentTile(movedTile);
+        playerChar.transform.position = movedTile.transform.position;
+        playerChar.characterMove.SetFacingDirection(LookDirection.West, true);
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
         controller.HandleBattleMoveCompleted(moveToken);
-        Assert.IsFalse(controller.IsFacingLocked, "이동 완료 시 자동 록 오프되어야 합니다.");
+        Assert.IsTrue(controller.IsFacingLocked, "다른 타일로 이동 완료 시 시선 록온이 유지되어야 합니다.");
+        Assert.AreEqual(LookDirection.NorthEast, playerChar.characterMove.facingDirection, "이동 도착 후 록온된 타일 방향으로 자동 회전해야 합니다.");
+
+        // 록온한 타일 위로 직접 이동 완료 시 자동 록 오프
+        SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
+        playerChar.characterMove.SetCurrentTile(lockedTile);
+        playerChar.transform.position = lockedTile.transform.position;
+        moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
+        controller.HandleBattleMoveCompleted(moveToken);
+        Assert.IsFalse(controller.IsFacingLocked, "록온한 타일 위로 직접 이동 도착 시 자동 록 오프되어야 합니다.");
+    }
+
+    [Test]
+    public void MoveMode_ClickEnemyOrUnreachableTile_TogglesFacingLock_ShowsIndicator_AndAutoRotatesAfterMove()
+    {
+        GameMap map = CreateTestGameMap(5, 5);
+        int tileLayer = LayerMask.NameToLayer("Tile");
+        for (int x = 0; x < 5; x++)
+        {
+            for (int y = 0; y < 5; y++)
+            {
+                Tile t = map.GetTile(x, y);
+                if (tileLayer >= 0) t.gameObject.layer = tileLayer;
+                BoxCollider col = t.gameObject.AddComponent<BoxCollider>();
+                col.size = new Vector3(1f, 0.1f, 1f);
+            }
+        }
+
+        Tile startTile = map.GetTile(2, 2);
+        Tile enemyTile = map.GetTile(4, 2);
+        Tile unreachableFarTile = map.GetTile(0, 0);
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile);
+        playerChar.curMoveRange = 1;
+        Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, enemyTile);
+
+        Camera cam = CreateSlantedTestMainCamera(new Vector3(2f, 10f, -6f), new Vector3(2f, 0f, 2f));
+        Physics.SyncTransforms();
+
+        var (_, controller) = CreateTestPlayerController(playerChar);
+        CreateTestRunAndBattleManager(controller, new ICharacterController[] { new StubCharacterController(enemy) });
+
+        GameObject indicatorGo = Track(new GameObject("MoveModeFacingLockIndicator"));
+        BattleFacingLockIndicator indicator = indicatorGo.AddComponent<BattleFacingLockIndicator>();
+        InvokePrivateMethod(indicator, "Awake");
+        controller.OnFacingLockStateChanged += indicator.ApplyState;
+
+        Assert.IsTrue(controller.EnablePlayerMove());
+        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+
+        // 1. 이동 모드에서 적 타일 클릭 -> 캐릭터 록온 & 인디케이터 표시
+        Vector2 enemyScreenPos = cam.WorldToScreenPoint(enemyTile.transform.position);
+        InvokePrivateMethod(controller, "HandleGlobalClick", enemyScreenPos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(enemy, controller.LockedFacingCharacter);
+        Assert.IsTrue(indicator.IsVisible, "이동 모드에서도 록온 인디케이터가 표시되어야 합니다.");
+        Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
+
+        // 2. 이동 모드에서 록온 대상 호버 시 해제 암시 활성화
+        InvokePrivateMethod(controller, "HandlePointerHover", enemyScreenPos);
+        Assert.IsTrue(controller.IsHoveringLockedFacingTarget);
+        Assert.IsTrue(indicator.IsShowingUnlockHover);
+
+        // 3. 이동 모드에서 사거리 밖 빈 타일 클릭 -> 타일 록온 전환
+        Vector2 farTileScreenPos = cam.WorldToScreenPoint(unreachableFarTile.transform.position);
+        InvokePrivateMethod(controller, "HandleGlobalClick", farTileScreenPos);
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.IsNull(controller.LockedFacingCharacter);
+        Assert.AreSame(unreachableFarTile, controller.LockedFacingTile);
+
+        // 4. 사거리 밖 빈 타일 재클릭 -> 록온 해제
+        InvokePrivateMethod(controller, "HandleGlobalClick", farTileScreenPos);
+        Assert.IsFalse(controller.IsFacingLocked);
+        Assert.IsFalse(indicator.IsVisible);
+
+        // 5. 다시 적 록온 후 다른 위치로 이동 완료 -> 록온 유지 및 새 위치에서 적 방향으로 자동 회전
+        InvokePrivateMethod(controller, "HandleGlobalClick", enemyScreenPos);
+        Assert.AreSame(enemy, controller.LockedFacingCharacter);
+        playerChar.curMoveRange = 2;
+        Tile northTile = map.GetTile(4, 4);
+        playerChar.characterMove.SetCurrentTile(northTile);
+        playerChar.transform.position = northTile.transform.position;
+        playerChar.characterMove.SetFacingDirection(LookDirection.NorthWest, true);
+        int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
+        controller.HandleBattleMoveCompleted(moveToken);
+
+        Assert.IsTrue(controller.IsFacingLocked);
+        Assert.AreSame(enemy, controller.LockedFacingCharacter);
+        Assert.IsTrue(
+            playerChar.characterMove.facingDirection == LookDirection.SouthWest ||
+            playerChar.characterMove.facingDirection == LookDirection.SouthEast,
+            $"이동 도착 후 남쪽 방향의 적을 바라봐야 합니다. 실제: {playerChar.characterMove.facingDirection}");
     }
 
     [Test]

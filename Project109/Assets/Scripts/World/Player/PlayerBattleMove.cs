@@ -34,6 +34,40 @@ public class PlayerBattleMove
     }
 
     /// <summary>
+    /// 인디케이터나 캐시를 변경하지 않고, 현재 위치에서 1칸 이상 실제로 이동 가능한 인접 타일이 존재하는지 무할당으로 판정합니다.
+    /// </summary>
+    public bool HasReachableTile()
+    {
+        if (characterMove == null) return false;
+
+        Character ch = characterMove.character;
+        if (ch != null && (ch.isDead || ch.curMoveRange <= 0 || ch.IsRooted() || ch.IsAnchored()))
+        {
+            return false;
+        }
+
+        Tile currentTile = characterMove.GetCurrentTile();
+        GameMap gameMap = ResolveGameMap(null, currentTile);
+        if (currentTile == null || gameMap == null)
+        {
+            return true;
+        }
+
+        Vector2Int origin = currentTile.GetCoord();
+        for (int dir = 0; dir < 6; dir++)
+        {
+            Vector2Int neighborCoord = HexMath.Step(origin, (LookDirection)dir, 1);
+            Tile neighbor = gameMap.GetTile(neighborCoord.x, neighborCoord.y);
+            if (neighbor != null && neighbor.CanEnter(characterMove))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// 현재 타일 기준으로 캐릭터의 이동 가능 범위 타일들을 계산하고 인디케이터를 활성화합니다.
     /// </summary>
     public void CheckCanMoveTiles()

@@ -639,6 +639,7 @@ public class Character : MonoBehaviour, IDamageable
     public void NotifyLeftBattle() => OnCharacterLeftBattle?.Invoke(this);
 
     public event Action<Character, CharacterState> OnCharacterStateChanged;
+    public event Action<Character> OnCharacterMoveRangeChanged;
 
     // UI 및 오디오 계층과의 결합도를 낮추기 위한 정적 이벤트
     public static event Action<Character, float, DamageFlag> OnCharacterDamagedIndicator;
@@ -655,7 +656,18 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>
     /// 현재 턴 동안 남은 이동 가능 칸수 (이동 포인트)
     /// </summary>
-    public int curMoveRange { get { return _curMoveRange; } set { _curMoveRange = value; } }
+    public int curMoveRange
+    {
+        get { return _curMoveRange; }
+        set
+        {
+            if (_curMoveRange != value)
+            {
+                _curMoveRange = value;
+                OnCharacterMoveRangeChanged?.Invoke(this);
+            }
+        }
+    }
 
     [SerializeField]
     private CharacterState _currentState = CharacterState.Idle;

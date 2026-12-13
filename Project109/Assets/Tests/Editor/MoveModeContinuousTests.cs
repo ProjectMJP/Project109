@@ -802,4 +802,87 @@ public class MoveModeContinuousTests
         Assert.AreEqual(CharacterState.Idle, playerChar.currentState);
         Assert.AreSame(startTile, playerChar.characterMove.GetCurrentTile());
     }
+
+    [Test]
+    public void MoveMode_WhenMoveUnavailable_DisablesMoveButtonBlocksEntry_AndAutoRecovers()
+    {
+        GameMap gameMap = CreateTestGameMap(5, 5);
+        Tile startTile = gameMap.GetTile(2, 2);
+
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 2);
+        var (player, controller) = CreateTestPlayerController(playerChar);
+        var (battleUI, handPanel, _, _, _) = CreateAndBindBattleUI(player, controller);
+        CreateTestBattleManager(controller, BattleState.TurnInProgress);
+
+        GameObject switchBtnGo = Track(new GameObject("SwitchToMoveBtn", typeof(RectTransform), typeof(Image), typeof(Button)));
+        switchBtnGo.transform.SetParent(handPanel.transform, false);
+        Button switchToMoveBtn = switchBtnGo.GetComponent<Button>();
+        SetPrivateField(handPanel, "switchToMoveModeButton", switchToMoveBtn);
+
+        controller.OnBattleStart();
+        battleUI.SetTurnActive(true);
+        Assert.IsTrue(controller.CanEnterMoveMode());
+        Assert.IsTrue(switchToMoveBtn.interactable);
+
+        // 1. 이동 모드 진입 후 턴 도중 이동력이 0이 되면 자동으로 카드 모드 복귀 + 이동 버튼 비활성화 + 재진입 차단
+        battleUI.SwitchToMoveMode();
+        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
+
+        playerChar.curMoveRange = 0;
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
+        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
+        Assert.IsFalse(controller.CanEnterMoveMode());
+        Assert.IsFalse(switchToMoveBtn.interactable);
+        Assert.IsFalse(controller.EnablePlayerMove());
+
+        controller.HandleToggleMoveModeHotkey();
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
+
+        // 2. 턴 도중 이동력 회복 시 즉시 이동 버튼 재활성화 및 진입 허용
+        playerChar.curMoveRange = 2;
+        Assert.IsTrue(controller.CanEnterMoveMode());
+        Assert.IsTrue(switchToMoveBtn.interactable);
+        Assert.IsTrue(controller.EnablePlayerMove());
+        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+
+        // 3. 속박(Root) 효과 부여 시 이동 모드 자동 종료 및 버튼 비활성화 -> 해제 시 재활성화
+        EffectData rootData = new EffectData
+        {
+            effectName = "Root",
+            displayName = "속박",
+            effectType = EffectType.Debuff,
+            clockType = EffectClockType.Turn,
+            maxStack = 1
+        };
+        Effect rootEffect = new Effect(rootData, null);
+        playerChar.effectManager.AddEffect(playerChar, rootEffect, 1, 1f);
+
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
+        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
+        Assert.IsFalse(controller.CanEnterMoveMode());
+        Assert.IsFalse(switchToMoveBtn.interactable);
+        Assert.IsFalse(controller.EnablePlayerMove());
+
+        playerChar.effectManager.RemoveEffect(rootEffect);
+        Assert.IsTrue(controller.CanEnterMoveMode());
+        Assert.IsTrue(switchToMoveBtn.interactable);
+
+        // 4. 사방 인접 6타일이 모두 벽으로 막히면 이동력이 남아 있어도 진입 차단
+        Vector2Int origin = startTile.GetCoord();
+        for (int dir = 0; dir < 6; dir++)
+        {
+            Vector2Int neighborCoord = HexMath.Step(origin, (LookDirection)dir, 1);
+            Tile neighbor = gameMap.GetTile(neighborCoord);
+            if (neighbor != null)
+            {
+                neighbor.terrainType = TerrainType.Wall;
+            }
+        }
+
+        battleUI.RefreshActionInteractableState();
+        Assert.IsFalse(controller.CanEnterMoveMode());
+        Assert.IsFalse(switchToMoveBtn.interactable);
+        Assert.IsFalse(controller.EnablePlayerMove());
+    }
 }

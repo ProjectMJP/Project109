@@ -417,16 +417,32 @@ public class CameraCoreControlsTests
         input.ProcessCameraPanEnd();
         Assert.AreEqual(initialCamPos, mainCam.transform.position);
 
-        // 2. 이동 모드 중 우클릭: 이동 취소만 소비되고 카메라 팬은 시작되지 않아야 함
+        // 2. 이동 모드 중 우클릭:
+        // 2-A. 시선 록온 중에는 록온만 해제되고 이동 모드는 유지되며 카메라 팬은 시작되지 않아야 함
         Assert.IsTrue(battleController.EnablePlayerMove());
         Assert.AreEqual(PlayerControlState.Move, battleController.controlState);
+        Assert.IsTrue(battleController.LockFacingOnTile(map.GetTile(3, 2)));
+        Assert.IsTrue(battleController.IsFacingLocked);
 
         Assert.IsFalse(input.ProcessRightClickPress(startScreen));
         Assert.IsFalse(input.IsCameraPanActive);
-        Assert.AreEqual(PlayerControlState.Normal, battleController.controlState);
+        Assert.IsFalse(battleController.IsFacingLocked);
+        Assert.AreEqual(PlayerControlState.Move, battleController.controlState);
         input.ProcessCameraPanDrag(dragScreen);
         input.ProcessCameraPanEnd();
         Assert.AreEqual(initialCamPos, mainCam.transform.position);
+
+        // 2-B. 록온이 없는 이동 모드에서 우클릭 드래그는 이동 모드를 유지한 채 카메라 팬이 정상 동작해야 함
+        Assert.IsTrue(input.ProcessRightClickPress(startScreen));
+        Assert.IsTrue(input.IsCameraPanActive);
+        Assert.AreEqual(PlayerControlState.Move, battleController.controlState);
+        input.ProcessCameraPanDrag(dragScreen);
+        Assert.Greater(Vector3.Distance(initialCamPos, mainCam.transform.position), 0.1f);
+        input.ProcessCameraPanEnd();
+        camCtrl.FocusOnPosition(initialCamPos);
+        mainCam.transform.position = initialCamPos;
+        battleController.CancelCurrentState();
+        Assert.AreEqual(PlayerControlState.Normal, battleController.controlState);
 
         // 3. 동일 프레임 내 카드 드래그 우클릭 취소(NotifyDragCanceled): 카메라 팬 차단
         GameObject esGo = Track(new GameObject("CardCancelES", typeof(EventSystem)));

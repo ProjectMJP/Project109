@@ -532,9 +532,11 @@ public class BattleUIPanel : UIPanelBase
 
         SetEndTurnInteractable(canAct);
 
+        bool canEnterMove = canAct && (_controller == null || _controller.CanEnterMoveMode());
+
         if (battleHandPanel != null)
         {
-            battleHandPanel.SetSwitchModeInteractable(canAct);
+            battleHandPanel.SetSwitchModeInteractable(currentMode == BattleUIMode.Move ? canAct : canEnterMove);
         }
 
         if (battleMovePanel != null)
@@ -695,6 +697,8 @@ public class BattleUIPanel : UIPanelBase
         {
             _controller.CancelCurrentState();
         }
+
+        RefreshActionInteractableState();
     }
 
     /// <summary>
@@ -702,7 +706,7 @@ public class BattleUIPanel : UIPanelBase
     /// </summary>
     public void SwitchToMoveMode()
     {
-        if (_controller != null && !_controller.CanPerformPlayerTurnAction())
+        if (_controller != null && !_controller.CanEnterMoveMode())
         {
             SwitchToHandMode();
             RefreshActionInteractableState();
@@ -734,6 +738,8 @@ public class BattleUIPanel : UIPanelBase
                 return;
             }
         }
+
+        RefreshActionInteractableState();
     }
 
     /// <summary>
