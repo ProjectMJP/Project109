@@ -63,6 +63,7 @@ public class StarterKitShowcasePanel : UIPanelBase
 
     public override void OnOpen()
     {
+        base.OnOpen();
         ClearStatusMessage();
         RefreshShowcase();
 

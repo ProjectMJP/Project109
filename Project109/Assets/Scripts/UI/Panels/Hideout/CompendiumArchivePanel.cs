@@ -43,8 +43,8 @@ public class CompendiumArchivePanel : UIPanelBase
     [SerializeField] private Transform relicContentTransform;
     [SerializeField] private TextMeshProUGUI countSummaryText;
 
-    private static readonly Color ActiveTabColor = new Color(0.28f, 0.42f, 0.62f, 1f);
-    private static readonly Color InactiveTabColor = new Color(0.16f, 0.19f, 0.25f, 1f);
+    private static readonly Color ActiveTabColor = UIStyleTokens.PrimaryButtonBackground;
+    private static readonly Color InactiveTabColor = UIStyleTokens.SurfaceElevated;
 
     private readonly List<Card> _sourceCards = new List<Card>();
     private readonly List<RelicData> _sourceRelics = new List<RelicData>();

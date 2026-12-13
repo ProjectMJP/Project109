@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8236030013243537001}
   - component: {fileID: 3445346243638349343}
+  - component: {fileID: 5634178815375453893}
   m_Layer: 0
   m_Name: CardDetailUI
   m_TagString: Untagged
@@ -56,10 +57,25 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   uiLayerType: 1
   blockWorldInput: 1
+  playStandardOpenMotion: 1
+  motionCanvasGroup: {fileID: 5634178815375453893}
+  motionTargetRect: {fileID: 8236030013243537001}
   cardUI: {fileID: 3306285242649377369}
   detailDescriptionUIPrefab: {fileID: 4635436370369700347, guid: 2a1fa658cb3bb634190ff8a59225e8d4, type: 3}
   detailDescriptionUITransform: {fileID: 4767910360009795293}
   closeBackgroundButton: {fileID: 493408266624571945}
+--- !u!225 &5634178815375453893
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 102674667796710629}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &322517391969737645
 GameObject:
   m_ObjectHideFlags: 0
@@ -146,6 +162,8 @@ GameObject:
   - component: {fileID: 8291951891944733851}
   - component: {fileID: 2062793166620291274}
   - component: {fileID: 5874215930364021835}
+  - component: {fileID: 7683177569539461212}
+  - component: {fileID: 1738982228001686744}
   m_Layer: 0
   m_Name: FadeBackground
   m_TagString: Untagged
@@ -193,7 +211,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
-  m_Color: {r: 0, g: 0, b: 0, a: 0.78431374}
+  m_Color: {r: 0.078431375, g: 0.08235294, b: 0.101960786, a: 0.92}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -210,6 +228,43 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &7683177569539461212
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1298580735016237250}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
+  m_EffectDistance: {x: 1, y: -1}
+  m_UseGraphicAlpha: 0
+--- !u!114 &1738982228001686744
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1298580735016237250}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4a5fdb2a2b93e144c86a14c74afa59e6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UIStyledPanelSurface
+  surfaceRole: 0
+  targetImage: {fileID: 5874215930364021835}
+  borderOutline: {fileID: 7683177569539461212}
+  borderImage: {fileID: 0}
+  useBorder: 1
+  useAccentBorder: 0
+  borderThickness: 1
+  applyOnAwake: 1
+  motionCanvasGroup: {fileID: 0}
+  motionRectTransform: {fileID: 0}
 --- !u!1 &1628734935185485727
 GameObject:
   m_ObjectHideFlags: 0
@@ -336,7 +391,7 @@ MonoBehaviour:
     m_Top: 0
     m_Bottom: 0
   m_ChildAlignment: 0
-  m_Spacing: 2.5
+  m_Spacing: 8
   m_ChildForceExpandWidth: 0
   m_ChildForceExpandHeight: 0
   m_ChildControlWidth: 0
@@ -861,7 +916,7 @@ MonoBehaviour:
     m_Top: 0
     m_Bottom: 0
   m_ChildAlignment: 0
-  m_Spacing: 2.5
+  m_Spacing: 8
   m_ChildForceExpandWidth: 0
   m_ChildForceExpandHeight: 0
   m_ChildControlWidth: 0

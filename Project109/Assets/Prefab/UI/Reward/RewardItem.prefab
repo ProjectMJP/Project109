@@ -11,6 +11,8 @@ GameObject:
   - component: {fileID: 4133839132414327507}
   - component: {fileID: 8728066223572629554}
   - component: {fileID: 8895215025642895344}
+  - component: {fileID: 1383864948463625892}
+  - component: {fileID: 9139163245285028113}
   m_Layer: 5
   m_Name: ItemImage
   m_TagString: Untagged
@@ -58,7 +60,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_Color: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -75,6 +77,43 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &1383864948463625892
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 144573248917085780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
+  m_EffectDistance: {x: 1, y: -1}
+  m_UseGraphicAlpha: 0
+--- !u!114 &9139163245285028113
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 144573248917085780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4a5fdb2a2b93e144c86a14c74afa59e6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UIStyledPanelSurface
+  surfaceRole: 1
+  targetImage: {fileID: 8895215025642895344}
+  borderOutline: {fileID: 1383864948463625892}
+  borderImage: {fileID: 0}
+  useBorder: 1
+  useAccentBorder: 0
+  borderThickness: 1
+  applyOnAwake: 1
+  motionCanvasGroup: {fileID: 0}
+  motionRectTransform: {fileID: 0}
 --- !u!1 &1306867779223518147
 GameObject:
   m_ObjectHideFlags: 0
@@ -161,6 +200,7 @@ GameObject:
   - component: {fileID: 8110901809436875054}
   - component: {fileID: 3147623981988159035}
   - component: {fileID: 4167167662855698772}
+  - component: {fileID: 7768455913514643045}
   m_Layer: 5
   m_Name: ItemText
   m_TagString: Untagged
@@ -225,7 +265,7 @@ MonoBehaviour:
   m_fontColor32:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontColor: {r: 1, g: 1, b: 1, a: 1}
+  m_fontColor: {r: 0.9411765, g: 0.9254902, b: 0.88235295, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
   m_fontColorGradient:
@@ -242,8 +282,8 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 36
-  m_fontSizeBase: 36
+  m_fontSize: 18
+  m_fontSizeBase: 18
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 18
@@ -253,6 +293,7 @@ MonoBehaviour:
   m_VerticalAlignment: 512
   m_textAlignment: 65535
   m_characterSpacing: 0
+  m_characterHorizontalScale: 1
   m_wordSpacing: 0
   m_lineSpacing: 0
   m_lineSpacingMax: 0
@@ -286,6 +327,23 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7768455913514643045
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2845556126997593805}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c1a39702ea8fbc8448e805decbbbc40b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UIStyledText
+  typographyRole: 1
+  overrideSemanticColor: 1
+  semanticColorRole: 0
+  targetText: {fileID: 4167167662855698772}
+  applyOnAwake: 1
 --- !u!1 &3462383634800252745
 GameObject:
   m_ObjectHideFlags: 0
@@ -342,7 +400,7 @@ MonoBehaviour:
     m_Top: 0
     m_Bottom: 0
   m_ChildAlignment: 3
-  m_Spacing: -129.67
+  m_Spacing: -128
   m_ChildForceExpandWidth: 1
   m_ChildForceExpandHeight: 1
   m_ChildControlWidth: 0
@@ -360,6 +418,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1978703878268816593}
   - component: {fileID: 2576578515357398359}
+  - component: {fileID: 1862575495947146841}
   m_Layer: 5
   m_Name: RewardItem
   m_TagString: Untagged
@@ -400,9 +459,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f97159d7851074842be85b28ec4d4c49, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  cardRewardUIPrefab: {fileID: 5189864430361618581, guid: a82ffe4c2d93b064d8573c35f3166c77, type: 3}
-  rewardRelicData: {fileID: 0}
   itemTexture: {fileID: 8895215025642895344}
   itemText: {fileID: 4167167662855698772}
   goldTexture: {fileID: -271556040, guid: 9ff32facd7db6da4485c763ac7dd8a63, type: 3}
   memorySharpTexture: {fileID: -749470654, guid: ddcfb49bb650e674e8a70f3508cfd19d, type: 3}
+--- !u!225 &1862575495947146841
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6132954356533299990}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0

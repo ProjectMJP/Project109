@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using LitMotion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -14,6 +15,7 @@ public class RelicRewardPanel : UIPanelBase
     [SerializeField] private GameObject relicOptionPrefabOverride;
 
     private readonly List<GameObject> _spawnedRelicObjects = new List<GameObject>();
+    private readonly List<MotionHandle> _staggerHandles = new List<MotionHandle>();
     private PendingRewardEntry _boundEntry;
     private RewardListUIHandler _ownerRewardListPanel;
 
@@ -30,11 +32,18 @@ public class RelicRewardPanel : UIPanelBase
 
     private void OnDestroy()
     {
+        CancelStaggerMotions();
         if (closeButton != null)
         {
             closeButton.onClick.RemoveListener(Close);
         }
         ClearSpawnedRelics();
+    }
+
+    protected override void OnDisable()
+    {
+        CancelStaggerMotions();
+        base.OnDisable();
     }
 
     public override void OnOpen()
@@ -117,6 +126,21 @@ public class RelicRewardPanel : UIPanelBase
             btn.onClick.AddListener(() => SelectRelic(captured));
 
             _spawnedRelicObjects.Add(itemGo);
+
+            if (Application.isPlaying)
+            {
+                CanvasGroup cg = itemGo.GetComponent<CanvasGroup>();
+                if (cg != null)
+                {
+                    MotionHandle fadeHandle = default;
+                    MotionHandle moveHandle = default;
+                    UIMotionUtility.PlayListItemEnter(cg, null, _spawnedRelicObjects.Count - 1, ref fadeHandle, ref moveHandle, slideOffsetY: 0f);
+                    if (fadeHandle.IsActive())
+                    {
+                        _staggerHandles.Add(fadeHandle);
+                    }
+                }
+            }
         }
     }
 
@@ -149,6 +173,7 @@ public class RelicRewardPanel : UIPanelBase
 
     public void ClearSpawnedRelics()
     {
+        CancelStaggerMotions();
         for (int i = 0; i < _spawnedRelicObjects.Count; i++)
         {
             GameObject go = _spawnedRelicObjects[i];
@@ -170,6 +195,16 @@ public class RelicRewardPanel : UIPanelBase
                 }
             }
         }
+    }
+
+    private void CancelStaggerMotions()
+    {
+        for (int i = 0; i < _staggerHandles.Count; i++)
+        {
+            MotionHandle handle = _staggerHandles[i];
+            UIMotionUtility.CancelIfActive(ref handle);
+        }
+        _staggerHandles.Clear();
     }
 
     private void EnsureCloseButtonBound()

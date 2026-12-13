@@ -1738,6 +1738,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BattleHandPanel
   uiLayerType: 1
   blockWorldInput: 1
+  playStandardOpenMotion: 0
+  motionCanvasGroup: {fileID: 0}
+  motionTargetRect: {fileID: 0}
   contentTransform: {fileID: 7522717362101696005}
   maxPanelWidth: 900
   defaultCardSpacing: 160
@@ -2863,6 +2866,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BattleMovePanel
   uiLayerType: 1
   blockWorldInput: 1
+  playStandardOpenMotion: 0
+  motionCanvasGroup: {fileID: 0}
+  motionTargetRect: {fileID: 0}
   moveCountText: {fileID: 5919023458537765922}
   maxTilesText: {fileID: 4631865574456251706}
   switchToCardModeButton: {fileID: 5998703344906649946}
@@ -3058,6 +3064,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BattleUIPanel
   uiLayerType: 2
   blockWorldInput: 0
+  playStandardOpenMotion: 0
+  motionCanvasGroup: {fileID: 0}
+  motionTargetRect: {fileID: 0}
   battleHandPanel: {fileID: 6679983572842491755}
   battleMovePanel: {fileID: 5079537147591078920}
   endTurnButton: {fileID: 7710902680627439301}

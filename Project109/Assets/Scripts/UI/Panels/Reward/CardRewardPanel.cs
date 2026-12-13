@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using LitMotion;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,6 +13,7 @@ public class CardRewardPanel : UIPanelBase
 
     private PendingRewardEntry _boundEntry;
     private RewardListUIHandler _ownerRewardListPanel;
+    private readonly List<MotionHandle> _staggerHandles = new List<MotionHandle>();
 
     public override bool CanCloseByCancel => true;
     public override bool DestroyOnClose => false;
@@ -23,10 +25,17 @@ public class CardRewardPanel : UIPanelBase
 
     private void OnDestroy()
     {
+        CancelStaggerMotions();
         if (closeButton != null)
         {
             closeButton.onClick.RemoveListener(Close);
         }
+    }
+
+    protected override void OnDisable()
+    {
+        CancelStaggerMotions();
+        base.OnDisable();
     }
 
     public override void OnOpen()
@@ -97,6 +106,21 @@ public class CardRewardPanel : UIPanelBase
             card.OnCardClick.RemoveAllListeners();
             card.OnCardClick.AddListener(() => SelectCard(cardData));
             cardList.Add(card);
+
+            if (Application.isPlaying)
+            {
+                CanvasGroup cg = cardGo.GetComponent<CanvasGroup>();
+                if (cg != null)
+                {
+                    MotionHandle fadeHandle = default;
+                    MotionHandle moveHandle = default;
+                    UIMotionUtility.PlayListItemEnter(cg, null, cardList.Count - 1, ref fadeHandle, ref moveHandle, slideOffsetY: 0f);
+                    if (fadeHandle.IsActive())
+                    {
+                        _staggerHandles.Add(fadeHandle);
+                    }
+                }
+            }
         }
     }
 
@@ -129,6 +153,7 @@ public class CardRewardPanel : UIPanelBase
 
     public void ClearSpawnedCards()
     {
+        CancelStaggerMotions();
         if (cardList != null)
         {
             for (int i = 0; i < cardList.Count; i++)
@@ -153,6 +178,16 @@ public class CardRewardPanel : UIPanelBase
                 }
             }
         }
+    }
+
+    private void CancelStaggerMotions()
+    {
+        for (int i = 0; i < _staggerHandles.Count; i++)
+        {
+            MotionHandle handle = _staggerHandles[i];
+            UIMotionUtility.CancelIfActive(ref handle);
+        }
+        _staggerHandles.Clear();
     }
 
     private void EnsureCloseButtonBound()

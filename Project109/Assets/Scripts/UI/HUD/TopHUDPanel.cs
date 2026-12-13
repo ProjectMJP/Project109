@@ -40,12 +40,12 @@ public class TopHUDPanel : UIPanelBase
     [SerializeField] private TextMeshProUGUI speedToggleText;
     [SerializeField] private Image speedToggleBgImage;
 
-    private static readonly Color Speed1xBgColor = new Color(0.18f, 0.23f, 0.30f, 0.95f);
-    private static readonly Color Speed1xTextColor = new Color(0.82f, 0.88f, 0.94f, 1f);
-    private static readonly Color Speed1_5xBgColor = new Color(0.12f, 0.32f, 0.38f, 0.95f);
-    private static readonly Color Speed1_5xTextColor = new Color(0.55f, 0.96f, 1f, 1f);
-    private static readonly Color Speed2xBgColor = new Color(0.38f, 0.27f, 0.10f, 0.95f);
-    private static readonly Color Speed2xTextColor = new Color(1f, 0.86f, 0.38f, 1f);
+    private static readonly Color Speed1xBgColor = UIStyleTokens.SurfaceElevated;
+    private static readonly Color Speed1xTextColor = UIStyleTokens.TextPrimary;
+    private static readonly Color Speed1_5xBgColor = new Color(24f / 255f, 52f / 255f, 44f / 255f, 0.96f);
+    private static readonly Color Speed1_5xTextColor = UIStyleTokens.StatePositive;
+    private static readonly Color Speed2xBgColor = UIStyleTokens.PrimaryButtonBackground;
+    private static readonly Color Speed2xTextColor = UIStyleTokens.AccentGold;
 
     [Header("UI Texture")]
     [SerializeField] private Image currencyImage;
