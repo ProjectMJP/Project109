@@ -117,9 +117,9 @@ public class SceneLoadManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 서브씬 전환 통합 비동기 인터페이스입니다. (암전 -> 이전 서브씬 언로드 -> 신규 서브씬 가산 로드 -> 밝아짐)
+    /// 서브씬 전환 통합 비동기 인터페이스입니다. (암전 -> 이전 서브씬 언로드 -> 신규 서브씬 가산 로드 -> Start 보장 대기 -> 선택적 밝아짐)
     /// </summary>
-    public async UniTask TransitionToSubSceneAsync(string newSubSceneName, CancellationToken cancellationToken = default)
+    public async UniTask TransitionToSubSceneAsync(string newSubSceneName, CancellationToken cancellationToken = default, bool autoFadeOut = true)
     {
         CancellationTokenSource localCts = BeginTransitionScope(cancellationToken);
         CancellationToken ct = localCts.Token;
@@ -162,8 +162,14 @@ public class SceneLoadManager : MonoBehaviour
 
             currentLoadedSubScene = newSubSceneName;
 
-            // 5. 화면 밝아짐 (FadeOut — 서브씬 초기화와 병렬 진행)
-            FadeOutAsync(0.5f, this.GetCancellationTokenOnDestroy()).Forget();
+            // 5. 새로 활성화된 서브씬 내 모든 MonoBehaviour의 Start() 실행을 보장하기 위해 1프레임 대기
+            await UniTask.Yield(PlayerLoopTiming.Update, ct);
+
+            // 6. 화면 밝아짐 (FadeOut — 호출자가 후속 스테이지 로드를 마친 뒤 직접 FadeOut하는 경우 생략 가능)
+            if (autoFadeOut)
+            {
+                FadeOutAsync(0.5f, this.GetCancellationTokenOnDestroy()).Forget();
+            }
         }
         catch
         {

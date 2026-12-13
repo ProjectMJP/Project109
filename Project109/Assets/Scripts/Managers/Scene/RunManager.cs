@@ -341,6 +341,27 @@ public class RunManager : MonoBehaviour
         Debug.Log("[RunManager] 새 던전 런 초기화 및 신규 탐험 맵 생성을 완료했습니다.");
     }
 
+    /// <summary>
+    /// 새 던전 런을 초기화하고 0층 시작 방(축복 제단 포함)을 즉시 스테이지에 로드합니다.
+    /// 세이브 복원 경로(ResumeRunAfterLoad)와 동일하게 현재 노드의 맵·플레이어·NPC 스폰을 보장합니다.
+    /// </summary>
+    public void StartNewRun(int mapLength = 15)
+    {
+        PrepareNewRun(mapLength);
+        EnsurePlayerInstancesInitialized();
+
+        if (currentExploreNode != null)
+        {
+            LoadCurrentNodeDataInMap();
+        }
+        else if (SceneLoadManager.instance != null)
+        {
+            SceneLoadManager.instance.FadeOutAsync(0.35f).Forget();
+        }
+
+        NotifyNodeContextChanged();
+    }
+
     private void SyncDungeonHUDMode()
     {
         if (GameSceneManager.instance != null)

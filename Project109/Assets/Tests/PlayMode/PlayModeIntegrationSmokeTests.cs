@@ -159,14 +159,28 @@ public class PlayModeIntegrationSmokeTests
             object runMgr = PlayModeRuntimeBridge.GetStaticMember("RunManager", "instance");
             if (inDungeon && PlayModeRuntimeBridge.IsUnityAlive(runMgr))
             {
-                break;
+                object currentStage = PlayModeRuntimeBridge.GetMember(runMgr, "currentStage");
+                object currentMapData = currentStage != null ? PlayModeRuntimeBridge.GetMember(currentStage, "currentMapData") : null;
+                if (currentMapData != null)
+                {
+                    break;
+                }
             }
             yield return null;
         }
 
+        object finalRunMgr = PlayModeRuntimeBridge.GetStaticMember("RunManager", "instance");
         Assert.IsTrue((bool)PlayModeRuntimeBridge.GetMember(gsmInstance, "isInDungeon"), "던전 출격 후 isInDungeon == true여야 합니다.");
-        Assert.IsTrue(PlayModeRuntimeBridge.IsUnityAlive(PlayModeRuntimeBridge.GetStaticMember("RunManager", "instance")),
+        Assert.IsTrue(PlayModeRuntimeBridge.IsUnityAlive(finalRunMgr),
             "던전 출격 후 RunManager.instance가 활성화되어야 합니다.");
+
+        object finalStage = PlayModeRuntimeBridge.GetMember(finalRunMgr, "currentStage");
+        Assert.IsNotNull(finalStage, "던전 출격 후 RunManager.currentStage가 초기화되어야 합니다.");
+        Assert.IsNotNull(PlayModeRuntimeBridge.GetMember(finalStage, "currentMapData"),
+            "신규 던전 런 최초 진입 시 빈 공간이 아니라 0층 시작 방 MapData가 즉시 로드되어야 합니다.");
+        object spawnedNpcs = PlayModeRuntimeBridge.GetMember(finalStage, "currentSpawnNPCList");
+        Assert.Greater(PlayModeRuntimeBridge.GetCollectionCount(spawnedNpcs), 0,
+            "신규 던전 런 최초 진입 시 0층 축복 제단(NPC)이 즉시 스폰되어야 합니다.");
         Assert.AreEqual(0, _capturedErrors.Count, "은신처->던전 전환 중 콘솔 에러가 0건이어야 합니다:\n" + string.Join("\n", _capturedErrors));
     }
 

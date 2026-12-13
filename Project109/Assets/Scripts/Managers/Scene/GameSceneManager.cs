@@ -578,9 +578,10 @@ public class GameSceneManager : MonoBehaviour
         }
 
         bool transitionSucceeded = false;
+        bool fadeOutTriggered = false;
         try
         {
-            await SceneLoadManager.instance.TransitionToSubSceneAsync(_dungeonScenePath, effectiveToken);
+            await SceneLoadManager.instance.TransitionToSubSceneAsync(_dungeonScenePath, effectiveToken, autoFadeOut: false);
             if (effectiveToken.IsCancellationRequested || this == null)
             {
                 return;
@@ -588,17 +589,24 @@ public class GameSceneManager : MonoBehaviour
 
             transitionSucceeded = true;
 
-            // 새 런 시작 이중 안전망: 플레이어 시작 골드(100G) 지급 및 신규 탐험 맵 강제 생성
+            // 새 런 시작 이중 안전망: 플레이어 시작 골드(100G) 지급, 신규 탐험 맵 생성 및 0층(축복 제단) 스테이지 즉시 로드
             PreparePlayerForNewDungeonRun();
             if (currentDungeonManager != null)
             {
-                currentDungeonManager.PrepareNewRun(15);
+                currentDungeonManager.StartNewRun(15);
+                fadeOutTriggered = true;
             }
 
-            // 던전 진입 세이브 저장
+            // 던전 진입 세이브 저장 (0층 mapDataId/stageSeed 확정 이후 원자 저장)
             SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
             SyncTopHUDMode(TopHUDDisplayMode.Dungeon);
             OnSceneLocationChanged?.Invoke();
+
+            if (!fadeOutTriggered && SceneLoadManager.instance != null)
+            {
+                SceneLoadManager.instance.FadeOutAsync(0.5f, this.GetCancellationTokenOnDestroy()).Forget();
+                fadeOutTriggered = true;
+            }
         }
         finally
         {
@@ -607,6 +615,15 @@ public class GameSceneManager : MonoBehaviour
                 isInDungeon = previousInDungeon;
                 SyncTopHUDMode();
                 OnSceneLocationChanged?.Invoke();
+            }
+
+            // autoFadeOut: false로 진입했으나 중간 취소·예외 등으로 FadeOut이 호출되지 않은 경우 암전 고착 방지
+            if (!fadeOutTriggered &&
+                SceneLoadManager.instance != null &&
+                !SceneLoadManager.instance.IsTransitionActive &&
+                SceneLoadManager.instance.screenFader != null)
+            {
+                SceneLoadManager.instance.screenFader.HideImmediate();
             }
 
             if (linkedCts != null)

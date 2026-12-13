@@ -979,6 +979,87 @@ public class StageSaveVariationConsistencyTests
     }
 
     [Test]
+    public void StartNewRun_LoadsFloorZeroStartStageAndSpawnsBlessingAltar()
+    {
+        MapDataSO startMap = CreateBattleMapData(
+            "Map_Temple_Start_Altar",
+            LocationType.Temple,
+            EncountType.None,
+            Array.Empty<Vector2Int>(),
+            new[] { new Vector2Int(0, 0) });
+        CellData npcCell = FindCell(startMap, new Vector2Int(2, 2));
+        Assert.IsNotNull(npcCell);
+        npcCell.eventID = "NPCSpawn";
+
+        bool hadShrineData = ModLoader.Instance.InteractableDatabase.TryGetValue("Region_Start_Shrine_Data", out InteractableData prevShrineData);
+        if (!hadShrineData || prevShrineData == null)
+        {
+            ModLoader.Instance.InteractableDatabase["Region_Start_Shrine_Data"] = new InteractableData
+            {
+                interactableID = "Region_Start_Shrine_Data",
+                interactableName = "고대의 축복 제단",
+                interactableType = CardTypes.InteractableType.Normal,
+                modelPrefabPath = string.Empty,
+                targetDialogueID = "Region_Start_Shrine_Dialogue"
+            };
+        }
+
+        GameObject eventPrefab = Track(new GameObject("TestStartShrinePrefab", typeof(InteractableObject)));
+        Dictionary<string, GameObject> models = new Dictionary<string, GameObject>
+        {
+            ["EventObject"] = eventPrefab
+        };
+        CreateSeededAssetCache(new List<MapDataSO> { startMap }, models);
+
+        var (gsm, runManager, stageManager, playerChar) = CreateTestSession();
+        BattleManager bm = new BattleManager();
+        SetInstanceAutoProperty(runManager, "battleManager", bm);
+
+        try
+        {
+            gsm.SetInDungeonState(true);
+            runManager.StartNewRun(15);
+
+            Assert.IsNotNull(runManager.currentExploreNode, "새 런 시작 시 0층 노드가 현재 노드로 지정되어야 합니다.");
+            Assert.AreEqual(0, runManager.currentExploreNode.floor);
+            Assert.AreEqual(EncountType.None, runManager.currentExploreNode.encounterData.encountType);
+            Assert.AreEqual("Region_Start_Shrine_Data", runManager.currentExploreNode.encounterData.interactableDataId);
+
+            Assert.IsNotNull(stageManager.currentMapData, "새 런 최초 시작 시 빈 공간이 아니라 0층 시작 MapData가 즉시 로드되어야 합니다.");
+            Assert.AreEqual("Map_Temple_Start_Altar", stageManager.currentMapData.ID);
+            Assert.AreEqual("Map_Temple_Start_Altar", runManager.currentExploreNode.encounterData.mapDataId,
+                "0층 시작 맵 ID가 노드에 영속화되어 세이브·복원 시 동일하게 유지되어야 합니다.");
+            Assert.AreNotEqual(0, runManager.currentExploreNode.encounterData.stageSeed);
+
+            List<List<Tile>> tileMap = stageManager.currentGameMap.GetTileMap();
+            Assert.IsNotNull(tileMap, "0층 시작 방 타일이 즉시 생성되어야 합니다.");
+            Assert.Greater(tileMap.Count, 0);
+
+            Assert.AreEqual(1, stageManager.currentSpawnNPCList.Count, "0층 시작 방에 축복 제단 오브젝트가 즉시 스폰되어야 합니다.");
+            InteractableObject altar = stageManager.currentSpawnNPCList[0].GetComponent<InteractableObject>();
+            Assert.IsNotNull(altar);
+            Assert.IsFalse(altar.IsUsed, "최초 런 시작 시 축복 제단은 미사용 상태여야 합니다.");
+
+            Assert.AreEqual(startMap.CellToWorld(new Vector2Int(0, 0)), playerChar.transform.position,
+                "플레이어가 0층 시작 방 PlayerSpawn 타일에 배치되어야 합니다.");
+            Assert.AreEqual(MapState.None, stageManager.currentMapState);
+            Assert.AreSame(runManager.playerExploreController, runManager.activePlayerController);
+        }
+        finally
+        {
+            bm.Dispose();
+            if (hadShrineData)
+            {
+                ModLoader.Instance.InteractableDatabase["Region_Start_Shrine_Data"] = prevShrineData;
+            }
+            else
+            {
+                ModLoader.Instance.InteractableDatabase.Remove("Region_Start_Shrine_Data");
+            }
+        }
+    }
+
+    [Test]
     public void PlayerInputController_ValidateCameraPanRay_DestroyedGameMap_DoesNotThrowAndFallsBack()
     {
         GameObject inputGo = Track(new GameObject("TestPlayerInputController"));
