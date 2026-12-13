@@ -440,7 +440,33 @@ public class GameSceneManager : MonoBehaviour
         {
             topHUDPanel = hud;
             hud.BindPlayer(player);
+            SyncTopHUDMode();
             Debug.Log("[GameSceneManager] TopHUDPanel이 생성되어 Player와 바인딩되었습니다.");
+        }
+    }
+
+    /// <summary>
+    /// 현재 던전 진입 여부(isInDungeon)에 맞춰 상단 HUD 표시 모드를 동기화합니다.
+    /// </summary>
+    public void SyncTopHUDMode()
+    {
+        SyncTopHUDMode(isInDungeon ? TopHUDDisplayMode.Dungeon : TopHUDDisplayMode.Hideout);
+    }
+
+    /// <summary>
+    /// 지정한 구역 모드(은신처 / 던전)로 상단 HUD 표시 상태를 동기화합니다.
+    /// </summary>
+    public void SyncTopHUDMode(TopHUDDisplayMode mode)
+    {
+        if (topHUDPanel != null)
+        {
+            topHUDPanel.SetDisplayMode(mode);
+            return;
+        }
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.SetTopHUDMode(mode);
         }
     }
 
@@ -462,6 +488,7 @@ public class GameSceneManager : MonoBehaviour
         string targetSubScenePath = savedInDungeon ? _dungeonScenePath : _hideoutScenePath;
         isInDungeon = savedInDungeon;
 
+        SyncTopHUDMode();
         OnSceneLocationChanged?.Invoke();
 
         if (SceneLoadManager.instance == null)
@@ -496,6 +523,7 @@ public class GameSceneManager : MonoBehaviour
                 currentDungeonManager.ResumeRunAfterLoad();
                 Debug.Log($"[GameSceneManager] 서브씬 로드 완료 후 던전 런 데이터 복원 및 재개 완료 (슬롯 {currentSaveSlot})");
             }
+            SyncTopHUDMode();
             OnSceneLocationChanged?.Invoke();
         }
         finally
@@ -536,6 +564,7 @@ public class GameSceneManager : MonoBehaviour
         {
             LuaManager.Instance.ResetAllChoiceStates();
         }
+        SyncTopHUDMode(TopHUDDisplayMode.Dungeon);
         OnSceneLocationChanged?.Invoke();
         Debug.Log($"[GameSceneManager] 던전 서브씬('{_dungeonScenePath}')으로 전환을 시작합니다.");
 
@@ -568,6 +597,7 @@ public class GameSceneManager : MonoBehaviour
 
             // 던전 진입 세이브 저장
             SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
+            SyncTopHUDMode(TopHUDDisplayMode.Dungeon);
             OnSceneLocationChanged?.Invoke();
         }
         finally
@@ -575,6 +605,7 @@ public class GameSceneManager : MonoBehaviour
             if (!transitionSucceeded && this != null)
             {
                 isInDungeon = previousInDungeon;
+                SyncTopHUDMode();
                 OnSceneLocationChanged?.Invoke();
             }
 
@@ -612,6 +643,7 @@ public class GameSceneManager : MonoBehaviour
         {
             LuaManager.Instance.ResetAllChoiceStates();
         }
+        SyncTopHUDMode(TopHUDDisplayMode.Hideout);
         OnSceneLocationChanged?.Invoke();
         Debug.Log($"[GameSceneManager] 은신처 서브씬('{_hideoutScenePath}')으로 복귀를 시작합니다.");
 
@@ -643,6 +675,7 @@ public class GameSceneManager : MonoBehaviour
             if (!transitionSucceeded && this != null)
             {
                 isInDungeon = previousInDungeon;
+                SyncTopHUDMode();
                 OnSceneLocationChanged?.Invoke();
             }
 
@@ -659,6 +692,7 @@ public class GameSceneManager : MonoBehaviour
     public void SetInDungeonState(bool value)
     {
         isInDungeon = value;
+        SyncTopHUDMode();
     }
 
     /// <summary>
@@ -746,6 +780,7 @@ public class GameSceneManager : MonoBehaviour
             SaveSystem.SaveGame(null, currentSaveSlot);
         }
 
+        SyncTopHUDMode(TopHUDDisplayMode.Hideout);
         OnSceneLocationChanged?.Invoke();
     }
 

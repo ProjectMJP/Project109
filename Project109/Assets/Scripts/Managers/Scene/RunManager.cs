@@ -179,6 +179,7 @@ public class RunManager : MonoBehaviour
         {
             playerExploreController.Activate();
         }
+        SyncDungeonHUDMode();
         OnRunLocationChanged?.Invoke();
 
         // 2. 리워드 매니저 정적 데이터베이스 주입 및 아이템 목록 동기화
@@ -322,9 +323,24 @@ public class RunManager : MonoBehaviour
             currentExploreNode.isVisited = true;
         }
 
+        SyncDungeonHUDMode();
         OnRunLocationChanged?.Invoke();
         NotifyNodeContextChanged();
         Debug.Log("[RunManager] 새 던전 런 초기화 및 신규 탐험 맵 생성을 완료했습니다.");
+    }
+
+    private void SyncDungeonHUDMode()
+    {
+        if (GameSceneManager.instance != null)
+        {
+            GameSceneManager.instance.SyncTopHUDMode(TopHUDDisplayMode.Dungeon);
+            return;
+        }
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.SetTopHUDMode(TopHUDDisplayMode.Dungeon);
+        }
     }
 
 
@@ -372,6 +388,7 @@ public class RunManager : MonoBehaviour
     public void ResumeRunAfterLoad()
     {
         EnsurePlayerInstancesInitialized();
+        SyncDungeonHUDMode();
         OnRunLocationChanged?.Invoke();
 
         if (currentExploreNode != null)

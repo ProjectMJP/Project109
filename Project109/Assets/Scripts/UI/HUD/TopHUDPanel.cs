@@ -3,6 +3,15 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// 상단 HUD(TopHUDPanel)의 씬 구역별 표시 모드입니다.
+/// </summary>
+public enum TopHUDDisplayMode
+{
+    Hideout = 0,
+    Dungeon = 1
+}
+
 public class TopHUDPanel : UIPanelBase
 {
     [Header("Relic UI")]
@@ -46,6 +55,18 @@ public class TopHUDPanel : UIPanelBase
 
     private Player _boundPlayer;
     private CardDeckViewPanel _deckViewPanel;
+    private TopHUDDisplayMode _currentDisplayMode = TopHUDDisplayMode.Hideout;
+    private GameObject _goldGroupObject;
+    private GameObject _memorySharpGroupObject;
+    private RectTransform _memorySharpRect;
+    private Vector2 _goldAnchoredPos;
+    private Vector2 _memorySharpDungeonAnchoredPos;
+    private bool _hasCachedCurrencyPositions;
+
+    /// <summary>
+    /// 현재 상단 HUD에 적용된 표시 모드(은신처 / 던전)입니다.
+    /// </summary>
+    public TopHUDDisplayMode CurrentDisplayMode => _currentDisplayMode;
 
     private void Awake()
     {
@@ -199,6 +220,7 @@ public class TopHUDPanel : UIPanelBase
     public void ToggleExploreMap()
     {
         if (UIManager.instance == null) return;
+        if (_currentDisplayMode != TopHUDDisplayMode.Dungeon) return;
         if (GameSceneManager.instance != null && !GameSceneManager.instance.isInDungeon) return;
 
         ExploreMapUI exploreMapUI = UIManager.instance.GetUI<ExploreMapUI>(UIConstants.PANEL_EXPLORE_MAP);
@@ -348,7 +370,21 @@ public class TopHUDPanel : UIPanelBase
     }
 
     /// <summary>
-    /// 현재 구역(은신처 vs 던전/층)에 따라 중앙 위치 표시 텍스트와 지도 버튼 활성 상태를 갱신합니다.
+    /// 상단 HUD의 표시 모드(은신처 / 던전)를 전환하고 구역별 요소 표시·숨김 및 중앙 위치명을 동기화합니다.
+    /// </summary>
+    public void SetDisplayMode(TopHUDDisplayMode mode)
+    {
+        if (this == null)
+        {
+            return;
+        }
+
+        EnsureTierLayoutReferences();
+        ApplyDisplayMode(mode);
+    }
+
+    /// <summary>
+    /// 현재 구역(은신처 vs 던전/층)에 따라 상단 HUD 표시 모드, 중앙 위치 표시 텍스트, 던전 전용 요소 활성 상태를 갱신합니다.
     /// </summary>
     public void RefreshLocationAndNavigationState()
     {
@@ -359,11 +395,92 @@ public class TopHUDPanel : UIPanelBase
             return;
         }
 
-        bool inDungeon = GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon;
+        EnsureTierLayoutReferences();
+        ApplyDisplayMode(ResolveDisplayModeFromSceneState());
+    }
+
+    private TopHUDDisplayMode ResolveDisplayModeFromSceneState()
+    {
+        if (GameSceneManager.instance != null)
+        {
+            return GameSceneManager.instance.isInDungeon
+                ? TopHUDDisplayMode.Dungeon
+                : TopHUDDisplayMode.Hideout;
+        }
+
+        if (HideoutManager.instance != null)
+        {
+            return TopHUDDisplayMode.Hideout;
+        }
+
+        if (RunManager.instance != null)
+        {
+            return TopHUDDisplayMode.Dungeon;
+        }
+
+        return TopHUDDisplayMode.Hideout;
+    }
+
+    private void ApplyDisplayMode(TopHUDDisplayMode mode)
+    {
+        _currentDisplayMode = mode;
+        bool isDungeonMode = mode == TopHUDDisplayMode.Dungeon;
+
+        // 던전 전용 요소: 골드, 배속, 탐험 지도 버튼
+        if (_goldGroupObject != null)
+        {
+            SetGameObjectActive(_goldGroupObject, isDungeonMode);
+        }
+        else
+        {
+            if (goldText != null)
+            {
+                SetGameObjectActive(goldText.gameObject, isDungeonMode);
+            }
+
+            if (currencyImage != null)
+            {
+                SetGameObjectActive(currencyImage.gameObject, isDungeonMode);
+            }
+        }
+
+        if (_memorySharpGroupObject != null)
+        {
+            SetGameObjectActive(_memorySharpGroupObject, true);
+        }
+
+        if (_hasCachedCurrencyPositions && _memorySharpRect != null)
+        {
+            _memorySharpRect.anchoredPosition = isDungeonMode
+                ? _memorySharpDungeonAnchoredPos
+                : _goldAnchoredPos;
+        }
+
+        if (speedToggleButton != null)
+        {
+            SetGameObjectActive(speedToggleButton.gameObject, isDungeonMode);
+        }
 
         if (mapButton != null)
         {
-            mapButton.interactable = inDungeon;
+            SetGameObjectActive(mapButton.gameObject, isDungeonMode);
+            mapButton.interactable = isDungeonMode;
+        }
+
+        // 은신처·던전 공용 요소: 유물 바, 덱 보기, 메뉴
+        if (playerRelicUI != null)
+        {
+            SetGameObjectActive(playerRelicUI.gameObject, true);
+        }
+
+        if (deckButton != null)
+        {
+            SetGameObjectActive(deckButton.gameObject, true);
+        }
+
+        if (pauseMenuButton != null)
+        {
+            SetGameObjectActive(pauseMenuButton.gameObject, true);
         }
 
         RefreshNodeReopenButton();
@@ -373,9 +490,9 @@ public class TopHUDPanel : UIPanelBase
             return;
         }
 
-        if (!inDungeon)
+        if (!isDungeonMode)
         {
-            locationFloorText.text = "은신처 (Hideout)";
+            locationFloorText.text = "은신처";
             return;
         }
 
@@ -397,6 +514,14 @@ public class TopHUDPanel : UIPanelBase
 
         string stageDisplay = FormatStageDisplayName(stageRaw);
         locationFloorText.text = $"{stageDisplay} - {floor}F";
+    }
+
+    private static void SetGameObjectActive(GameObject target, bool active)
+    {
+        if (target != null && target.activeSelf != active)
+        {
+            target.SetActive(active);
+        }
     }
 
     private void EnsureNodeReopenButtonBound()
@@ -427,7 +552,8 @@ public class TopHUDPanel : UIPanelBase
             return;
         }
 
-        bool inDungeon = GameSceneManager.instance == null || GameSceneManager.instance.isInDungeon;
+        bool inDungeon = _currentDisplayMode == TopHUDDisplayMode.Dungeon &&
+                         (GameSceneManager.instance == null || GameSceneManager.instance.isInDungeon);
         bool inBattle = RunManager.instance != null &&
                         RunManager.instance.currentStage != null &&
                         RunManager.instance.currentStage.currentMapState == MapState.Battle;
@@ -523,7 +649,7 @@ public class TopHUDPanel : UIPanelBase
             case "Dock":
                 return "항구 (Dock)";
             case "Hideout":
-                return "은신처 (Hideout)";
+                return "은신처";
             default:
                 return rawStage;
         }
@@ -531,6 +657,49 @@ public class TopHUDPanel : UIPanelBase
 
     private void EnsureTierLayoutReferences()
     {
+        if (_goldGroupObject == null)
+        {
+            if (goldText != null && currencyImage != null &&
+                goldText.transform.parent != null &&
+                goldText.transform.parent == currencyImage.transform.parent &&
+                goldText.transform.parent != transform)
+            {
+                _goldGroupObject = goldText.transform.parent.gameObject;
+            }
+            else if (goldText != null && goldText.transform.parent != null && goldText.transform.parent.name == "Gold")
+            {
+                _goldGroupObject = goldText.transform.parent.gameObject;
+            }
+        }
+
+        if (_memorySharpGroupObject == null)
+        {
+            if (specialResourceText != null && specialResourceImage != null &&
+                specialResourceText.transform.parent != null &&
+                specialResourceText.transform.parent == specialResourceImage.transform.parent &&
+                specialResourceText.transform.parent != transform)
+            {
+                _memorySharpGroupObject = specialResourceText.transform.parent.gameObject;
+            }
+            else if (specialResourceText != null && specialResourceText.transform.parent != null && specialResourceText.transform.parent.name == "MemorySharp")
+            {
+                _memorySharpGroupObject = specialResourceText.transform.parent.gameObject;
+            }
+        }
+
+        if (!_hasCachedCurrencyPositions && _goldGroupObject != null && _memorySharpGroupObject != null)
+        {
+            RectTransform goldRect = _goldGroupObject.transform as RectTransform;
+            RectTransform memorySharpRect = _memorySharpGroupObject.transform as RectTransform;
+            if (goldRect != null && memorySharpRect != null && goldRect.parent == memorySharpRect.parent)
+            {
+                _goldAnchoredPos = goldRect.anchoredPosition;
+                _memorySharpDungeonAnchoredPos = memorySharpRect.anchoredPosition;
+                _memorySharpRect = memorySharpRect;
+                _hasCachedCurrencyPositions = true;
+            }
+        }
+
         if (speedToggleButton != null)
         {
             if (speedToggleText == null)

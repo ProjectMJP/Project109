@@ -40,10 +40,25 @@ public class HideoutManager : MonoBehaviour
 
     private void Start()
     {
+        SyncHideoutHUDMode();
         InitializeHideoutStage();
         if (AudioManager.Instance != null)
         {
             AudioManager.Instance.PlayBGM(AudioCueKeys.BGM_HIDEOUT);
+        }
+    }
+
+    private void SyncHideoutHUDMode()
+    {
+        if (GameSceneManager.instance != null)
+        {
+            GameSceneManager.instance.SyncTopHUDMode(TopHUDDisplayMode.Hideout);
+            return;
+        }
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.SetTopHUDMode(TopHUDDisplayMode.Hideout);
         }
     }
 
@@ -236,6 +251,7 @@ public class HideoutManager : MonoBehaviour
             }
         }
 
+        SyncHideoutHUDMode();
         Debug.Log($"[HideoutManager] 플레이어가 은신처 스폰 좌표({spawnCoord})로 배치 및 ExploreController 활성화 완료.");
     }
 

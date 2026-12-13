@@ -322,6 +322,18 @@ public class UIManager : MonoBehaviour
         OpenUI(UIConstants.PANEL_PAUSE_MENU, UILayerType.Popup, true);
     }
 
+    /// <summary>
+    /// 캐시된 TopHUDPanel의 표시 모드(은신처 / 던전)를 동기화합니다.
+    /// </summary>
+    public void SetTopHUDMode(TopHUDDisplayMode mode)
+    {
+        TopHUDPanel topHud = GetUI<TopHUDPanel>(UIConstants.PANEL_TOP_HUD);
+        if (topHud != null)
+        {
+            topHud.SetDisplayMode(mode);
+        }
+    }
+
 
 
     #region UI Stack & Caching Lifecycle
