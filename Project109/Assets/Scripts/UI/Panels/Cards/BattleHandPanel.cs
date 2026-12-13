@@ -34,12 +34,6 @@ public class BattleHandPanel : UIPanelBase
     [SerializeField] private Button usedPileButton;
     [SerializeField] private TextMeshProUGUI usedCountText;
 
-    [Header("Mode Switch Button")]
-    [SerializeField] private Button switchToMoveModeButton;
-    [SerializeField] private TextMeshProUGUI modeSwitchButtonText;
-    [SerializeField] private GameObject modeSwitchHotkeyBadgeObject;
-    [SerializeField] private TextMeshProUGUI modeSwitchHotkeyBadgeText;
-
     [Header("Bottom Peek & Hover Reveal Settings")]
     [SerializeField] private float restingCardYOffset = -105f;
     [SerializeField] private float hoverRevealScale = 1.1f;
@@ -57,13 +51,9 @@ public class BattleHandPanel : UIPanelBase
     [SerializeField] private RectTransform unplayableFeedbackRect;
 
     public bool ShowHotkeyHints => HotkeyHintSettings.ShowHotkeyHints;
-    public string CurrentModeSwitchHotkeyHintText => (modeSwitchHotkeyBadgeObject != null && modeSwitchHotkeyBadgeObject.activeSelf && modeSwitchHotkeyBadgeText != null) ? modeSwitchHotkeyBadgeText.text : string.Empty;
 
     public float RestingCardYOffset => restingCardYOffset;
     public float HoverRevealYOffset => hoverRevealYOffset;
-
-    public event Action OnMoveModeRequested;
-    public event Action OnCardModeRequested;
 
     private sealed class HandCardEntry
     {
@@ -105,7 +95,6 @@ public class BattleHandPanel : UIPanelBase
     private MotionHandle _feedbackMoveHandle;
     private MotionHandle _feedbackFadeHandle;
     private Action _onFeedbackFadeComplete;
-    private bool _isMoveMode = false;
     private int _lastEvaluatedStaminaInt = int.MinValue;
     private bool _lastEvaluatedTurnActive = false;
 
@@ -116,6 +105,13 @@ public class BattleHandPanel : UIPanelBase
     {
         uiLayerType = UILayerType.Top;
         blockWorldInput = false;
+
+        // Modeless UX 개편: 프리팹에 남아있는 레거시 이동 모드 전환 버튼 숨김
+        Transform legacyMoveButton = transform.Find("SwitchToMoveButton");
+        if (legacyMoveButton != null)
+        {
+            legacyMoveButton.gameObject.SetActive(false);
+        }
     }
 
     protected override void OnEnable()
@@ -132,12 +128,6 @@ public class BattleHandPanel : UIPanelBase
         {
             usedPileButton.onClick.RemoveAllListeners();
             usedPileButton.onClick.AddListener(OnUsedPileClicked);
-        }
-
-        if (switchToMoveModeButton != null)
-        {
-            switchToMoveModeButton.onClick.RemoveAllListeners();
-            switchToMoveModeButton.onClick.AddListener(HandleSwitchMode);
         }
 
         // 바인딩된 덱이 없으면 현재 플레이어의 전투 덱 자동 바인딩 시도
@@ -159,11 +149,6 @@ public class BattleHandPanel : UIPanelBase
 
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleShowHotkeyHintsChanged;
 
-        if (switchToMoveModeButton != null)
-        {
-            switchToMoveModeButton.onClick.RemoveListener(HandleSwitchMode);
-        }
-
         CancelFeedbackMotions();
         if (unplayableFeedbackRect != null)
         {
@@ -176,95 +161,16 @@ public class BattleHandPanel : UIPanelBase
         ClearHandUI();
     }
 
-    private void HandleSwitchMode()
-    {
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_UI_CLICK);
-        if (_isMoveMode)
-        {
-            OnCardModeRequested?.Invoke();
-        }
-        else
-        {
-            OnMoveModeRequested?.Invoke();
-        }
-    }
-
-    /// <summary>
-    /// 이동 모드 상태와 덱 버튼의 남은 이동력 표시를 상호 전환합니다.
-    /// </summary>
-    public void SetMoveMode(bool isMoveMode, int remainingTiles = 0)
-    {
-        _isMoveMode = isMoveMode;
-
-        // 1. 손패 영역 표시/숨김
-        if (contentTransform != null)
-        {
-            contentTransform.gameObject.SetActive(!isMoveMode);
-        }
-
-        // 2. 모드 전환 버튼 텍스트 변경
-        if (modeSwitchButtonText != null)
-        {
-            modeSwitchButtonText.text = isMoveMode ? "전투 모드" : "이동 모드";
-        }
-        RefreshModeSwitchHotkeyBadge();
-
-        // 3. 덱 버튼 수치 전환 (이동 모드: 남은 이동 가능 칸수, 카드 모드: 드로우 덱 수)
-        if (isMoveMode)
-        {
-            if (drawCountText != null)
-            {
-                drawCountText.text = remainingTiles.ToString();
-            }
-        }
-        else
-        {
-            RefreshDrawPileCount();
-            RefreshAllCardPlayability();
-        }
-    }
-
     private void HandleShowHotkeyHintsChanged(bool show)
     {
         RefreshHotkeyHints();
     }
 
-    private void RefreshModeSwitchHotkeyBadge()
-    {
-        bool showHints = HotkeyHintSettings.ShowHotkeyHints;
-
-        if (modeSwitchHotkeyBadgeText == null && modeSwitchHotkeyBadgeObject != null)
-        {
-            modeSwitchHotkeyBadgeText = modeSwitchHotkeyBadgeObject.GetComponentInChildren<TextMeshProUGUI>(true);
-        }
-
-        if (modeSwitchHotkeyBadgeObject == null)
-        {
-            return;
-        }
-
-        if (showHints)
-        {
-            if (modeSwitchHotkeyBadgeText != null)
-            {
-                modeSwitchHotkeyBadgeText.text = "Q";
-            }
-            modeSwitchHotkeyBadgeObject.SetActive(true);
-            modeSwitchHotkeyBadgeObject.transform.SetAsLastSibling();
-        }
-        else
-        {
-            modeSwitchHotkeyBadgeObject.SetActive(false);
-        }
-    }
-
     /// <summary>
-    /// 전역 단축키 표시 설정에 맞춰 모드 전환 버튼 배지(Q)와 손패 카드 배지(1~9)를 일괄 동기화합니다.
+    /// 전역 단축키 표시 설정에 맞춰 손패 카드 배지(1~9)를 일괄 동기화합니다.
     /// </summary>
     public void RefreshHotkeyHints()
     {
-        RefreshModeSwitchHotkeyBadge();
-
         bool showHints = HotkeyHintSettings.ShowHotkeyHints;
         for (int i = 0; i < activeCardUIs.Count; i++)
         {
@@ -277,7 +183,7 @@ public class BattleHandPanel : UIPanelBase
     }
 
     /// <summary>
-    /// 손패 및 모드 전환 버튼의 단축키 힌트 표시 여부를 설정하고 즉시 반영합니다.
+    /// 손패의 단축키 힌트 표시 여부를 설정하고 즉시 반영합니다.
     /// </summary>
     public void SetShowHotkeyHints(bool show)
     {
@@ -296,29 +202,6 @@ public class BattleHandPanel : UIPanelBase
         }
         HandCardEntry entry = activeCardUIs[index];
         return entry != null ? entry.cardUI : null;
-    }
-
-    /// <summary>
-    /// 이동 모드 중 실시간으로 남은 이동 가능 칸수를 갱신합니다.
-    /// </summary>
-    public void UpdateMoveRange(int remainingTiles)
-    {
-        if (_isMoveMode && drawCountText != null)
-        {
-            drawCountText.text = remainingTiles.ToString();
-        }
-    }
-
-    /// <summary>
-    /// 모드 전환 버튼(이동/카드)의 상호작용 가능 여부를 설정합니다.
-    /// 플레이어 턴이 아닐 때는 비활성화됩니다.
-    /// </summary>
-    public void SetSwitchModeInteractable(bool interactable)
-    {
-        if (switchToMoveModeButton != null)
-        {
-            switchToMoveModeButton.interactable = interactable;
-        }
     }
 
     /// <summary>
@@ -744,8 +627,6 @@ public class BattleHandPanel : UIPanelBase
 
     private void RefreshDrawPileCount()
     {
-        if (_isMoveMode) return;
-
         if (drawCountText != null && _boundDeck != null)
         {
             drawCountText.text = _boundDeck.drawPile.Count.ToString();
@@ -762,8 +643,6 @@ public class BattleHandPanel : UIPanelBase
 
     private void OnDrawPileClicked()
     {
-        if (_isMoveMode) return;
-
         if (_boundDeck == null || UIManager.instance == null) return;
         AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_UI_CLICK);
         var deckPanel = UIManager.instance.OpenUI<CardDeckViewPanel>(UIConstants.PANEL_CARD_DECK, UILayerType.Popup, true);

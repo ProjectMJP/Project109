@@ -349,23 +349,16 @@ public class BattleMapMoveBlockTests
         handContentGo.transform.SetParent(handGo.transform, false);
         handPanel.contentTransform = handContentGo.transform;
 
-        GameObject moveGo = Track(new GameObject("BattleMovePanel", typeof(RectTransform)));
-        moveGo.transform.SetParent(battleUIGo.transform, false);
-        BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
-
         GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
-        SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnGo.GetComponent<Button>());
 
         InvokePrivateMethod(handPanel, "Awake");
-        InvokePrivateMethod(movePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(handPanel, "OnEnable");
-        InvokePrivateMethod(movePanel, "OnEnable");
 
         battleUI.BindPlayer(player, controller);
         battleUIGo.SetActive(true);
@@ -823,9 +816,8 @@ public class BattleMapMoveBlockTests
         stageManager.currentMapState = MapState.Battle;
 
         battleManager.RequestTurnStart(playerChar);
-        battleController.EnablePlayerMove();
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(battleController, "playerMove");
-        Assert.AreEqual(PlayerControlState.Move, battleController.controlState);
+        Assert.AreEqual(PlayerControlState.Normal, battleController.controlState);
         Assert.Greater(playerMove.canMoveTiles.Count, 0);
         Assert.AreEqual(2, GetEventSubscriberCount(inputCtrl, "OnTouchClickEvent"));
         Assert.AreEqual(1, GetEventSubscriberCount(inputCtrl, "OnPointerHoverEvent"));
@@ -852,7 +844,7 @@ public class BattleMapMoveBlockTests
         battleUI.gameObject.SetActive(true);
         stageManager.currentMapState = MapState.Battle;
         battleManager.RequestTurnStart(playerChar);
-        battleController.EnablePlayerMove();
+        battleController.RefreshModelessMoveTiles();
         SetStaticAutoProperty<UIManager>("instance", uiManager);
         uiManager.RegisterActiveBattleHUD(battleUI);
 

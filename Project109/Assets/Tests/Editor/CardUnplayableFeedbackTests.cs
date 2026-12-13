@@ -513,21 +513,15 @@ public class CardUnplayableFeedbackTests
         BattleUIPanel battleUI = battleUIGo.AddComponent<BattleUIPanel>();
         BattleHandPanel handPanel = CreateTestHandPanel(battleUIGo.transform);
 
-        GameObject moveGo = Track(new GameObject("BattleMovePanel", typeof(RectTransform)));
-        moveGo.transform.SetParent(battleUIGo.transform, false);
-        BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
-
         GameObject btnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         btnGo.transform.SetParent(battleUIGo.transform, false);
         Button endTurnButton = btnGo.GetComponent<Button>();
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
-        SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnButton);
 
         battleUIGo.SetActive(true);
         InvokePrivateMethod(handPanel, "Awake");
-        InvokePrivateMethod(movePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(handPanel, "OnEnable");

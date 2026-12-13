@@ -128,12 +128,6 @@ public class BattleFacingLockIndicator : MonoBehaviour
             return true;
         }
 
-        if (_currentState.LockedTile != null)
-        {
-            worldPos = _currentState.LockedTile.transform.position;
-            return true;
-        }
-
         worldPos = Vector3.zero;
         return false;
     }

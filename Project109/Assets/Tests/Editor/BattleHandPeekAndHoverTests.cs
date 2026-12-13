@@ -98,11 +98,9 @@ public class BattleHandPeekAndHoverTests
         GameObject panelGo = Track(UnityEngine.Object.Instantiate(prefab, canvas.transform, false));
         BattleUIPanel battleUI = panelGo.GetComponent<BattleUIPanel>();
         InvokePrivateMethod(battleUI.HandPanel, "Awake");
-        InvokePrivateMethod(battleUI.MovePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(battleUI.HandPanel, "OnEnable");
-        InvokePrivateMethod(battleUI.MovePanel, "OnEnable");
         return battleUI;
     }
 

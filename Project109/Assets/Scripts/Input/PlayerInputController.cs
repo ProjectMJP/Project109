@@ -54,10 +54,10 @@ public class PlayerInputController : MonoBehaviour
     public event Action<Vector2> OnPointerHoverEvent; // 마우스/포인터 실시간 이동(전투 타깃팅 호버) 이벤트
     public event Action<Vector2> OnWorldPointerHoverEvent; // 맵 그리드 커서 호버 타일 강조용 전역 월드 포인터 이동 이벤트
     public event Action OnPointerHoverExitEvent; // 포인터가 UI 위로 진입하거나 월드 입력이 차단되어 호버를 해제해야 할 때 발행
-    public event Action OnCancelEvent; // 우클릭 및 ESC 취소 이벤트
+    public event Action OnCancelEvent; // 우클릭(단발) 및 ESC 취소 이벤트
+    public event Action<Vector2> OnRightClickEvent; // 단발 우클릭 확정 이벤트 (드래그 임계치 미만 릴리즈, 취소 미소비 시 발행)
     public event Action<int> OnCardHotkeyEvent; // 숫자 단축키(0-based 손패 인덱스)
     public event Action OnEndTurnHotkeyEvent; // 턴 종료 단축키(E)
-    public event Action OnToggleMoveModeHotkeyEvent; // 이동 모드 토글 단축키(Tab / Q / M)
     public event Action OnCameraRecenterHotkeyEvent; // 카메라 즉시 복귀 단축키(Space)
     public event Action<Vector2> OnCameraPanStartEvent; // 우클릭 드래그 카메라 팬 시작
     public event Action<Vector2> OnCameraPanDragEvent; // 우클릭 드래그 카메라 팬 이동
@@ -105,9 +105,19 @@ public class PlayerInputController : MonoBehaviour
     public bool WasCancelConsumed { get; private set; } = false;
 
     /// <summary>
+    /// 우클릭 드래그(카메라 패닝)와 단발 우클릭(취소/제자리 회전)을 구분하는 이동 거리 임계치(픽셀)입니다.
+    /// </summary>
+    public const float RightClickDragThresholdPixels = 8f;
+
+    /// <summary>
     /// 현재 마우스 우클릭 드래그 카메라 팬 세션이 활성화되어 있는지 여부입니다.
     /// </summary>
     public bool IsCameraPanActive => _isCameraPanActive;
+
+    /// <summary>
+    /// 현재 우클릭 눌림이 드래그 임계치(RightClickDragThresholdPixels)를 초과하여 화면 패닝으로 확정되었는지 여부입니다.
+    /// </summary>
+    public bool HasRightClickExceededDragThreshold => _rightPressExceededDragThreshold;
 
     private Vector2 startTouchPos;
     private Vector2 lastTouchPos;
@@ -119,6 +129,10 @@ public class PlayerInputController : MonoBehaviour
     private bool _startedOverUI = false;
     private bool _isWorldTouchActive = false;
     private bool _isCameraPanActive = false;
+    private bool _isRightPressTracking = false;
+    private bool _rightPressExceededDragThreshold = false;
+    private bool _rightStartedOverUI = false;
+    private Vector2 _rightPressStartPos;
     private bool _isInitialized = false;
 
     /// <summary>
@@ -140,7 +154,7 @@ public class PlayerInputController : MonoBehaviour
             }
         }
 
-        // ESC(전역 취소) 또는 마우스 우클릭(조작 취소 우선 → 미소비 시 우클릭 카메라 팬) 입력 감지
+        // ESC(전역 취소) 또는 마우스 우클릭(드래그=카메라 팬, 단발 릴리즈=카드 취소 우선 → 미소비 시 제자리 회전) 입력 감지
         bool isEscapePressed = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
         Mouse mouse = Mouse.current;
         bool isRightPressedThisFrame = !IsWorldInputBlocked && mouse != null && mouse.rightButton.wasPressedThisFrame;
@@ -161,19 +175,19 @@ public class PlayerInputController : MonoBehaviour
         {
             ProcessRightClickPress(GetCurrentPointerPosition());
         }
-        else if (isRightHeld && _isCameraPanActive)
+        else if (isRightHeld && (_isRightPressTracking || _isCameraPanActive))
         {
             ProcessCameraPanDrag(GetCurrentPointerPosition());
         }
 
-        if (isRightReleasedThisFrame && _isCameraPanActive)
+        if (isRightReleasedThisFrame && (_isRightPressTracking || _isCameraPanActive))
         {
-            ProcessCameraPanEnd();
+            ProcessRightClickRelease(GetCurrentPointerPosition());
         }
 
-        if (IsWorldInputBlocked && _isCameraPanActive)
+        if (IsWorldInputBlocked && (_isRightPressTracking || _isCameraPanActive))
         {
-            ProcessCameraPanEnd();
+            CancelRightClickTracking();
         }
 
         if (IsPointerHoverBlocked)
@@ -237,11 +251,6 @@ public class PlayerInputController : MonoBehaviour
         {
             ProcessCameraRecenterHotkey();
         }
-
-        if (kb.tabKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame || kb.mKey.wasPressedThisFrame)
-        {
-            ProcessToggleMoveModeHotkey();
-        }
     }
 
     private static int GetPressedCardHotkeyIndex(Keyboard kb)
@@ -301,26 +310,66 @@ public class PlayerInputController : MonoBehaviour
     }
 
     /// <summary>
-    /// 이동 모드 토글 단축키(Tab / Q / M) 입력을 검증 후 이벤트로 발행합니다.
-    /// </summary>
-    public bool ProcessToggleMoveModeHotkey()
-    {
-        if (IsBattleHotkeyInputBlocked())
-        {
-            return false;
-        }
-
-        OnToggleMoveModeHotkeyEvent?.Invoke();
-        return true;
-    }
-
-    /// <summary>
     /// 마우스 우클릭 눌림을 처리합니다.
-    /// 타깃팅/이동 취소 등 활성 취소 대상이 먼저 소비하면 카메라 팬을 시작하지 않고 false를 반환합니다.
+    /// 드래그 임계치(RightClickDragThresholdPixels) 이상 이동하면 화면 패닝으로 동작하고,
+    /// 임계치 미만에서 손을 떼면 ProcessRightClickRelease에서 단발 우클릭(카드 취소 우선 → 제자리 회전)을 확정합니다.
     /// </summary>
     public bool ProcessRightClickPress(Vector2 pos)
     {
-        if (IsWorldInputBlocked)
+        if (IsWorldInputBlocked ||
+            UIDragInputGuard.IsAnyUIDragging ||
+            UIDragInputGuard.WasDragCanceledThisFrame)
+        {
+            CancelRightClickTracking();
+            return false;
+        }
+
+        _isRightPressTracking = true;
+        _rightPressStartPos = pos;
+        _rightPressExceededDragThreshold = false;
+        _rightStartedOverUI = IsPointerCurrentlyOverUI();
+
+        if (_rightStartedOverUI)
+        {
+            _isCameraPanActive = false;
+            return false;
+        }
+
+        return ProcessCameraPanStart(pos);
+    }
+
+    /// <summary>
+    /// 마우스 우클릭 릴리즈를 처리합니다.
+    /// 드래그 임계치 이상 이동했으면 카메라 팬만 종료하고 회전/취소를 억제하며,
+    /// 단발 우클릭이면 카드 선택 취소(최우선) → 미소비 시 OnRightClickEvent(제자리 회전)를 발행합니다.
+    /// </summary>
+    public bool ProcessRightClickRelease(Vector2 pos)
+    {
+        bool wasTracking = _isRightPressTracking;
+        if (wasTracking && !_rightPressExceededDragThreshold)
+        {
+            float thresholdSqr = RightClickDragThresholdPixels * RightClickDragThresholdPixels;
+            if ((pos - _rightPressStartPos).sqrMagnitude >= thresholdSqr)
+            {
+                _rightPressExceededDragThreshold = true;
+            }
+        }
+
+        bool wasDrag = _rightPressExceededDragThreshold;
+        bool startedOverUI = _rightStartedOverUI;
+
+        _isRightPressTracking = false;
+        _rightPressExceededDragThreshold = false;
+        _rightStartedOverUI = false;
+
+        ProcessCameraPanEnd();
+
+        if (!wasTracking ||
+            wasDrag ||
+            startedOverUI ||
+            IsWorldInputBlocked ||
+            UIDragInputGuard.IsAnyUIDragging ||
+            UIDragInputGuard.WasDragCanceledThisFrame)
         {
             return false;
         }
@@ -336,11 +385,19 @@ public class PlayerInputController : MonoBehaviour
 
         if (consumed)
         {
-            _isCameraPanActive = false;
-            return false;
+            return true;
         }
 
-        return ProcessCameraPanStart(pos);
+        OnRightClickEvent?.Invoke(pos);
+        return true;
+    }
+
+    private void CancelRightClickTracking()
+    {
+        _isRightPressTracking = false;
+        _rightPressExceededDragThreshold = false;
+        _rightStartedOverUI = false;
+        ProcessCameraPanEnd();
     }
 
     /// <summary>
@@ -368,6 +425,15 @@ public class PlayerInputController : MonoBehaviour
     /// </summary>
     public void ProcessCameraPanDrag(Vector2 pos)
     {
+        if (_isRightPressTracking && !_rightPressExceededDragThreshold)
+        {
+            float thresholdSqr = RightClickDragThresholdPixels * RightClickDragThresholdPixels;
+            if ((pos - _rightPressStartPos).sqrMagnitude >= thresholdSqr)
+            {
+                _rightPressExceededDragThreshold = true;
+            }
+        }
+
         if (!_isCameraPanActive)
         {
             return;
@@ -375,7 +441,7 @@ public class PlayerInputController : MonoBehaviour
 
         if (IsWorldInputBlocked || UIDragInputGuard.IsAnyUIDragging)
         {
-            ProcessCameraPanEnd();
+            CancelRightClickTracking();
             return;
         }
 
@@ -558,7 +624,11 @@ public class PlayerInputController : MonoBehaviour
         {
             _cameraPanRayValidator = null;
             _isCameraPanActive = false;
+            _isRightPressTracking = false;
+            _rightPressExceededDragThreshold = false;
+            _rightStartedOverUI = false;
             WasCancelConsumed = false;
+            OnRightClickEvent = null;
             OnCameraFocusRequested = null;
             OnCameraFollowRequested = null;
             OnCameraStopFollowRequested = null;
@@ -602,6 +672,9 @@ public class PlayerInputController : MonoBehaviour
         _startedOverUI = false;
         _isWorldTouchActive = false;
         _isCameraPanActive = false;
+        _isRightPressTracking = false;
+        _rightPressExceededDragThreshold = false;
+        _rightStartedOverUI = false;
         _hasPublishedHover = false;
         _wasHoverBlocked = false;
         WasCancelConsumed = false;

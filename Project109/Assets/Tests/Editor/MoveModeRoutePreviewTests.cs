@@ -340,21 +340,19 @@ public class MoveModeRoutePreviewTests
         var (_, controller) = CreateTestPlayerController(playerChar);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
-        // OnTurnStart로 입력 이벤트 구독 (OnPointerHoverEvent, OnPointerHoverExitEvent 포함)
+        // OnTurnStart로 Modeless 이동 가능 타일 자동 활성화 및 입력 이벤트 구독
         controller.OnTurnStart();
-
-        // 이동 모드 진입
-        Assert.IsTrue(controller.EnablePlayerMove());
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
+        Assert.Greater(controller.PlayerMove.canMoveTiles.Count, 0);
 
         // 1. 이동 가능 타일 호버 -> 경로 미리보기 표시
-        controller.HandleMoveModeHoverTile(targetTile);
+        controller.HandleModelessHoverTile(targetTile);
         Assert.IsTrue(indicator.HasMovePathPreview);
         Assert.AreEqual(2, controller.PlayerMove.CurrentPreviewPath.Count);
 
         // 2. UI 위로 진입 -> OnPointerHoverExitEvent 발행으로 경로 미리보기 즉시 정리
         _inputController.ProcessPointerHover(new Vector2(100f, 100f));
-        controller.HandleMoveModeHoverTile(targetTile);
+        controller.HandleModelessHoverTile(targetTile);
         Assert.IsTrue(indicator.HasMovePathPreview);
 
         pointerOverUI = true;
@@ -362,22 +360,19 @@ public class MoveModeRoutePreviewTests
         Assert.IsFalse(indicator.HasMovePathPreview, "커서가 UI 위로 벗어나면 이동 루트 미리보기가 즉시 해제되어야 합니다.");
         Assert.AreEqual(0, controller.PlayerMove.CurrentPreviewPath.Count);
 
-        // 3. 이동 모드 취소(CancelCurrentState) -> 미리보기 즉시 정리 및 Normal 상태에서 호버 무시
+        // 3. 턴 종료(OnTurnEnd) -> 미리보기 및 이동 가능 타일 즉시 정리
         pointerOverUI = false;
-        controller.HandleMoveModeHoverTile(targetTile);
+        controller.HandleModelessHoverTile(targetTile);
         Assert.IsTrue(indicator.HasMovePathPreview);
 
-        controller.CancelCurrentState();
+        controller.OnTurnEnd();
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.IsFalse(indicator.HasMovePathPreview);
         Assert.AreEqual(0, controller.PlayerMove.CurrentPreviewPath.Count);
 
-        controller.HandleMoveModeHoverTile(targetTile);
-        Assert.IsFalse(indicator.HasMovePathPreview, "이동 모드가 아닐 때는 경로 미리보기가 표시되지 않아야 합니다.");
-
-        // 4. 이동 시작 시 미리보기 즉시 정리
-        Assert.IsTrue(controller.EnablePlayerMove());
-        controller.HandleMoveModeHoverTile(targetTile);
+        // 4. 다시 턴 시작 후 이동 시작 시 미리보기 즉시 정리
+        controller.OnTurnStart();
+        controller.HandleModelessHoverTile(targetTile);
         Assert.IsTrue(indicator.HasMovePathPreview);
 
         Assert.IsTrue(controller.PlayerMove.ExecuteMoveToTile(targetTile));

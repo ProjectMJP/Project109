@@ -102,61 +102,12 @@ public static class SetupBattleUIPanelPrefab
             hcRect.sizeDelta = new Vector2(1000f, 220f);
         }
 
-        // 이동 모드 전환 버튼(SwitchToMoveButton) 확인 및 생성
+        // 레거시 이동 모드 전환 버튼(SwitchToMoveButton)이 남아있으면 비활성화 (Modeless UX 개편)
         Transform moveBtnTrans = handPanelObj.transform.Find("SwitchToMoveButton");
-        GameObject moveBtnObj;
-        if (moveBtnTrans == null)
+        if (moveBtnTrans != null)
         {
-            moveBtnObj = new GameObject("SwitchToMoveButton");
-            moveBtnObj.transform.SetParent(handPanelObj.transform, false);
+            moveBtnTrans.gameObject.SetActive(false);
         }
-        else
-        {
-            moveBtnObj = moveBtnTrans.gameObject;
-        }
-
-        RectTransform mbRect = moveBtnObj.GetComponent<RectTransform>();
-        if (mbRect == null) mbRect = moveBtnObj.AddComponent<RectTransform>();
-        mbRect.anchorMin = new Vector2(0f, 0f);
-        mbRect.anchorMax = new Vector2(0f, 0f);
-        mbRect.pivot = new Vector2(0.5f, 0.5f);
-        mbRect.anchoredPosition = new Vector2(75f, 155f);
-        mbRect.sizeDelta = new Vector2(110f, 45f);
-
-        Image mbImage = moveBtnObj.GetComponent<Image>();
-        if (mbImage == null) mbImage = moveBtnObj.AddComponent<Image>();
-        mbImage.color = new Color(0.2f, 0.55f, 0.85f, 0.95f);
-
-        Button mbButton = moveBtnObj.GetComponent<Button>();
-        if (mbButton == null) mbButton = moveBtnObj.AddComponent<Button>();
-        mbButton.interactable = false;
-
-        Transform mbTextTrans = moveBtnObj.transform.Find("Text (TMP)");
-        GameObject mbTextObj;
-        if (mbTextTrans == null)
-        {
-            mbTextObj = new GameObject("Text (TMP)");
-            mbTextObj.transform.SetParent(moveBtnObj.transform, false);
-        }
-        else
-        {
-            mbTextObj = mbTextTrans.gameObject;
-        }
-
-        RectTransform mbtRect = mbTextObj.GetComponent<RectTransform>();
-        if (mbtRect == null) mbtRect = mbTextObj.AddComponent<RectTransform>();
-        mbtRect.anchorMin = Vector2.zero;
-        mbtRect.anchorMax = Vector2.one;
-        mbtRect.offsetMin = Vector2.zero;
-        mbtRect.offsetMax = Vector2.zero;
-
-        TextMeshProUGUI mbTmp = mbTextObj.GetComponent<TextMeshProUGUI>();
-        if (mbTmp == null) mbTmp = mbTextObj.AddComponent<TextMeshProUGUI>();
-        if (baseFont != null) mbTmp.font = baseFont;
-        mbTmp.text = "이동 모드";
-        mbTmp.fontSize = 20;
-        mbTmp.alignment = TextAlignmentOptions.Center;
-        mbTmp.color = Color.white;
 
         // BattleHandPanel 직렬화 바인딩
         SerializedObject serializedHand = new SerializedObject(handPanel);
@@ -165,8 +116,6 @@ public static class SetupBattleUIPanelPrefab
         serializedHand.FindProperty("drawCountText").objectReferenceValue = drawTmp;
         serializedHand.FindProperty("usedPileButton").objectReferenceValue = usedBtn;
         serializedHand.FindProperty("usedCountText").objectReferenceValue = usedTmp;
-        serializedHand.FindProperty("switchToMoveModeButton").objectReferenceValue = mbButton;
-        serializedHand.FindProperty("modeSwitchButtonText").objectReferenceValue = mbTmp;
         serializedHand.FindProperty("restingCardYOffset").floatValue = -105f;
         serializedHand.FindProperty("hoverRevealScale").floatValue = 1.1f;
         serializedHand.FindProperty("hoverRevealYOffset").floatValue = 140f;
@@ -174,151 +123,15 @@ public static class SetupBattleUIPanelPrefab
         serializedHand.FindProperty("targetingSlideDownOffset").floatValue = 175f;
         serializedHand.ApplyModifiedPropertiesWithoutUndo();
 
-        // 3. BattleMovePanel 자식 오브젝트 구성
+        // 3. 레거시 BattleMovePanel 자식 오브젝트가 남아있으면 비활성화 (Modeless UX 개편)
         Transform movePanelTrans = root.transform.Find("BattleMovePanel");
-        GameObject movePanelObj;
-        if (movePanelTrans == null)
+        if (movePanelTrans != null)
         {
-            movePanelObj = new GameObject("BattleMovePanel");
-            movePanelObj.transform.SetParent(root.transform, false);
-        }
-        else
-        {
-            movePanelObj = movePanelTrans.gameObject;
+            movePanelTrans.gameObject.SetActive(false);
         }
 
-        RectTransform movePanelRect = movePanelObj.GetComponent<RectTransform>();
-        if (movePanelRect == null) movePanelRect = movePanelObj.AddComponent<RectTransform>();
-        movePanelRect.anchorMin = new Vector2(0.5f, 0f);
-        movePanelRect.anchorMax = new Vector2(0.5f, 0f);
-        movePanelRect.pivot = new Vector2(0.5f, 0f);
-        movePanelRect.anchoredPosition = new Vector2(0f, 40f);
-        movePanelRect.sizeDelta = new Vector2(580f, 90f);
-
-        Image movePanelBg = movePanelObj.GetComponent<Image>();
-        if (movePanelBg == null) movePanelBg = movePanelObj.AddComponent<Image>();
-        movePanelBg.color = new Color(0.1f, 0.12f, 0.16f, 0.92f);
-
-        BattleMovePanel movePanel = movePanelObj.GetComponent<BattleMovePanel>();
-        if (movePanel == null) movePanel = movePanelObj.AddComponent<BattleMovePanel>();
-
-        // 이동 횟수 텍스트(MoveCountGroup)
-        Transform moveCountTrans = movePanelObj.transform.Find("MoveCountText");
-        GameObject moveCountObj;
-        if (moveCountTrans == null)
-        {
-            moveCountObj = new GameObject("MoveCountText");
-            moveCountObj.transform.SetParent(movePanelObj.transform, false);
-        }
-        else
-        {
-            moveCountObj = moveCountTrans.gameObject;
-        }
-
-        RectTransform mcRect = moveCountObj.GetComponent<RectTransform>();
-        if (mcRect == null) mcRect = moveCountObj.AddComponent<RectTransform>();
-        mcRect.anchorMin = new Vector2(0f, 0.5f);
-        mcRect.anchorMax = new Vector2(0f, 0.5f);
-        mcRect.pivot = new Vector2(0f, 0.5f);
-        mcRect.anchoredPosition = new Vector2(25f, 15f);
-        mcRect.sizeDelta = new Vector2(360f, 30f);
-
-        TextMeshProUGUI mcTmp = moveCountObj.GetComponent<TextMeshProUGUI>();
-        if (mcTmp == null) mcTmp = moveCountObj.AddComponent<TextMeshProUGUI>();
-        if (baseFont != null) mcTmp.font = baseFont;
-        mcTmp.text = "남은 이동 횟수: <color=#FFD54F>1</color>";
-        mcTmp.fontSize = 20;
-        mcTmp.color = Color.white;
-
-        // 최대 이동 거리 텍스트(MaxTilesText)
-        Transform maxTilesTrans = movePanelObj.transform.Find("MaxTilesText");
-        GameObject maxTilesObj;
-        if (maxTilesTrans == null)
-        {
-            maxTilesObj = new GameObject("MaxTilesText");
-            maxTilesObj.transform.SetParent(movePanelObj.transform, false);
-        }
-        else
-        {
-            maxTilesObj = maxTilesTrans.gameObject;
-        }
-
-        RectTransform mtRect = maxTilesObj.GetComponent<RectTransform>();
-        if (mtRect == null) mtRect = maxTilesObj.AddComponent<RectTransform>();
-        mtRect.anchorMin = new Vector2(0f, 0.5f);
-        mtRect.anchorMax = new Vector2(0f, 0.5f);
-        mtRect.pivot = new Vector2(0f, 0.5f);
-        mtRect.anchoredPosition = new Vector2(25f, -15f);
-        mtRect.sizeDelta = new Vector2(360f, 30f);
-
-        TextMeshProUGUI mtTmp = maxTilesObj.GetComponent<TextMeshProUGUI>();
-        if (mtTmp == null) mtTmp = maxTilesObj.AddComponent<TextMeshProUGUI>();
-        if (baseFont != null) mtTmp.font = baseFont;
-        mtTmp.text = "1회 최대 이동: <color=#80D8FF>3 타일</color>";
-        mtTmp.fontSize = 20;
-        mtTmp.color = Color.white;
-
-        // 카드 모드 복귀 버튼(SwitchToCardButton)
-        Transform cardBtnTrans = movePanelObj.transform.Find("SwitchToCardButton");
-        GameObject cardBtnObj;
-        if (cardBtnTrans == null)
-        {
-            cardBtnObj = new GameObject("SwitchToCardButton");
-            cardBtnObj.transform.SetParent(movePanelObj.transform, false);
-        }
-        else
-        {
-            cardBtnObj = cardBtnTrans.gameObject;
-        }
-
-        RectTransform cbRect = cardBtnObj.GetComponent<RectTransform>();
-        if (cbRect == null) cbRect = cardBtnObj.AddComponent<RectTransform>();
-        cbRect.anchorMin = new Vector2(1f, 0.5f);
-        cbRect.anchorMax = new Vector2(1f, 0.5f);
-        cbRect.pivot = new Vector2(1f, 0.5f);
-        cbRect.anchoredPosition = new Vector2(-20f, 0f);
-        cbRect.sizeDelta = new Vector2(130f, 48f);
-
-        Image cbImage = cardBtnObj.GetComponent<Image>();
-        if (cbImage == null) cbImage = cardBtnObj.AddComponent<Image>();
-        cbImage.color = new Color(0.85f, 0.35f, 0.25f, 0.95f);
-
-        Button cbButton = cardBtnObj.GetComponent<Button>();
-        if (cbButton == null) cbButton = cardBtnObj.AddComponent<Button>();
-
-        Transform cbTextTrans = cardBtnObj.transform.Find("Text (TMP)");
-        GameObject cbTextObj;
-        if (cbTextTrans == null)
-        {
-            cbTextObj = new GameObject("Text (TMP)");
-            cbTextObj.transform.SetParent(cardBtnObj.transform, false);
-        }
-        else
-        {
-            cbTextObj = cbTextTrans.gameObject;
-        }
-
-        RectTransform cbtRect = cbTextObj.GetComponent<RectTransform>();
-        if (cbtRect == null) cbtRect = cbTextObj.AddComponent<RectTransform>();
-        cbtRect.anchorMin = Vector2.zero;
-        cbtRect.anchorMax = Vector2.one;
-        cbtRect.offsetMin = Vector2.zero;
-        cbtRect.offsetMax = Vector2.zero;
-
-        TextMeshProUGUI cbTmp = cbTextObj.GetComponent<TextMeshProUGUI>();
-        if (cbTmp == null) cbTmp = cbTextObj.AddComponent<TextMeshProUGUI>();
-        if (baseFont != null) cbTmp.font = baseFont;
-        cbTmp.text = "카드 복귀";
-        cbTmp.fontSize = 18;
-        cbTmp.alignment = TextAlignmentOptions.Center;
-        cbTmp.color = Color.white;
-
-        // BattleMovePanel 직렬화 바인딩
-        SerializedObject serializedMove = new SerializedObject(movePanel);
-        serializedMove.FindProperty("moveCountText").objectReferenceValue = mcTmp;
-        serializedMove.FindProperty("maxTilesText").objectReferenceValue = mtTmp;
-        serializedMove.FindProperty("switchToCardModeButton").objectReferenceValue = cbButton;
-        serializedMove.ApplyModifiedPropertiesWithoutUndo();
+        // 3-1. 타일 호버 조작 힌트 UI(TileHoverHint) 정적 구성
+        BattleTileHoverHintUI tileHoverHintUI = SetupTileHoverHintUI(root.transform, baseFont);
 
         // 4. 루트 BattleUIPanel 직하위에 EndTurnButton(턴 종료 버튼) 구성
         Transform endTurnTrans = root.transform.Find("EndTurnButton");
@@ -501,11 +314,11 @@ public static class SetupBattleUIPanelPrefab
         serializedRoot.FindProperty("uiLayerType").enumValueIndex = (int)UILayerType.Top;
         serializedRoot.FindProperty("blockWorldInput").boolValue = false;
         serializedRoot.FindProperty("battleHandPanel").objectReferenceValue = handPanel;
-        serializedRoot.FindProperty("battleMovePanel").objectReferenceValue = movePanel;
         serializedRoot.FindProperty("endTurnButton").objectReferenceValue = etButton;
         serializedRoot.FindProperty("targetingPreviewContainer").objectReferenceValue = targetingContainerObj;
         serializedRoot.FindProperty("targetingPreviewCardUI").objectReferenceValue = previewCardUI;
         serializedRoot.FindProperty("cancelTargetingButton").objectReferenceValue = cancelBtn;
+        serializedRoot.FindProperty("tileHoverHintUI").objectReferenceValue = tileHoverHintUI;
         serializedRoot.ApplyModifiedPropertiesWithoutUndo();
 
         // 루트에 남아있던 구버전 BattleHandPanel 컴포넌트 제거 (자식으로 이전 완료)
@@ -514,9 +327,8 @@ public static class SetupBattleUIPanelPrefab
             Object.DestroyImmediate(oldRootHand, true);
         }
 
-        // 초기 상태: HandPanel 켜짐, MovePanel 꺼짐
+        // 초기 상태: HandPanel 켜짐
         handPanelObj.SetActive(true);
-        movePanelObj.SetActive(false);
 
         PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
         PrefabUtility.UnloadPrefabContents(root);
@@ -524,7 +336,143 @@ public static class SetupBattleUIPanelPrefab
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
 
-        Debug.Log("<color=green>[BattleUIPanel] 계층 구조(BattleHandPanel + BattleMovePanel 토글) 및 필드 바인딩 완벽 구성 완료!</color>");
+        Debug.Log("<color=green>[BattleUIPanel] 계층 구조(Modeless BattleHandPanel + TileHoverHintUI) 및 필드 바인딩 완료!</color>");
+    }
+
+    private static BattleTileHoverHintUI SetupTileHoverHintUI(Transform root, TMP_FontAsset baseFont)
+    {
+        GameObject hintObj = GetOrCreateChild(root, "TileHoverHint");
+        RectTransform hintRect = GetOrAddComponent<RectTransform>(hintObj);
+        hintRect.anchorMin = new Vector2(0.5f, 0.5f);
+        hintRect.anchorMax = new Vector2(0.5f, 0.5f);
+        hintRect.pivot = new Vector2(0f, 1f);
+        hintRect.anchoredPosition = Vector2.zero;
+        hintRect.sizeDelta = new Vector2(180f, 32f);
+
+        CanvasGroup cg = GetOrAddComponent<CanvasGroup>(hintObj);
+        cg.blocksRaycasts = false;
+        cg.interactable = false;
+
+        Image bg = GetOrAddComponent<Image>(hintObj);
+        bg.color = UIStyleTokens.PanelBackground;
+        bg.raycastTarget = false;
+
+        HorizontalLayoutGroup layout = GetOrAddComponent<HorizontalLayoutGroup>(hintObj);
+        layout.padding = new RectOffset(8, 8, 4, 4);
+        layout.spacing = 6f;
+        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+
+        ContentSizeFitter fitter = GetOrAddComponent<ContentSizeFitter>(hintObj);
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        BattleTileHoverHintUI hintUI = GetOrAddComponent<BattleTileHoverHintUI>(hintObj);
+
+        // 좌클릭 힌트 그룹 ([L] 이동 / [L] 록온)
+        var (leftGroup, leftIcon, leftBadgeTmp, leftLabelTmp) = BuildActionHintGroup(hintObj.transform, "LeftActionGroup", "L", "이동", baseFont);
+
+        // 구분점 (·)
+        GameObject sepObj = GetOrCreateChild(hintObj.transform, "Separator");
+        GetOrAddComponent<RectTransform>(sepObj);
+        TextMeshProUGUI sepTmp = GetOrAddComponent<TextMeshProUGUI>(sepObj);
+        if (baseFont != null) sepTmp.font = baseFont;
+        sepTmp.text = "·";
+        sepTmp.fontSize = 14f;
+        sepTmp.alignment = TextAlignmentOptions.Center;
+        sepTmp.color = UIStyleTokens.TextSecondary;
+        sepTmp.raycastTarget = false;
+
+        // 우클릭 힌트 그룹 ([R] 회전)
+        var (rightGroup, rightIcon, rightBadgeTmp, rightLabelTmp) = BuildActionHintGroup(hintObj.transform, "RightActionGroup", "R", "회전", baseFont);
+
+        SerializedObject serializedHint = new SerializedObject(hintUI);
+        serializedHint.FindProperty("hintRect").objectReferenceValue = hintRect;
+        serializedHint.FindProperty("canvasGroup").objectReferenceValue = cg;
+        serializedHint.FindProperty("backgroundImage").objectReferenceValue = bg;
+        serializedHint.FindProperty("leftActionGroup").objectReferenceValue = leftGroup;
+        serializedHint.FindProperty("leftBadgeIconImage").objectReferenceValue = leftIcon;
+        serializedHint.FindProperty("leftBadgeText").objectReferenceValue = leftBadgeTmp;
+        serializedHint.FindProperty("leftActionLabel").objectReferenceValue = leftLabelTmp;
+        serializedHint.FindProperty("separatorObject").objectReferenceValue = sepObj;
+        serializedHint.FindProperty("rightActionGroup").objectReferenceValue = rightGroup;
+        serializedHint.FindProperty("rightBadgeIconImage").objectReferenceValue = rightIcon;
+        serializedHint.FindProperty("rightBadgeText").objectReferenceValue = rightBadgeTmp;
+        serializedHint.FindProperty("rightActionLabel").objectReferenceValue = rightLabelTmp;
+        serializedHint.ApplyModifiedPropertiesWithoutUndo();
+
+        hintObj.SetActive(false);
+        return hintUI;
+    }
+
+    private static (GameObject group, Image iconImage, TextMeshProUGUI badgeText, TextMeshProUGUI actionLabel)
+        BuildActionHintGroup(Transform parent, string groupName, string keyText, string defaultActionText, TMP_FontAsset baseFont)
+    {
+        GameObject groupObj = GetOrCreateChild(parent, groupName);
+        GetOrAddComponent<RectTransform>(groupObj);
+        HorizontalLayoutGroup groupLayout = GetOrAddComponent<HorizontalLayoutGroup>(groupObj);
+        groupLayout.spacing = 4f;
+        groupLayout.childAlignment = TextAnchor.MiddleCenter;
+        groupLayout.childControlWidth = true;
+        groupLayout.childControlHeight = true;
+        groupLayout.childForceExpandWidth = false;
+        groupLayout.childForceExpandHeight = false;
+
+        // 미니 키 배지 ([L] / [R])
+        GameObject badgeObj = GetOrCreateChild(groupObj.transform, "KeyBadge");
+        RectTransform badgeRect = GetOrAddComponent<RectTransform>(badgeObj);
+        badgeRect.sizeDelta = new Vector2(20f, 20f);
+        LayoutElement badgeLayout = GetOrAddComponent<LayoutElement>(badgeObj);
+        badgeLayout.minWidth = 20f;
+        badgeLayout.minHeight = 20f;
+        badgeLayout.preferredWidth = 20f;
+        badgeLayout.preferredHeight = 20f;
+
+        Image badgeBg = GetOrAddComponent<Image>(badgeObj);
+        badgeBg.color = UIStyleTokens.SurfaceElevated;
+        badgeBg.raycastTarget = false;
+
+        GameObject iconObj = GetOrCreateChild(badgeObj.transform, "Icon");
+        RectTransform iconRect = GetOrAddComponent<RectTransform>(iconObj);
+        iconRect.anchorMin = Vector2.zero;
+        iconRect.anchorMax = Vector2.one;
+        iconRect.offsetMin = new Vector2(2f, 2f);
+        iconRect.offsetMax = new Vector2(-2f, -2f);
+        Image iconImg = GetOrAddComponent<Image>(iconObj);
+        iconImg.preserveAspect = true;
+        iconImg.raycastTarget = false;
+        iconImg.enabled = false;
+
+        GameObject badgeTextObj = GetOrCreateChild(badgeObj.transform, "KeyText");
+        RectTransform badgeTextRect = GetOrAddComponent<RectTransform>(badgeTextObj);
+        badgeTextRect.anchorMin = Vector2.zero;
+        badgeTextRect.anchorMax = Vector2.one;
+        badgeTextRect.offsetMin = Vector2.zero;
+        badgeTextRect.offsetMax = Vector2.zero;
+        TextMeshProUGUI badgeTmp = GetOrAddComponent<TextMeshProUGUI>(badgeTextObj);
+        if (baseFont != null) badgeTmp.font = baseFont;
+        badgeTmp.text = keyText;
+        badgeTmp.fontSize = 12f;
+        badgeTmp.fontStyle = FontStyles.Bold;
+        badgeTmp.alignment = TextAlignmentOptions.Center;
+        badgeTmp.color = UIStyleTokens.AccentGold;
+        badgeTmp.raycastTarget = false;
+
+        // 액션 단어 (이동 / 록온 / 회전)
+        GameObject labelObj = GetOrCreateChild(groupObj.transform, "ActionLabel");
+        GetOrAddComponent<RectTransform>(labelObj);
+        TextMeshProUGUI labelTmp = GetOrAddComponent<TextMeshProUGUI>(labelObj);
+        if (baseFont != null) labelTmp.font = baseFont;
+        labelTmp.text = defaultActionText;
+        labelTmp.fontSize = 14f;
+        labelTmp.alignment = TextAlignmentOptions.MidlineLeft;
+        labelTmp.color = UIStyleTokens.TextPrimary;
+        labelTmp.raycastTarget = false;
+
+        return (groupObj, iconImg, badgeTmp, labelTmp);
     }
 
     private static GameObject GetOrCreateChild(Transform parent, string childName)

@@ -182,7 +182,7 @@ public class BattleTurnInputGuardTests
         return character;
     }
 
-    private (RunManager runManager, BattleManager battleManager, Player player, PlayerBattleController controller, BattleUIPanel battleUI, Button switchToMoveBtn, Button switchToCardBtn)
+    private (RunManager runManager, BattleManager battleManager, Player player, PlayerBattleController controller, BattleUIPanel battleUI)
         CreateBattleContext(GameMap gameMap, Character playerChar, Character enemyChar, bool holdIntro = false)
     {
         CreateMockInputController();
@@ -217,11 +217,9 @@ public class BattleTurnInputGuardTests
         GameObject panelGo = Track(UnityEngine.Object.Instantiate(prefab, canvasGo.transform, false));
         BattleUIPanel battleUI = panelGo.GetComponent<BattleUIPanel>();
         InvokePrivateMethod(battleUI.HandPanel, "Awake");
-        InvokePrivateMethod(battleUI.MovePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(battleUI.HandPanel, "OnEnable");
-        InvokePrivateMethod(battleUI.MovePanel, "OnEnable");
 
         battleManager.InitBattle(
             new List<ICharacterController> { controller },
@@ -230,13 +228,9 @@ public class BattleTurnInputGuardTests
         // OnBattleStart()의 실제 이벤트 구독(CharacterStateChanged, ActionQueueBusy) 연결 후 UI 바인딩
         controller.OnBattleStart();
         battleUI.BindPlayer(player, controller);
-        battleUI.SwitchToHandMode();
         battleUI.SetTurnActive(false);
 
-        Button switchToMoveBtn = GetPrivateField<Button>(battleUI.HandPanel, "switchToMoveModeButton");
-        Button switchToCardBtn = GetPrivateField<Button>(battleUI.MovePanel, "switchToCardModeButton");
-
-        return (runManager, battleManager, player, controller, battleUI, switchToMoveBtn, switchToCardBtn);
+        return (runManager, battleManager, player, controller, battleUI);
     }
 
     private static int GetStaticEventSubscriberCount<T>(string eventFieldName)
@@ -301,49 +295,35 @@ public class BattleTurnInputGuardTests
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, gameMap.GetTile(1, 1));
         Character enemyChar = CreateTestCharacter("Enemy", CharacterFaction.Enemy, gameMap.GetTile(3, 3));
 
-        var (_, battleManager, _, controller, battleUI, switchToMoveBtn, _) = CreateBattleContext(gameMap, playerChar, enemyChar, holdIntro: true);
+        var (_, battleManager, _, controller, battleUI) = CreateBattleContext(gameMap, playerChar, enemyChar, holdIntro: true);
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
-        // 1. Intro 상태 (턴 시작 전): 버튼 비활성화 및 도메인 진입 차단
+        // 1. Intro 상태 (턴 시작 전): 버튼 비활성화 및 이동 가능 차단
         Assert.AreEqual(BattleState.Intro, battleManager.battleState);
         Assert.IsFalse(controller.IsPlayerTurnActive());
         Assert.IsFalse(controller.CanPerformPlayerTurnAction());
+        Assert.IsFalse(controller.CanMoveNow());
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
-        Assert.IsFalse(switchToMoveBtn.interactable);
-
-        LogAssert.Expect(LogType.Warning, new Regex("이동 모드로 전환할 수 없습니다"));
-        Assert.IsFalse(controller.EnablePlayerMove());
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
-
-        battleUI.SwitchToMoveMode();
-        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
 
         // 2. Combat 상태 (스태미나 충전 중, 턴 미획득): 여전히 비활성 및 차단
         battleManager.StartCombat();
         Assert.AreEqual(BattleState.Combat, battleManager.battleState);
         Assert.IsNull(battleManager.currentTurnController);
+        Assert.IsFalse(controller.CanMoveNow());
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
-        Assert.IsFalse(switchToMoveBtn.interactable);
-
-        LogAssert.Expect(LogType.Warning, new Regex("이동 모드로 전환할 수 없습니다"));
-        Assert.IsFalse(controller.EnablePlayerMove());
 
         LogAssert.Expect(LogType.Warning, new Regex("턴을 종료할 수 있는 상태가 아닙니다"));
         controller.RequestEndTurn();
         Assert.AreEqual(BattleState.Combat, battleManager.battleState);
 
-        // 3. 적 턴 진행 중: 플레이어 이동모드 전환 및 적 턴 조기 종료 모두 차단
+        // 3. 적 턴 진행 중: 플레이어 이동 및 적 턴 조기 종료 모두 차단
         battleManager.RequestTurnStart(enemyChar);
         Assert.AreEqual(BattleState.TurnInProgress, battleManager.battleState);
         Assert.AreNotSame(controller, battleManager.currentTurnController);
+        Assert.IsFalse(controller.CanMoveNow());
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
-        Assert.IsFalse(switchToMoveBtn.interactable);
-
-        LogAssert.Expect(LogType.Warning, new Regex("이동 모드로 전환할 수 없습니다"));
-        Assert.IsFalse(controller.EnablePlayerMove());
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
         LogAssert.Expect(LogType.Warning, new Regex("턴을 종료할 수 있는 상태가 아닙니다"));
@@ -359,7 +339,7 @@ public class BattleTurnInputGuardTests
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, gameMap.GetTile(1, 1));
         Character enemyChar = CreateTestCharacter("Enemy", CharacterFaction.Enemy, gameMap.GetTile(3, 3));
 
-        var (_, battleManager, _, controller, battleUI, switchToMoveBtn, switchToCardBtn) = CreateBattleContext(gameMap, playerChar, enemyChar);
+        var (_, battleManager, _, controller, battleUI) = CreateBattleContext(gameMap, playerChar, enemyChar);
 
         battleManager.StartCombat();
         battleManager.RequestTurnStart(playerChar);
@@ -368,18 +348,15 @@ public class BattleTurnInputGuardTests
         Assert.AreSame(controller, battleManager.currentTurnController);
         Assert.IsTrue(controller.IsPlayerTurnActive());
         Assert.IsTrue(controller.CanPerformPlayerTurnAction());
+        Assert.IsTrue(controller.CanMoveNow());
         Assert.IsTrue(battleUI.EndTurnButton.interactable);
-        Assert.IsTrue(switchToMoveBtn.interactable);
 
         // 1. 액션 큐 실행 중 즉시 비활성화 및 차단 -> 큐 완료(정리) 시 복구
         ActionQueueManager.Instance.EnqueueAction(new StubBattleAction(playerChar));
         Assert.IsTrue(ActionQueueManager.Instance.IsBusy);
         Assert.IsFalse(controller.CanPerformPlayerTurnAction());
+        Assert.IsFalse(controller.CanMoveNow());
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
-        Assert.IsFalse(switchToMoveBtn.interactable);
-
-        LogAssert.Expect(LogType.Warning, new Regex("이동 모드로 전환할 수 없습니다"));
-        Assert.IsFalse(controller.EnablePlayerMove());
 
         LogAssert.Expect(LogType.Warning, new Regex("턴을 종료할 수 있는 상태가 아닙니다"));
         controller.RequestEndTurn();
@@ -387,18 +364,13 @@ public class BattleTurnInputGuardTests
 
         ActionQueueManager.Instance.ClearQueue(invokeCanceled: false);
         Assert.IsTrue(controller.CanPerformPlayerTurnAction());
+        Assert.IsTrue(controller.CanMoveNow());
         Assert.IsTrue(battleUI.EndTurnButton.interactable);
-        Assert.IsTrue(switchToMoveBtn.interactable);
 
         // 2. 캐릭터 이동/스킬 상태 중 즉시 비활성화 및 차단 -> Idle 복귀 시 재활성화
-        battleUI.SwitchToMoveMode();
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.IsTrue(switchToCardBtn.interactable);
-
         playerChar.currentState = CharacterState.Move;
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
-        Assert.IsFalse(switchToMoveBtn.interactable);
-        Assert.IsFalse(switchToCardBtn.interactable);
+        Assert.IsFalse(controller.CanMoveNow());
 
         LogAssert.Expect(LogType.Warning, new Regex("턴을 종료할 수 있는 상태가 아닙니다"));
         controller.RequestEndTurn();
@@ -406,18 +378,17 @@ public class BattleTurnInputGuardTests
 
         playerChar.currentState = CharacterState.Idle;
         Assert.IsTrue(battleUI.EndTurnButton.interactable);
-        Assert.IsTrue(switchToMoveBtn.interactable);
-        Assert.IsTrue(switchToCardBtn.interactable);
+        Assert.IsTrue(controller.CanMoveNow());
     }
 
     [Test]
-    public void RequestEndTurn_WhileInMoveMode_ClearsMoveStateIndicatorAndDisablesButtons()
+    public void RequestEndTurn_WhileModelessMoveActive_ClearsMoveStateIndicatorAndDisablesButtons()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, gameMap.GetTile(1, 1), moveRange: 3);
         Character enemyChar = CreateTestCharacter("Enemy", CharacterFaction.Enemy, gameMap.GetTile(4, 4));
 
-        var (_, battleManager, _, controller, battleUI, switchToMoveBtn, _) = CreateBattleContext(gameMap, playerChar, enemyChar, holdIntro: true);
+        var (_, battleManager, _, controller, battleUI) = CreateBattleContext(gameMap, playerChar, enemyChar, holdIntro: true);
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
         MapMoveRangeIndicator indicator = gameMap.GetMoveRangeIndicator();
         Assert.IsNotNull(indicator);
@@ -425,24 +396,20 @@ public class BattleTurnInputGuardTests
         battleManager.StartCombat();
         battleManager.RequestTurnStart(playerChar);
 
-        // 이동모드 진입 확인
-        Assert.IsTrue(controller.EnablePlayerMove());
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
+        // Modeless 이동 가능 타일 자동 활성화 확인
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.Greater(playerMove.canMoveTiles.Count, 0);
         Assert.IsTrue(indicator.gameObject.activeSelf);
 
-        // 턴 종료 버튼 클릭 -> 이동모드·이동범위 인디케이터 자동 정리 및 턴 종료 후 버튼 비활성화
+        // 턴 종료 버튼 클릭 -> 이동범위 인디케이터 자동 정리 및 턴 종료 후 버튼 비활성화
         battleUI.EndTurnButton.onClick.Invoke();
 
         Assert.AreEqual(BattleState.Combat, battleManager.battleState);
         Assert.IsNull(battleManager.currentTurnController);
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         Assert.IsFalse(indicator.gameObject.activeSelf);
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
-        Assert.IsFalse(switchToMoveBtn.interactable);
 
         // OnBattleEnd() 시 상태 이벤트 구독이 모두 깔끔하게 해제되는지 검증
         Assert.AreEqual(1, GetStaticEventSubscriberCount<ActionQueueManager>("OnGlobalBusyStateChanged"));

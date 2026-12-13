@@ -26,7 +26,7 @@ public class CameraController : MonoBehaviour
     [SerializeField, Min(5f)] private float minOrthoGroundDistance = 18f;
 
     [Header("Manual Pan & Bounds")]
-    [SerializeField, Min(0f)] private float panDragThresholdPixels = 4f;
+    [SerializeField, Min(0f)] private float panDragThresholdPixels = 8f;
     [SerializeField, Min(0f)] private float defaultBoundsPadding = 2.5f;
 
     [Header("Zoom")]

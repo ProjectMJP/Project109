@@ -1,22 +1,15 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-public enum BattleUIMode
-{
-    Hand,
-    Move
-}
-
 /// <summary>
 /// 전투 중 화면 하단에 표시되는 메인 전투 UI 컨테이너입니다.
-/// 하위 UI로 BattleHandPanel(손패/덱)과 BattleMovePanel(이동 모드)을 소유하며,
-/// 두 모드 간의 토글 전환 및 PlayerBattleController와의 조작 상태 동기화를 총괄합니다.
+/// 하위 UI로 BattleHandPanel(손패/덱), 턴 종료 버튼, 타깃팅 프리뷰, 시선 록온 인디케이터,
+/// 타일 호버 조작 힌트 UI를 소유하며 PlayerBattleController와의 조작 상태 동기화를 총괄합니다.
 /// </summary>
 public class BattleUIPanel : UIPanelBase
 {
     [Header("Sub Panels")]
     [SerializeField] private BattleHandPanel battleHandPanel;
-    [SerializeField] private BattleMovePanel battleMovePanel;
 
     [Header("Turn End")]
     [SerializeField] private UnityEngine.UI.Button endTurnButton;
@@ -39,8 +32,11 @@ public class BattleUIPanel : UIPanelBase
     [SerializeField] private BattleFacingLockIndicator facingLockIndicator;
     private bool _ownsRuntimeFacingLockIndicator;
 
+    [Header("Tile Hover Hint")]
+    [SerializeField] private BattleTileHoverHintUI tileHoverHintUI;
+
     public BattleHandPanel HandPanel => battleHandPanel;
-    public BattleMovePanel MovePanel => battleMovePanel;
+    public BattleTileHoverHintUI TileHoverHintUI => tileHoverHintUI;
     public UnityEngine.UI.Button EndTurnButton => endTurnButton;
     public GameObject StaminaBadgeContainer => staminaBadgeContainer;
     public TMPro.TextMeshProUGUI StaminaValueText => staminaValueText;
@@ -50,8 +46,6 @@ public class BattleUIPanel : UIPanelBase
     public bool IsTargetingActive => _isTargetingActive;
     public bool ShowHotkeyHints => HotkeyHintSettings.ShowHotkeyHints;
     public string CurrentEndTurnHotkeyHintText => (endTurnHotkeyBadgeObject != null && endTurnHotkeyBadgeObject.activeSelf && endTurnHotkeyBadgeText != null) ? endTurnHotkeyBadgeText.text : string.Empty;
-
-    public BattleUIMode currentMode { get; private set; } = BattleUIMode.Hand;
 
     public override bool DestroyOnClose => false;
     public override bool CanCloseByCancel => false;
@@ -83,9 +77,16 @@ public class BattleUIPanel : UIPanelBase
             Debug.LogError("[BattleUIPanel] battleHandPanel이 바인딩되지 않았습니다! BattleUIPanel 프리팹 설정을 확인하세요.", this);
         }
 
-        if (battleMovePanel == null)
+        // Modeless UX 개편: 레거시 BattleMovePanel 자식이 남아있다면 비활성화
+        Transform legacyMovePanel = transform.Find("BattleMovePanel");
+        if (legacyMovePanel != null)
         {
-            Debug.LogError("[BattleUIPanel] battleMovePanel이 바인딩되지 않았습니다! BattleUIPanel 프리팹 설정을 확인하세요.", this);
+            legacyMovePanel.gameObject.SetActive(false);
+        }
+
+        if (tileHoverHintUI != null)
+        {
+            tileHoverHintUI.Hide();
         }
 
         if (endTurnButton == null)
@@ -123,21 +124,12 @@ public class BattleUIPanel : UIPanelBase
 
         if (battleHandPanel != null)
         {
-            battleHandPanel.OnMoveModeRequested -= SwitchToMoveMode;
-            battleHandPanel.OnMoveModeRequested += SwitchToMoveMode;
-            battleHandPanel.OnCardModeRequested -= SwitchToHandMode;
-            battleHandPanel.OnCardModeRequested += SwitchToHandMode;
+            battleHandPanel.gameObject.SetActive(true);
 
             if (_controller != null)
             {
                 battleHandPanel.BindBattleController(_controller);
             }
-        }
-
-        if (battleMovePanel != null)
-        {
-            battleMovePanel.OnCardModeRequested -= SwitchToHandMode;
-            battleMovePanel.OnCardModeRequested += SwitchToHandMode;
         }
 
         if (endTurnButton != null)
@@ -176,11 +168,11 @@ public class BattleUIPanel : UIPanelBase
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleShowHotkeyHintsChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged += HandleShowHotkeyHintsChanged;
 
-        // 패널 활성화 시 기본 손패 모드로 시작 및 현재 턴·행동 가능 여부에 따라 버튼 상태 동기화
+        // 패널 활성화 시 현재 턴·행동 가능 여부에 따라 버튼 상태 동기화
         _isTurnActive = _controller != null && _controller.IsPlayerTurnActive();
         _isEndTurnHovered = false;
-        SwitchToHandMode();
         HandleTargetingStateChanged(_controller != null ? _controller.ActiveTargetingCard : null);
+        HandleTileHoverHintChanged(_controller != null ? _controller.CurrentTileHoverHintState : default);
         RefreshEndTurnHotkeyHint();
         RefreshActionInteractableState();
         RefreshPlayerStaminaDisplay(force: true);
@@ -191,17 +183,6 @@ public class BattleUIPanel : UIPanelBase
         base.OnDisable();
 
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleShowHotkeyHintsChanged;
-
-        if (battleHandPanel != null)
-        {
-            battleHandPanel.OnMoveModeRequested -= SwitchToMoveMode;
-            battleHandPanel.OnCardModeRequested -= SwitchToHandMode;
-        }
-
-        if (battleMovePanel != null)
-        {
-            battleMovePanel.OnCardModeRequested -= SwitchToHandMode;
-        }
 
         if (endTurnButton != null)
         {
@@ -223,6 +204,7 @@ public class BattleUIPanel : UIPanelBase
         _isEndTurnHovered = false;
         HandleTargetingStateChanged(null);
         HandleFacingLockStateChanged(default);
+        HandleTileHoverHintChanged(default);
 
         if (BattleTimelinePanel.Instance != null)
         {
@@ -266,13 +248,10 @@ public class BattleUIPanel : UIPanelBase
         UnsubscribeControllerEvents(controller);
         controller.OnTargetingStateChanged += HandleTargetingStateChanged;
         controller.OnTurnActiveChanged += SetTurnActive;
-        controller.OnHandModeRequested += HandleHandModeRequested;
-        controller.OnMoveModeRequested += HandleMoveModeRequested;
-        controller.OnToggleModeRequested += ToggleMode;
-        controller.OnMoveStatsRefreshRequested += RefreshMoveStats;
         controller.OnActionInteractableRefreshRequested += RefreshActionInteractableState;
         controller.OnCardPlayabilityRefreshRequested += RefreshCardPlayability;
         controller.OnFacingLockStateChanged += HandleFacingLockStateChanged;
+        controller.OnTileHoverHintChanged += HandleTileHoverHintChanged;
     }
 
     private void UnsubscribeControllerEvents(PlayerBattleController controller)
@@ -284,13 +263,26 @@ public class BattleUIPanel : UIPanelBase
 
         controller.OnTargetingStateChanged -= HandleTargetingStateChanged;
         controller.OnTurnActiveChanged -= SetTurnActive;
-        controller.OnHandModeRequested -= HandleHandModeRequested;
-        controller.OnMoveModeRequested -= HandleMoveModeRequested;
-        controller.OnToggleModeRequested -= ToggleMode;
-        controller.OnMoveStatsRefreshRequested -= RefreshMoveStats;
         controller.OnActionInteractableRefreshRequested -= RefreshActionInteractableState;
         controller.OnCardPlayabilityRefreshRequested -= RefreshCardPlayability;
         controller.OnFacingLockStateChanged -= HandleFacingLockStateChanged;
+        controller.OnTileHoverHintChanged -= HandleTileHoverHintChanged;
+    }
+
+    private void HandleTileHoverHintChanged(TileHoverHintState state)
+    {
+        if (tileHoverHintUI == null)
+        {
+            return;
+        }
+
+        if (!state.IsVisible || !_isTurnActive || _isTargetingActive)
+        {
+            tileHoverHintUI.Hide();
+            return;
+        }
+
+        tileHoverHintUI.ApplyState(state);
     }
 
     private void HandleFacingLockStateChanged(FacingLockState state)
@@ -312,22 +304,6 @@ public class BattleUIPanel : UIPanelBase
         }
 
         facingLockIndicator.ApplyState(state);
-    }
-
-    private void HandleHandModeRequested()
-    {
-        if (currentMode != BattleUIMode.Hand)
-        {
-            SwitchToHandMode();
-        }
-    }
-
-    private void HandleMoveModeRequested()
-    {
-        if (currentMode != BattleUIMode.Move)
-        {
-            SwitchToMoveMode();
-        }
     }
 
     /// <summary>
@@ -378,7 +354,7 @@ public class BattleUIPanel : UIPanelBase
 
         if (!isActive)
         {
-            SwitchToHandMode();
+            HandleTileHoverHintChanged(default);
         }
     }
 
@@ -504,6 +480,11 @@ public class BattleUIPanel : UIPanelBase
             battleHandPanel.SetTargetingState(targetingCard);
         }
 
+        if (_isTargetingActive)
+        {
+            HandleTileHoverHintChanged(default);
+        }
+
         RefreshActionInteractableState();
     }
 
@@ -531,18 +512,6 @@ public class BattleUIPanel : UIPanelBase
         }
 
         SetEndTurnInteractable(canAct);
-
-        bool canEnterMove = canAct && (_controller == null || _controller.CanEnterMoveMode());
-
-        if (battleHandPanel != null)
-        {
-            battleHandPanel.SetSwitchModeInteractable(currentMode == BattleUIMode.Move ? canAct : canEnterMove);
-        }
-
-        if (battleMovePanel != null)
-        {
-            battleMovePanel.SetSwitchToCardInteractable(canAct);
-        }
 
         RefreshCardPlayability();
     }
@@ -663,116 +632,10 @@ public class BattleUIPanel : UIPanelBase
             battleHandPanel.BindBattleController(controller);
         }
 
-        if (battleMovePanel != null && _boundCharacter != null)
-        {
-            battleMovePanel.RefreshMoveInfo(_boundCharacter);
-        }
-
         HandleTargetingStateChanged(_controller != null ? _controller.ActiveTargetingCard : null);
         HandleFacingLockStateChanged(_controller != null ? _controller.CurrentFacingLockState : default);
+        HandleTileHoverHintChanged(_controller != null ? _controller.CurrentTileHoverHintState : default);
         RefreshActionInteractableState();
         RefreshPlayerStaminaDisplay(force: true);
-    }
-
-    /// <summary>
-    /// 카드(손패) 조작 모드로 전환합니다.
-    /// </summary>
-    public void SwitchToHandMode()
-    {
-        currentMode = BattleUIMode.Hand;
-
-        if (battleHandPanel != null)
-        {
-            battleHandPanel.gameObject.SetActive(true);
-            battleHandPanel.SetMoveMode(false);
-        }
-
-        if (battleMovePanel != null)
-        {
-            battleMovePanel.gameObject.SetActive(false);
-        }
-
-        // 이동 모드 조작 상태였을 경우 취소
-        if (_controller != null && _controller.controlState == PlayerControlState.Move)
-        {
-            _controller.CancelCurrentState();
-        }
-
-        RefreshActionInteractableState();
-    }
-
-    /// <summary>
-    /// 이동 모드로 전환합니다. (손패 숨김, 덱 버튼을 MoveCount 표시로 전환, 버튼은 전투 모드 복귀로 변경)
-    /// </summary>
-    public void SwitchToMoveMode()
-    {
-        if (_controller != null && !_controller.CanEnterMoveMode())
-        {
-            SwitchToHandMode();
-            RefreshActionInteractableState();
-            return;
-        }
-
-        currentMode = BattleUIMode.Move;
-
-        int remainingTiles = _boundCharacter != null ? _boundCharacter.curMoveRange : 0;
-
-        if (battleHandPanel != null)
-        {
-            battleHandPanel.gameObject.SetActive(true);
-            battleHandPanel.SetMoveMode(true, remainingTiles);
-        }
-
-        if (battleMovePanel != null)
-        {
-            battleMovePanel.gameObject.SetActive(false);
-        }
-
-        // 플레이어 전투 컨트롤러에 이동 모드 활성화 지시
-        if (_controller != null && _controller.controlState != PlayerControlState.Move)
-        {
-            if (!_controller.EnablePlayerMove())
-            {
-                SwitchToHandMode();
-                RefreshActionInteractableState();
-                return;
-            }
-        }
-
-        RefreshActionInteractableState();
-    }
-
-    /// <summary>
-    /// 손패 모드와 이동 모드를 상호 토글합니다.
-    /// </summary>
-    public void ToggleMode()
-    {
-        if (currentMode == BattleUIMode.Hand)
-        {
-            SwitchToMoveMode();
-        }
-        else
-        {
-            SwitchToHandMode();
-        }
-    }
-
-    /// <summary>
-    /// 캐릭터의 최신 이동 수치를 덱 카운터 및 이동 패널에 반영합니다.
-    /// </summary>
-    public void RefreshMoveStats()
-    {
-        if (_boundCharacter != null)
-        {
-            if (battleMovePanel != null)
-            {
-                battleMovePanel.RefreshMoveInfo(_boundCharacter);
-            }
-
-            if (battleHandPanel != null)
-            {
-                battleHandPanel.UpdateMoveRange(_boundCharacter.curMoveRange);
-            }
-        }
     }
 }

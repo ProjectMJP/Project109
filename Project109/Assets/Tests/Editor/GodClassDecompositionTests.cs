@@ -64,12 +64,10 @@ public class GodClassDecompositionTests
         Assert.IsNull(typeof(PlayerBattleController).GetProperty("handUI", allFlags));
 
         Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnTurnActiveChanged"));
-        Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnHandModeRequested"));
-        Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnMoveModeRequested"));
-        Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnToggleModeRequested"));
         Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnMoveStatsRefreshRequested"));
         Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnActionInteractableRefreshRequested"));
         Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnCardPlayabilityRefreshRequested"));
+        Assert.IsNotNull(typeof(PlayerBattleController).GetEvent("OnTileHoverHintChanged"));
     }
 
     [Test]

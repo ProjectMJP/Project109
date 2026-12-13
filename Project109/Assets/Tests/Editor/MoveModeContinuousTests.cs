@@ -215,7 +215,7 @@ public class MoveModeContinuousTests
         return (player, controller);
     }
 
-    private (BattleUIPanel battleUI, BattleHandPanel handPanel, BattleMovePanel movePanel, TextMeshProUGUI drawCountText, TextMeshProUGUI moveCountText)
+    private (BattleUIPanel battleUI, BattleHandPanel handPanel, TextMeshProUGUI drawCountText)
         CreateAndBindBattleUI(Player player, PlayerBattleController controller)
     {
         GameObject canvasGo = Track(new GameObject("TestBattleUICanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster)));
@@ -241,42 +241,22 @@ public class MoveModeContinuousTests
         TextMeshProUGUI drawCountText = drawCountGo.GetComponent<TextMeshProUGUI>();
         SetPrivateField(handPanel, "drawCountText", drawCountText);
 
-        GameObject modeSwitchTextGo = Track(new GameObject("ModeSwitchText", typeof(RectTransform), typeof(TextMeshProUGUI)));
-        modeSwitchTextGo.transform.SetParent(handGo.transform, false);
-        SetPrivateField(handPanel, "modeSwitchButtonText", modeSwitchTextGo.GetComponent<TextMeshProUGUI>());
-
-        GameObject moveGo = Track(new GameObject("BattleMovePanel", typeof(RectTransform)));
-        moveGo.transform.SetParent(battleUIGo.transform, false);
-        BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
-
-        GameObject moveCountGo = Track(new GameObject("MoveCountText", typeof(RectTransform), typeof(TextMeshProUGUI)));
-        moveCountGo.transform.SetParent(moveGo.transform, false);
-        TextMeshProUGUI moveCountText = moveCountGo.GetComponent<TextMeshProUGUI>();
-        SetPrivateField(movePanel, "moveCountText", moveCountText);
-
-        GameObject maxTilesGo = Track(new GameObject("MaxTilesText", typeof(RectTransform), typeof(TextMeshProUGUI)));
-        maxTilesGo.transform.SetParent(moveGo.transform, false);
-        SetPrivateField(movePanel, "maxTilesText", maxTilesGo.GetComponent<TextMeshProUGUI>());
-
         GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
         Button endTurnButton = endTurnGo.GetComponent<Button>();
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
-        SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnButton);
 
         battleUIGo.SetActive(true);
         InvokePrivateMethod(handPanel, "Awake");
-        InvokePrivateMethod(movePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(handPanel, "OnEnable");
-        InvokePrivateMethod(movePanel, "OnEnable");
 
         battleUI.BindPlayer(player, controller);
 
-        return (battleUI, handPanel, movePanel, drawCountText, moveCountText);
+        return (battleUI, handPanel, drawCountText);
     }
 
     private (RunManager runManager, BattleManager battleManager) CreateTestBattleManager(ICharacterController activeTurnController, BattleState state = BattleState.TurnInProgress)
@@ -372,7 +352,7 @@ public class MoveModeContinuousTests
     }
 
     [Test]
-    public void MoveMode_WithRemainingMoveRange_KeepsMoveModeAndRecomputesReachableTiles()
+    public void ModelessMove_WithRemainingMoveRange_RecomputesReachableTilesAndKeepsHandVisible()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Camera cam = CreateTestMainCamera(new Vector3(2f, 0f, 2f));
@@ -382,14 +362,14 @@ public class MoveModeContinuousTests
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, handPanel, _, drawCountText, moveCountText) = CreateAndBindBattleUI(player, controller);
+        var (battleUI, handPanel, _) = CreateAndBindBattleUI(player, controller);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
-        battleUI.SwitchToMoveMode();
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
+        controller.RefreshModelessMoveTiles();
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
+        Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf);
         Assert.IsTrue(playerMove.canMoveTiles.Contains(firstDest));
         Assert.IsTrue(playerMove.canMoveTiles.Contains(gameMap.GetTile(0, 0)), "초기 위치 (1,1)에서 거리 2인 (0,0)은 이동 가능해야 합니다.");
         Assert.IsFalse(playerMove.canMoveTiles.Contains(startTile));
@@ -398,22 +378,17 @@ public class MoveModeContinuousTests
         ClickTile(controller, cam, firstDest);
         int tokenAfterFirstMove = GetPrivateField<int>(controller, "_moveRequestToken");
 
-        // 이동 중에는 기존 타일 하이라이트만 정리되고 이동 모드와 UI는 유지되어야 함
         Assert.AreEqual(3, playerChar.curMoveRange, "스텝 단위 이동력 차감 규약에 따라 첫 스텝 도착 전에는 curMoveRange가 유지되어야 합니다.");
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
         // (2,1) 도착 및 이동 완료 콜백 실행 (스텝 도착 시 1칸 차감 -> 남은 이동력 2)
         CompleteSimulatedMove(playerChar, firstDest);
         controller.HandleBattleMoveCompleted(tokenAfterFirstMove);
 
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
-        Assert.IsFalse(handPanel.contentTransform.gameObject.activeSelf);
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
+        Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf, "Modeless 상태에서는 손패가 항상 표시되어야 합니다.");
         Assert.AreEqual(2, playerChar.curMoveRange);
-        Assert.AreEqual("2", drawCountText.text);
-        Assert.AreEqual("2", moveCountText.text);
 
         // 새 타일 (2,1) 기준으로 거리 2 이내 타일이 재계산되어야 함
         Assert.IsTrue(playerMove.canMoveTiles.Contains(startTile), "새 위치 (2,1)에서 (1,1)은 거리 1로 이동 가능해야 합니다.");
@@ -427,15 +402,14 @@ public class MoveModeContinuousTests
         CompleteSimulatedMove(playerChar, secondDest);
         controller.HandleBattleMoveCompleted(tokenAfterSecondMove);
 
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.AreEqual(1, playerChar.curMoveRange);
         Assert.IsTrue(playerMove.canMoveTiles.Contains(gameMap.GetTile(4, 1)));
         Assert.IsFalse(playerMove.canMoveTiles.Contains(startTile));
     }
 
     [Test]
-    public void MoveMode_WhenMoveExhaustsRange_AutoReturnsToNormalAndHandMode()
+    public void ModelessMove_WhenMoveExhaustsRange_ClearsMoveTiles()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Camera cam = CreateTestMainCamera(new Vector3(2f, 0f, 2f));
@@ -444,34 +418,32 @@ public class MoveModeContinuousTests
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, handPanel, _, drawCountText, _) = CreateAndBindBattleUI(player, controller);
+        var (_, handPanel, _) = CreateAndBindBattleUI(player, controller);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
-        battleUI.SwitchToMoveMode();
+        controller.RefreshModelessMoveTiles();
         Assert.IsTrue(playerMove.canMoveTiles.Contains(destTile));
 
         // 3칸 전부 소모하는 이동 시작 (1,1) -> (2,1) -> (3,1) -> (4,1)
         ClickTile(controller, cam, destTile);
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
         Assert.AreEqual(3, playerChar.curMoveRange, "스텝 도착 전에는 curMoveRange가 사전 차감되지 않아야 합니다.");
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
-        // 3스텝 도착 완료 후 잔여 이동력 0 -> 자동으로 Normal 및 Hand 모드 복귀
+        // 3스텝 도착 완료 후 잔여 이동력 0 -> 이동 가능 타일 자동 정리
         CompleteSimulatedMove(playerChar, gameMap.GetTile(2, 1), gameMap.GetTile(3, 1), destTile);
         controller.HandleBattleMoveCompleted(moveToken);
 
         Assert.AreEqual(0, playerChar.curMoveRange);
-        Assert.AreEqual("0", drawCountText.text);
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf);
     }
 
     [Test]
-    public void MoveMode_WhenRemainingRangePositiveButNoReachableTiles_AutoReturnsToNormalAndHandMode()
+    public void ModelessMove_WhenRemainingRangePositiveButNoReachableTiles_ClearsMoveTiles()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Camera cam = CreateTestMainCamera(new Vector3(1f, 0f, 1f));
@@ -481,12 +453,12 @@ public class MoveModeContinuousTests
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, handPanel, _, _, _) = CreateAndBindBattleUI(player, controller);
+        var (_, handPanel, _) = CreateAndBindBattleUI(player, controller);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
-        battleUI.SwitchToMoveMode();
+        controller.RefreshModelessMoveTiles();
         Assert.IsTrue(playerMove.canMoveTiles.Contains(cornerDest));
 
         // 모서리 (0,0)으로 1칸 이동 (스텝 도착 시 잔여 이동력 2)
@@ -503,12 +475,11 @@ public class MoveModeContinuousTests
         Assert.AreEqual(2, playerChar.curMoveRange, "이동력은 남아 있어야 합니다.");
         Assert.AreEqual(0, playerMove.canMoveTiles.Count, "도달 가능한 타일이 0개여야 합니다.");
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf);
     }
 
     [Test]
-    public void MoveMode_WhenCanceledMidMove_IgnoresStaleCompletionCallback()
+    public void ModelessMove_WhenCanceledMidMove_IgnoresStaleCompletionCallback()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Camera cam = CreateTestMainCamera(new Vector3(2f, 0f, 2f));
@@ -517,19 +488,18 @@ public class MoveModeContinuousTests
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, _, _, _, _) = CreateAndBindBattleUI(player, controller);
+        CreateAndBindBattleUI(player, controller);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
-        battleUI.SwitchToMoveMode();
+        controller.RefreshModelessMoveTiles();
         ClickTile(controller, cam, destTile);
         int staleToken = GetPrivateField<int>(controller, "_moveRequestToken");
 
         // 이동 도중 취소
         controller.CancelCurrentState();
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
 
         // 지연된 이전 이동 완료 콜백 도착 시 무시되어야 함
@@ -537,18 +507,11 @@ public class MoveModeContinuousTests
         controller.HandleBattleMoveCompleted(staleToken);
 
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
-
-        // 이동 모드를 다시 켠 상태에서도 이전 토큰(staleToken)은 거부되어야 함
-        controller.EnablePlayerMove();
-        playerMove.ClearCanMoveTiles();
-        controller.HandleBattleMoveCompleted(staleToken);
-        Assert.AreEqual(0, playerMove.canMoveTiles.Count, "재진입 후에도 이전 이동의 stale 콜백은 무시되어야 합니다.");
     }
 
     [Test]
-    public void MoveMode_WhenTurnOrBattleInterruptedMidMove_IgnoresStaleCompletionCallback()
+    public void ModelessMove_WhenTurnOrBattleInterruptedMidMove_IgnoresStaleCompletionCallback()
     {
         CreateMockInputController();
         GameMap gameMap = CreateTestGameMap(5, 5);
@@ -558,31 +521,27 @@ public class MoveModeContinuousTests
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, _, _, _, _) = CreateAndBindBattleUI(player, controller);
+        CreateAndBindBattleUI(player, controller);
         var (_, battleManager) = CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
         // 1. OnTurnEnd() 중단 시 stale 콜백 무시
         controller.OnTurnStart();
-        battleUI.SwitchToMoveMode();
         ClickTile(controller, cam, destTile);
         int turnEndStaleToken = GetPrivateField<int>(controller, "_moveRequestToken");
 
         controller.OnTurnEnd();
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
 
         CompleteSimulatedMove(playerChar, destTile);
         controller.HandleBattleMoveCompleted(turnEndStaleToken);
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
 
         // 2. RequestEndTurn() 중단 시 stale 콜백 무시 (Idle 상태에서 턴 종료 요청)
         playerChar.curMoveRange = 3;
         controller.OnTurnStart();
-        battleUI.SwitchToMoveMode();
         int requestEndTurnStaleToken = GetPrivateField<int>(controller, "_moveRequestToken");
         controller.RequestEndTurn();
         controller.HandleBattleMoveCompleted(requestEndTurnStaleToken);
@@ -593,7 +552,6 @@ public class MoveModeContinuousTests
         typeof(BattleManager).GetProperty("battleState", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, BattleState.TurnInProgress);
         typeof(BattleManager).GetProperty("currentTurnController", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, controller);
         controller.OnTurnStart();
-        battleUI.SwitchToMoveMode();
         ClickTile(controller, cam, startTile);
         int battleEndStaleToken = GetPrivateField<int>(controller, "_moveRequestToken");
 
@@ -604,26 +562,26 @@ public class MoveModeContinuousTests
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
 
-        // 4. 토큰이 유효해도 턴 소유자가 타 컨트롤러로 바뀐 경우 이동 모드를 자동 종료해야 함
+        // 4. 토큰이 유효해도 턴 소유자가 타 컨트롤러로 바뀐 경우 이동 가능 타일을 정리해야 함
         Character enemyChar = CreateTestCharacter("Enemy", CharacterFaction.Enemy, gameMap.GetTile(4, 4), moveRange: 2);
         StubTurnController enemyTurnController = new StubTurnController(enemyChar);
         Character isolatedChar = CreateTestCharacter("TurnCheckPlayer", CharacterFaction.Player, gameMap.GetTile(0, 4), moveRange: 3);
         var (isolatedPlayer, isolatedCtrl) = CreateTestPlayerController(isolatedChar);
-        var (isolatedUI, _, _, _, _) = CreateAndBindBattleUI(isolatedPlayer, isolatedCtrl);
+        CreateAndBindBattleUI(isolatedPlayer, isolatedCtrl);
 
         typeof(BattleManager).GetProperty("battleState", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, BattleState.TurnInProgress);
         typeof(BattleManager).GetProperty("currentTurnController", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, isolatedCtrl);
-        isolatedUI.SwitchToMoveMode();
+        isolatedCtrl.RefreshModelessMoveTiles();
         int turnCheckToken = GetPrivateField<int>(isolatedCtrl, "_moveRequestToken");
 
         typeof(BattleManager).GetProperty("currentTurnController", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, enemyTurnController);
         isolatedCtrl.HandleBattleMoveCompleted(turnCheckToken);
         Assert.AreEqual(PlayerControlState.Normal, isolatedCtrl.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, isolatedUI.currentMode);
+        Assert.AreEqual(0, isolatedCtrl.PlayerMove.canMoveTiles.Count);
     }
 
     [Test]
-    public void MoveMode_WhenPlayerDiesMidMove_NeverRestoresMoveMode()
+    public void ModelessMove_WhenPlayerDiesMidMove_NeverRestoresMoveTiles()
     {
         CreateMockInputController();
         GameMap gameMap = CreateTestGameMap(5, 5);
@@ -635,7 +593,7 @@ public class MoveModeContinuousTests
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         Character enemyChar = CreateTestCharacter("Enemy", CharacterFaction.Enemy, enemyTile, moveRange: 2);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, _, _, _, _) = CreateAndBindBattleUI(player, controller);
+        CreateAndBindBattleUI(player, controller);
 
         GameObject runGo = Track(new GameObject("DeathTestRunManager"));
         RunManager runManager = runGo.AddComponent<RunManager>();
@@ -653,7 +611,6 @@ public class MoveModeContinuousTests
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
 
-        battleUI.SwitchToMoveMode();
         ClickTile(controller, cam, destTile);
         int staleToken = GetPrivateField<int>(controller, "_moveRequestToken");
 
@@ -666,20 +623,20 @@ public class MoveModeContinuousTests
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
 
-        // 2. 외부 전투 이벤트 없이 isDead만 true인 상태에서 HandleBattleMoveCompleted가 호출되어도 Move 모드를 종료해야 함
+        // 2. 외부 전투 이벤트 없이 isDead만 true인 상태에서 HandleBattleMoveCompleted가 호출되어도 이동 가능 타일을 정리해야 함
         Character isolatedChar = CreateTestCharacter("IsolatedDeadPlayer", CharacterFaction.Player, gameMap.GetTile(0, 4), moveRange: 3);
         var (isolatedPlayer, isolatedCtrl) = CreateTestPlayerController(isolatedChar);
-        var (isolatedUI, _, _, _, _) = CreateAndBindBattleUI(isolatedPlayer, isolatedCtrl);
+        var (isolatedUI, _, _) = CreateAndBindBattleUI(isolatedPlayer, isolatedCtrl);
         typeof(BattleManager).GetProperty("battleState", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, BattleState.TurnInProgress);
         typeof(BattleManager).GetProperty("currentTurnController", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, isolatedCtrl);
         isolatedUI.SetTurnActive(true);
-        isolatedUI.SwitchToMoveMode();
+        isolatedCtrl.RefreshModelessMoveTiles();
         int currentToken = GetPrivateField<int>(isolatedCtrl, "_moveRequestToken");
         isolatedChar.isDead = true;
 
         isolatedCtrl.HandleBattleMoveCompleted(currentToken);
         Assert.AreEqual(PlayerControlState.Normal, isolatedCtrl.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, isolatedUI.currentMode);
+        Assert.AreEqual(0, isolatedCtrl.PlayerMove.canMoveTiles.Count);
     }
 
     [Test]
@@ -692,7 +649,7 @@ public class MoveModeContinuousTests
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, _, _, _, _) = CreateAndBindBattleUI(player, controller);
+        CreateAndBindBattleUI(player, controller);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
 
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(controller, "playerMove");
@@ -713,18 +670,17 @@ public class MoveModeContinuousTests
             // 2. HandleGlobalClick 경로에서 동기 완료 발생 시 pendingSyncCompletion이 ClearCanMoveTiles 이후에 처리되어야 함
             playerChar.curMoveRange = 3;
             playerChar.currentState = CharacterState.Idle;
-            battleUI.SwitchToMoveMode();
+            controller.RefreshModelessMoveTiles();
 
             ClickTile(controller, cam, destTile);
 
             // BeforeMove 취소로 0칸 이동 동기 완료되었으므로 curMoveRange는 3 그대로 보존되고,
             // 동기 완료 후 CheckCanMoveTiles가 ClearCanMoveTiles 이후 실행되므로 타일이 살아 있어야 함
             Assert.AreEqual(3, playerChar.curMoveRange, "BeforeMove로 이동이 취소(0칸 이동)되면 curMoveRange가 차감되지 않아야 합니다.");
-            Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-            Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
+            Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
             Assert.IsTrue(playerMove.canMoveTiles.Count > 0, "동기 완료 콜백이 ClearCanMoveTiles() 이후 실행되어 새 이동 가능 타일이 유지되어야 합니다.");
 
-            // 3. 남은 이동력 0이 되는 동기 완료 시에는 자동으로 Normal / Hand 복귀해야 함
+            // 3. 남은 이동력 0이 되는 동기 완료 시에는 이동 가능 타일이 정리되어야 함
             playerChar.curMoveRange = 1;
             syncCanceler.OnBeforeMoveAction = () => playerChar.curMoveRange = 0;
             ClickTile(controller, cam, destTile);
@@ -732,7 +688,6 @@ public class MoveModeContinuousTests
 
             Assert.AreEqual(0, playerChar.curMoveRange);
             Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-            Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
             Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         }
         finally
@@ -804,49 +759,34 @@ public class MoveModeContinuousTests
     }
 
     [Test]
-    public void MoveMode_WhenMoveUnavailable_DisablesMoveButtonBlocksEntry_AndAutoRecovers()
+    public void ModelessMove_WhenMoveUnavailable_ClearsTiles_AndAutoRecovers()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Tile startTile = gameMap.GetTile(2, 2);
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 2);
         var (player, controller) = CreateTestPlayerController(playerChar);
-        var (battleUI, handPanel, _, _, _) = CreateAndBindBattleUI(player, controller);
+        var (battleUI, _, _) = CreateAndBindBattleUI(player, controller);
         CreateTestBattleManager(controller, BattleState.TurnInProgress);
-
-        GameObject switchBtnGo = Track(new GameObject("SwitchToMoveBtn", typeof(RectTransform), typeof(Image), typeof(Button)));
-        switchBtnGo.transform.SetParent(handPanel.transform, false);
-        Button switchToMoveBtn = switchBtnGo.GetComponent<Button>();
-        SetPrivateField(handPanel, "switchToMoveModeButton", switchToMoveBtn);
 
         controller.OnBattleStart();
         battleUI.SetTurnActive(true);
-        Assert.IsTrue(controller.CanEnterMoveMode());
-        Assert.IsTrue(switchToMoveBtn.interactable);
+        controller.RefreshModelessMoveTiles();
+        Assert.IsTrue(controller.CanMoveNow());
+        Assert.Greater(controller.PlayerMove.canMoveTiles.Count, 0);
 
-        // 1. 이동 모드 진입 후 턴 도중 이동력이 0이 되면 자동으로 카드 모드 복귀 + 이동 버튼 비활성화 + 재진입 차단
-        battleUI.SwitchToMoveMode();
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Move, battleUI.currentMode);
-
+        // 1. 턴 도중 이동력이 0이 되면 이동 가능 타일 자동 정리
         playerChar.curMoveRange = 0;
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
-        Assert.IsFalse(controller.CanEnterMoveMode());
-        Assert.IsFalse(switchToMoveBtn.interactable);
-        Assert.IsFalse(controller.EnablePlayerMove());
+        Assert.IsFalse(controller.CanMoveNow());
+        Assert.AreEqual(0, controller.PlayerMove.canMoveTiles.Count);
 
-        controller.HandleToggleMoveModeHotkey();
-        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-
-        // 2. 턴 도중 이동력 회복 시 즉시 이동 버튼 재활성화 및 진입 허용
+        // 2. 턴 도중 이동력 회복 시 즉시 이동 가능 타일 자동 복구
         playerChar.curMoveRange = 2;
-        Assert.IsTrue(controller.CanEnterMoveMode());
-        Assert.IsTrue(switchToMoveBtn.interactable);
-        Assert.IsTrue(controller.EnablePlayerMove());
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+        Assert.IsTrue(controller.CanMoveNow());
+        Assert.Greater(controller.PlayerMove.canMoveTiles.Count, 0);
 
-        // 3. 속박(Root) 효과 부여 시 이동 모드 자동 종료 및 버튼 비활성화 -> 해제 시 재활성화
+        // 3. 속박(Root) 효과 부여 시 이동 가능 타일 자동 정리 -> 해제 시 자동 복구
         EffectData rootData = new EffectData
         {
             effectName = "Root",
@@ -858,17 +798,14 @@ public class MoveModeContinuousTests
         Effect rootEffect = new Effect(rootData, null);
         playerChar.effectManager.AddEffect(playerChar, rootEffect, 1, 1f);
 
-        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(BattleUIMode.Hand, battleUI.currentMode);
-        Assert.IsFalse(controller.CanEnterMoveMode());
-        Assert.IsFalse(switchToMoveBtn.interactable);
-        Assert.IsFalse(controller.EnablePlayerMove());
+        Assert.IsFalse(controller.CanMoveNow());
+        Assert.AreEqual(0, controller.PlayerMove.canMoveTiles.Count);
 
         playerChar.effectManager.RemoveEffect(rootEffect);
-        Assert.IsTrue(controller.CanEnterMoveMode());
-        Assert.IsTrue(switchToMoveBtn.interactable);
+        Assert.IsTrue(controller.CanMoveNow());
+        Assert.Greater(controller.PlayerMove.canMoveTiles.Count, 0);
 
-        // 4. 사방 인접 6타일이 모두 벽으로 막히면 이동력이 남아 있어도 진입 차단
+        // 4. 사방 인접 6타일이 모두 벽으로 막히면 이동력이 남아 있어도 이동 불가
         Vector2Int origin = startTile.GetCoord();
         for (int dir = 0; dir < 6; dir++)
         {
@@ -880,9 +817,8 @@ public class MoveModeContinuousTests
             }
         }
 
-        battleUI.RefreshActionInteractableState();
-        Assert.IsFalse(controller.CanEnterMoveMode());
-        Assert.IsFalse(switchToMoveBtn.interactable);
-        Assert.IsFalse(controller.EnablePlayerMove());
+        controller.RefreshModelessMoveTiles();
+        Assert.IsFalse(controller.CanMoveNow());
+        Assert.AreEqual(0, controller.PlayerMove.canMoveTiles.Count);
     }
 }

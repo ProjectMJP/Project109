@@ -441,13 +441,11 @@ public class CardPlayabilityAndBattleHotkeysTests
         endTurnBadgeTextGo.transform.SetParent(endTurnBadgeGo.transform, false);
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
-        SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnGo.GetComponent<Button>());
         SetPrivateField(battleUI, "endTurnHotkeyBadgeObject", endTurnBadgeGo);
         SetPrivateField(battleUI, "endTurnHotkeyBadgeText", endTurnBadgeTextGo.GetComponent<TextMeshProUGUI>());
 
         InvokePrivateMethod(handPanel, "Awake");
-        InvokePrivateMethod(movePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(handPanel, "OnEnable");
@@ -512,18 +510,13 @@ public class CardPlayabilityAndBattleHotkeysTests
         Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState);
         Assert.AreSame(enemyCard, controller.ActiveTargetingCard);
 
-        // 타깃팅 중 이동 모드 토글 및 턴 종료 단축키는 무시되어야 함
-        controller.HandleToggleMoveModeHotkey();
-        Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState);
+        // 타깃팅 중 턴 종료 단축키는 무시되어야 함
         controller.HandleEndTurnHotkey();
+        Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState);
         Assert.AreSame(controller, battleManager.currentTurnController);
 
-        // 타깃팅 취소 후 이동 모드 토글 단축키 검증
+        // 타깃팅 취소 후 Normal 복귀 및 턴 종료 단축키 검증
         controller.CancelCurrentState();
-        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        controller.HandleToggleMoveModeHotkey();
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
-        controller.HandleToggleMoveModeHotkey();
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
         // 턴 종료 단축키 검증
@@ -552,18 +545,14 @@ public class CardPlayabilityAndBattleHotkeysTests
         SetStaticField<PlayerInputController>("_instance", input);
         int receivedCardKey = 0;
         int receivedEndTurn = 0;
-        int receivedMoveToggle = 0;
         input.OnCardHotkeyEvent += _ => receivedCardKey++;
         input.OnEndTurnHotkeyEvent += () => receivedEndTurn++;
-        input.OnToggleMoveModeHotkeyEvent += () => receivedMoveToggle++;
 
         input.IsWorldInputBlocked = true;
         Assert.IsFalse(input.ProcessCardHotkey(0));
         Assert.IsFalse(input.ProcessEndTurnHotkey());
-        Assert.IsFalse(input.ProcessToggleMoveModeHotkey());
         Assert.AreEqual(0, receivedCardKey);
         Assert.AreEqual(0, receivedEndTurn);
-        Assert.AreEqual(0, receivedMoveToggle);
 
         // 2. UIManager 모달 팝업이 열려 있을 때 컨트롤러 단축키 핸들러 차단
         input.IsWorldInputBlocked = false;
@@ -582,7 +571,6 @@ public class CardPlayabilityAndBattleHotkeysTests
         Assert.IsTrue(uiManager.HasActivePopup);
 
         controller.HandleCardHotkey(0);
-        controller.HandleToggleMoveModeHotkey();
         controller.HandleEndTurnHotkey();
 
         Assert.IsNull(controller.KeyboardSelectedCard);
@@ -604,30 +592,6 @@ public class CardPlayabilityAndBattleHotkeysTests
         BattleHandPanel handPanel = handGo.AddComponent<BattleHandPanel>();
         handPanel.contentTransform = contentRect;
 
-        GameObject modeSwitchBtnGo = Track(new GameObject("SwitchToMoveButton", typeof(RectTransform), typeof(Image), typeof(Button)));
-        modeSwitchBtnGo.transform.SetParent(handGo.transform, false);
-        GameObject modeSwitchTextGo = Track(new GameObject("Text (TMP)", typeof(RectTransform), typeof(TextMeshProUGUI)));
-        modeSwitchTextGo.transform.SetParent(modeSwitchBtnGo.transform, false);
-        TextMeshProUGUI modeSwitchText = modeSwitchTextGo.GetComponent<TextMeshProUGUI>();
-        modeSwitchText.text = "이동 모드";
-        GameObject modeBadgeGo = Track(new GameObject("HotkeyHintBadge", typeof(RectTransform), typeof(Image)));
-        modeBadgeGo.transform.SetParent(modeSwitchBtnGo.transform, false);
-        RectTransform modeBadgeRect = modeBadgeGo.GetComponent<RectTransform>();
-        modeBadgeRect.anchorMin = new Vector2(0f, 1f);
-        modeBadgeRect.anchorMax = new Vector2(0f, 1f);
-        modeBadgeRect.pivot = new Vector2(0f, 1f);
-        GameObject modeBadgeTextGo = Track(new GameObject("HotkeyHintText", typeof(RectTransform), typeof(TextMeshProUGUI)));
-        modeBadgeTextGo.transform.SetParent(modeBadgeGo.transform, false);
-
-        SetPrivateField(handPanel, "switchToMoveModeButton", modeSwitchBtnGo.GetComponent<Button>());
-        SetPrivateField(handPanel, "modeSwitchButtonText", modeSwitchText);
-        SetPrivateField(handPanel, "modeSwitchHotkeyBadgeObject", modeBadgeGo);
-        SetPrivateField(handPanel, "modeSwitchHotkeyBadgeText", modeBadgeTextGo.GetComponent<TextMeshProUGUI>());
-
-        GameObject moveGo = Track(new GameObject("BattleMovePanel", typeof(RectTransform)));
-        moveGo.transform.SetParent(battleUIGo.transform, false);
-        BattleMovePanel movePanel = moveGo.AddComponent<BattleMovePanel>();
-
         GameObject endTurnGo = Track(new GameObject("EndTurnButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(BattlePointerHoverForwarder)));
         endTurnGo.transform.SetParent(battleUIGo.transform, false);
         GameObject endTurnTextGo = Track(new GameObject("Text (TMP)", typeof(RectTransform), typeof(TextMeshProUGUI)));
@@ -644,13 +608,11 @@ public class CardPlayabilityAndBattleHotkeysTests
         endBadgeTextGo.transform.SetParent(endBadgeGo.transform, false);
 
         SetPrivateField(battleUI, "battleHandPanel", handPanel);
-        SetPrivateField(battleUI, "battleMovePanel", movePanel);
         SetPrivateField(battleUI, "endTurnButton", endTurnGo.GetComponent<Button>());
         SetPrivateField(battleUI, "endTurnHotkeyBadgeObject", endBadgeGo);
         SetPrivateField(battleUI, "endTurnHotkeyBadgeText", endBadgeTextGo.GetComponent<TextMeshProUGUI>());
 
         InvokePrivateMethod(handPanel, "Awake");
-        InvokePrivateMethod(movePanel, "Awake");
         InvokePrivateMethod(battleUI, "Awake");
         InvokePrivateMethod(battleUI, "OnEnable");
         InvokePrivateMethod(handPanel, "OnEnable");
@@ -676,29 +638,17 @@ public class CardPlayabilityAndBattleHotkeysTests
             (card2, cardUI2)
         });
 
-        // 1. 초기 상태: 텍스트에 [Q]/[E] 병기 없이 좌상단 배지로 통일 표시
+        // 1. 초기 상태: 텍스트에 [E] 병기 없이 좌상단 배지로 통일 표시
         Assert.IsTrue(HotkeyHintSettings.ShowHotkeyHints);
         Assert.AreEqual("턴 종료", endTurnText.text);
         Assert.AreEqual("E", battleUI.CurrentEndTurnHotkeyHintText);
-        Assert.AreEqual("이동 모드", modeSwitchText.text);
-        Assert.AreEqual("Q", handPanel.CurrentModeSwitchHotkeyHintText);
         Assert.AreEqual("1", cardUI1.CurrentHotkeyHintText);
         Assert.AreEqual("2", cardUI2.CurrentHotkeyHintText);
 
-        battleUI.SwitchToMoveMode();
-        Assert.AreEqual("전투 모드", modeSwitchText.text);
-        Assert.AreEqual("Q", handPanel.CurrentModeSwitchHotkeyHintText);
-        battleUI.SwitchToHandMode();
-        Assert.AreEqual("이동 모드", modeSwitchText.text);
-
         GameObject endTurnBadge = GetPrivateField<GameObject>(battleUI, "endTurnHotkeyBadgeObject");
-        GameObject modeSwitchBadge = GetPrivateField<GameObject>(handPanel, "modeSwitchHotkeyBadgeObject");
         Assert.IsNotNull(endTurnBadge);
-        Assert.IsNotNull(modeSwitchBadge);
         Assert.AreEqual(new Vector2(0f, 1f), endTurnBadge.GetComponent<RectTransform>().anchorMin);
         Assert.AreEqual(new Vector2(0f, 1f), endTurnBadge.GetComponent<RectTransform>().anchorMax);
-        Assert.AreEqual(new Vector2(0f, 1f), modeSwitchBadge.GetComponent<RectTransform>().anchorMin);
-        Assert.AreEqual(new Vector2(0f, 1f), modeSwitchBadge.GetComponent<RectTransform>().anchorMax);
 
         // 2. PauseMenuPanel 설정창 토글 연동 및 PlayerPrefs 저장/복원 검증
         GameObject pausePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
@@ -722,7 +672,6 @@ public class CardPlayabilityAndBattleHotkeysTests
         Assert.AreEqual(0, PlayerPrefs.GetInt(HotkeyHintSettings.PREF_SHOW_HOTKEY_HINTS, 1));
         Assert.AreEqual("OFF", hotkeyHintStatusText.text);
         Assert.AreEqual(string.Empty, battleUI.CurrentEndTurnHotkeyHintText);
-        Assert.AreEqual(string.Empty, handPanel.CurrentModeSwitchHotkeyHintText);
         Assert.AreEqual(string.Empty, cardUI1.CurrentHotkeyHintText);
         Assert.AreEqual(string.Empty, cardUI2.CurrentHotkeyHintText);
 
@@ -736,7 +685,6 @@ public class CardPlayabilityAndBattleHotkeysTests
         Assert.AreEqual(1, PlayerPrefs.GetInt(HotkeyHintSettings.PREF_SHOW_HOTKEY_HINTS, 0));
         Assert.AreEqual("ON", hotkeyHintStatusText.text);
         Assert.AreEqual("E", battleUI.CurrentEndTurnHotkeyHintText);
-        Assert.AreEqual("Q", handPanel.CurrentModeSwitchHotkeyHintText);
         Assert.AreEqual("1", cardUI1.CurrentHotkeyHintText);
         Assert.AreEqual("2", cardUI2.CurrentHotkeyHintText);
 

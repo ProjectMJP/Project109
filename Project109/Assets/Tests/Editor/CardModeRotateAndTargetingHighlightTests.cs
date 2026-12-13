@@ -416,10 +416,7 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(deadEnemy));
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(null));
 
-        // Move 상태에서도 자유 회전/록온 허용, TargetSelection 상태는 거부
-        SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
-        Assert.IsTrue(controller.TryRotatePlayerTowardCharacter(enemyEast));
-
+        // Normal 상태에서 자유 회전 허용, TargetSelection 상태는 거부
         SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.TargetSelection);
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(enemyEast));
 
@@ -480,11 +477,10 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.IsNotNull(behindTile, "적 상단 너머에 뒤쪽 타일이 존재해야 합니다.");
         Assert.AreNotSame(map.GetTile(4, 1), behindTile, "경사 카메라에서 적 상단 클릭 시 뒤쪽 타일이 맞도록 구성되어야 합니다.");
 
-        // 1. 일반 모드(대안 2 순수 타일 기준): 적 상체가 가린 뒤쪽 빈 타일 클릭 시 앞쪽 적이 아닌 뒤쪽 빈 타일에 록온
+        // 1. 기본 상태(순수 타일 기준 + 적 타일 한정 록온): 적 상체가 가린 뒤쪽 빈 타일 클릭 시 앞쪽 적이 가로채지 않고 록온도 걸리지 않아야 함
         InvokePrivateMethod(controller, "HandleGlobalClick", clickScreenPos);
-        Assert.IsTrue(controller.IsFacingLocked);
-        Assert.IsNull(controller.LockedFacingCharacter, "일반 모드 순수 타일 기준에서는 적 상체가 가린 뒤쪽 빈 타일 클릭 시 앞쪽 적이 가로채지 않아야 합니다.");
-        Assert.AreSame(behindTile, controller.LockedFacingTile, "클릭한 뒤쪽 빈 타일에 정상 록온되어야 합니다.");
+        Assert.IsFalse(controller.IsFacingLocked, "빈 타일 좌클릭은 록온을 허용하지 않으며 적 상체가 뒤쪽 타일을 가로채지 않아야 합니다.");
+        Assert.IsNull(controller.LockedFacingCharacter);
 
         // 2. 적의 바닥 타일 클릭 시에는 해당 적 유닛에 록온 및 East 회전
         Vector2 enemyTileScreenPos = cam.WorldToScreenPoint(map.GetTile(4, 1).transform.position);
@@ -1190,33 +1186,30 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.IsFalse(controller.IsFacingLocked);
         Assert.IsNull(controller.LockedFacingCharacter);
 
-        // 5. 타일 클릭 -> 타일 록온, 동일 타일 재클릭 -> 록 오프
+        // 5. 빈 타일 좌클릭 -> 적 타일 한정 록온 규칙에 따라 록온되지 않아야 함
         InvokePrivateMethod(controller, "HandleGlobalClick", northTilePos);
-        Assert.IsTrue(controller.IsFacingLocked);
-        Assert.AreSame(map.GetTile(3, 4), controller.LockedFacingTile);
+        Assert.IsFalse(controller.IsFacingLocked, "빈 타일 좌클릭은 록온되지 않아야 합니다.");
 
-        InvokePrivateMethod(controller, "HandleGlobalClick", northTilePos);
-        Assert.IsFalse(controller.IsFacingLocked);
-
-        // 6. 우클릭/ESC 취소 입력 -> 록 오프 및 취소 소비
+        // 6. ESC 취소 입력 -> 록 오프 및 취소 소비
         InvokePrivateMethod(controller, "HandleGlobalClick", eastEnemyPos);
         Assert.IsTrue(controller.IsFacingLocked);
         Assert.IsTrue(controller.HasActiveBattleCancelTarget);
 
-        InvokePrivateMethod(controller, "HandleCancelInput");
+        controller.CancelCurrentState();
         Assert.IsFalse(controller.IsFacingLocked);
         Assert.IsTrue(controller.IsBattleCancelConsumedThisFrame);
     }
 
     [Test]
-    public void FacingLock_AutoUnlocksOnTargetDeath_TurnEnd_AndMoveCompletion_AndTracksTargetMovement()
+    public void FacingLock_AutoUnlocksOnTargetDeath_TurnEnd_AndTracksTargetAndPlayerMovement()
     {
         GameMap map = CreateTestGameMap(5, 5);
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 2));
         Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, map.GetTile(4, 2));
+        Character enemy2 = CreateTestCharacter("Enemy2", CharacterFaction.Enemy, map.GetTile(4, 3));
 
         var (_, controller) = CreateTestPlayerController(playerChar);
-        CreateTestRunAndBattleManager(controller, new ICharacterController[] { new StubCharacterController(enemy) });
+        CreateTestRunAndBattleManager(controller, new ICharacterController[] { new StubCharacterController(enemy), new StubCharacterController(enemy2) });
 
         // 유닛 록온 후 적이 반대편으로 이동하면 시선이 자동 추적
         Assert.IsTrue(controller.LockFacingOnCharacter(enemy));
@@ -1232,17 +1225,15 @@ public class CardModeRotateAndTargetingHighlightTests
         enemy.currentState = CharacterState.Die;
         Assert.IsFalse(controller.IsFacingLocked, "록온된 유닛 사망 시 자동 록 오프되어야 합니다.");
 
-        // 타일 록온 후 턴 종료 시 자동 록 오프
-        Assert.IsTrue(controller.LockFacingOnTile(map.GetTile(4, 2)));
+        // 적 록온 후 턴 종료 시 자동 록 오프
+        Assert.IsTrue(controller.LockFacingOnCharacter(enemy2));
         Assert.IsTrue(controller.IsFacingLocked);
         controller.OnTurnEnd();
         Assert.IsFalse(controller.IsFacingLocked, "턴 종료 시 자동 록 오프되어야 합니다.");
 
-        // 타일 록온 후 다른 타일로 이동 완료 시 록온 유지 및 록온 타일 방향 자동 회전
-        Tile lockedTile = map.GetTile(4, 2);
-        Assert.IsTrue(controller.LockFacingOnTile(lockedTile));
+        // 적 록온 후 다른 타일로 이동 완료 시 록온 유지 및 적 방향 자동 회전
+        Assert.IsTrue(controller.LockFacingOnCharacter(enemy2));
         Assert.IsTrue(controller.IsFacingLocked);
-        SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
         Tile movedTile = map.GetTile(2, 0);
         playerChar.characterMove.SetCurrentTile(movedTile);
         playerChar.transform.position = movedTile.transform.position;
@@ -1250,19 +1241,11 @@ public class CardModeRotateAndTargetingHighlightTests
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
         controller.HandleBattleMoveCompleted(moveToken);
         Assert.IsTrue(controller.IsFacingLocked, "다른 타일로 이동 완료 시 시선 록온이 유지되어야 합니다.");
-        Assert.AreEqual(LookDirection.NorthEast, playerChar.characterMove.facingDirection, "이동 도착 후 록온된 타일 방향으로 자동 회전해야 합니다.");
-
-        // 록온한 타일 위로 직접 이동 완료 시 자동 록 오프
-        SetPrivateField(controller, "<controlState>k__BackingField", PlayerControlState.Move);
-        playerChar.characterMove.SetCurrentTile(lockedTile);
-        playerChar.transform.position = lockedTile.transform.position;
-        moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
-        controller.HandleBattleMoveCompleted(moveToken);
-        Assert.IsFalse(controller.IsFacingLocked, "록온한 타일 위로 직접 이동 도착 시 자동 록 오프되어야 합니다.");
+        Assert.AreEqual(LookDirection.NorthEast, playerChar.characterMove.facingDirection, "이동 도착 후 록온된 적 방향으로 자동 회전해야 합니다.");
     }
 
     [Test]
-    public void MoveMode_ClickEnemyOrUnreachableTile_TogglesFacingLock_ShowsIndicator_AndAutoRotatesAfterMove()
+    public void Modeless_ClickEnemyTogglesFacingLock_IgnoresUnmovableEmptyTile_AndAutoRotatesAfterMove()
     {
         GameMap map = CreateTestGameMap(5, 5);
         int tileLayer = LayerMask.NameToLayer("Tile");
@@ -1290,36 +1273,35 @@ public class CardModeRotateAndTargetingHighlightTests
         var (_, controller) = CreateTestPlayerController(playerChar);
         CreateTestRunAndBattleManager(controller, new ICharacterController[] { new StubCharacterController(enemy) });
 
-        GameObject indicatorGo = Track(new GameObject("MoveModeFacingLockIndicator"));
+        GameObject indicatorGo = Track(new GameObject("ModelessFacingLockIndicator"));
         BattleFacingLockIndicator indicator = indicatorGo.AddComponent<BattleFacingLockIndicator>();
         InvokePrivateMethod(indicator, "Awake");
         controller.OnFacingLockStateChanged += indicator.ApplyState;
 
-        Assert.IsTrue(controller.EnablePlayerMove());
-        Assert.AreEqual(PlayerControlState.Move, controller.controlState);
+        controller.RefreshModelessMoveTiles();
+        Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
-        // 1. 이동 모드에서 적 타일 클릭 -> 캐릭터 록온 & 인디케이터 표시
+        // 1. 기본(Modeless) 상태에서 적 타일 클릭 -> 캐릭터 록온 & 인디케이터 표시
         Vector2 enemyScreenPos = cam.WorldToScreenPoint(enemyTile.transform.position);
         InvokePrivateMethod(controller, "HandleGlobalClick", enemyScreenPos);
         Assert.IsTrue(controller.IsFacingLocked);
         Assert.AreSame(enemy, controller.LockedFacingCharacter);
-        Assert.IsTrue(indicator.IsVisible, "이동 모드에서도 록온 인디케이터가 표시되어야 합니다.");
+        Assert.IsTrue(indicator.IsVisible, "적 타일 클릭 시 록온 인디케이터가 표시되어야 합니다.");
         Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
 
-        // 2. 이동 모드에서 록온 대상 호버 시 해제 암시 활성화
+        // 2. 록온 대상 호버 시 해제 암시 활성화
         InvokePrivateMethod(controller, "HandlePointerHover", enemyScreenPos);
         Assert.IsTrue(controller.IsHoveringLockedFacingTarget);
         Assert.IsTrue(indicator.IsShowingUnlockHover);
 
-        // 3. 이동 모드에서 사거리 밖 빈 타일 클릭 -> 타일 록온 전환
+        // 3. 사거리 밖 빈 타일 좌클릭 -> 빈 타일 록온 금지(기존 적 록온 유지)
         Vector2 farTileScreenPos = cam.WorldToScreenPoint(unreachableFarTile.transform.position);
         InvokePrivateMethod(controller, "HandleGlobalClick", farTileScreenPos);
         Assert.IsTrue(controller.IsFacingLocked);
-        Assert.IsNull(controller.LockedFacingCharacter);
-        Assert.AreSame(unreachableFarTile, controller.LockedFacingTile);
+        Assert.AreSame(enemy, controller.LockedFacingCharacter, "빈 이동 불가 타일 클릭은 록온을 가로채지 않아야 합니다.");
 
-        // 4. 사거리 밖 빈 타일 재클릭 -> 록온 해제
-        InvokePrivateMethod(controller, "HandleGlobalClick", farTileScreenPos);
+        // 4. 적 타일 재클릭 -> 록온 해제
+        InvokePrivateMethod(controller, "HandleGlobalClick", enemyScreenPos);
         Assert.IsFalse(controller.IsFacingLocked);
         Assert.IsFalse(indicator.IsVisible);
 
@@ -1359,13 +1341,14 @@ public class CardModeRotateAndTargetingHighlightTests
         }
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, map.GetTile(2, 2));
-        Tile targetTile = map.GetTile(4, 2);
+        Tile enemyTile = map.GetTile(4, 2);
+        Character enemyChar = CreateTestCharacter("Enemy", CharacterFaction.Enemy, enemyTile);
 
         Camera cam = CreateSlantedTestMainCamera(new Vector3(2f, 8f, -6f), new Vector3(2f, 0f, 2f));
         Physics.SyncTransforms();
 
         var (_, controller) = CreateTestPlayerController(playerChar);
-        CreateTestRunAndBattleManager(controller);
+        CreateTestRunAndBattleManager(controller, new ICharacterController[] { new StubCharacterController(enemyChar) });
 
         GameObject indicatorGo = Track(new GameObject("TestFacingLockIndicator"));
         BattleFacingLockIndicator indicator = indicatorGo.AddComponent<BattleFacingLockIndicator>();
@@ -1374,14 +1357,14 @@ public class CardModeRotateAndTargetingHighlightTests
 
         Assert.IsFalse(indicator.IsVisible);
 
-        // 타일 록온 -> 인디케이터 표시
-        Assert.IsTrue(controller.LockFacingOnTile(targetTile));
+        // 적 록온 -> 인디케이터 표시
+        Assert.IsTrue(controller.LockFacingOnCharacter(enemyChar));
         Assert.IsTrue(indicator.IsVisible);
         Assert.IsFalse(indicator.IsShowingUnlockHover);
         float lockedRadius = indicator.CurrentRadius;
 
-        // 록온된 타일 위에 마우스 호버 -> 해제 암시(링 확장 및 상태 전환)
-        Vector2 lockedTileScreenPos = cam.WorldToScreenPoint(targetTile.transform.position);
+        // 록온된 적 타일 위에 마우스 호버 -> 해제 암시(링 확장 및 상태 전환)
+        Vector2 lockedTileScreenPos = cam.WorldToScreenPoint(enemyTile.transform.position);
         InvokePrivateMethod(controller, "HandlePointerHover", lockedTileScreenPos);
         Assert.IsTrue(controller.IsHoveringLockedFacingTarget);
         Assert.IsTrue(indicator.IsShowingUnlockHover);

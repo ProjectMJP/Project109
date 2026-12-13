@@ -954,7 +954,6 @@ public class UIManager : MonoBehaviour
         if (_activeBattleUI != null)
         {
             _activeBattleUI.BindPlayer(player, controller);
-            _activeBattleUI.SwitchToHandMode();
             _activeBattleUI.SetTurnActive(false);
         }
 
