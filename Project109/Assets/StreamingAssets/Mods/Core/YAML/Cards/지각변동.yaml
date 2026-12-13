@@ -10,7 +10,7 @@ obtainSource: "Standard"
 stamina: 80
 defaultTags:
   - "Exhaust"
-description: "소멸. 전방 넓은 부채꼴에 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 외곽 빈 타일에 파괴 가능한 바위 기둥(HP {pillarHp})을 최대 {pillarCount}개 생성합니다."
+description: "[cardtag.Exhaust]. 전방 넓은 부채꼴 피해 {damage}, 밀치기 {knockback}칸. 외곽 빈 타일에 바위 기둥(HP {pillarHp}) 최대 {pillarCount}개 생성."
 baseValues:
   damage: 20
   knockback: 1

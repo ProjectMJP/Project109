@@ -9,6 +9,6 @@ rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 40
 intentType: "Defend"
-description: "방어도 {shield}과 힘 +2를 얻습니다."
+description: "방어도 {shield}. [effect.Strength] +2."
 baseValues:
   shield: 20

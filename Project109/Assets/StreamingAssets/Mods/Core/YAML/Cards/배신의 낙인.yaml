@@ -10,6 +10,6 @@ obtainSource: "EventOnly"
 stamina: 0
 defaultTags:
   - "Unplayable"
-description: "사용 불가. 손패에 남아있는 채 턴을 종료하면 체력을 {hpLoss} 소모합니다."
+description: "[cardtag.Unplayable]. 턴 종료 시 손패에 있으면 체력 -{hpLoss}."
 baseValues:
   hpLoss: 3

@@ -8,6 +8,6 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 40
-description: "이번 턴 동안 내 공격이 피해를 입힐 때마다 대상에게 출혈 +{bleed}을 부여합니다."
+description: "이번 턴 공격 피해 적중 시 [effect.Bleeding] +{bleed}."
 baseValues:
   bleed: 1

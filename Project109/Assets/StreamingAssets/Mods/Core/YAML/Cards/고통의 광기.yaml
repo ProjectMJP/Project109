@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 60
-description: "(전투 지속) 적 공격 또는 자가 피해로 실제 체력이 감소할 때마다 광분 1을 얻습니다. (1회 12 이상 피해 시 +1 추가)"
+description: "지속: 실제 체력 피해 시 [effect.Frenzy] 1. (1회 12 이상 피해 시 +1)"
 baseValues: {}

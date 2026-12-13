@@ -8,6 +8,6 @@ targetMaxDistance: 2
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 30
-description: "사거리 1~2 대상에게 {damage} 피해를 입히고 버림 더미에 혼란 1장을 추가합니다."
+description: "사거리 1~2 피해 {damage}. 버림 더미에 혼란 1장 추가."
 baseValues:
   damage: 7

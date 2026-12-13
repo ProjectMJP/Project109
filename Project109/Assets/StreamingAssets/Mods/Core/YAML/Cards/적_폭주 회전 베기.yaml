@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 40
-description: "주변 6칸 링 전체에 {damage} 피해를 입히고 외곽 육각 축으로 1칸 밀쳐냅니다."
+description: "주변 6칸 피해 {damage}. 외곽으로 밀치기 1칸."
 baseValues:
   damage: 22
   knockback: 1

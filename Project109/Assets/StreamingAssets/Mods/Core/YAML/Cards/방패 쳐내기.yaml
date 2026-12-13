@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "Standard"
 stamina: 40
-description: "전방 1칸 적에게 {damage}의 피해를 입히고 방어도를 {shield} 얻습니다. 대상이 공격을 예고 중이면 방어도를 +{bonusShield} 추가 획득합니다."
+description: "피해 {damage}. 방어도 {shield}. 대상 공격 예고 시 방어도 +{bonusShield}."
 baseValues:
   damage: 10
   shield: 6

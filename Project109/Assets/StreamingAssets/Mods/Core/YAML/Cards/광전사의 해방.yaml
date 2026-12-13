@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 90
-description: "(전투 지속) 광분 1 이상 보유 시, 원래 광분을 소모하지 않는 모든 카드는 사용 시 광분 1을 소모하고 코스트가 20 감소합니다. (최소 10)"
+description: "지속: [effect.Frenzy] 1 이상일 때 비소모 카드 사용 시 [effect.Frenzy] 1 소모, 코스트 -20. (최소 10)"
 baseValues: {}

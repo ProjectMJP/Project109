@@ -10,7 +10,7 @@ obtainSource: "Standard"
 stamina: 30
 defaultTags:
   - "Exhaust"
-description: "소멸. {duration}초간 스태미나 회복 속도가 50% 증가하고 카드를 {draw}장 뽑습니다."
+description: "[cardtag.Exhaust]. {duration}초간 스태미나 회복 속도 +50%. 드로우 {draw}."
 baseValues:
   duration: 4
   draw: 1

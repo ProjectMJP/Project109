@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 60
-description: "전방 1칸 적에게 {damage}의 피해를 {hits}회 입힙니다."
+description: "피해 {damage}×{hits}."
 baseValues:
   damage: 7
   hits: 3

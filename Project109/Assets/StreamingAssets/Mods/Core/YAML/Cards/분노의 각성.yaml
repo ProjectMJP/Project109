@@ -9,6 +9,6 @@ rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 40
 consumesFrenzy: true
-description: "보유한 광분을 전부 소모하여 소모 1스택당 힘 +{strengthPerStack}을 영구 획득합니다."
+description: "[effect.Frenzy] 전부 소모. 소모 1당 영구 [effect.Strength] +{strengthPerStack}."
 baseValues:
   strengthPerStack: 3

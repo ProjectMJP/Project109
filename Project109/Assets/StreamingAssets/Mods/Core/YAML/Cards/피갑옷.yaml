@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 30
-description: "체력을 {hpLoss} 소모하여 방어도를 {shield} 획득합니다."
+description: "체력 -{hpLoss}. 방어도 {shield}."
 baseValues:
   hpLoss: 8
   shield: 20

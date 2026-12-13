@@ -8,7 +8,7 @@ targetMaxDistance: 1
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 80
-description: "전방 1칸 적에게 {damage}의 피해를 입힙니다. 대상 체력이 50% 이하이거나 출혈 상태면 피해가 50% 증가합니다. 처치 시 체력을 {heal} 회복합니다."
+description: "피해 {damage}. 대상 체력 50% 이하 또는 [effect.Bleeding] 시 피해 +50%. 처치 시 체력 +{heal}."
 baseValues:
   damage: 26
   heal: 8

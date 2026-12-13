@@ -8,6 +8,6 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 30
-description: "인접 대상에게 {damage} 피해를 입히고 1칸 후퇴합니다."
+description: "피해 {damage}. 1칸 후퇴."
 baseValues:
   damage: 6

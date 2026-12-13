@@ -9,6 +9,6 @@ rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 35
 intentType: "Buff"
-description: "힘 +2, 방어도 {shield}, 다음 턴 이동력 +1을 얻습니다."
+description: "[effect.Strength] +2. 방어도 {shield}. 다음 턴 이동력 +1."
 baseValues:
   shield: 8

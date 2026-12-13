@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 20
-description: "체력을 {hpLoss} 소모하여 광분 {frenzy}를 얻고, 이번 턴 부여하는 출혈 스택이 +2 증가합니다."
+description: "체력 -{hpLoss}. [effect.Frenzy] {frenzy}. 이번 턴 부여 [effect.Bleeding] +2."
 baseValues:
   hpLoss: 8
   frenzy: 2

@@ -8,6 +8,6 @@ targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 30
-description: "방어도를 {shield} 얻습니다."
+description: "방어도 {shield}."
 baseValues:
   shield: 6

@@ -9,6 +9,6 @@ rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 40
 intentType: "Attack"
-description: "무작위 3개 타일에 유성창을 투척해 {damage} 피해와 지속 화염 장판을 남기고 플레이어 버림 더미에 화상 1장을 추가합니다."
+description: "무작위 3타일 피해 {damage}, 화염 장판 생성. 버림 더미에 화상 1장 추가."
 baseValues:
   damage: 18

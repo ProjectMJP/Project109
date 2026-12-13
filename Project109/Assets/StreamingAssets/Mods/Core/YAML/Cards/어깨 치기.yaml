@@ -8,7 +8,7 @@ targetMaxDistance: 3
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 60
-description: "대상 앞으로 최대 2칸 돌진 후 {damage}의 피해를 입히고 {knockback}칸 밀쳐냅니다. 충돌 발생 시 기절 {stunDuration}초를 부여합니다."
+description: "대상 앞 최대 2칸 돌진. 피해 {damage}. 밀치기 {knockback}칸. 충돌 시 [effect.Stun] {stunDuration}초."
 baseValues:
   damage: 16
   knockback: 2

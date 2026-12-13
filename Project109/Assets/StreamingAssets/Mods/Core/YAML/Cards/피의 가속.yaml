@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
 stamina: 30
-description: "체력을 {hpLoss} 소모하여 {duration}초간 스태미나 회복 속도가 50% 증가합니다."
+description: "체력 -{hpLoss}. {duration}초간 스태미나 회복 속도 +50%."
 baseValues:
   hpLoss: 8
   duration: 4

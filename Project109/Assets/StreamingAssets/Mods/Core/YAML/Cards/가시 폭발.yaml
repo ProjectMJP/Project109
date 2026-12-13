@@ -8,7 +8,7 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 80
-description: "방어도를 {shield} 얻고 주변 6칸 적에게 {damage} + (현재 가시 × {thornsMult})의 광역 피해를 입힙니다."
+description: "방어도 {shield}. 주변 6칸 피해 {damage} + ([effect.Thorns]×{thornsMult})."
 baseValues:
   shield: 12
   damage: 10

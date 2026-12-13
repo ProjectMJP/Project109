@@ -10,7 +10,7 @@ obtainSource: "Standard"
 stamina: 60
 defaultTags:
   - "Exhaust"
-description: "소멸. 전방 1칸 적에게 {damage}의 피해를 입히고 대상의 출혈을 전부 소모해 스택당 {damagePerStack} 추가 피해 및 {healPerStack} 체력을 회복합니다. (처치 시 회복 2배)"
+description: "[cardtag.Exhaust]. 피해 {damage}. 대상 [effect.Bleeding] 전부 소모, 스택당 추가 피해 {damagePerStack}·체력 +{healPerStack}. (처치 시 회복 2배)"
 baseValues:
   damage: 18
   damagePerStack: 3

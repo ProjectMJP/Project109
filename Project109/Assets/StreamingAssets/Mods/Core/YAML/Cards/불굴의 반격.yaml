@@ -8,6 +8,6 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 90
-description: "방어도를 {shield} 획득하고 다음 내 턴까지 피격 시 현재 가시의 2배를 반사하며 근접 공격자를 1칸 밀쳐냅니다."
+description: "방어도 {shield}. 다음 내 턴까지 피격 시 [effect.Thorns] 2배 반사, 근접 공격자 밀치기 1칸."
 baseValues:
   shield: 25

@@ -10,6 +10,6 @@ obtainSource: "EventOnly"
 stamina: 40
 defaultTags:
   - "Exhaust"
-description: "소멸. 사용 시 효과 없이 소멸합니다. 손패에 남긴 채 턴을 종료하면 자신에게 {damage}의 피해(보호막 상쇄)를 입히고 소멸합니다."
+description: "[cardtag.Exhaust]. 턴 종료 시 손패에 있으면 자가 피해 {damage}(보호막 상쇄) 후 소멸."
 baseValues:
   damage: 6

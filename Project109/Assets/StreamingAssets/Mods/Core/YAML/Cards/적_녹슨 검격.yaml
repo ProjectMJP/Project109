@@ -8,6 +8,6 @@ targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 30
-description: "전방 1칸 대상에게 {damage} 피해를 입힙니다."
+description: "피해 {damage}."
 baseValues:
   damage: 9

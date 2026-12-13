@@ -475,12 +475,16 @@ public class Card : IDescribable, ILuaOwnedResource
             {
                 for (int i = 0; i < upgrade.addTags.Count; i++)
                 {
-                    string tagLabel = GetKoreanTagLabel(upgrade.addTags[i]);
-                    if (!string.IsNullOrEmpty(tagLabel) &&
-                        (string.IsNullOrEmpty(resolved) || resolved.IndexOf(tagLabel, StringComparison.Ordinal) < 0))
+                    string tagId = upgrade.addTags[i];
+                    string tagLabel = GetKoreanTagLabel(tagId);
+                    string tagKeyword = $"[cardtag.{tagId}]";
+                    bool alreadyMentioned = !string.IsNullOrEmpty(resolved) &&
+                        (resolved.IndexOf(tagKeyword, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         (!string.IsNullOrEmpty(tagLabel) && resolved.IndexOf(tagLabel, StringComparison.Ordinal) >= 0));
+                    if (!string.IsNullOrEmpty(tagLabel) && !alreadyMentioned)
                     {
                         appended ??= new List<string>();
-                        appended.Add($"[{tagLabel}]");
+                        appended.Add(tagKeyword);
                     }
                 }
             }

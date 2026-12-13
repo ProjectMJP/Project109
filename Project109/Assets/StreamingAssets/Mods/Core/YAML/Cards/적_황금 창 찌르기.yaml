@@ -8,7 +8,7 @@ targetMaxDistance: 2
 rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 40
-description: "전방 2칸 직선 대상에게 {damage} 피해를 입히고 출혈 3스택을 부여합니다."
+description: "전방 2칸 직선 피해 {damage}. [effect.Bleeding] 3."
 baseValues:
   damage: 16
 additionalEffectAreaList:

@@ -9,7 +9,7 @@ rarity: "Common"
 obtainSource: "TestOnly"
 stamina: 35
 intentType: "Defend"
-description: "자신에게 방어도 {shield}, 모든 아군에게 방어도 {allyShield}을 부여합니다."
+description: "방어도 {shield}. 모든 아군 방어도 {allyShield}."
 baseValues:
   shield: 12
   allyShield: 8

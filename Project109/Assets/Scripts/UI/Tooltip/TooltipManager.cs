@@ -95,8 +95,12 @@ public class TooltipManager : MonoBehaviour
         }
     }
 
-    // 네임스페이스 키워드 정규식: [타입.ID] (예: [effect.burning], [cardtag.exhaust] 3)
-    private static readonly Regex KeywordRegex = new Regex(@"\[(effect|card|relic|cardtag)\.([a-zA-Z0-9_]+)\](?:\s*(\d+))?", RegexOptions.Compiled);
+    // 네임스페이스 키워드 정규식: [타입.ID] (예: [effect.Bleeding] 3, [cardtag.Exhaust])
+    // 뒤따르는 숫자는 Lookahead로만 캡처하여 ReplaceKeywordsForDisplay 치환 시 본문 숫자가 사라지지 않도록 보존
+    private static readonly Regex KeywordRegex = new Regex(@"\[(effect|card|relic|cardtag)\.([a-zA-Z0-9_]+)\](?=\s*(\d+))?", RegexOptions.Compiled);
+    private static readonly Regex UnresolvedParenPlaceholderRegex = new Regex(@"\s*\([^)]*\{[^}]+\}[^)]*\)", RegexOptions.Compiled);
+    private static readonly Regex UnresolvedCurrentStackSentenceRegex = new Regex(@"\s*현재\s*\{stacks?\}스택\s*보유\s*중\.?", RegexOptions.Compiled);
+    private static readonly Regex UnresolvedPlaceholderRegex = new Regex(@"\{[a-zA-Z0-9_]+\}", RegexOptions.Compiled);
 
     [Header("Layout Settings")]
     [SerializeField] private Vector2 mouseOffset = new Vector2(15, -15);
@@ -338,15 +342,7 @@ public class TooltipManager : MonoBehaviour
                         if (ModLoader.Instance.EffectDatabase.TryGetValue(id, out EffectData effectData))
                         {
                             subTitle = effectData.displayName;
-                            subDescription = effectData.description ?? string.Empty;
-
-                            // 이펙트 템플릿의 {stacks} 등 플레이스홀더 치환
-                            if (!string.IsNullOrEmpty(valueStr))
-                            {
-                                subDescription = Regex.Replace(subDescription, @"\{stacks?\}", valueStr, RegexOptions.IgnoreCase);
-                                subDescription = Regex.Replace(subDescription, @"\{values?\}", valueStr, RegexOptions.IgnoreCase);
-                                subDescription = Regex.Replace(subDescription, @"\{amt\}", valueStr, RegexOptions.IgnoreCase);
-                            }
+                            subDescription = FormatEffectTooltipDescription(effectData.description, valueStr);
                         }
                     }
                     break;
@@ -400,6 +396,34 @@ public class TooltipManager : MonoBehaviour
                 tooltips.Add(new TooltipData(finalSubTitle, finalSubDescription));
             }
         }
+    }
+
+    private static string FormatEffectTooltipDescription(string rawDescription, string valueStr)
+    {
+        if (string.IsNullOrEmpty(rawDescription))
+        {
+            return string.Empty;
+        }
+
+        string result = rawDescription;
+        if (!string.IsNullOrEmpty(valueStr))
+        {
+            result = Regex.Replace(result, @"\{stacks?\}", valueStr, RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"\{values?\}", valueStr, RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"\{amt\}", valueStr, RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"\{damage\}", valueStr, RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"\{duration\}", valueStr, RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"\{bonus\}", valueStr, RegexOptions.IgnoreCase);
+        }
+
+        if (result.IndexOf('{') >= 0)
+        {
+            result = UnresolvedParenPlaceholderRegex.Replace(result, string.Empty);
+            result = UnresolvedCurrentStackSentenceRegex.Replace(result, string.Empty);
+            result = UnresolvedPlaceholderRegex.Replace(result, "중첩 수");
+        }
+
+        return result.Trim();
     }
 
     public void ShowTooltips(
