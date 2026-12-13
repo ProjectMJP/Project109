@@ -702,8 +702,6 @@ GameObject:
   - component: {fileID: 420297888129408833}
   - component: {fileID: 1342162411873192852}
   - component: {fileID: 1367306891611882902}
-  - component: {fileID: 1269002536054876841}
-  - component: {fileID: 8895866019116991260}
   m_Layer: 5
   m_Name: RarityAccent
   m_TagString: Untagged
@@ -751,7 +749,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.078431375, g: 0.08235294, b: 0.101960786, a: 0.92}
+  m_Color: {r: 0.55, g: 0.62, b: 0.72, a: 1}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -768,43 +766,6 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
---- !u!114 &1269002536054876841
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7545063577134549451}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
-  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
-  m_EffectDistance: {x: 1, y: -1}
-  m_UseGraphicAlpha: 0
---- !u!114 &8895866019116991260
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7545063577134549451}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4a5fdb2a2b93e144c86a14c74afa59e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::UIStyledPanelSurface
-  surfaceRole: 0
-  targetImage: {fileID: 1367306891611882902}
-  borderOutline: {fileID: 1269002536054876841}
-  borderImage: {fileID: 0}
-  useBorder: 1
-  useAccentBorder: 0
-  borderThickness: 1
-  applyOnAwake: 1
-  motionCanvasGroup: {fileID: 0}
-  motionRectTransform: {fileID: 0}
 --- !u!1 &7848176181679651530
 GameObject:
   m_ObjectHideFlags: 0

@@ -892,7 +892,7 @@ MonoBehaviour:
     m_SelectOnDown: {fileID: 0}
     m_SelectOnLeft: {fileID: 0}
     m_SelectOnRight: {fileID: 0}
-  m_Transition: 1
+  m_Transition: 0
   m_Colors:
     m_NormalColor: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
     m_HighlightedColor: {r: 0.15686275, g: 0.16862746, b: 0.21176471, a: 0.98}
@@ -2151,7 +2151,7 @@ MonoBehaviour:
     m_SelectOnDown: {fileID: 0}
     m_SelectOnLeft: {fileID: 0}
     m_SelectOnRight: {fileID: 0}
-  m_Transition: 1
+  m_Transition: 0
   m_Colors:
     m_NormalColor: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
     m_HighlightedColor: {r: 0.15686275, g: 0.16862746, b: 0.21176471, a: 0.98}
@@ -2396,8 +2396,6 @@ GameObject:
   - component: {fileID: 1000000000000011509}
   - component: {fileID: 1000000000000011646}
   - component: {fileID: 920364674689311197}
-  - component: {fileID: 7401539299136252559}
-  - component: {fileID: 3327362245623600132}
   m_Layer: 5
   m_Name: WeaponImageButton
   m_TagString: Untagged
@@ -2469,7 +2467,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
-  m_Color: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -2507,13 +2505,13 @@ MonoBehaviour:
     m_SelectOnRight: {fileID: 0}
   m_Transition: 1
   m_Colors:
-    m_NormalColor: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
-    m_HighlightedColor: {r: 0.15686275, g: 0.16862746, b: 0.21176471, a: 0.98}
-    m_PressedColor: {r: 0.0627451, g: 0.06666667, b: 0.08627451, a: 0.98}
-    m_SelectedColor: {r: 0.15686275, g: 0.16862746, b: 0.21176471, a: 0.98}
-    m_DisabledColor: {r: 0.5411765, g: 0.5294118, b: 0.50980395, a: 0.4}
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
     m_ColorMultiplier: 1
-    m_FadeDuration: 0.08
+    m_FadeDuration: 0.1
   m_SpriteState:
     m_HighlightedSprite: {fileID: 0}
     m_PressedSprite: {fileID: 0}
@@ -2545,42 +2543,6 @@ MonoBehaviour:
   sfxKey: sfx_ui_click
   pitchVariance: 0.03
   volumeScale: 1
---- !u!114 &7401539299136252559
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1000000000000010961}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
-  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
-  m_EffectDistance: {x: 1, y: -1}
-  m_UseGraphicAlpha: 0
---- !u!114 &3327362245623600132
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1000000000000010961}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b3c6662040108e74684ec0b38f9c99b7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::UIStyledButton
-  variant: 0
-  targetButton: {fileID: 1000000000000011646}
-  backgroundImage: {fileID: 1000000000000011509}
-  borderOutline: {fileID: 7401539299136252559}
-  borderImage: {fileID: 0}
-  labelText: {fileID: 1000000000000012194}
-  labelTypography: 1
-  enableScaleFeedback: 1
-  applyOnAwake: 1
 --- !u!1 &1000000000000011783
 GameObject:
   m_ObjectHideFlags: 0
@@ -3660,7 +3622,7 @@ MonoBehaviour:
     m_SelectOnDown: {fileID: 0}
     m_SelectOnLeft: {fileID: 0}
     m_SelectOnRight: {fileID: 0}
-  m_Transition: 1
+  m_Transition: 0
   m_Colors:
     m_NormalColor: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
     m_HighlightedColor: {r: 0.15686275, g: 0.16862746, b: 0.21176471, a: 0.98}
@@ -4436,7 +4398,7 @@ MonoBehaviour:
     m_SelectOnDown: {fileID: 0}
     m_SelectOnLeft: {fileID: 0}
     m_SelectOnRight: {fileID: 0}
-  m_Transition: 1
+  m_Transition: 0
   m_Colors:
     m_NormalColor: {r: 0.11764706, g: 0.1254902, b: 0.15686275, a: 0.96}
     m_HighlightedColor: {r: 0.15686275, g: 0.16862746, b: 0.21176471, a: 0.98}

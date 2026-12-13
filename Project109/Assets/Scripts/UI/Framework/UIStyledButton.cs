@@ -137,7 +137,9 @@ public class UIStyledButton : MonoBehaviour,
 
         if (targetButton != null)
         {
-            targetButton.transition = Selectable.Transition.ColorTint;
+            // UIStyledButton이 LitMotion으로 backgroundImage.color를 직접 제어하므로
+            // ColorTint의 이중 색상 곱셈(Graphic.color * ColorBlock)을 방지하기 위해 Transition.None을 사용합니다.
+            targetButton.transition = Selectable.Transition.None;
             targetButton.colors = UIStyleTokens.CreateButtonColorBlock(variant);
         }
 

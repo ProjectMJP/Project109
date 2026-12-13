@@ -195,8 +195,14 @@ public static class ApplyLegacyUIStyleRenewal
         for (int i = 0; i < buttons.Length; i++)
         {
             Button btn = buttons[i];
-            if (btn == null || ShouldSkipButtonStyling(btn, root))
+            if (btn == null)
             {
+                continue;
+            }
+
+            if (ShouldSkipButtonStyling(btn, root))
+            {
+                CleanupSkippedIconButton(btn, root);
                 continue;
             }
 
@@ -209,8 +215,14 @@ public static class ApplyLegacyUIStyleRenewal
         for (int i = 0; i < images.Length; i++)
         {
             Image img = images[i];
-            if (img == null || ShouldSkipSurfaceStyling(img, root, isTooltip, isStaggerItem))
+            if (img == null)
             {
+                continue;
+            }
+
+            if (ShouldSkipSurfaceStyling(img, root, isTooltip, isStaggerItem))
+            {
+                CleanupSkippedIconSurface(img, root);
                 continue;
             }
 
@@ -336,6 +348,12 @@ public static class ApplyLegacyUIStyleRenewal
             return true;
         }
 
+        // 런타임 동적 아이콘 버튼은 라벨 유무와 무관하게 아이콘 색상 보존을 위해 제외
+        if (IsDynamicIconButton(btn, root))
+        {
+            return true;
+        }
+
         // 커스텀 아이콘 스프라이트 전용 버튼(라벨 없음) 제외
         if (label == null && HasCustomArtSprite(img))
         {
@@ -343,6 +361,83 @@ public static class ApplyLegacyUIStyleRenewal
         }
 
         return false;
+    }
+
+    private static bool IsDynamicIconButton(Button btn, GameObject root)
+    {
+        if (btn == null)
+        {
+            return false;
+        }
+
+        string name = btn.gameObject.name;
+        if (ContainsAny(name, "ExploreMapButton", "DeckCheckButton", "WeaponImageButton", "IconButton"))
+        {
+            return true;
+        }
+
+        TopHUDPanel topHud = root.GetComponent<TopHUDPanel>();
+        if (topHud != null)
+        {
+            SerializedObject hudSo = new SerializedObject(topHud);
+            UnityEngine.Object mapBtn = hudSo.FindProperty("mapButton")?.objectReferenceValue;
+            UnityEngine.Object deckBtn = hudSo.FindProperty("deckButton")?.objectReferenceValue;
+            if (btn == mapBtn || btn == deckBtn)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void CleanupSkippedIconButton(Button btn, GameObject root)
+    {
+        if (btn == null)
+        {
+            return;
+        }
+
+        // SpeedToggleButton에는 다크 슬레이트 테두리(1px)를 보장해 1x 상태에서도 버튼 윤곽이 보이도록 유지
+        if (btn.gameObject.name.Equals("SpeedToggleButton", StringComparison.OrdinalIgnoreCase))
+        {
+            Outline speedOutline = btn.GetComponent<Outline>();
+            if (speedOutline == null)
+            {
+                speedOutline = btn.gameObject.AddComponent<Outline>();
+            }
+            speedOutline.effectColor = UIStyleTokens.Border;
+            speedOutline.effectDistance = new Vector2(UIStyleTokens.BorderThin, -UIStyleTokens.BorderThin);
+            speedOutline.useGraphicAlpha = false;
+            return;
+        }
+
+        if (!IsDynamicIconButton(btn, root))
+        {
+            return;
+        }
+
+        UIStyledButton styled = btn.GetComponent<UIStyledButton>();
+        if (styled != null)
+        {
+            UnityEngine.Object.DestroyImmediate(styled, true);
+        }
+
+        Outline outline = btn.GetComponent<Outline>();
+        if (outline != null)
+        {
+            UnityEngine.Object.DestroyImmediate(outline, true);
+        }
+
+        Image targetImg = btn.targetGraphic as Image;
+        Image img = targetImg != null ? targetImg : btn.GetComponent<Image>();
+        if (img != null)
+        {
+            img.color = Color.white;
+        }
+
+        btn.transition = Selectable.Transition.ColorTint;
+        btn.colors = ColorBlock.defaultColorBlock;
     }
 
     private static void ApplyButtonStyle(Button btn)
@@ -430,9 +525,10 @@ public static class ApplyLegacyUIStyleRenewal
             return true;
         }
 
-        // 아이콘·초상화·커스텀 스프라이트 아트는 손상 방지
+        // 아이콘·초상화·런타임 동적 스프라이트 아트는 손상 방지
         string name = img.gameObject.name;
-        if (ContainsAny(name, "Icon", "Portrait", "Avatar", "Art", "Sprite", "Thumbnail", "Checkmark", "Handle", "Fill", "Arrow", "Badge"))
+        if (ContainsAny(name, "Icon", "Portrait", "Avatar", "Art", "Sprite", "Thumbnail", "Checkmark", "Handle", "Fill", "Arrow", "Badge", "RarityAccent") ||
+            IsDynamicIconImage(img, root))
         {
             return true;
         }
@@ -455,6 +551,72 @@ public static class ApplyLegacyUIStyleRenewal
         }
 
         return false;
+    }
+
+    private static bool IsDynamicIconImage(Image img, GameObject root)
+    {
+        if (img == null)
+        {
+            return false;
+        }
+
+        string name = img.gameObject.name;
+        if (ContainsAny(name, "GoldImage", "MemorySharpImage", "ItemImage", "WeaponImage", "RelicImage", "RewardImage"))
+        {
+            return true;
+        }
+
+        TopHUDPanel topHud = root.GetComponent<TopHUDPanel>();
+        if (topHud != null)
+        {
+            SerializedObject hudSo = new SerializedObject(topHud);
+            UnityEngine.Object currencyImg = hudSo.FindProperty("currencyImage")?.objectReferenceValue;
+            UnityEngine.Object specialImg = hudSo.FindProperty("specialResourceImage")?.objectReferenceValue;
+            UnityEngine.Object mapImg = hudSo.FindProperty("mapButtonImage")?.objectReferenceValue;
+            UnityEngine.Object deckImg = hudSo.FindProperty("deckButtonImage")?.objectReferenceValue;
+            if (img == currencyImg || img == specialImg || img == mapImg || img == deckImg)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void CleanupSkippedIconSurface(Image img, GameObject root)
+    {
+        if (img == null)
+        {
+            return;
+        }
+
+        bool isDynamicIcon = IsDynamicIconImage(img, root);
+        bool isRarityAccent = ContainsAny(img.gameObject.name, "RarityAccent");
+        if (!isDynamicIcon && !isRarityAccent)
+        {
+            return;
+        }
+
+        UIStyledPanelSurface surface = img.GetComponent<UIStyledPanelSurface>();
+        if (surface != null)
+        {
+            UnityEngine.Object.DestroyImmediate(surface, true);
+        }
+
+        Outline outline = img.GetComponent<Outline>();
+        if (outline != null)
+        {
+            UnityEngine.Object.DestroyImmediate(outline, true);
+        }
+
+        if (isDynamicIcon)
+        {
+            img.color = Color.white;
+        }
+        else if (isRarityAccent)
+        {
+            img.color = new Color(0.55f, 0.62f, 0.72f, 1f);
+        }
     }
 
     private static void ApplySurfaceStyle(Image img, GameObject root, bool isTooltip, bool isStaggerItem)
