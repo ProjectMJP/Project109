@@ -16,6 +16,6 @@ specialUpgrades:
   - upgradeId: "spec_rapid_slash_hits"
     displayName: "질풍 연참"
     description: "타격 횟수가 3회에서 4회로 증가합니다."
-    tier: "Special"
+    tier: "Unique"
     valueDeltas:
       hits: 1

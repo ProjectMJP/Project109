@@ -221,7 +221,7 @@ public class BattleTargetingPreviewer
                             if (playerTile != null && directTile != null)
                             {
                                 int dist = Tile.GetDistance(playerTile, directTile);
-                                withinRange = dist >= card.cardData.targetMinDistance && dist <= card.cardData.targetMaxDistance;
+                                withinRange = dist >= card.GetEffectiveMinDistance() && dist <= card.GetEffectiveMaxDistance();
                             }
                             if (withinRange)
                             {
@@ -405,7 +405,7 @@ public class BattleTargetingPreviewer
         }
         else if (targetType == TargetType.RandomEnemy)
         {
-            _targetQuery.CollectEnemiesInRangeNonAlloc(casterTile, card.cardData.targetMinDistance, card.cardData.targetMaxDistance, _immediateHoverPreviewBuffer);
+            _targetQuery.CollectEnemiesInRangeNonAlloc(casterTile, card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance(), _immediateHoverPreviewBuffer);
         }
         else if (targetType == TargetType.AreaSelf)
         {
@@ -426,7 +426,7 @@ public class BattleTargetingPreviewer
             }
             else
             {
-                _targetQuery.CollectEnemiesInRangeNonAlloc(casterTile, card.cardData.targetMinDistance, card.cardData.targetMaxDistance, _immediateHoverPreviewBuffer);
+                _targetQuery.CollectEnemiesInRangeNonAlloc(casterTile, card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance(), _immediateHoverPreviewBuffer);
             }
         }
         else if (targetType == TargetType.Directional)

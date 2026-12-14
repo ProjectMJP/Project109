@@ -6,6 +6,7 @@ public class CardSaveEntry
 {
     public string cardId;
     public string appliedUpgradeId;
+    public float appliedUpgradeRatio;
 }
 
 [Serializable]
@@ -104,6 +105,7 @@ public class RunSaveData
     public int playerMemorySharp;
     public int playerShopRerollCount;
     public int playerShopCardRemovalCount;
+    public int playerUpgradeRerollUsedCount;
 
     public float playerCurHealth;
     public CharacterStat playerCharacterStat; // 플레이어 전체 스탯 데이터 (영구 업그레이드 포함)

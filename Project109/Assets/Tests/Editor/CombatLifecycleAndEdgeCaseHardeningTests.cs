@@ -399,7 +399,7 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
                 {
                     upgradeId = "Opt_AoE",
                     displayName = "광역 분기",
-                    tier = CardUpgradeTier.Special,
+                    tier = CardUpgradeTier.Unique,
                     overrideEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "HexFill", distance = 1 } }
                 }
             }

@@ -165,8 +165,8 @@ public sealed class TimelinePreviewBuilder
 
             if (targetType == TargetType.AreaSelf)
             {
-                int minDist = card.cardData.targetMinDistance;
-                int maxDist = card.cardData.targetMaxDistance;
+                int minDist = card.GetEffectiveMinDistance();
+                int maxDist = card.GetEffectiveMaxDistance();
                 for (int i = 0; i < combatants.Count; i++)
                 {
                     Character c = combatants[i]?.controlledCharacter;

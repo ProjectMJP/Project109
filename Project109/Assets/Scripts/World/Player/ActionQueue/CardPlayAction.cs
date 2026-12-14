@@ -193,20 +193,24 @@ public class CardPlayAction : BattleAction
 
             // 5. 사용 카드 손패에서 버림/소멸/완전제외/일회용 정산 (배리어 내부이므로 BattleDeck Dispose 전 안전하게 확정)
             bool shouldSpawnEchoCopy = card != null && card.IsEcho && caster != null && !caster.isDead && !IsBattleEnded();
-            CardData echoSourceData = shouldSpawnEchoCopy ? card.cardData : null;
+            Card echoCopy = (shouldSpawnEchoCopy && !card.IsDisposed) ? card.Clone(caster) : null;
             TryResolvePlayedCardZone(info);
 
-            // 5-1. 메아리(Echo) 태그: 이번 턴 손패에 휘발(Ethereal) 임시 복사본 1장 생성 (Echo 제거로 무한 증식 방지)
-            if (shouldSpawnEchoCopy && echoSourceData != null && !IsBattleEnded() &&
-                GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
-                GameSceneManager.instance.player.character == caster &&
-                GameSceneManager.instance.player.battleDeck != null)
+            // 5-1. 메아리(Echo) 태그: 강화 상태(수치·배율·사거리·범위)를 보존한 휘발(Ethereal) 임시 복사본 1장 생성 (Echo 제거로 무한 증식 방지)
+            if (echoCopy != null)
             {
-                Card echoCopy = GameSceneManager.instance.player.battleDeck.CreateTemporaryCard(echoSourceData, ignoreHandLimit: false);
-                if (echoCopy != null)
+                if (!IsBattleEnded() &&
+                    GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
+                    GameSceneManager.instance.player.character == caster &&
+                    GameSceneManager.instance.player.battleDeck != null)
                 {
                     echoCopy.RemoveTag("Echo");
                     echoCopy.AddTag("Ethereal");
+                    GameSceneManager.instance.player.battleDeck.AddTemporaryCard(echoCopy, ignoreHandLimit: false);
+                }
+                else
+                {
+                    echoCopy.Dispose();
                 }
             }
 

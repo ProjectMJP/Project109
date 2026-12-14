@@ -1,0 +1,15 @@
+upgradeId: "unique_remove_exhaust"
+displayName: "영속 각인"
+description: "카드의 [소멸] 태그를 제거하여 전투 중 반복 사용할 수 있습니다."
+tier: "Unique"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+requiredTags:
+  - "Exhaust"
+excludeCardIds:
+  - "지각변동"
+  - "흡혈 강타"
+  - "화상"
+removeTags:
+  - "Exhaust"

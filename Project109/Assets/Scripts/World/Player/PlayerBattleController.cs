@@ -223,7 +223,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
 
         TargetType targetType = card.cardData.parsedTargetType;
-        int maxRange = card.cardData.targetMaxDistance;
+        int maxRange = card.GetEffectiveMaxDistance();
         IReadOnlyList<EffectArea> effectiveAreas = card.GetEffectiveEffectAreaList();
         bool hasAoE = effectiveAreas != null && effectiveAreas.Count > 0;
 
@@ -1618,8 +1618,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         if (hoveredTile != null && playerTile != null && activeCardForTargeting.cardData != null)
         {
             int distance = Tile.GetDistance(playerTile, hoveredTile);
-            int minDistance = activeCardForTargeting.cardData.targetMinDistance;
-            int maxDistance = activeCardForTargeting.cardData.targetMaxDistance;
+            int minDistance = activeCardForTargeting.GetEffectiveMinDistance();
+            int maxDistance = activeCardForTargeting.GetEffectiveMaxDistance();
             isInRange = distance >= minDistance && distance <= maxDistance;
         }
 
@@ -1633,8 +1633,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
         else if (GameMap.current != null)
         {
-            // 사거리 밖이거나 타일이 없으면 사거리만 유지 표시
-            GameMap.current.ShowCardRange(playerCoord, activeCardForTargeting.cardData);
+            // 사거리 밖이거나 타일이 없으면 사거리만 유지 표시 (강화 사거리 반영)
+            GameMap.current.ShowCardRange(playerCoord, activeCardForTargeting);
         }
 
         _targetingPreviewer.UpdateHoverPreview(
@@ -2075,8 +2075,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                         if (currentTile != null)
                         {
                             int distance = Tile.GetDistance(currentTile, targetTile);
-                            int minDistance = activeCardForTargeting.cardData.targetMinDistance;
-                            int maxDistance = activeCardForTargeting.cardData.targetMaxDistance;
+                            int minDistance = activeCardForTargeting.GetEffectiveMinDistance();
+                            int maxDistance = activeCardForTargeting.GetEffectiveMaxDistance();
 
                             if (distance >= minDistance && distance <= maxDistance)
                             {

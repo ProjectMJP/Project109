@@ -1,0 +1,16 @@
+upgradeId: "unique_directional_cone"
+displayName: "부채꼴 확산"
+description: "단일 방향 공격을 전방 3칸 부채꼴 광역 공격으로 확장합니다."
+tier: "Unique"
+allowedCardTypes:
+  - "Attack"
+allowedTargetTypes:
+  - "Directional"
+minBaseMaxDistance: 1
+maxBaseMaxDistance: 1
+requireEmptyBaseEffectArea: true
+excludeDescriptionKeywords:
+  - "[keyword.Charge]"
+overrideEffectAreaList:
+  - areaType: "HexCone"
+    distance: 1

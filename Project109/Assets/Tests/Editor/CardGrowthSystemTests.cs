@@ -152,12 +152,14 @@ public class CardGrowthSystemTests
             {
                 upgradeId = "generic_damage_boost",
                 displayName = "위력 연마",
-                description = "피해 +30% (최소 +3)",
+                description = "피해 +{percent}%",
                 tier = CardUpgradeTier.Common,
                 allowedCardTypes = new List<string> { "Attack" },
                 requiredValueKeys = new List<string> { "damage" },
-                valuePercentBoosts = new Dictionary<string, float> { { "damage", 0.30f } },
-                minPercentBoostAmount = 3
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.40f,
+                dynamicPercentStep = 0.05f,
+                percentTargetKeys = new List<string> { "damage" }
             },
             ["generic_cost_minus_10"] = new CardUpgradeOptionData
             {
@@ -196,6 +198,16 @@ public class CardGrowthSystemTests
                 tier = CardUpgradeTier.Rare,
                 allowedCardTypes = new List<string> { "Attack", "Skill", "Power" },
                 extraDraw = 1
+            },
+            ["unique_echo"] = new CardUpgradeOptionData
+            {
+                upgradeId = "unique_echo",
+                displayName = "메아리 각인",
+                description = "메아리 태그 부여",
+                tier = CardUpgradeTier.Unique,
+                allowedCardTypes = new List<string> { "Attack", "Skill" },
+                excludeTags = new List<string> { "Echo", "SingleUse", "Unplayable" },
+                addTags = new List<string> { "Echo" }
             }
         };
     }
@@ -224,7 +236,8 @@ public class CardGrowthSystemTests
                     upgradeId = "spec_power_burst",
                     displayName = "특수 폭쇄",
                     description = "피해 +8",
-                    tier = CardUpgradeTier.Special,
+                    tier = CardUpgradeTier.Unique,
+                    weight = 1.5f,
                     valueDeltas = new Dictionary<string, float> { { "damage", 8f } }
                 }
             };
@@ -248,13 +261,14 @@ public class CardGrowthSystemTests
         Card cardB = player.deck.AddCard(slashData);
         Assert.AreNotEqual(cardA.runtimeID, cardB.runtimeID);
 
-        // cardA에 일반 공용 강화 적용 -> '테스트_베기+', 피해 16 -> 21 (+30%=5), 재강화 불가
+        // cardA에 일반 공용 동적 강화(+40% 확정 배율) 적용 -> '테스트_베기+', 피해 Floor(16 * 1.40) = 22, 재강화 불가
         Assert.IsTrue(cardA.CanUpgrade);
-        Assert.IsTrue(player.deck.UpgradeCard(cardA.runtimeID, "generic_damage_boost"));
+        Assert.IsTrue(player.deck.UpgradeCard(cardA.runtimeID, "generic_damage_boost", appliedRatio: 0.40f));
         Assert.IsTrue(cardA.IsUpgraded);
         Assert.IsFalse(cardA.CanUpgrade, "1회 강화 완료 후 재강화는 불가해야 합니다.");
         Assert.IsFalse(player.deck.UpgradeCard(cardA.runtimeID, "spec_power_burst"), "이미 강화된 카드의 재강화는 거부되어야 합니다.");
-        Assert.AreEqual(21f, cardA.GetEffectiveValue("damage"), 0.001f);
+        Assert.AreEqual(0.40f, cardA.appliedUpgradeRatio, 0.001f);
+        Assert.AreEqual(22f, cardA.GetEffectiveValue("damage"), 0.001f);
         Assert.AreEqual("테스트_베기+", cardA.GetDisplayName());
 
         // 동명 카드 B는 독립 유지 -> 특수 분기 적용 시 '★테스트_베기+', 피해 16 -> 24
@@ -270,7 +284,7 @@ public class CardGrowthSystemTests
         Assert.IsFalse(curseCard.CanUpgrade, "저주 카드는 강화할 수 없어야 합니다.");
     }
 
-    // 2. stageSeed 기반 3택 결정론 추첨 (일반 2 + 희귀/특수 1, 특수 분기 우선 출현, 제단 확정 보장)
+    // 2. stageSeed 및 rerollSalt 기반 전 슬롯 개별 확률 추첨 결정론 검증
     [Test]
     public void Card_RollBranchUpgradeChoices_IsDeterministicByStageSeedAndPrioritizesSpecial()
     {
@@ -283,34 +297,69 @@ public class CardGrowthSystemTests
         _createdCards.Add(specialCard);
         _createdCards.Add(normalCard);
 
-        // 동일 stageSeed로 반복 호출 시 완전히 동일한 3택 결과 보장 (세이브 스커밍 차단)
-        List<CardUpgradeOptionData> roll1 = Card.RollBranchUpgradeChoices(specialCard, stageSeed: 12345, guaranteeSpecialSlot: true, choiceCount: 3, genericPoolOverride: pool);
-        List<CardUpgradeOptionData> roll2 = Card.RollBranchUpgradeChoices(specialCard, stageSeed: 12345, guaranteeSpecialSlot: true, choiceCount: 3, genericPoolOverride: pool);
+        // 동일 stageSeed + rerollSalt로 반복 호출 시 완전히 동일한 선택지 ID 및 동적 배율 보장
+        List<RolledUpgradeChoice> roll1 = Card.RollBranchUpgradeChoices(
+            specialCard,
+            stageSeed: 12345,
+            isHighTierAltar: true,
+            choiceCount: 3,
+            rerollSalt: 0,
+            genericPoolOverride: pool);
+        List<RolledUpgradeChoice> roll2 = Card.RollBranchUpgradeChoices(
+            specialCard,
+            stageSeed: 12345,
+            isHighTierAltar: true,
+            choiceCount: 3,
+            rerollSalt: 0,
+            genericPoolOverride: pool);
 
         Assert.AreEqual(3, roll1.Count);
         Assert.AreEqual(3, roll2.Count);
         for (int i = 0; i < 3; i++)
         {
-            Assert.AreEqual(roll1[i].upgradeId, roll2[i].upgradeId, "동일 stageSeed에서는 항상 동일한 3택이 추첨되어야 합니다.");
+            Assert.AreEqual(roll1[i].UpgradeId, roll2[i].UpgradeId, "동일 stageSeed·rerollSalt에서는 항상 동일한 선택지가 추첨되어야 합니다.");
+            Assert.AreEqual(roll1[i].rolledRatio, roll2[i].rolledRatio, 0.0001f, "동일 시드에서는 동적 % 배율도 동일해야 합니다.");
         }
 
-        // 슬롯 1~2는 일반 공용, 슬롯 3은 시그니처 특수 분기 최우선 출현
-        Assert.AreEqual(CardUpgradeTier.Common, roll1[0].tier);
-        Assert.AreEqual(CardUpgradeTier.Common, roll1[1].tier);
-        Assert.AreEqual("spec_power_burst", roll1[2].upgradeId);
-        Assert.AreEqual(CardUpgradeTier.Special, roll1[2].tier);
+        // 모든 슬롯에 Unique 100% 확률 부여 시 공용 Unique + 카드 고유 Unique(spec_power_burst)가 중복 없이 먼저 추첨되고 부족분은 하위 티어로 폴백
+        List<RolledUpgradeChoice> uniqueGuaranteed = Card.RollBranchUpgradeChoices(
+            specialCard,
+            stageSeed: 12345,
+            choiceCount: 3,
+            genericPoolOverride: pool,
+            customRareChance: 0f,
+            customUniqueChance: 1f);
+        Assert.AreEqual(3, uniqueGuaranteed.Count);
+        Assert.AreEqual(CardUpgradeTier.Unique, uniqueGuaranteed[0].Tier);
+        Assert.AreEqual(CardUpgradeTier.Unique, uniqueGuaranteed[1].Tier);
+        Assert.IsTrue(uniqueGuaranteed.Exists(c => c.UpgradeId == "spec_power_burst"));
+        Assert.IsTrue(uniqueGuaranteed.Exists(c => c.UpgradeId == "unique_echo"));
 
-        // 특수 분기가 없는 카드에서 제단 확정 시 슬롯 3은 희귀 공용 풀에서 출현
-        List<CardUpgradeOptionData> normalRoll = Card.RollBranchUpgradeChoices(normalCard, stageSeed: 12345, guaranteeSpecialSlot: true, choiceCount: 3, genericPoolOverride: pool);
-        Assert.AreEqual(3, normalRoll.Count);
-        Assert.AreEqual(CardUpgradeTier.Common, normalRoll[0].tier);
-        Assert.AreEqual(CardUpgradeTier.Common, normalRoll[1].tier);
-        Assert.AreEqual(CardUpgradeTier.Rare, normalRoll[2].tier);
+        // 고유 분기가 없는 일반 카드도 공용 Unique 풀에서 Unique 등급을 획득 가능해야 함
+        List<RolledUpgradeChoice> normalUniqueRoll = Card.RollBranchUpgradeChoices(
+            normalCard,
+            stageSeed: 12345,
+            choiceCount: 3,
+            genericPoolOverride: pool,
+            customRareChance: 0f,
+            customUniqueChance: 1f);
+        Assert.AreEqual(3, normalUniqueRoll.Count);
+        Assert.AreEqual("unique_echo", normalUniqueRoll[0].UpgradeId);
+        Assert.AreEqual(CardUpgradeTier.Unique, normalUniqueRoll[0].Tier);
 
-        // 일반 대장간 0% 확률 테스트 시 슬롯 3도 일반 공용 3번째 옵션으로 채워져 3택 유지
-        List<CardUpgradeOptionData> commonOnlyRoll = Card.RollBranchUpgradeChoices(specialCard, stageSeed: 12345, guaranteeSpecialSlot: false, choiceCount: 3, genericPoolOverride: pool, rareSlotChance: 0f);
+        // 상위 등급 확률 0%일 때는 3개 슬롯 모두 Common으로 채워짐
+        List<RolledUpgradeChoice> commonOnlyRoll = Card.RollBranchUpgradeChoices(
+            specialCard,
+            stageSeed: 12345,
+            choiceCount: 3,
+            genericPoolOverride: pool,
+            customRareChance: 0f,
+            customUniqueChance: 0f);
         Assert.AreEqual(3, commonOnlyRoll.Count);
-        Assert.AreEqual(CardUpgradeTier.Common, commonOnlyRoll[2].tier);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.AreEqual(CardUpgradeTier.Common, commonOnlyRoll[i].Tier);
+        }
     }
 
     // 3. Card.Clone() 깊은 격리 검증
@@ -347,11 +396,17 @@ public class CardGrowthSystemTests
         Player sourcePlayer = CreateTestPlayer(initialGold: 250);
         AttachTestGameSceneManager(sourcePlayer);
         sourcePlayer.playerStat.ShopCardRemovalCount = 2;
+        Assert.AreEqual(2, sourcePlayer.playerStat.RemainingUpgradeRerolls, "기본 강화 리롤 횟수는 2회여야 합니다.");
+        Assert.IsTrue(sourcePlayer.playerStat.TryConsumeUpgradeReroll());
+        Assert.AreEqual(1, sourcePlayer.playerStat.UpgradeRerollUsedCount);
+        Assert.AreEqual(1, sourcePlayer.playerStat.RemainingUpgradeRerolls);
 
         Card cardA = sourcePlayer.deck.AddCard(data);
         Card cardB = sourcePlayer.deck.AddCard(data);
+        Card cardC = sourcePlayer.deck.AddCard(data);
         Assert.IsTrue(sourcePlayer.deck.UpgradeCard(cardA.runtimeID, "rare_preserve"));
         Assert.IsTrue(sourcePlayer.deck.UpgradeCard(cardB.runtimeID, "spec_power_burst"));
+        Assert.IsTrue(sourcePlayer.deck.UpgradeCard(cardC.runtimeID, "generic_damage_boost", appliedRatio: 0.40f));
 
         SaveSystem.SaveGame(null, TestSaveSlot);
         SaveSystem.InvalidateCache(TestSaveSlot);
@@ -359,23 +414,38 @@ public class CardGrowthSystemTests
 
         Assert.IsNotNull(loaded);
         Assert.AreEqual(2, loaded.playerShopCardRemovalCount);
-        Assert.AreEqual(2, loaded.playerDeckCards.Count);
+        Assert.AreEqual(1, loaded.playerUpgradeRerollUsedCount);
+        Assert.AreEqual(3, loaded.playerDeckCards.Count);
         Assert.AreEqual("rare_preserve", loaded.playerDeckCards[0].appliedUpgradeId);
         Assert.AreEqual("spec_power_burst", loaded.playerDeckCards[1].appliedUpgradeId);
+        Assert.AreEqual("generic_damage_boost", loaded.playerDeckCards[2].appliedUpgradeId);
+        Assert.AreEqual(0.40f, loaded.playerDeckCards[2].appliedUpgradeRatio, 0.0001f);
 
         SaveOrphanValidationResult validReport = SaveSystem.ValidateSaveOrphans(loaded, cardDb: ModLoader.Instance.CardDatabase);
         Assert.AreEqual(0, validReport.MissingUpgradeIds.Count);
 
         Player restoredPlayer = CreateTestPlayer(initialGold: 0);
         SaveSystem.RestorePlayerData(loaded, restoredPlayer);
+        restoredPlayer.playerStat.BonusUpgradeRerollCount = 2; // 유물 장착 보너스 +2 시뮬레이션 (Base 2 + Bonus 2 - Used 1 = 3)
 
         Assert.AreEqual(2, restoredPlayer.playerStat.ShopCardRemovalCount);
+        Assert.AreEqual(1, restoredPlayer.playerStat.UpgradeRerollUsedCount);
+        Assert.AreEqual(3, restoredPlayer.playerStat.RemainingUpgradeRerolls);
         IReadOnlyList<Card> restoredCards = restoredPlayer.deck.GetCards();
-        Assert.AreEqual(2, restoredCards.Count);
+        Assert.AreEqual(3, restoredCards.Count);
         Assert.AreEqual("rare_preserve", restoredCards[0].appliedUpgradeId);
         Assert.IsTrue(restoredCards[0].HasTag("Preserve"), "세이브 복원 시 강화 분기 태그(Preserve)가 복구되어야 합니다.");
         Assert.AreEqual("spec_power_burst", restoredCards[1].appliedUpgradeId);
         Assert.AreEqual(24f, restoredCards[1].GetEffectiveValue("damage"), 0.001f);
+        Assert.AreEqual("generic_damage_boost", restoredCards[2].appliedUpgradeId);
+        Assert.AreEqual(0.40f, restoredCards[2].appliedUpgradeRatio, 0.0001f);
+        Assert.AreEqual(22f, restoredCards[2].GetEffectiveValue("damage"), 0.001f, "동적 40% 배율(Floor(16*1.4)=22)이 세이브 로드 후에도 정확히 유지되어야 합니다.");
+
+        // 구버전 세이브(appliedUpgradeRatio == 0f) 복원 시 최소 배율(25% -> Floor(16*1.25)=20) 폴백 호환 검증
+        loaded.playerDeckCards[2].appliedUpgradeRatio = 0f;
+        Player legacyRestoredPlayer = CreateTestPlayer(initialGold: 0);
+        SaveSystem.RestorePlayerData(loaded, legacyRestoredPlayer);
+        Assert.AreEqual(20f, legacyRestoredPlayer.deck.GetCards()[2].GetEffectiveValue("damage"), 0.001f);
 
         // 존재하지 않는 강화 ID는 고아 ID로 검출되어야 함
         loaded.playerDeckCards[0].appliedUpgradeId = "deleted_mod_upgrade_xyz";
@@ -514,5 +584,174 @@ public class CardGrowthSystemTests
         Assert.AreEqual("Bonfire_Rest", startNode.choices[0].luaScript);
         Assert.AreEqual("마시기", startNode.choices[1].description);
         Assert.AreEqual("Bonfire_Erase", startNode.choices[1].luaScript);
+    }
+
+    // 8. 동적 % 소수점 버림(정수 Floor / 소수 0.1 Floor / 코스트 5단위 버림) 및 변화량 0 자동 필터링 검증
+    [Test]
+    public void CardUpgradeOptionData_DynamicPercentFloorAndZeroDeltaFilter_ExcludesNoOpUpgrades()
+    {
+        CardUpgradeOptionData bleedBoost = new CardUpgradeOptionData
+        {
+            upgradeId = "test_effect_pct",
+            tier = CardUpgradeTier.Common,
+            allowedCardTypes = new List<string> { "Attack", "Skill" },
+            requiredValueKeys = new List<string> { "bleed", "stunDuration" },
+            dynamicPercentMin = 0.35f,
+            dynamicPercentMax = 0.35f,
+            percentTargetKeys = new List<string> { "bleed", "stunDuration" }
+        };
+
+        // 정수 출혈 2에 +35% 적용 시 2 * 1.35 = 2.7 -> 버림 2 (변화량 0) -> 자동 등장 제외!
+        CardData smallIntCard = new CardData
+        {
+            cardName = "테스트_소량출혈",
+            cardType = "Attack",
+            stamina = 40,
+            baseValues = new Dictionary<string, float> { { "bleed", 2f } }
+        };
+        Assert.IsFalse(bleedBoost.MatchesCard(smallIntCard, 0.35f), "버림 후 값이 원래 값(2)과 같으면 후보에서 제외되어야 합니다.");
+
+        // 정수 출혈 3에 +35% 적용 시 3 * 1.35 = 4.05 -> 버림 4 (변화량 +1) -> 등장 통과!
+        CardData mediumIntCard = new CardData
+        {
+            cardName = "테스트_중량출혈",
+            cardType = "Attack",
+            stamina = 40,
+            baseValues = new Dictionary<string, float> { { "bleed", 3f } }
+        };
+        Assert.IsTrue(bleedBoost.MatchesCard(mediumIntCard, 0.35f));
+        Assert.AreEqual(4f, bleedBoost.ComputeEffectiveValue(mediumIntCard, "bleed", 3f, 0.35f), 0.001f);
+
+        // 원래 float 수치(1.5초 기절)에 +30% 적용 시 소수 첫째 자리 버림(1.95 -> 1.9) 유지!
+        CardData floatStunCard = new CardData
+        {
+            cardName = "테스트_기절소수",
+            cardType = "Attack",
+            stamina = 60,
+            baseValues = new Dictionary<string, float> { { "stunDuration", 1.5f } }
+        };
+        Assert.IsTrue(bleedBoost.MatchesCard(floatStunCard, 0.30f));
+        Assert.AreEqual(1.9f, bleedBoost.ComputeEffectiveValue(floatStunCard, "stunDuration", 1.5f, 0.30f), 0.001f);
+
+        // 코스트 5단위 버림 할인: 20코에 -20%(할인 4 -> 5단위 버림 0)는 탈락, 40코에 -25%(할인 10 -> 30코)는 통과
+        CardUpgradeOptionData costPct = new CardUpgradeOptionData
+        {
+            upgradeId = "test_cost_pct",
+            tier = CardUpgradeTier.Common,
+            costDiscountPercentMin = 0.20f,
+            costDiscountPercentMax = 0.25f,
+            costDiscountSnapUnit = 5
+        };
+        CardData lowCostCard = new CardData { cardName = "저코카드", cardType = "Skill", stamina = 20 };
+        CardData midCostCard = new CardData { cardName = "중코카드", cardType = "Skill", stamina = 40 };
+        Assert.IsFalse(costPct.MatchesCard(lowCostCard, 0.20f));
+        Assert.IsTrue(costPct.MatchesCard(midCostCard, 0.25f));
+        Assert.AreEqual(30, costPct.ComputeEffectiveBaseCost(midCostCard, 0.25f));
+    }
+
+    // 9. 스킬 유형별 다차원 필터(TargetType·EffectArea·행동 키워드 배제) 및 사거리·타깃 수·범위 확장 런타임 반영 검증
+    [Test]
+    public void CardUpgradeOptionData_SkillTypeFilters_AndSpatialTargetGetters_WorkEndToEnd()
+    {
+        CardUpgradeOptionData multiTargetPlusOne = new CardUpgradeOptionData
+        {
+            upgradeId = "rare_target_plus_1",
+            tier = CardUpgradeTier.Rare,
+            allowedTargetTypes = new List<string> { "MultiEnemy", "RandomEnemy" },
+            minBaseTargetCount = 1,
+            targetCountDelta = 1
+        };
+
+        CardUpgradeOptionData rangePlusOne = new CardUpgradeOptionData
+        {
+            upgradeId = "rare_range_plus_1",
+            tier = CardUpgradeTier.Rare,
+            allowedTargetTypes = new List<string> { "SingleEnemy", "MultiEnemy", "RandomEnemy", "AreaGround" },
+            minBaseMaxDistance = 1,
+            excludeDescriptionKeywords = new List<string> { "[keyword.Charge]" },
+            maxDistanceDelta = 1
+        };
+
+        CardData multiCardData = new CardData
+        {
+            cardName = "테스트_다중저격",
+            cardType = "Attack",
+            targetType = "MultiEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 3,
+            targetCount = 2,
+            stamina = 60,
+            description = "피해 {damage}"
+        };
+        CardData chargeSingleData = new CardData
+        {
+            cardName = "테스트_돌진단일",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 3,
+            stamina = 60,
+            description = "[keyword.Charge]. 피해 {damage}"
+        };
+
+        Assert.IsTrue(multiTargetPlusOne.MatchesCard(multiCardData), "다중 지정 카드는 타깃 수 +1 강화에 매칭되어야 합니다.");
+        Assert.IsFalse(multiTargetPlusOne.MatchesCard(chargeSingleData), "단일 지정 카드는 타깃 수 +1 강화에 매칭되면 안 됩니다.");
+
+        Assert.IsTrue(rangePlusOne.MatchesCard(multiCardData), "일반 지정형 카드는 사거리 +1 강화에 매칭되어야 합니다.");
+        Assert.IsFalse(rangePlusOne.MatchesCard(chargeSingleData), "[keyword.Charge] 행동 키워드 카드는 공용 사거리 변형에서 배제되어야 합니다.");
+
+        var pool = new Dictionary<string, CardUpgradeOptionData>
+        {
+            [multiTargetPlusOne.upgradeId] = multiTargetPlusOne,
+            [rangePlusOne.upgradeId] = rangePlusOne
+        };
+
+        Card multiCard = new Card(multiCardData, null, null, 501);
+        _createdCards.Add(multiCard);
+        Assert.IsTrue(multiCard.ApplyBranchUpgrade("rare_target_plus_1", pool));
+        Assert.AreEqual(3, multiCard.GetEffectiveTargetCount());
+
+        Card clonedMulti = multiCard.Clone();
+        _createdCards.Add(clonedMulti);
+        Assert.AreEqual(3, clonedMulti.GetEffectiveTargetCount(), "Clone() 복제본에도 강화된 타깃 수가 유지되어야 합니다.");
+
+        string formattedRange = CardRangeSummaryFormatter.FormatBody(
+            multiCard.cardData,
+            multiCard.GetEffectiveEffectAreaList(),
+            multiCard.GetEffectiveMinDistance(),
+            multiCard.GetEffectiveMaxDistance(),
+            multiCard.GetEffectiveTargetCount());
+        Assert.AreEqual("사거리 1~3 · 적 3명 지정", formattedRange);
+    }
+
+    // 10. 런 단위 한정 강화 리롤 스탯 차감(리필 없음) 및 CardMasteryUpgradePanel 리롤 재추첨 검증
+    [Test]
+    public void CardMasteryUpgradePanel_TryRerollChoices_ConsumesLimitedRunRerollsAndChangesChoices()
+    {
+        Player player = CreateTestPlayer();
+        AttachTestGameSceneManager(player);
+
+        var pool = CreateTestGenericPool();
+        foreach (var kvp in pool) ModLoader.Instance.CardUpgradeDatabase[kvp.Key] = kvp.Value;
+
+        CardData cardData = CreateTestBranchCardData("테스트_리롤카드");
+        Card card = player.deck.AddCard(cardData);
+
+        GameObject panelGo = Track(new GameObject("TestMasteryUpgradePanel"));
+        CardMasteryUpgradePanel panel = panelGo.AddComponent<CardMasteryUpgradePanel>();
+        panel.CreateUpgradeChoices(card, stageSeed: 777, guaranteeSpecialSlot: false);
+
+        Assert.AreEqual(2, player.playerStat.RemainingUpgradeRerolls);
+        Assert.IsTrue(panel.TryRerollChoices(), "1회차 리롤이 성공해야 합니다.");
+        Assert.AreEqual(1, player.playerStat.RemainingUpgradeRerolls);
+        Assert.IsTrue(panel.TryRerollChoices(), "2회차 리롤이 성공해야 합니다.");
+        Assert.AreEqual(0, player.playerStat.RemainingUpgradeRerolls);
+        Assert.IsFalse(panel.TryRerollChoices(), "기본 2회 소진 후에는 추가 보너스 없이 리롤할 수 없어야 합니다.");
+
+        // 유물 보너스 +1 획득 시 1회 추가 리롤 가능
+        player.playerStat.BonusUpgradeRerollCount += 1;
+        Assert.AreEqual(1, player.playerStat.RemainingUpgradeRerolls);
+        Assert.IsTrue(panel.TryRerollChoices());
+        Assert.AreEqual(0, player.playerStat.RemainingUpgradeRerolls);
     }
 }

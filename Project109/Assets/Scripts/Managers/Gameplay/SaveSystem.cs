@@ -122,6 +122,9 @@ public static class SaveSystem
             data.playerShopCardRemovalCount = (data.isInDungeon && player.playerStat != null)
                 ? Mathf.Max(0, player.playerStat.ShopCardRemovalCount)
                 : 0;
+            data.playerUpgradeRerollUsedCount = (data.isInDungeon && player.playerStat != null)
+                ? Mathf.Max(0, player.playerStat.UpgradeRerollUsedCount)
+                : 0;
 
             if (player.character != null)
             {
@@ -130,7 +133,7 @@ public static class SaveSystem
                 data.playerCharacterStat = permanentStat;
             }
 
-            // 플레이어 덱 저장 (인스턴스별 독립 cardId + appliedUpgradeId)
+            // 플레이어 덱 저장 (인스턴스별 독립 cardId + appliedUpgradeId + 확정 동적 배율 appliedUpgradeRatio)
             if (player.deck != null)
             {
                 foreach (var card in player.deck.GetCards())
@@ -140,7 +143,8 @@ public static class SaveSystem
                     data.playerDeckCards.Add(new CardSaveEntry
                     {
                         cardId = card.cardData.cardName,
-                        appliedUpgradeId = card.appliedUpgradeId ?? string.Empty
+                        appliedUpgradeId = card.appliedUpgradeId ?? string.Empty,
+                        appliedUpgradeRatio = card.appliedUpgradeRatio
                     });
                 }
             }
@@ -499,6 +503,7 @@ public static class SaveSystem
                 player.playerStat.InGameCurrencyMemorySharp = sourceData.playerMemorySharp;
                 player.playerStat.ShopRerollCount = 0;
                 player.playerStat.ShopCardRemovalCount = 0;
+                player.playerStat.UpgradeRerollUsedCount = 0;
             }
 
             player.unlockedStarterKitIds.Clear();
@@ -814,7 +819,7 @@ public static class SaveSystem
                     Card newCard = player.deck.AddCard(cardData);
                     if (newCard != null)
                     {
-                        newCard.RestoreUpgradeState(cardEntry.appliedUpgradeId);
+                        newCard.RestoreUpgradeState(cardEntry.appliedUpgradeId, savedRatio: cardEntry.appliedUpgradeRatio);
                     }
                 }
             }
@@ -860,6 +865,7 @@ public static class SaveSystem
         player.playerStat.InGameCurrencyMemorySharp = data.playerMemorySharp;
         player.playerStat.ShopRerollCount = Mathf.Max(0, data.playerShopRerollCount);
         player.playerStat.ShopCardRemovalCount = Mathf.Max(0, data.playerShopCardRemovalCount);
+        player.playerStat.UpgradeRerollUsedCount = Mathf.Max(0, data.playerUpgradeRerollUsedCount);
 
         // 6. 해금 기록 복원
         player.unlockedStarterKitIds.Clear();

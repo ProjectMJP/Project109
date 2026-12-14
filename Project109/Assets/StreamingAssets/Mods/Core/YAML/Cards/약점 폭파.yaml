@@ -16,6 +16,6 @@ specialUpgrades:
   - upgradeId: "spec_exploit_weakness_burst"
     displayName: "연쇄 파쇄"
     description: "디버프 종류 1개당 추가 피해가 12에서 18로 증가합니다."
-    tier: "Special"
+    tier: "Unique"
     valueDeltas:
       bonusPerDebuff: 6

@@ -145,7 +145,7 @@ public class AreaSelfTargetingStrategy : ITargetingStrategy
             return controller.TargetQuery.CollectCharactersInCoords(set);
         }
 
-        return controller.TargetQuery.GetEnemiesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
+        return controller.TargetQuery.GetEnemiesInRange(card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance());
     }
 
     public bool TryCollectTargetsOnTileClicked(PlayerBattleController controller, Card card, Tile targetTile, out List<Character> targets, out Vector2Int targetPos)
@@ -207,13 +207,13 @@ public class RandomEnemyTargetingStrategy : ITargetingStrategy
     public bool HasValidTargets(PlayerBattleController controller, Card card)
     {
         if (card == null || card.cardData == null) return false;
-        return controller.TargetQuery.HasEnemiesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
+        return controller.TargetQuery.HasEnemiesInRange(card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance());
     }
 
     public List<Character> CollectImmediateTargets(PlayerBattleController controller, Card card, Vector2Int casterPos)
     {
-        List<Character> candidates = controller.TargetQuery.GetEnemiesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
-        return controller.TargetQuery.PickRandomTargets(candidates, card.cardData.targetCount, card.cardData.allowDuplicateTarget);
+        List<Character> candidates = controller.TargetQuery.GetEnemiesInRange(card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance());
+        return controller.TargetQuery.PickRandomTargets(candidates, card.GetEffectiveTargetCount(), card.cardData.allowDuplicateTarget);
     }
 
     public bool TryCollectTargetsOnTileClicked(PlayerBattleController controller, Card card, Tile targetTile, out List<Character> targets, out Vector2Int targetPos)
@@ -263,7 +263,7 @@ public class SingleAllyTargetingStrategy : ITargetingStrategy
     public bool HasValidTargets(PlayerBattleController controller, Card card)
     {
         if (controller == null || card == null || card.cardData == null) return false;
-        return controller.TargetQuery.HasAlliesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
+        return controller.TargetQuery.HasAlliesInRange(card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance());
     }
 
     public List<Character> CollectImmediateTargets(PlayerBattleController controller, Card card, Vector2Int casterPos)
@@ -306,8 +306,10 @@ public class SingleEnemyTargetingStrategy : ITargetingStrategy
     public bool HasValidTargets(PlayerBattleController controller, Card card)
     {
         if (card == null || card.cardData == null) return false;
-        return controller.TargetQuery.HasEnemiesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance)
-            || controller.TargetQuery.HasDestructiblesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
+        int minDist = card.GetEffectiveMinDistance();
+        int maxDist = card.GetEffectiveMaxDistance();
+        return controller.TargetQuery.HasEnemiesInRange(minDist, maxDist)
+            || controller.TargetQuery.HasDestructiblesInRange(minDist, maxDist);
     }
 
     public List<Character> CollectImmediateTargets(PlayerBattleController controller, Card card, Vector2Int casterPos)
@@ -398,8 +400,10 @@ public class MultiEnemyTargetingStrategy : ITargetingStrategy
     public bool HasValidTargets(PlayerBattleController controller, Card card)
     {
         if (card == null || card.cardData == null) return false;
-        return controller.TargetQuery.HasEnemiesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance)
-            || controller.TargetQuery.HasDestructiblesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance);
+        int minDist = card.GetEffectiveMinDistance();
+        int maxDist = card.GetEffectiveMaxDistance();
+        return controller.TargetQuery.HasEnemiesInRange(minDist, maxDist)
+            || controller.TargetQuery.HasDestructiblesInRange(minDist, maxDist);
     }
 
     public List<Character> CollectImmediateTargets(PlayerBattleController controller, Card card, Vector2Int casterPos)
@@ -424,8 +428,8 @@ public class MultiEnemyTargetingStrategy : ITargetingStrategy
             return false;
         }
 
-        int requiredCount = Mathf.Max(1, card.cardData != null ? card.cardData.targetCount : 1);
-        bool allowDuplicate = card.cardData != null && card.cardData.allowDuplicateTarget;
+        int requiredCount = Mathf.Max(1, card != null ? card.GetEffectiveTargetCount() : 1);
+        bool allowDuplicate = card != null && card.cardData != null && card.cardData.allowDuplicateTarget;
 
         if (!allowDuplicate && controller.MultiSelectedTargets.Contains(enemyTarget))
         {
@@ -434,7 +438,7 @@ public class MultiEnemyTargetingStrategy : ITargetingStrategy
         }
 
         controller.MultiSelectedTargets.Add(enemyTarget);
-        int totalLivingEnemies = controller.TargetQuery.GetEnemiesInRange(card.cardData.targetMinDistance, card.cardData.targetMaxDistance).Count;
+        int totalLivingEnemies = controller.TargetQuery.GetEnemiesInRange(card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance()).Count;
         int targetCap = allowDuplicate ? requiredCount : Mathf.Min(requiredCount, totalLivingEnemies);
 
         Debug.Log($"[MultiEnemyTargetingStrategy] 다중 대상 선택됨 ({controller.MultiSelectedTargets.Count}/{targetCap})");

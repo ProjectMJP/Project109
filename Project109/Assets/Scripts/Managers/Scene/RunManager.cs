@@ -305,6 +305,7 @@ public class RunManager : MonoBehaviour
         {
             GameSceneManager.instance.player.playerStat.ShopRerollCount = 0;
             GameSceneManager.instance.player.playerStat.ShopCardRemovalCount = 0;
+            GameSceneManager.instance.player.playerStat.UpgradeRerollUsedCount = 0;
         }
 
         OnRunLocationChanged?.Invoke();

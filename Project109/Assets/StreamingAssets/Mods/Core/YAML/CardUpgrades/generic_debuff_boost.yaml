@@ -1,6 +1,6 @@
 upgradeId: "generic_debuff_boost"
 displayName: "악화 각인"
-description: "카드가 부여하는 디버프·출혈 수치가 1 증가합니다."
+description: "카드가 부여하는 디버프·출혈·지속 수치가 {percent}% 증가합니다."
 tier: "Common"
 allowedCardTypes:
   - "Attack"
@@ -8,16 +8,22 @@ allowedCardTypes:
   - "Power"
 requiredValueKeys:
   - "bleed"
+  - "shatter"
+  - "duration"
+  - "stunDuration"
   - "vulnerable"
   - "weak"
   - "slow"
-  - "shatter"
   - "burn"
-targetValueKeys:
+dynamicPercentMin: 0.25
+dynamicPercentMax: 0.40
+dynamicPercentStep: 0.05
+percentTargetKeys:
   - "bleed"
+  - "shatter"
+  - "duration"
+  - "stunDuration"
   - "vulnerable"
   - "weak"
   - "slow"
-  - "shatter"
   - "burn"
-targetKeyFlatDelta: 1

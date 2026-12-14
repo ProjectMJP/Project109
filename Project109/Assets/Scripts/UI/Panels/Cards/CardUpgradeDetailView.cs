@@ -72,10 +72,13 @@ public class CardUpgradeDetailView : MonoBehaviour
             if (branchPanel != null)
             {
                 CardUpgradePanel upgradePanel = GetComponentInParent<CardUpgradePanel>();
-                branchPanel.CreateUpgradeChoices(currentCardInstance, stageSeed, false, (selectedCard, upgradeId) =>
+                branchPanel.CreateUpgradeChoices(currentCardInstance, stageSeed, false, (selectedCard, rolledChoice) =>
                 {
                     if (GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
-                        GameSceneManager.instance.player.deck.UpgradeCard(selectedCard, upgradeId))
+                        GameSceneManager.instance.player.deck.UpgradeCard(
+                            selectedCard,
+                            rolledChoice.UpgradeId,
+                            appliedRatio: rolledChoice.rolledRatio))
                     {
                         if (upgradePanel != null)
                         {

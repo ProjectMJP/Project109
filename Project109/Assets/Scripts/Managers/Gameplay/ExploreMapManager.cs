@@ -53,6 +53,10 @@ public class ExploreMapManager
             GameSceneManager.instance.player.playerStat != null)
         {
             GameSceneManager.instance.player.playerStat.ShopRerollCount = 0;
+            if (currentMapFloor <= 0)
+            {
+                GameSceneManager.instance.player.playerStat.UpgradeRerollUsedCount = 0;
+            }
         }
 
         if (ModLoader.Instance != null)

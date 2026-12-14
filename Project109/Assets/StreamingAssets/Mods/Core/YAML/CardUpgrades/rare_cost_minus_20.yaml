@@ -1,10 +1,13 @@
 upgradeId: "rare_cost_minus_20"
 displayName: "극한의 경량화"
-description: "스태미나 소모량이 20 감소합니다."
+description: "스태미나 소모량이 {percent}% 감소합니다 (5 단위 버림)."
 tier: "Rare"
 allowedCardTypes:
   - "Attack"
   - "Skill"
   - "Power"
-minCost: 80
-costDelta: -20
+minCost: 30
+costDiscountPercentMin: 0.25
+costDiscountPercentMax: 0.35
+costDiscountPercentStep: 0.05
+costDiscountSnapUnit: 5

@@ -1,0 +1,15 @@
+upgradeId: "unique_area_expand"
+displayName: "광역 증폭"
+description: "카드의 효과 범위 반경이 1칸 증가합니다."
+tier: "Unique"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+allowedBaseAreaTypes:
+  - "HexCone"
+  - "HexFill"
+  - "HexRing"
+  - "DirectionalLine"
+excludeDescriptionKeywords:
+  - "[keyword.Charge]"
+areaDistanceDelta: 1

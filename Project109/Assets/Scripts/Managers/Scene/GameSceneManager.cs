@@ -733,6 +733,7 @@ public class GameSceneManager : MonoBehaviour
         {
             player.playerStat.ShopRerollCount = 0;
             player.playerStat.ShopCardRemovalCount = 0;
+            player.playerStat.UpgradeRerollUsedCount = 0;
             player.playerStat.InGameCurrencyGold = StarterKitService.ResolveRunStartGold(player);
         }
     }
@@ -798,6 +799,7 @@ public class GameSceneManager : MonoBehaviour
                 player.playerStat.InGameCurrencyGold = 0;
                 player.playerStat.ShopRerollCount = 0;
                 player.playerStat.ShopCardRemovalCount = 0;
+                player.playerStat.UpgradeRerollUsedCount = 0;
             }
         }
 

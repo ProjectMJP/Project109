@@ -1,0 +1,15 @@
+upgradeId: "unique_finale_overdrive"
+displayName: "필살의 종극"
+description: "카드에 [피날레] 태그를 부여하고 기본 피해량이 80% 증가합니다."
+tier: "Unique"
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "damage"
+excludeTags:
+  - "Finale"
+  - "Unplayable"
+addTags:
+  - "Finale"
+valuePercentBoosts:
+  damage: 0.80

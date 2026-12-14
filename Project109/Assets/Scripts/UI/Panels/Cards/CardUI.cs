@@ -829,7 +829,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (masteryUpgradeAvailableUI != null)
         {
             CardUpgradeOptionData applied = cardInstance.AppliedUpgradeOption;
-            masteryUpgradeAvailableUI.SetActive(cardInstance.IsUpgraded && applied != null && applied.IsRareOrSpecial);
+            masteryUpgradeAvailableUI.SetActive(cardInstance.IsUpgraded && applied != null && applied.IsRareOrUnique);
         }
     }
 
@@ -1059,12 +1059,18 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         string rawDescription = string.Empty;
         System.Collections.Generic.IReadOnlyList<EffectArea> effectAreaOverride = null;
         bool? isUnplayableOverride = null;
+        int? minDistanceOverride = null;
+        int? maxDistanceOverride = null;
+        int? targetCountOverride = null;
 
         if (cardInstance != null)
         {
             rawDescription = cardInstance.GetDescription();
             effectAreaOverride = cardInstance.GetEffectiveEffectAreaList();
             isUnplayableOverride = cardInstance.IsUnplayable;
+            minDistanceOverride = cardInstance.GetEffectiveMinDistance();
+            maxDistanceOverride = cardInstance.GetEffectiveMaxDistance();
+            targetCountOverride = cardInstance.GetEffectiveTargetCount();
         }
         else if (cardData != null)
         {
@@ -1080,7 +1086,10 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                 rawDescription,
                 effectAreaOverride,
                 isUnplayableOverride,
-                _rectTransform);
+                _rectTransform,
+                minDistanceOverride: minDistanceOverride,
+                maxDistanceOverride: maxDistanceOverride,
+                targetCountOverride: targetCountOverride);
             _isShowingTooltip = TooltipManager.Instance.gameObject.activeSelf;
         }
     }

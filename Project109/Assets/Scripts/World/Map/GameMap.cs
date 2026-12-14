@@ -854,13 +854,28 @@ public class GameMap : MonoBehaviour
     /// <summary>
     /// 카드 데이터와 시전 원점 좌표를 바탕으로 유효 사거리 타일 좌표 목록을 계산합니다.
     /// </summary>
-    public List<Vector2Int> CalculateCardRangeCoords(Vector2Int originCoord, CardData cardData)
+    public List<Vector2Int> CalculateCardRangeCoords(
+        Vector2Int originCoord,
+        CardData cardData,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null)
     {
         if (cardData == null) return new List<Vector2Int>();
 
         TargetType parsedTargetType = cardData.parsedTargetType;
+        int minDist = minDistanceOverride ?? cardData.targetMinDistance;
+        int maxDist = maxDistanceOverride ?? cardData.targetMaxDistance;
         GridAreaSearch search = new GridAreaSearch();
-        return search.GetGridArea(parsedTargetType, new Vector2Int(mapColumn, mapRow), originCoord.x, originCoord.y, cardData.targetMinDistance, cardData.targetMaxDistance, GetPlayerFacingDirection());
+        return search.GetGridArea(parsedTargetType, new Vector2Int(mapColumn, mapRow), originCoord.x, originCoord.y, minDist, maxDist, GetPlayerFacingDirection());
+    }
+
+    /// <summary>
+    /// 런타임 카드 인스턴스(강화 사거리 보정 반영)와 시전 원점 좌표를 바탕으로 유효 사거리 타일 좌표 목록을 계산합니다.
+    /// </summary>
+    public List<Vector2Int> CalculateCardRangeCoords(Vector2Int originCoord, Card card)
+    {
+        if (card == null || card.cardData == null) return new List<Vector2Int>();
+        return CalculateCardRangeCoords(originCoord, card.cardData, card.GetEffectiveMinDistance(), card.GetEffectiveMaxDistance());
     }
 
     /// <summary>
@@ -881,12 +896,19 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
-    /// 시전자 좌표, 타깃 좌표, 시선 방향 및 런타임 카드 인스턴스(개조 AoE 오버라이드 반영)를 바탕으로 효과 범위(AoE) 타일 좌표를 계산합니다.
+    /// 시전자 좌표, 타깃 좌표, 시선 방향 및 런타임 카드 인스턴스(개조 사거리·AoE 오버라이드 반영)를 바탕으로 효과 범위(AoE) 타일 좌표를 계산합니다.
     /// </summary>
     public List<Vector2Int> CalculateCardAoECoords(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East)
     {
         if (card == null || card.cardData == null) return new List<Vector2Int>();
-        return CalculateCardAoECoords(originCoord, targetCoord, card.cardData, facing, card.GetEffectiveEffectAreaList());
+        return CalculateCardAoECoords(
+            originCoord,
+            targetCoord,
+            card.cardData,
+            facing,
+            card.GetEffectiveEffectAreaList(),
+            card.GetEffectiveMinDistance(),
+            card.GetEffectiveMaxDistance());
     }
 
     /// <summary>
@@ -897,10 +919,15 @@ public class GameMap : MonoBehaviour
         Vector2Int targetCoord,
         CardData cardData,
         LookDirection facing = LookDirection.East,
-        IReadOnlyList<EffectArea> effectAreaListOverride = null)
+        IReadOnlyList<EffectArea> effectAreaListOverride = null,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null)
     {
         List<Vector2Int> aoeCoords = new List<Vector2Int>();
         if (cardData == null) return aoeCoords;
+
+        int effTargetMinDist = minDistanceOverride ?? cardData.targetMinDistance;
+        int effTargetMaxDist = maxDistanceOverride ?? cardData.targetMaxDistance;
 
         LookDirection effectiveFacing = EffectAreaShapeGenerator.GetDirectionFromCoords(originCoord, targetCoord, facing);
         Vector2Int mapSize = new Vector2Int(mapColumn, mapRow);
@@ -923,8 +950,8 @@ public class GameMap : MonoBehaviour
                 }
                 else if (areaType == "DirectionalLine")
                 {
-                    int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-                    int maxDist = cardData.targetMaxDistance > 0 ? Mathf.Max(cardData.targetMaxDistance, area.distance) : Mathf.Max(1, area.distance);
+                    int minDist = effTargetMinDist > 0 ? effTargetMinDist : 1;
+                    int maxDist = effTargetMaxDist > 0 ? Mathf.Max(effTargetMaxDist, area.distance) : Mathf.Max(1, area.distance);
                     int width = area.width > 0 ? area.width : 1;
 
                     if (isPiercing || ignoreObstacles)
@@ -972,7 +999,7 @@ public class GameMap : MonoBehaviour
                                          cardData.parsedTargetType == TargetType.Self)
                         ? originCoord
                         : targetCoord;
-                    int shapeLen = Mathf.Max(1, Mathf.Abs(cardData.targetMaxDistance - cardData.targetMinDistance));
+                    int shapeLen = Mathf.Max(1, Mathf.Abs(effTargetMaxDist - effTargetMinDist));
                     var shapePositions = EffectAreaShapeGenerator.GetShapePositions(
                         areaType,
                         mapSize,
@@ -993,8 +1020,8 @@ public class GameMap : MonoBehaviour
         {
             if (cardData.parsedTargetType == TargetType.Directional && originCoord == targetCoord)
             {
-                int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-                int maxDist = cardData.targetMaxDistance > 0 ? cardData.targetMaxDistance : minDist;
+                int minDist = effTargetMinDist > 0 ? effTargetMinDist : 1;
+                int maxDist = effTargetMaxDist > 0 ? effTargetMaxDist : minDist;
                 for (int step = minDist; step <= maxDist; step++)
                 {
                     Vector2Int coord = HexMath.Step(originCoord, effectiveFacing, step);
@@ -1032,7 +1059,7 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
-    /// 원점 좌표를 기준으로 카드의 사거리를 월드 타일맵에 표시합니다.
+    /// 원점 좌표를 기준으로 카드 데이터의 사거리를 월드 타일맵에 표시합니다.
     /// </summary>
     public void ShowCardRange(Vector2Int originCoord, CardData cardData)
     {
@@ -1046,7 +1073,21 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
-    /// 런타임 카드 인스턴스(개조 AoE 오버라이드 포함)의 사거리와 폭발 범위(AoE)를 월드 타일맵에 실시간 표시합니다.
+    /// 원점 좌표를 기준으로 런타임 카드 인스턴스(강화 사거리 보정 포함)의 사거리를 월드 타일맵에 표시합니다.
+    /// </summary>
+    public void ShowCardRange(Vector2Int originCoord, Card card)
+    {
+        if (card == null || card.cardData == null || moveRangeIndicator == null) return;
+        if (!moveRangeIndicator.gameObject.activeSelf)
+        {
+            moveRangeIndicator.gameObject.SetActive(true);
+        }
+        List<Vector2Int> rangeCoords = CalculateCardRangeCoords(originCoord, card);
+        moveRangeIndicator.ShowCardRangeTiles(rangeCoords, tileMap);
+    }
+
+    /// <summary>
+    /// 런타임 카드 인스턴스(개조 사거리·AoE 오버라이드 포함)의 사거리와 폭발 범위(AoE)를 월드 타일맵에 실시간 표시합니다.
     /// </summary>
     public void ShowCardAoE(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East)
     {
@@ -1056,7 +1097,7 @@ public class GameMap : MonoBehaviour
             moveRangeIndicator.gameObject.SetActive(true);
         }
         bool skipRange = card.cardData.parsedTargetType == TargetType.AreaSelf || card.cardData.parsedTargetType == TargetType.Directional;
-        List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, card.cardData);
+        List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, card);
         List<Vector2Int> aoeCoords = CalculateCardAoECoords(originCoord, targetCoord, card, facing);
         moveRangeIndicator.ShowCardAoETiles(rangeCoords, aoeCoords, tileMap);
     }
@@ -1119,13 +1160,19 @@ public class GameMap : MonoBehaviour
     }
 
     /// <summary>
-    /// 지정된 시전자 원점 좌표를 기준으로 카드 객체로부터 효과 범위를 월드 타일맵에 시각화합니다.
+    /// 지정된 시전자 원점 좌표를 기준으로 카드 객체(강화 사거리·범위 반영)로부터 효과 범위를 월드 타일맵에 시각화합니다.
     /// </summary>
     public void UpdateEffectArea(Vector2Int originCoord, Card card)
     {
-        if (card != null && card.cardData != null)
+        if (card == null || card.cardData == null) return;
+
+        if (card.cardData.parsedTargetType == TargetType.AreaSelf || card.cardData.parsedTargetType == TargetType.Directional)
         {
-            UpdateEffectArea(originCoord, card.cardData);
+            ShowCardAoE(originCoord, originCoord, card, GetPlayerFacingDirection());
+        }
+        else
+        {
+            ShowCardRange(originCoord, card);
         }
     }
 

@@ -1,6 +1,6 @@
 upgradeId: "generic_shield_boost"
 displayName: "견고한 단조"
-description: "카드의 기본 방어도가 30% 증가합니다 (최소 +3)."
+description: "카드의 기본 방어도가 {percent}% 증가합니다."
 tier: "Common"
 allowedCardTypes:
   - "Attack"
@@ -8,6 +8,8 @@ allowedCardTypes:
   - "Power"
 requiredValueKeys:
   - "shield"
-valuePercentBoosts:
-  shield: 0.30
-minPercentBoostAmount: 3
+dynamicPercentMin: 0.25
+dynamicPercentMax: 0.40
+dynamicPercentStep: 0.05
+percentTargetKeys:
+  - "shield"

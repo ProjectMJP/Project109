@@ -21,7 +21,10 @@ public static class CardRangeSummaryFormatter
         out string header,
         out string body,
         IReadOnlyList<EffectArea> effectAreaOverride = null,
-        bool? isUnplayableOverride = null)
+        bool? isUnplayableOverride = null,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null,
+        int? targetCountOverride = null)
     {
         header = string.Empty;
         body = string.Empty;
@@ -39,7 +42,12 @@ public static class CardRangeSummaryFormatter
             return false;
         }
 
-        string formattedBody = FormatBody(cardData, effectAreaOverride);
+        string formattedBody = FormatBody(
+            cardData,
+            effectAreaOverride,
+            minDistanceOverride,
+            maxDistanceOverride,
+            targetCountOverride);
         if (string.IsNullOrEmpty(formattedBody))
         {
             return false;
@@ -53,7 +61,12 @@ public static class CardRangeSummaryFormatter
     /// <summary>
     /// 카드의 사거리·범위 요약 본문 문자열을 생성합니다.
     /// </summary>
-    public static string FormatBody(CardData cardData, IReadOnlyList<EffectArea> effectAreaOverride = null)
+    public static string FormatBody(
+        CardData cardData,
+        IReadOnlyList<EffectArea> effectAreaOverride = null,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null,
+        int? targetCountOverride = null)
     {
         if (cardData == null)
         {
@@ -63,6 +76,9 @@ public static class CardRangeSummaryFormatter
         IReadOnlyList<EffectArea> areas = effectAreaOverride ?? cardData.additionalEffectAreaList;
         bool hasAreas = areas != null && areas.Count > 0;
         TargetType targetType = cardData.parsedTargetType;
+        int effMinDist = minDistanceOverride ?? cardData.targetMinDistance;
+        int effMaxDist = maxDistanceOverride ?? cardData.targetMaxDistance;
+        int effTargetCount = targetCountOverride ?? cardData.targetCount;
 
         switch (targetType)
         {
@@ -76,26 +92,26 @@ public static class CardRangeSummaryFormatter
                 return "전장 전체 · 모든 아군";
 
             case TargetType.AreaSelf:
-                return FormatAreaSelf(cardData, areas, hasAreas);
+                return FormatAreaSelf(cardData, areas, hasAreas, effMinDist, effMaxDist);
 
             case TargetType.Directional:
-                return FormatDirectional(cardData, areas, hasAreas);
+                return FormatDirectional(cardData, areas, hasAreas, effMinDist, effMaxDist);
 
             case TargetType.AreaGround:
-                return FormatAreaGround(cardData, areas, hasAreas);
+                return FormatAreaGround(cardData, areas, hasAreas, effMinDist, effMaxDist);
 
             case TargetType.MultiEnemy:
-                return FormatMultiEnemy(cardData);
+                return FormatMultiEnemy(cardData, effMinDist, effMaxDist, effTargetCount);
 
             case TargetType.RandomEnemy:
-                return FormatRandomEnemy(cardData);
+                return FormatRandomEnemy(cardData, effMinDist, effMaxDist, effTargetCount);
 
             case TargetType.SingleAlly:
-                return FormatSingleTarget(cardData, areas, hasAreas, isAlly: true);
+                return FormatSingleTarget(cardData, areas, hasAreas, effMinDist, effMaxDist, isAlly: true);
 
             case TargetType.SingleEnemy:
             default:
-                return FormatSingleTarget(cardData, areas, hasAreas, isAlly: false);
+                return FormatSingleTarget(cardData, areas, hasAreas, effMinDist, effMaxDist, isAlly: false);
         }
     }
 
@@ -120,27 +136,27 @@ public static class CardRangeSummaryFormatter
         return false;
     }
 
-    private static string FormatAreaSelf(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas)
+    private static string FormatAreaSelf(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas, int effMinDist, int effMaxDist)
     {
         if (hasAreas)
         {
             EffectArea primary = FindFirstValidArea(areas);
             if (primary != null)
             {
-                string shapeText = FormatSelfCenteredShape(cardData, primary);
+                string shapeText = FormatSelfCenteredShape(effMinDist, primary);
                 return AppendModifierFlags(shapeText, cardData.isPiercing || primary.isPiercing, cardData.ignoreObstacles || primary.ignoreObstacles, includePiercing: false);
             }
         }
 
-        if (cardData.targetMaxDistance > 0)
+        if (effMaxDist > 0)
         {
-            return $"자신 주변 {FormatDistanceRange(cardData.targetMinDistance, cardData.targetMaxDistance)}칸";
+            return $"자신 주변 {FormatDistanceRange(effMinDist, effMaxDist)}칸";
         }
 
         return "자신 주변";
     }
 
-    private static string FormatDirectional(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas)
+    private static string FormatDirectional(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas, int effMinDist, int effMaxDist)
     {
         if (hasAreas)
         {
@@ -153,9 +169,9 @@ public static class CardRangeSummaryFormatter
 
                 if (string.Equals(areaType, "DirectionalLine", StringComparison.OrdinalIgnoreCase))
                 {
-                    int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-                    int maxDist = cardData.targetMaxDistance > 0
-                        ? Mathf.Max(cardData.targetMaxDistance, primary.distance)
+                    int minDist = effMinDist > 0 ? effMinDist : 1;
+                    int maxDist = effMaxDist > 0
+                        ? Mathf.Max(effMaxDist, primary.distance)
                         : Mathf.Max(1, primary.distance);
                     int width = primary.width > 0 ? primary.width : 1;
 
@@ -202,8 +218,8 @@ public static class CardRangeSummaryFormatter
 
                 if (string.Equals(areaType, "Pattern", StringComparison.OrdinalIgnoreCase))
                 {
-                    string baseText = cardData.targetMaxDistance > 0
-                        ? $"사거리 {FormatDistanceRange(Mathf.Max(1, cardData.targetMinDistance), cardData.targetMaxDistance)} · 전방 특수 범위"
+                    string baseText = effMaxDist > 0
+                        ? $"사거리 {FormatDistanceRange(Mathf.Max(1, effMinDist), effMaxDist)} · 전방 특수 범위"
                         : "전방 특수 범위";
                     return AppendModifierFlags(baseText, isPiercing, ignoreObstacles, includePiercing: true);
                 }
@@ -211,17 +227,17 @@ public static class CardRangeSummaryFormatter
         }
 
         // additionalEffectAreaList가 없는 Directional 카드는 시전자 정면 minDist..maxDist 직선 판정
-        int fallbackMin = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-        int fallbackMax = cardData.targetMaxDistance > 0 ? cardData.targetMaxDistance : fallbackMin;
+        int fallbackMin = effMinDist > 0 ? effMinDist : 1;
+        int fallbackMax = effMaxDist > 0 ? effMaxDist : fallbackMin;
         string shape = fallbackMin == fallbackMax ? "전방 단일" : "전방 직선";
         string text = $"사거리 {FormatDistanceRange(fallbackMin, fallbackMax)} · {shape}";
         return AppendModifierFlags(text, cardData.isPiercing, cardData.ignoreObstacles, includePiercing: true);
     }
 
-    private static string FormatAreaGround(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas)
+    private static string FormatAreaGround(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas, int effMinDist, int effMaxDist)
     {
-        int minDist = Mathf.Max(0, cardData.targetMinDistance);
-        int maxDist = Mathf.Max(minDist, cardData.targetMaxDistance);
+        int minDist = Mathf.Max(0, effMinDist);
+        int maxDist = Mathf.Max(minDist, effMaxDist);
         string rangePrefix = maxDist > 0
             ? $"사거리 {FormatDistanceRange(minDist > 0 ? minDist : 1, maxDist)}"
             : "지정 타일";
@@ -235,28 +251,28 @@ public static class CardRangeSummaryFormatter
         return AppendModifierFlags(combined, isPiercing, ignoreObstacles, includePiercing: true);
     }
 
-    private static string FormatMultiEnemy(CardData cardData)
+    private static string FormatMultiEnemy(CardData cardData, int effMinDist, int effMaxDist, int effTargetCount)
     {
-        int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-        int maxDist = Mathf.Max(minDist, cardData.targetMaxDistance);
-        int count = Mathf.Max(1, cardData.targetCount);
+        int minDist = effMinDist > 0 ? effMinDist : 1;
+        int maxDist = Mathf.Max(minDist, effMaxDist);
+        int count = Mathf.Max(1, effTargetCount);
         string text = $"사거리 {FormatDistanceRange(minDist, maxDist)} · 적 {count}명 지정";
         return AppendModifierFlags(text, cardData.isPiercing, cardData.ignoreObstacles, includePiercing: true);
     }
 
-    private static string FormatRandomEnemy(CardData cardData)
+    private static string FormatRandomEnemy(CardData cardData, int effMinDist, int effMaxDist, int effTargetCount)
     {
-        int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-        int maxDist = Mathf.Max(minDist, cardData.targetMaxDistance);
-        int count = Mathf.Max(1, cardData.targetCount);
+        int minDist = effMinDist > 0 ? effMinDist : 1;
+        int maxDist = Mathf.Max(minDist, effMaxDist);
+        int count = Mathf.Max(1, effTargetCount);
         string text = $"사거리 {FormatDistanceRange(minDist, maxDist)} · 무작위 적 {count}명";
         return AppendModifierFlags(text, cardData.isPiercing, cardData.ignoreObstacles, includePiercing: false);
     }
 
-    private static string FormatSingleTarget(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas, bool isAlly)
+    private static string FormatSingleTarget(CardData cardData, IReadOnlyList<EffectArea> areas, bool hasAreas, int effMinDist, int effMaxDist, bool isAlly)
     {
-        int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
-        int maxDist = Mathf.Max(minDist, cardData.targetMaxDistance);
+        int minDist = effMinDist > 0 ? effMinDist : 1;
+        int maxDist = Mathf.Max(minDist, effMaxDist);
         string targetLabel = isAlly ? "단일 아군" : "단일";
 
         EffectArea primary = hasAreas ? FindFirstValidArea(areas) : null;
@@ -277,7 +293,7 @@ public static class CardRangeSummaryFormatter
         return AppendModifierFlags(body, isPiercing, ignoreObstacles, includePiercing: true);
     }
 
-    private static string FormatSelfCenteredShape(CardData cardData, EffectArea area)
+    private static string FormatSelfCenteredShape(int effMinDist, EffectArea area)
     {
         string areaType = area.areaType ?? string.Empty;
         int dist = Mathf.Max(1, area.distance);
@@ -314,7 +330,7 @@ public static class CardRangeSummaryFormatter
 
         if (string.Equals(areaType, "DirectionalLine", StringComparison.OrdinalIgnoreCase))
         {
-            int minDist = cardData.targetMinDistance > 0 ? cardData.targetMinDistance : 1;
+            int minDist = effMinDist > 0 ? effMinDist : 1;
             int maxDist = Mathf.Max(minDist, dist);
             return $"전방 직선 {FormatDistanceRange(minDist, maxDist)}칸";
         }

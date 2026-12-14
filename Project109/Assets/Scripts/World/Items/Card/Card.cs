@@ -52,7 +52,7 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 기본 스태미나에 1회 분기 강화(appliedUpgradeId) 코스트 보정을 합산한 기준 비용을 반환합니다.
+    /// 카드 기본 스태미나에 1회 분기 강화(appliedUpgradeId + appliedUpgradeRatio) 코스트 보정을 합산한 기준 비용을 반환합니다.
     /// </summary>
     public int GetEffectiveCost()
     {
@@ -62,7 +62,7 @@ public class Card : IDescribable, ILuaOwnedResource
         CardUpgradeOptionData upgrade = AppliedUpgradeOption;
         if (upgrade != null)
         {
-            cost += upgrade.costDelta;
+            cost = upgrade.ComputeEffectiveBaseCost(cardData, appliedUpgradeRatio);
         }
 
         float costMod = GetEffectiveValue("cost");
@@ -130,7 +130,10 @@ public class Card : IDescribable, ILuaOwnedResource
 
     // 개별 카드 인스턴스 독립 소유 1회 분기 강화 상태 (동명 카드 공유 금지, 평생 1회 제한)
     public string appliedUpgradeId { get; private set; } = string.Empty;
+    public float appliedUpgradeRatio { get; private set; } = 0f;
     private CardUpgradeOptionData _cachedAppliedUpgrade;
+    private List<EffectArea> _cachedEffectiveAreas;
+    private bool _effectiveAreasResolved = false;
 
     public bool IsUpgraded => !string.IsNullOrEmpty(appliedUpgradeId);
     public bool CanUpgrade => cardData != null && cardData.CanEverBeUpgraded && !IsUpgraded;
@@ -192,14 +195,14 @@ public class Card : IDescribable, ILuaOwnedResource
         return null;
     }
 
-    /// <summary>1회 분기 강화 여부가 반영된 카드 표시 이름을 반환합니다 (일반: '카드명+', 희귀/특수: '★카드명+').</summary>
+    /// <summary>1회 분기 강화 여부가 반영된 카드 표시 이름을 반환합니다 (일반: '카드명+', 희귀/유니크: '★카드명+').</summary>
     public string GetDisplayName()
     {
         string baseName = cardData != null ? cardData.LocalizedName : string.Empty;
         if (!IsUpgraded) return baseName;
 
         CardUpgradeOptionData upgrade = AppliedUpgradeOption;
-        if (upgrade != null && upgrade.IsRareOrSpecial)
+        if (upgrade != null && upgrade.IsRareOrUnique)
         {
             return "\u2605" + baseName + "+";
         }
@@ -207,15 +210,64 @@ public class Card : IDescribable, ILuaOwnedResource
         return baseName + "+";
     }
 
-    /// <summary>강화 분기의 AoE 오버라이드가 있으면 우선 반환하고, 없으면 기본 additionalEffectAreaList를 반환합니다.</summary>
+    /// <summary>강화 분기 보정이 반영된 최소 사거리를 반환합니다.</summary>
+    public int GetEffectiveMinDistance()
+    {
+        if (cardData == null) return 0;
+        int minDist = cardData.targetMinDistance;
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null && upgrade.minDistanceDelta != 0)
+        {
+            minDist = UnityEngine.Mathf.Max(0, minDist + upgrade.minDistanceDelta);
+        }
+        return minDist;
+    }
+
+    /// <summary>강화 분기 보정이 반영된 최대 사거리를 반환합니다.</summary>
+    public int GetEffectiveMaxDistance()
+    {
+        if (cardData == null) return 0;
+        int minDist = GetEffectiveMinDistance();
+        int maxDist = cardData.targetMaxDistance;
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null && upgrade.maxDistanceDelta != 0)
+        {
+            maxDist = UnityEngine.Mathf.Max(minDist, maxDist + upgrade.maxDistanceDelta);
+        }
+        return maxDist;
+    }
+
+    /// <summary>강화 분기 보정이 반영된 지정/무작위 타깃 수를 반환합니다.</summary>
+    public int GetEffectiveTargetCount()
+    {
+        if (cardData == null) return 1;
+        int count = UnityEngine.Mathf.Max(1, cardData.targetCount);
+        CardUpgradeOptionData upgrade = AppliedUpgradeOption;
+        if (upgrade != null && upgrade.targetCountDelta != 0)
+        {
+            count = UnityEngine.Mathf.Max(1, count + upgrade.targetCountDelta);
+        }
+        return count;
+    }
+
+    /// <summary>강화 분기의 범위 교체(overrideEffectAreaList) 또는 반경 확장(areaDistanceDelta)이 반영된 범위 목록을 반환합니다.</summary>
     public IReadOnlyList<EffectArea> GetEffectiveEffectAreaList()
     {
+        if (cardData == null) return null;
         CardUpgradeOptionData upgrade = AppliedUpgradeOption;
-        if (upgrade != null && upgrade.overrideEffectAreaList != null && upgrade.overrideEffectAreaList.Count > 0)
+        if (upgrade == null) return cardData.additionalEffectAreaList;
+
+        if (!_effectiveAreasResolved)
         {
-            return upgrade.overrideEffectAreaList;
+            _cachedEffectiveAreas = upgrade.BuildEffectiveEffectAreas(cardData.additionalEffectAreaList);
+            _effectiveAreasResolved = true;
         }
-        return cardData != null ? cardData.additionalEffectAreaList : null;
+
+        if (_cachedEffectiveAreas != null && _cachedEffectiveAreas.Count > 0)
+        {
+            return _cachedEffectiveAreas;
+        }
+        return cardData.additionalEffectAreaList;
     }
 
     // 이 인스턴스에 붙은 태그 이름 목록 (예: "Preserve", "Vanguard")
@@ -364,10 +416,13 @@ public class Card : IDescribable, ILuaOwnedResource
         Character resolvedOwner = newOwner != null ? newOwner : this.owner;
         Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id, fallbackToPrototypeWithoutLuaManager: true, bindCharacterEvents: true);
 
-        // 2. 개별 1회 분기 강화 상태 값 복사 (공유 참조 완전 차단)
-        clonedCard.RestoreUpgradeState(this.appliedUpgradeId, _cachedAppliedUpgrade != null
-            ? new Dictionary<string, CardUpgradeOptionData> { { _cachedAppliedUpgrade.upgradeId, _cachedAppliedUpgrade } }
-            : null);
+        // 2. 개별 1회 분기 강화 상태 및 확정 동적 배율 값 복사 (공유 참조 완전 차단)
+        clonedCard.RestoreUpgradeState(
+            this.appliedUpgradeId,
+            _cachedAppliedUpgrade != null
+                ? new Dictionary<string, CardUpgradeOptionData> { { _cachedAppliedUpgrade.upgradeId, _cachedAppliedUpgrade } }
+                : null,
+            this.appliedUpgradeRatio);
 
         // 3. 붙어 있던 추가 동적 태그 복사 (AddTag를 통해 C# 및 Lua 로직 바인딩)
         if (this.tagNames != null)
@@ -428,7 +483,7 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 카드 인스턴스의 기본 수치(baseValues)에 1회 분기 강화(appliedUpgradeId) 보정을 반영한 최종 수치를 계산합니다.
+    /// 카드 인스턴스의 기본 수치(baseValues)에 1회 분기 강화(appliedUpgradeId + appliedUpgradeRatio) 보정을 반영한 최종 수치를 계산합니다.
     /// </summary>
     public float GetEffectiveValue(string valueKey)
     {
@@ -443,14 +498,14 @@ public class Card : IDescribable, ILuaOwnedResource
         CardUpgradeOptionData upgrade = AppliedUpgradeOption;
         if (upgrade != null)
         {
-            val = upgrade.ComputeEffectiveValue(cardData, valueKey, val);
+            val = upgrade.ComputeEffectiveValue(cardData, valueKey, val, appliedUpgradeRatio);
         }
 
         return val;
     }
 
     /// <summary>
-    /// YAML description 템플릿을 Lua에 넘겨 토큰 치환을 위임하고, 공용 강화 추가 효과(드로우/방어도/스태미나/태그)를 자동 병기합니다.
+    /// YAML description 템플릿을 Lua에 넘겨 토큰 치환을 위임하고, 공용 강화 추가·제거 효과를 자동 반영합니다.
     /// </summary>
     public string GetDescription()
     {
@@ -469,6 +524,23 @@ public class Card : IDescribable, ILuaOwnedResource
         CardUpgradeOptionData upgrade = AppliedUpgradeOption;
         if (upgrade != null)
         {
+            // 강화로 제거된 기본 태그 토큰(예: [cardtag.Exhaust].)이 본문에 남아있으면 정리
+            if (upgrade.removeTags != null && !string.IsNullOrEmpty(resolved))
+            {
+                for (int i = 0; i < upgrade.removeTags.Count; i++)
+                {
+                    string removedTag = upgrade.removeTags[i];
+                    if (string.IsNullOrEmpty(removedTag) || HasTag(removedTag)) continue;
+                    string tokenWithDotSpace = $"[cardtag.{removedTag}]. ";
+                    string tokenWithDot = $"[cardtag.{removedTag}].";
+                    string tokenPlain = $"[cardtag.{removedTag}]";
+                    resolved = resolved.Replace(tokenWithDotSpace, string.Empty)
+                                       .Replace(tokenWithDot, string.Empty)
+                                       .Replace(tokenPlain, string.Empty)
+                                       .Trim();
+                }
+            }
+
             List<string> appended = null;
 
             if (upgrade.addTags != null)
@@ -668,10 +740,13 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 이 카드 인스턴스에 1회 분기 강화(appliedUpgradeId)를 영구 적용합니다.
+    /// 이 카드 인스턴스에 1회 분기 강화(appliedUpgradeId + appliedUpgradeRatio)를 영구 적용합니다.
     /// 이미 강화된 카드(IsUpgraded == true)이거나 강화 불가 카드(저주/방해)면 false를 반환합니다.
     /// </summary>
-    public bool ApplyBranchUpgrade(string upgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    public bool ApplyBranchUpgrade(
+        string upgradeId,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
+        float appliedRatio = 0f)
     {
         if (!CanUpgrade || string.IsNullOrEmpty(upgradeId))
         {
@@ -685,7 +760,10 @@ public class Card : IDescribable, ILuaOwnedResource
         }
 
         appliedUpgradeId = option.upgradeId;
+        appliedUpgradeRatio = option.UsesAnyDynamicPercent ? option.ResolveEffectiveRatio(appliedRatio) : 0f;
         _cachedAppliedUpgrade = option;
+        _cachedEffectiveAreas = option.BuildEffectiveEffectAreas(cardData != null ? cardData.additionalEffectAreaList : null);
+        _effectiveAreasResolved = true;
         _customCost = null;
 
         ApplyUpgradeTagModifications(option);
@@ -693,12 +771,18 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
-    /// 세이브 파일 또는 Clone()으로부터 개별 카드 인스턴스의 1회 분기 강화 상태를 복원합니다.
+    /// 세이브 파일 또는 Clone()으로부터 개별 카드 인스턴스의 1회 분기 강화 상태와 동적 배율을 복원합니다.
     /// </summary>
-    public void RestoreUpgradeState(string savedUpgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    public void RestoreUpgradeState(
+        string savedUpgradeId,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
+        float savedRatio = 0f)
     {
         appliedUpgradeId = string.Empty;
+        appliedUpgradeRatio = 0f;
         _cachedAppliedUpgrade = null;
+        _cachedEffectiveAreas = null;
+        _effectiveAreasResolved = false;
         _customCost = null;
 
         if (string.IsNullOrEmpty(savedUpgradeId))
@@ -710,12 +794,16 @@ public class Card : IDescribable, ILuaOwnedResource
         if (option != null)
         {
             appliedUpgradeId = option.upgradeId;
+            appliedUpgradeRatio = option.UsesAnyDynamicPercent ? option.ResolveEffectiveRatio(savedRatio) : 0f;
             _cachedAppliedUpgrade = option;
+            _cachedEffectiveAreas = option.BuildEffectiveEffectAreas(cardData != null ? cardData.additionalEffectAreaList : null);
+            _effectiveAreasResolved = true;
             ApplyUpgradeTagModifications(option);
         }
         else
         {
             appliedUpgradeId = savedUpgradeId;
+            appliedUpgradeRatio = savedRatio;
         }
     }
 
@@ -834,20 +922,30 @@ public class Card : IDescribable, ILuaOwnedResource
         }
     }
 
+    public const float DefaultForgeCommonChance = 0.65f;
+    public const float DefaultForgeRareChance = 0.25f;
+    public const float DefaultForgeUniqueChance = 0.10f;
+
+    public const float DefaultAltarCommonChance = 0.20f;
+    public const float DefaultAltarRareChance = 0.50f;
+    public const float DefaultAltarUniqueChance = 0.30f;
+
     /// <summary>
-    /// stageSeed 기반으로 이 카드 인스턴스에 대한 1회 분기 강화 3택 후보를 결정론적으로 추첨합니다.
-    /// 슬롯 1~2는 일반 공용 강화 풀에서 매칭 추첨하며, 슬롯 3은 rareSlotChance(기본 40%, 제단 확정 시 100%) 확률로
-    /// 카드별 특수 분기(최우선) 또는 희귀 공용 풀에서 추첨하고 미당첨 시 일반 공용 3번째 옵션으로 채웁니다.
+    /// stageSeed 및 rerollSalt 기반으로 이 카드 인스턴스에 대한 1회 분기 강화 선택지(기본 3개)를 결정론적으로 추첨합니다.
+    /// 모든 슬롯이 개별 등급 확률(Common / Rare / Unique)을 독립적으로 굴리며,
+    /// 동적 퍼센트 배율 확정 및 버림 후 무변화(0 변화) 옵션은 자동으로 후보에서 제외됩니다.
     /// </summary>
-    public static List<CardUpgradeOptionData> RollBranchUpgradeChoices(
+    public static List<RolledUpgradeChoice> RollBranchUpgradeChoices(
         Card card,
         int stageSeed,
-        bool guaranteeSpecialSlot = false,
+        bool isHighTierAltar = false,
         int choiceCount = 3,
+        int rerollSalt = 0,
         IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
-        float rareSlotChance = 0.4f)
+        float? customRareChance = null,
+        float? customUniqueChance = null)
     {
-        List<CardUpgradeOptionData> result = new List<CardUpgradeOptionData>();
+        List<RolledUpgradeChoice> result = new List<RolledUpgradeChoice>();
         if (card == null || card.cardData == null || !card.CanUpgrade || choiceCount <= 0)
         {
             return result;
@@ -859,28 +957,19 @@ public class Card : IDescribable, ILuaOwnedResource
             pool = ModLoader.Instance.CardUpgradeDatabase;
         }
 
-        List<CardUpgradeOptionData> commonCandidates = new List<CardUpgradeOptionData>();
-        List<CardUpgradeOptionData> rareCandidates = new List<CardUpgradeOptionData>();
-        List<CardUpgradeOptionData> specialCandidates = new List<CardUpgradeOptionData>();
-
+        List<CardUpgradeOptionData> rawPoolOptions = new List<CardUpgradeOptionData>();
         if (pool != null)
         {
             foreach (CardUpgradeOptionData opt in pool.Values)
             {
-                if (opt == null || string.IsNullOrEmpty(opt.upgradeId)) continue;
-                if (!opt.MatchesCard(card.cardData)) continue;
-
-                if (opt.tier == CardUpgradeTier.Rare)
+                if (opt != null && !string.IsNullOrEmpty(opt.upgradeId))
                 {
-                    rareCandidates.Add(opt);
-                }
-                else if (opt.tier == CardUpgradeTier.Common)
-                {
-                    commonCandidates.Add(opt);
+                    rawPoolOptions.Add(opt);
                 }
             }
         }
 
+        List<CardUpgradeOptionData> rawSpecialOptions = new List<CardUpgradeOptionData>();
         if (card.cardData.specialUpgrades != null)
         {
             for (int i = 0; i < card.cardData.specialUpgrades.Count; i++)
@@ -888,119 +977,195 @@ public class Card : IDescribable, ILuaOwnedResource
                 CardUpgradeOptionData spec = card.cardData.specialUpgrades[i];
                 if (spec != null && !string.IsNullOrEmpty(spec.upgradeId))
                 {
-                    specialCandidates.Add(spec);
+                    spec.tier = CardUpgradeTier.Unique;
+                    spec.IsCardSignature = true;
+                    rawSpecialOptions.Add(spec);
                 }
             }
         }
 
-        // 결정론 보장을 위해 항상 upgradeId 사전순 정렬 후 시드 기반 셔플
-        commonCandidates.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
-        rareCandidates.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
-        specialCandidates.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
+        // 프로세스·플랫폼 간 완벽한 결정론 보장을 위해 항상 upgradeId 사전순 정렬 후 배율 롤링 및 버킷 분배
+        rawPoolOptions.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
+        rawSpecialOptions.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
 
-        int deterministicSeed = ComputeDeterministicUpgradeSeed(stageSeed, card.cardName, card.runtimeID);
+        int deterministicSeed = ComputeDeterministicUpgradeSeed(stageSeed, card.cardName, card.runtimeID, rerollSalt);
         System.Random rng = new System.Random(deterministicSeed);
 
-        ShuffleDeterministic(commonCandidates, rng);
-        ShuffleDeterministic(rareCandidates, rng);
-        ShuffleDeterministic(specialCandidates, rng);
+        List<RolledUpgradeChoice> commonCandidates = new List<RolledUpgradeChoice>();
+        List<RolledUpgradeChoice> rareCandidates = new List<RolledUpgradeChoice>();
+        List<RolledUpgradeChoice> uniqueCandidates = new List<RolledUpgradeChoice>();
+
+        CollectEligibleCandidates(card.cardData, rawPoolOptions, rng, commonCandidates, rareCandidates, uniqueCandidates);
+        CollectEligibleCandidates(card.cardData, rawSpecialOptions, rng, commonCandidates, rareCandidates, uniqueCandidates);
+
+        OrderByWeightedDeterministic(commonCandidates, rng);
+        OrderByWeightedDeterministic(rareCandidates, rng);
+        OrderByWeightedDeterministic(uniqueCandidates, rng);
+
+        ResolveSlotTierProbabilities(isHighTierAltar, customRareChance, customUniqueChance, out float pRare, out float pUnique);
 
         HashSet<string> usedIds = new HashSet<string>(StringComparer.Ordinal);
-        int commonSlotTarget = Math.Max(0, choiceCount - 1);
-
-        // 슬롯 1 ~ (choiceCount - 1): 일반 공용 강화 풀
-        for (int i = 0; i < commonCandidates.Count && result.Count < commonSlotTarget; i++)
+        for (int slot = 0; slot < choiceCount; slot++)
         {
-            CardUpgradeOptionData opt = commonCandidates[i];
-            if (usedIds.Add(opt.upgradeId))
+            double roll = rng.NextDouble();
+            CardUpgradeTier targetTier;
+            if (roll < pUnique)
             {
-                result.Add(opt);
+                targetTier = CardUpgradeTier.Unique;
             }
-        }
-
-        // 슬롯 3 (마지막 슬롯): 희귀/특수 분기 (제단 확정 또는 40% 확률) vs 일반 공용 3번째 옵션
-        bool shouldUseRareOrSpecial = guaranteeSpecialSlot || (rng.NextDouble() < rareSlotChance);
-        if (shouldUseRareOrSpecial)
-        {
-            TryAddFirstUnused(result, usedIds, specialCandidates);
-            if (result.Count < choiceCount)
+            else if (roll < pUnique + pRare)
             {
-                TryAddFirstUnused(result, usedIds, rareCandidates);
+                targetTier = CardUpgradeTier.Rare;
             }
-        }
-        else
-        {
-            TryAddFirstUnused(result, usedIds, commonCandidates);
-        }
+            else
+            {
+                targetTier = CardUpgradeTier.Common;
+            }
 
-        // 부족분 폴백: 목표 choiceCount를 채울 수 있으면 남은 풀(Common → Special → Rare)에서 보충
-        if (result.Count < choiceCount)
-        {
-            FillRemainingUnused(result, usedIds, commonCandidates, choiceCount);
-        }
-        if (result.Count < choiceCount)
-        {
-            FillRemainingUnused(result, usedIds, specialCandidates, choiceCount);
-        }
-        if (result.Count < choiceCount)
-        {
-            FillRemainingUnused(result, usedIds, rareCandidates, choiceCount);
+            if (!TryPickFromTierWithFallback(targetTier, result, usedIds, commonCandidates, rareCandidates, uniqueCandidates))
+            {
+                break;
+            }
         }
 
         return result;
     }
 
-    private static void TryAddFirstUnused(
-        List<CardUpgradeOptionData> target,
+    private static void CollectEligibleCandidates(
+        CardData cardData,
+        List<CardUpgradeOptionData> sourceOptions,
+        System.Random rng,
+        List<RolledUpgradeChoice> commonBucket,
+        List<RolledUpgradeChoice> rareBucket,
+        List<RolledUpgradeChoice> uniqueBucket)
+    {
+        for (int i = 0; i < sourceOptions.Count; i++)
+        {
+            CardUpgradeOptionData opt = sourceOptions[i];
+            if (opt == null || !opt.MatchesCardStructural(cardData))
+            {
+                continue;
+            }
+
+            float rolledRatio = opt.UsesAnyDynamicPercent ? opt.RollDynamicRatio(rng) : 0f;
+            if (!opt.HasEffectiveChange(cardData, rolledRatio))
+            {
+                continue;
+            }
+
+            RolledUpgradeChoice choice = new RolledUpgradeChoice(opt, rolledRatio);
+            switch (opt.tier)
+            {
+                case CardUpgradeTier.Unique:
+                    uniqueBucket.Add(choice);
+                    break;
+                case CardUpgradeTier.Rare:
+                    rareBucket.Add(choice);
+                    break;
+                default:
+                    commonBucket.Add(choice);
+                    break;
+            }
+        }
+    }
+
+    private static void ResolveSlotTierProbabilities(
+        bool isHighTierAltar,
+        float? customRareChance,
+        float? customUniqueChance,
+        out float pRare,
+        out float pUnique)
+    {
+        float baseRare = isHighTierAltar ? DefaultAltarRareChance : DefaultForgeRareChance;
+        float baseUnique = isHighTierAltar ? DefaultAltarUniqueChance : DefaultForgeUniqueChance;
+
+        pRare = UnityEngine.Mathf.Clamp01(customRareChance ?? baseRare);
+        pUnique = UnityEngine.Mathf.Clamp01(customUniqueChance ?? baseUnique);
+
+        float sumUpper = pRare + pUnique;
+        if (sumUpper > 1f)
+        {
+            pRare /= sumUpper;
+            pUnique /= sumUpper;
+        }
+    }
+
+    private static bool TryPickFromTierWithFallback(
+        CardUpgradeTier targetTier,
+        List<RolledUpgradeChoice> result,
         HashSet<string> usedIds,
-        List<CardUpgradeOptionData> source)
+        List<RolledUpgradeChoice> commonCandidates,
+        List<RolledUpgradeChoice> rareCandidates,
+        List<RolledUpgradeChoice> uniqueCandidates)
+    {
+        switch (targetTier)
+        {
+            case CardUpgradeTier.Unique:
+                return TryAddFirstUnused(result, usedIds, uniqueCandidates)
+                    || TryAddFirstUnused(result, usedIds, rareCandidates)
+                    || TryAddFirstUnused(result, usedIds, commonCandidates);
+
+            case CardUpgradeTier.Rare:
+                return TryAddFirstUnused(result, usedIds, rareCandidates)
+                    || TryAddFirstUnused(result, usedIds, commonCandidates)
+                    || TryAddFirstUnused(result, usedIds, uniqueCandidates);
+
+            default:
+                return TryAddFirstUnused(result, usedIds, commonCandidates)
+                    || TryAddFirstUnused(result, usedIds, rareCandidates)
+                    || TryAddFirstUnused(result, usedIds, uniqueCandidates);
+        }
+    }
+
+    private static bool TryAddFirstUnused(
+        List<RolledUpgradeChoice> target,
+        HashSet<string> usedIds,
+        List<RolledUpgradeChoice> source)
     {
         for (int i = 0; i < source.Count; i++)
         {
-            CardUpgradeOptionData opt = source[i];
-            if (opt != null && usedIds.Add(opt.upgradeId))
+            RolledUpgradeChoice choice = source[i];
+            if (choice.IsValid && usedIds.Add(choice.UpgradeId))
             {
-                target.Add(opt);
-                return;
+                target.Add(choice);
+                return true;
             }
         }
+        return false;
     }
 
-    private static void FillRemainingUnused(
-        List<CardUpgradeOptionData> target,
-        HashSet<string> usedIds,
-        List<CardUpgradeOptionData> source,
-        int limit)
+    private static void OrderByWeightedDeterministic(List<RolledUpgradeChoice> list, System.Random rng)
     {
-        for (int i = 0; i < source.Count && target.Count < limit; i++)
+        if (list == null || list.Count <= 1) return;
+
+        List<(RolledUpgradeChoice choice, double score)> scored = new List<(RolledUpgradeChoice, double)>(list.Count);
+        for (int i = 0; i < list.Count; i++)
         {
-            CardUpgradeOptionData opt = source[i];
-            if (opt != null && usedIds.Add(opt.upgradeId))
-            {
-                target.Add(opt);
-            }
+            RolledUpgradeChoice item = list[i];
+            double weight = item.option != null ? Math.Max(0.05, item.option.weight) : 1.0;
+            double u = Math.Max(1e-9, rng.NextDouble());
+            double key = Math.Pow(u, 1.0 / weight);
+            scored.Add((item, key));
         }
-    }
 
-    private static void ShuffleDeterministic<T>(List<T> list, System.Random rng)
-    {
-        for (int i = list.Count - 1; i > 0; i--)
+        scored.Sort((a, b) => b.score.CompareTo(a.score));
+        for (int i = 0; i < scored.Count; i++)
         {
-            int j = rng.Next(i + 1);
-            (list[i], list[j]) = (list[j], list[i]);
+            list[i] = scored[i].choice;
         }
     }
 
     /// <summary>
-    /// 프로세스 간에도 동일한 FNV-1a 기반 결정론 시드를 생성합니다.
+    /// 프로세스 간에도 동일한 FNV-1a 기반 결정론 시드를 생성합니다 (리롤 솔트 포함).
     /// </summary>
-    private static int ComputeDeterministicUpgradeSeed(int stageSeed, string cardName, int runtimeId)
+    private static int ComputeDeterministicUpgradeSeed(int stageSeed, string cardName, int runtimeId, int rerollSalt = 0)
     {
         unchecked
         {
             uint hash = 2166136261u;
             hash = (hash ^ (uint)stageSeed) * 16777619u;
             hash = (hash ^ (uint)runtimeId) * 16777619u;
+            hash = (hash ^ (uint)(rerollSalt * 7919)) * 16777619u;
             if (!string.IsNullOrEmpty(cardName))
             {
                 for (int i = 0; i < cardName.Length; i++)

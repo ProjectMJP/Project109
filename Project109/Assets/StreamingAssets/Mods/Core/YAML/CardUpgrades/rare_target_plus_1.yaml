@@ -1,0 +1,12 @@
+upgradeId: "rare_target_plus_1"
+displayName: "다중 포착"
+description: "카드의 대상 수가 1 증가합니다."
+tier: "Rare"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+allowedTargetTypes:
+  - "MultiEnemy"
+  - "RandomEnemy"
+minBaseTargetCount: 1
+targetCountDelta: 1

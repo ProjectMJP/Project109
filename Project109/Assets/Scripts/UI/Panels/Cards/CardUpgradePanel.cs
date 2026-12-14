@@ -143,12 +143,15 @@ public class CardUpgradePanel : UIPanelBase
             return;
         }
 
-        branchPanel.CreateUpgradeChoices(card, _stageSeed, _guaranteeSpecialSlot, (selectedCard, upgradeId) =>
+        branchPanel.CreateUpgradeChoices(card, _stageSeed, _guaranteeSpecialSlot, (selectedCard, rolledChoice) =>
         {
             if (GameSceneManager.instance != null &&
                 GameSceneManager.instance.player != null &&
                 GameSceneManager.instance.player.deck != null &&
-                GameSceneManager.instance.player.deck.UpgradeCard(selectedCard, upgradeId))
+                GameSceneManager.instance.player.deck.UpgradeCard(
+                    selectedCard,
+                    rolledChoice.UpgradeId,
+                    appliedRatio: rolledChoice.rolledRatio))
             {
                 NotifyUpgradeCompleted();
                 Close();

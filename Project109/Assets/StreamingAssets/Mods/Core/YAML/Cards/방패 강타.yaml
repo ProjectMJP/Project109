@@ -19,6 +19,6 @@ specialUpgrades:
   - upgradeId: "spec_shield_bash_heavy"
     displayName: "중장 방패 강타"
     description: "방어도 피해 계수가 50%에서 75%로 대폭 증가합니다."
-    tier: "Special"
+    tier: "Unique"
     valueDeltas:
       shieldRatio: 25

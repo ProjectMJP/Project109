@@ -46,17 +46,42 @@ public class PlayerStat
             }
         } 
     }
+    public const int DefaultBaseUpgradeRerollCount = 2;
+
     public int MapFloorCheckStartLength { get; set; }
     public int MapFloorCheckLength { get; set; } = 3;
     public int MapRevealRandomCount { get; set; }
     public int RewardCardCount { get; set; } = 4;
     public int RewardRelicCount { get; set; } = 3;
     public int UpgradeChoiceCount { get; set; } = 3;
+    public int BaseUpgradeRerollCount { get; set; } = DefaultBaseUpgradeRerollCount;
+    public int BonusUpgradeRerollCount { get; set; } = 0;
+    public int UpgradeRerollUsedCount { get; set; } = 0;
     public int BaseDrawCount { get; set; } = 5;
     public int BonusShopCardCount { get; set; } = 0;
     public int BonusShopRelicCount { get; set; } = 0;
     public int ShopRerollCount { get; set; } = 0;
     public int ShopCardRemovalCount { get; set; } = 0;
+
+    /// <summary>이번 런에서 사용 가능한 최대 카드 강화 리롤 횟수 (기본 2회 + 유물·보너스).</summary>
+    public int MaxUpgradeRerollCount => Mathf.Max(0, BaseUpgradeRerollCount + BonusUpgradeRerollCount);
+
+    /// <summary>이번 런에서 남은 카드 강화 리롤 횟수 (런 도중 리필 없음).</summary>
+    public int RemainingUpgradeRerolls => Mathf.Max(0, MaxUpgradeRerollCount - Mathf.Max(0, UpgradeRerollUsedCount));
+
+    /// <summary>
+    /// 남은 강화 리롤 횟수가 1회 이상일 때 1회를 차감하고 true를 반환합니다.
+    /// </summary>
+    public bool TryConsumeUpgradeReroll()
+    {
+        if (RemainingUpgradeRerolls <= 0)
+        {
+            return false;
+        }
+
+        UpgradeRerollUsedCount = Mathf.Max(0, UpgradeRerollUsedCount) + 1;
+        return true;
+    }
 
     /// <summary>
     /// 전투 중 탐험 지도를 통한 다음 노드 강제 이동을 허용하는 우회 카운트입니다.
@@ -79,6 +104,9 @@ public class PlayerStat
         RewardCardCount = 4;
         RewardRelicCount = 3;
         UpgradeChoiceCount = 3;
+        BaseUpgradeRerollCount = DefaultBaseUpgradeRerollCount;
+        BonusUpgradeRerollCount = 0;
+        UpgradeRerollUsedCount = 0;
         BaseDrawCount = 5;
         BonusShopCardCount = 0;
         BonusShopRelicCount = 0;

@@ -437,7 +437,10 @@ public class TooltipManager : MonoBehaviour
         IReadOnlyList<EffectArea> effectAreaOverride = null,
         bool? isUnplayableOverride = null,
         RectTransform targetRect = null,
-        TooltipPlacementMode placementMode = TooltipPlacementMode.AutoQuadrant)
+        TooltipPlacementMode placementMode = TooltipPlacementMode.AutoQuadrant,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null,
+        int? targetCountOverride = null)
     {
         List<TooltipData> tooltips = new List<TooltipData>();
 
@@ -446,7 +449,10 @@ public class TooltipManager : MonoBehaviour
             out string rangeHeader,
             out string rangeBody,
             effectAreaOverride,
-            isUnplayableOverride))
+            isUnplayableOverride,
+            minDistanceOverride,
+            maxDistanceOverride,
+            targetCountOverride))
         {
             tooltips.Add(new TooltipData(rangeHeader, rangeBody, TooltipSemanticCategory.RangeArea));
         }

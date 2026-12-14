@@ -17,6 +17,6 @@ specialUpgrades:
   - upgradeId: "spec_fury_barrage_hits"
     displayName: "광란의 연격"
     description: "기본 타격 횟수가 3회에서 4회로 증가합니다."
-    tier: "Special"
+    tier: "Unique"
     valueDeltas:
       hits: 1

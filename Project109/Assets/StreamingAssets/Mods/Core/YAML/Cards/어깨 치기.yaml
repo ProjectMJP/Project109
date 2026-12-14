@@ -17,6 +17,6 @@ specialUpgrades:
   - upgradeId: "spec_shoulder_charge_stun"
     displayName: "뇌진탕 충돌"
     description: "충돌 시 부여하는 기절 지속 시간이 1.5초에서 2.5초로 증가합니다."
-    tier: "Special"
+    tier: "Unique"
     valueDeltas:
       stunDuration: 1.0

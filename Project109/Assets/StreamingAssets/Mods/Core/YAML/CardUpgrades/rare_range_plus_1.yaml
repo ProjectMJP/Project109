@@ -1,0 +1,17 @@
+upgradeId: "rare_range_plus_1"
+displayName: "사거리 연장"
+description: "카드의 최대 사거리가 1칸 증가합니다."
+tier: "Rare"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+allowedTargetTypes:
+  - "SingleEnemy"
+  - "SingleAlly"
+  - "AreaGround"
+  - "MultiEnemy"
+  - "RandomEnemy"
+minBaseMaxDistance: 1
+excludeDescriptionKeywords:
+  - "[keyword.Charge]"
+maxDistanceDelta: 1

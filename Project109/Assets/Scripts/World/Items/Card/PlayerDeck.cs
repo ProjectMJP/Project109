@@ -123,23 +123,31 @@ public class PlayerDeck
     /// 지정한 카드 인스턴스 1장에 1회 분기 강화(upgradeId)를 영구 적용합니다.
     /// 동명 카드 간 상태를 공유하지 않으며 이미 강화된 카드는 재강화할 수 없습니다.
     /// </summary>
-    public bool UpgradeCard(int runtimeID, string upgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    public bool UpgradeCard(
+        int runtimeID,
+        string upgradeId,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
+        float appliedRatio = 0f)
     {
         Card cardToUpgrade = cards.FirstOrDefault(c => c != null && c.runtimeID == runtimeID);
-        return UpgradeCard(cardToUpgrade, upgradeId, genericPoolOverride);
+        return UpgradeCard(cardToUpgrade, upgradeId, genericPoolOverride, appliedRatio);
     }
 
     /// <summary>
-    /// 지정한 카드 인스턴스 1장에 1회 분기 강화(upgradeId)를 영구 적용합니다.
+    /// 지정한 카드 인스턴스 1장에 1회 분기 강화(upgradeId + appliedRatio)를 영구 적용합니다.
     /// </summary>
-    public bool UpgradeCard(Card card, string upgradeId, IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    public bool UpgradeCard(
+        Card card,
+        string upgradeId,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
+        float appliedRatio = 0f)
     {
         if (card == null || card.cardData == null || !cards.Contains(card) || !card.CanUpgrade)
         {
             return false;
         }
 
-        if (!card.ApplyBranchUpgrade(upgradeId, genericPoolOverride))
+        if (!card.ApplyBranchUpgrade(upgradeId, genericPoolOverride, appliedRatio))
         {
             return false;
         }
