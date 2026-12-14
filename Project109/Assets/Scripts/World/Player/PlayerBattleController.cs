@@ -699,6 +699,35 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     }
 
     /// <summary>
+    /// 현재 플레이어가 내 턴 기본(Modeless) 상태에서 이동 가능 칸 표시를 복원할 수 있는지 판정합니다.
+    /// (타깃팅·키보드 선택·UI 드래그 중이 아니고, 플레이어 턴 이동 가능 상태일 때만 true)
+    /// </summary>
+    public bool CanRestoreModelessMoveTiles()
+    {
+        if (_keyboardSelectedCard != null || UIDragInputGuard.IsAnyUIDragging)
+        {
+            return false;
+        }
+
+        return CanMoveNow();
+    }
+
+    /// <summary>
+    /// 카드 호버·드래그·선택 미리보기 해제 후 선택/타깃팅 중인 카드가 없고
+    /// 플레이어 이동 가능 상태라면 이동 가능 칸 표시를 즉시 복원합니다.
+    /// </summary>
+    public bool RestoreModelessMoveTilesIfApplicable()
+    {
+        if (!CanRestoreModelessMoveTiles())
+        {
+            return false;
+        }
+
+        RefreshModelessMoveTiles();
+        return playerMove != null && playerMove.canMoveTiles != null && playerMove.canMoveTiles.Count > 0;
+    }
+
+    /// <summary>
     /// 내 턴 기본(Modeless) 상태에서 이동 가능 타일 범위와 인디케이터를 최신 상태로 동기화합니다.
     /// </summary>
     public void RefreshModelessMoveTiles()
@@ -1211,6 +1240,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             {
                 _lastBattleCancelFrame = Time.frameCount;
                 SetKeyboardSelectedCard(null);
+                RestoreModelessMoveTilesIfApplicable();
             }
             else if (IsFacingLocked)
             {

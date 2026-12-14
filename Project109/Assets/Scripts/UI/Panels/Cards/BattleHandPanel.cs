@@ -463,6 +463,7 @@ public class BattleHandPanel : UIPanelBase
             if (_boundController != null)
             {
                 _boundController.ClearImmediateCardHoverPreview();
+                _boundController.RestoreModelessMoveTilesIfApplicable();
             }
         }
     }

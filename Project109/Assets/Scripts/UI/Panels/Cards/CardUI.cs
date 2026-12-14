@@ -111,6 +111,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     private static readonly Vector2 CenterAnchorPivot = new Vector2(0.5f, 0.5f);
     private static readonly List<CardUI> _activeDraggingCards = new List<CardUI>();
     private static int _activeCardDragCount = 0;
+    private static CardUI _activeEffectAreaPreviewOwner;
 
     /// <summary>
     /// 현재 드래그 중인 카드 UI가 하나 이상 존재하는지 여부입니다.
@@ -266,9 +267,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             OffSelectHighlight();
         }
 
-        if (bShowEffectAreaUI && UIManager.instance != null && !IsPlayerTargetSelectionActive())
+        if (bShowEffectAreaUI)
         {
-            UIManager.instance.ClearEffectAreaTiles();
+            ClearCardHoverEffectAreaAndRestoreMoveRange();
         }
 
         if (!_isDiscarding && (isZoomed || wasDragging || hadActiveHoverMotion))
@@ -298,6 +299,10 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
     private void OnDestroy()
     {
+        if (ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+        {
+            _activeEffectAreaPreviewOwner = null;
+        }
         SetDraggingState(false);
         CancelHoverMotions();
         ApplyHoverRaycastBridge(false);
@@ -538,6 +543,10 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     /// </summary>
     public void ResetForPool()
     {
+        if (ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+        {
+            _activeEffectAreaPreviewOwner = null;
+        }
         HideCardKeywordTooltips();
         ClearTimelineCardPreview();
         CancelHoverMotions();
@@ -1139,6 +1148,49 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                RunManager.instance.playerBattleController.controlState == PlayerControlState.TargetSelection;
     }
 
+    private void ShowCardHoverEffectArea()
+    {
+        if (!bShowEffectAreaUI || cardData == null || UIManager.instance == null)
+        {
+            return;
+        }
+
+        _activeEffectAreaPreviewOwner = this;
+        UIManager.instance.UpdateEffectAreaUI(cardData);
+    }
+
+    private void ClearCardHoverEffectAreaAndRestoreMoveRange()
+    {
+        if (_activeEffectAreaPreviewOwner != null && !ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+        {
+            _activeEffectAreaPreviewOwner = null;
+        }
+
+        if (IsPlayerTargetSelectionActive())
+        {
+            return;
+        }
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.ClearEffectAreaTiles();
+        }
+        else if (GameMap.current != null)
+        {
+            GameMap.current.ClearEffectAreaTiles();
+        }
+
+        if (RunManager.instance != null && RunManager.instance.playerBattleController != null)
+        {
+            RunManager.instance.playerBattleController.RestoreModelessMoveTilesIfApplicable();
+        }
+    }
+
     private void RefreshCachedRootCanvas()
     {
         Canvas parentCanvas = GetComponentInParent<Canvas>();
@@ -1197,9 +1249,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             _lastClickUnscaledTime = Time.unscaledTime;
             OnSelectHighlight();
 
-            if (!IsPlayerTargetSelectionActive() && bShowEffectAreaUI && cardData != null && UIManager.instance != null)
+            if (!IsPlayerTargetSelectionActive())
             {
-                UIManager.instance.UpdateEffectAreaUI(cardData);
+                ShowCardHoverEffectArea();
             }
             ShowTimelineCardPreview();
         }
@@ -1233,10 +1285,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         transform.SetAsLastSibling();
         transform.localRotation = Quaternion.identity;
 
-        if (bShowEffectAreaUI && cardData != null && UIManager.instance != null)
-        {
-            UIManager.instance.UpdateEffectAreaUI(cardData);
-        }
+        ShowCardHoverEffectArea();
         ShowTimelineCardPreview();
     }
 
@@ -1304,9 +1353,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         ClearTimelineCardPreview();
         OffSelectHighlight();
 
-        if (bShowEffectAreaUI && UIManager.instance != null && !IsPlayerTargetSelectionActive())
+        if (bShowEffectAreaUI)
         {
-            UIManager.instance.ClearEffectAreaTiles();
+            ClearCardHoverEffectAreaAndRestoreMoveRange();
         }
 
         ReturnToHandSlotAfterDrag();
@@ -1333,9 +1382,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             OnCardClick?.Invoke();
         }
 
-        if (bShowEffectAreaUI && UIManager.instance != null && !IsPlayerTargetSelectionActive())
+        if (bShowEffectAreaUI)
         {
-            UIManager.instance.ClearEffectAreaTiles();
+            ClearCardHoverEffectAreaAndRestoreMoveRange();
         }
     }
 
@@ -1390,9 +1439,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             OnSelectHighlight();       //카드 하이라이트on
 
         // 타깃팅 모드(TargetSelection) 진행 중이 아닐 때만 호버 범위 세팅 진행
-        if (!IsPlayerTargetSelectionActive() && bShowEffectAreaUI && cardData != null && UIManager.instance != null)
+        if (!IsPlayerTargetSelectionActive())
         {
-            UIManager.instance.UpdateEffectAreaUI(cardData);
+            ShowCardHoverEffectArea();
         }
 
         if (enableZoom)
@@ -1450,10 +1499,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (bShowEffectAreaUI)
         {
             // 타깃팅 모드(TargetSelection) 진행 중일 때는 마우스가 손패를 벗어나도 사거리/AoE 프리뷰 유지
-            if (!IsPlayerTargetSelectionActive() && UIManager.instance != null)
-            {
-                UIManager.instance.ClearEffectAreaTiles();
-            }
+            ClearCardHoverEffectAreaAndRestoreMoveRange();
         }
 
         if (enableZoom && isZoomed)
