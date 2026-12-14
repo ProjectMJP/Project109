@@ -1046,20 +1046,32 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     {
         if (TooltipManager.Instance == null) return;
 
+        CardData targetCardData = cardInstance != null ? cardInstance.cardData : cardData;
         string rawDescription = string.Empty;
+        System.Collections.Generic.IReadOnlyList<EffectArea> effectAreaOverride = null;
+        bool? isUnplayableOverride = null;
+
         if (cardInstance != null)
         {
             rawDescription = cardInstance.GetDescription();
+            effectAreaOverride = cardInstance.GetEffectiveEffectAreaList();
+            isUnplayableOverride = cardInstance.IsUnplayable;
         }
         else if (cardData != null)
         {
             rawDescription = ModObjectFactory.GetCardDescription(cardData);
+            effectAreaOverride = cardData.additionalEffectAreaList;
         }
 
-        if (!string.IsNullOrEmpty(rawDescription))
+        if (targetCardData != null || !string.IsNullOrEmpty(rawDescription))
         {
             EnsureCachedComponents();
-            TooltipManager.Instance.ShowKeywordTooltips(rawDescription, _rectTransform);
+            TooltipManager.Instance.ShowCardTooltips(
+                targetCardData,
+                rawDescription,
+                effectAreaOverride,
+                isUnplayableOverride,
+                _rectTransform);
             _isShowingTooltip = TooltipManager.Instance.gameObject.activeSelf;
         }
     }

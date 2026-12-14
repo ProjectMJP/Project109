@@ -95,7 +95,10 @@ public enum TooltipSemanticCategory
     Card = 5,
 
     /// <summary>유물 링크 ([relic.*])</summary>
-    Relic = 6
+    Relic = 6,
+
+    /// <summary>카드 사거리·범위 전용 최상단 툴팁 박스 (틸 시안 계열)</summary>
+    RangeArea = 7
 }
 
 /// <summary>
@@ -223,6 +226,9 @@ public static class UIStyleTokens
     /// <summary>유물 링크 카테고리 색상 (#DA70D6, 오키드 퍼플)</summary>
     public static readonly Color TooltipCategoryRelic = new Color(218f / 255f, 112f / 255f, 214f / 255f, 1.0f);
 
+    /// <summary>사거리·범위 전용 최상단 박스 색상 (#2DD4BF, 슬레이트 틸)</summary>
+    public static readonly Color TooltipCategoryRangeArea = new Color(45f / 255f, 212f / 255f, 191f / 255f, 1.0f);
+
     /// <summary>FullBox 모드에서 다크 슬레이트 배경에 카테고리 색상을 섞는 틴트 비율</summary>
     public const float TooltipBoxTintStrength = 0.16f;
 
@@ -233,6 +239,7 @@ public static class UIStyleTokens
     public const string HEX_TOOLTIP_COMBAT_ACTION = "#38BDF8";
     public const string HEX_TOOLTIP_CARD = "#32CD32";
     public const string HEX_TOOLTIP_RELIC = "#DA70D6";
+    public const string HEX_TOOLTIP_RANGE_AREA = "#2DD4BF";
 
     // -------------------------------------------------------------------------
     // 3. 형태 & 8px 여백 그리드 (Shape & Spacing Grid)
@@ -588,6 +595,8 @@ public static class UIStyleTokens
                 return TooltipCategoryCard;
             case TooltipSemanticCategory.Relic:
                 return TooltipCategoryRelic;
+            case TooltipSemanticCategory.RangeArea:
+                return TooltipCategoryRangeArea;
             case TooltipSemanticCategory.Default:
             default:
                 return AccentGold;
@@ -613,6 +622,8 @@ public static class UIStyleTokens
                 return HEX_TOOLTIP_CARD;
             case TooltipSemanticCategory.Relic:
                 return HEX_TOOLTIP_RELIC;
+            case TooltipSemanticCategory.RangeArea:
+                return HEX_TOOLTIP_RANGE_AREA;
             case TooltipSemanticCategory.Default:
             default:
                 return HEX_TOOLTIP_DEFAULT;

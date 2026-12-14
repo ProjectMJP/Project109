@@ -111,8 +111,36 @@ public class TooltipManager : MonoBehaviour
 
     [Header("Category Style")]
     [SerializeField] private TooltipCategoryStyleMode categoryStyleMode = TooltipCategoryStyleMode.TitleAndAccentOnly;
+    [SerializeField] private TooltipCategoryStyleMode rangeAreaStyleMode = TooltipCategoryStyleMode.FullBox;
 
     public TooltipCategoryStyleMode CategoryStyleMode => categoryStyleMode;
+    public TooltipCategoryStyleMode RangeAreaStyleMode => rangeAreaStyleMode;
+
+    /// <summary>
+    /// 카테고리에 따라 적용할 스타일 모드를 결정합니다.
+    /// 사거리·범위 전용 박스(RangeArea)는 독립 설정(기본 FullBox)을 사용해 일반 서브 툴팁과 시각적으로 구분합니다.
+    /// </summary>
+    private TooltipCategoryStyleMode ResolveStyleModeForCategory(TooltipSemanticCategory category)
+    {
+        return category == TooltipSemanticCategory.RangeArea ? rangeAreaStyleMode : categoryStyleMode;
+    }
+
+    private void RefreshActivePanelStyles()
+    {
+        if (!_hasActiveTooltipRequest || !_isTooltipEnabled)
+        {
+            return;
+        }
+
+        for (int i = 0; i < activePanels.Count && i < _cachedTooltips.Count; i++)
+        {
+            if (activePanels[i] != null)
+            {
+                TooltipSemanticCategory category = _cachedTooltips[i].category;
+                activePanels[i].ApplyCategoryStyle(category, ResolveStyleModeForCategory(category));
+            }
+        }
+    }
 
     /// <summary>
     /// 툴팁 카테고리 색상 적용 방식(TitleAndAccentOnly vs FullBox)을 단일 설정으로 전환합니다.
@@ -126,16 +154,21 @@ public class TooltipManager : MonoBehaviour
         }
 
         categoryStyleMode = mode;
-        if (_hasActiveTooltipRequest && _isTooltipEnabled)
+        RefreshActivePanelStyles();
+    }
+
+    /// <summary>
+    /// 최상단 사거리·범위 전용 툴팁 박스의 색상 적용 방식(FullBox vs TitleAndAccentOnly)을 전환합니다.
+    /// </summary>
+    public void SetRangeAreaStyleMode(TooltipCategoryStyleMode mode)
+    {
+        if (rangeAreaStyleMode == mode)
         {
-            for (int i = 0; i < activePanels.Count && i < _cachedTooltips.Count; i++)
-            {
-                if (activePanels[i] != null)
-                {
-                    activePanels[i].ApplyCategoryStyle(_cachedTooltips[i].category, categoryStyleMode);
-                }
-            }
+            return;
         }
+
+        rangeAreaStyleMode = mode;
+        RefreshActivePanelStyles();
     }
 
     private RectTransform rectTransform;
@@ -393,6 +426,45 @@ public class TooltipManager : MonoBehaviour
         ShowTooltips(tooltips, targetRect, placementMode);
     }
 
+    /// <summary>
+    /// 카드 호버 전용 툴팁 스택을 표시합니다.
+    /// 카드의 사거리·범위 전용 박스(TooltipSemanticCategory.RangeArea)를 항상 최상단에 배치하고,
+    /// 그 아래로 설명 본문에서 추출한 키워드·상태이상 서브 툴팁을 순서대로 표시합니다.
+    /// </summary>
+    public void ShowCardTooltips(
+        CardData cardData,
+        string rawDescription,
+        IReadOnlyList<EffectArea> effectAreaOverride = null,
+        bool? isUnplayableOverride = null,
+        RectTransform targetRect = null,
+        TooltipPlacementMode placementMode = TooltipPlacementMode.AutoQuadrant)
+    {
+        List<TooltipData> tooltips = new List<TooltipData>();
+
+        if (CardRangeSummaryFormatter.TryFormat(
+            cardData,
+            out string rangeHeader,
+            out string rangeBody,
+            effectAreaOverride,
+            isUnplayableOverride))
+        {
+            tooltips.Add(new TooltipData(rangeHeader, rangeBody, TooltipSemanticCategory.RangeArea));
+        }
+
+        if (!string.IsNullOrEmpty(rawDescription))
+        {
+            AppendKeywordTooltips(rawDescription, tooltips);
+        }
+
+        if (tooltips.Count == 0)
+        {
+            HideTooltip();
+            return;
+        }
+
+        ShowTooltips(tooltips, targetRect, placementMode);
+    }
+
     private void AppendKeywordTooltips(string content, List<TooltipData> tooltips)
     {
         if (string.IsNullOrEmpty(content) || tooltips == null) return;
@@ -570,7 +642,7 @@ public class TooltipManager : MonoBehaviour
                 TooltipPanel panel = GetOrCreatePanel();
                 if (panel != null)
                 {
-                    panel.Setup(data.header, data.body, data.category, categoryStyleMode);
+                    panel.Setup(data.header, data.body, data.category, ResolveStyleModeForCategory(data.category));
                     panel.transform.SetAsLastSibling();
                     panel.gameObject.SetActive(true);
                     activePanels.Add(panel);

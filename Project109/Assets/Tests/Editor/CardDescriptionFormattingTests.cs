@@ -257,6 +257,229 @@ public class CardDescriptionFormattingTests
         Assert.IsEmpty(errors, "Core 카드 설명 정합성 검증 실패:\n" + string.Join("\n", errors));
     }
 
+    [Test]
+    public void CardRangeSummaryFormatter_FormatsAllTargetTypesAndEffectAreasAccurately()
+    {
+        // 1. Self
+        var selfCard = new CardData { cardName = "SelfTest", targetType = "Self" };
+        Assert.IsTrue(CardRangeSummaryFormatter.TryFormat(selfCard, out string header, out string body));
+        Assert.AreEqual(CardRangeSummaryFormatter.DefaultTooltipHeader, header);
+        Assert.AreEqual("자신", body);
+
+        // 2. SingleEnemy (사거리 1~3)
+        var singleCard = new CardData { cardName = "SingleTest", targetType = "SingleEnemy", targetMinDistance = 1, targetMaxDistance = 3 };
+        Assert.AreEqual("사거리 1~3 · 단일", CardRangeSummaryFormatter.FormatBody(singleCard));
+
+        // 3. Directional (area 없음, 근접 1칸)
+        var meleeDirCard = new CardData { cardName = "MeleeDir", targetType = "Directional", targetMinDistance = 1, targetMaxDistance = 1 };
+        Assert.AreEqual("사거리 1 · 전방 단일", CardRangeSummaryFormatter.FormatBody(meleeDirCard));
+
+        // 4. Directional + HexCone
+        var coneCard = new CardData
+        {
+            cardName = "ConeTest",
+            targetType = "Directional",
+            additionalEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "HexCone", distance = 2 } }
+        };
+        Assert.AreEqual("전방 부채꼴 2칸", CardRangeSummaryFormatter.FormatBody(coneCard));
+
+        // 5. Directional + DirectionalLine (관통 + 폭 3)
+        var pierceLineCard = new CardData
+        {
+            cardName = "PierceLine",
+            targetType = "Directional",
+            targetMinDistance = 1,
+            targetMaxDistance = 4,
+            isPiercing = true,
+            additionalEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "DirectionalLine", distance = 4, width = 3 } }
+        };
+        Assert.AreEqual("사거리 1~4 · 전방 직선 관통 (폭 3)", CardRangeSummaryFormatter.FormatBody(pierceLineCard));
+
+        // 6. AreaSelf + HexRing / WholeMap
+        var ringCard = new CardData
+        {
+            cardName = "RingTest",
+            targetType = "AreaSelf",
+            additionalEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "HexRing", distance = 1 } }
+        };
+        Assert.AreEqual("자신 주변 1칸", CardRangeSummaryFormatter.FormatBody(ringCard));
+
+        var wholeMapCard = new CardData
+        {
+            cardName = "WholeMapTest",
+            targetType = "AreaSelf",
+            additionalEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "WholeMap", distance = 0 } }
+        };
+        Assert.AreEqual("전장 전체", CardRangeSummaryFormatter.FormatBody(wholeMapCard));
+
+        // 7. AreaGround + HexCross + 장애물 무시
+        var groundCard = new CardData
+        {
+            cardName = "GroundTest",
+            targetType = "AreaGround",
+            targetMinDistance = 1,
+            targetMaxDistance = 5,
+            ignoreObstacles = true,
+            additionalEffectAreaList = new List<EffectArea> { new EffectArea { areaType = "HexCross", distance = 1 } }
+        };
+        Assert.AreEqual("사거리 1~5 · X자 1칸 · 장애물 무시", CardRangeSummaryFormatter.FormatBody(groundCard));
+
+        // 8. MultiEnemy / RandomEnemy / AllEnemies / AllAllies
+        var multiCard = new CardData { cardName = "MultiTest", targetType = "MultiEnemy", targetMinDistance = 1, targetMaxDistance = 5, targetCount = 2 };
+        Assert.AreEqual("사거리 1~5 · 적 2명 지정", CardRangeSummaryFormatter.FormatBody(multiCard));
+
+        var randomCard = new CardData { cardName = "RandomTest", targetType = "RandomEnemy", targetMinDistance = 1, targetMaxDistance = 5, targetCount = 2 };
+        Assert.AreEqual("사거리 1~5 · 무작위 적 2명", CardRangeSummaryFormatter.FormatBody(randomCard));
+
+        Assert.AreEqual("전장 전체 · 모든 적", CardRangeSummaryFormatter.FormatBody(new CardData { targetType = "AllEnemies" }));
+        Assert.AreEqual("전장 전체 · 모든 아군", CardRangeSummaryFormatter.FormatBody(new CardData { targetType = "AllAllies" }));
+
+        // 9. Unplayable 카드는 범위 박스 생략
+        var unplayableCard = new CardData
+        {
+            cardName = "CurseTest",
+            targetType = "Self",
+            defaultTags = new List<string> { "Unplayable" }
+        };
+        Assert.IsFalse(CardRangeSummaryFormatter.TryFormat(unplayableCard, out _, out _));
+
+        // 10. 강화 분기 effectAreaOverride 우선 적용 검증
+        var overrideAreas = new List<EffectArea> { new EffectArea { areaType = "HexCone", distance = 2 } };
+        Assert.IsTrue(CardRangeSummaryFormatter.TryFormat(meleeDirCard, out _, out string upgradedBody, overrideAreas));
+        Assert.AreEqual("전방 부채꼴 2칸", upgradedBody);
+    }
+
+    [Test]
+    public void ShowCardTooltips_PlacesRangeAreaBoxAtTopWithDedicatedStyleAndToggle()
+    {
+        EnsureLuaAndCoreModsLoaded();
+        TooltipManager manager = CreateTestTooltipManager();
+
+        Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("돌파", out CardData chargeCard));
+        string rawDesc = ModObjectFactory.GetCardDescription(chargeCard);
+
+        manager.ShowCardTooltips(chargeCard, rawDesc, chargeCard.additionalEffectAreaList);
+
+        var cached = GetPrivateField<List<TooltipData>>(manager, "_cachedTooltips");
+        var activePanels = GetPrivateField<List<TooltipPanel>>(manager, "activePanels");
+
+        Assert.GreaterOrEqual(cached.Count, 2, "최상단 사거리·범위 박스와 키워드 서브 툴팁이 함께 표시되어야 합니다.");
+        Assert.AreEqual(cached.Count, activePanels.Count);
+
+        // 0번 인덱스는 항상 사거리·범위 전용 박스
+        Assert.AreEqual(TooltipSemanticCategory.RangeArea, cached[0].category);
+        Assert.AreEqual(CardRangeSummaryFormatter.DefaultTooltipHeader, cached[0].header);
+        Assert.AreEqual("사거리 1~3 · 전방 직선", cached[0].body);
+
+        // 기본 모드: 최상단 RangeArea는 FullBox(틸 틴트+테두리), 하위 키워드 박스는 TitleAndAccentOnly(기본 슬레이트+골드)
+        Assert.AreEqual(TooltipCategoryStyleMode.FullBox, manager.RangeAreaStyleMode);
+        Assert.AreEqual(TooltipCategoryStyleMode.TitleAndAccentOnly, manager.CategoryStyleMode);
+
+        TooltipPanel topPanel = activePanels[0];
+        Assert.AreEqual(TooltipSemanticCategory.RangeArea, topPanel.CurrentCategory);
+        Assert.AreEqual(TooltipCategoryStyleMode.FullBox, topPanel.CurrentStyleMode);
+        Assert.AreEqual(UIStyleTokens.TooltipCategoryRangeArea, GetPrivateField<TMPro.TextMeshProUGUI>(topPanel, "_headerText").color);
+        Assert.AreEqual(UIStyleTokens.GetTooltipBoxBackgroundColor(TooltipSemanticCategory.RangeArea), topPanel.GetComponent<Image>().color);
+        Assert.AreEqual(UIStyleTokens.TooltipCategoryRangeArea, topPanel.GetComponent<Outline>().effectColor);
+
+        TooltipPanel subPanel = activePanels[1];
+        Assert.AreNotEqual(TooltipSemanticCategory.RangeArea, subPanel.CurrentCategory);
+        Assert.AreEqual(TooltipCategoryStyleMode.TitleAndAccentOnly, subPanel.CurrentStyleMode);
+        Assert.AreEqual(UIStyleTokens.PanelBackground, subPanel.GetComponent<Image>().color);
+        Assert.AreEqual(UIStyleTokens.AccentGold, subPanel.GetComponent<Outline>().effectColor);
+
+        // SetRangeAreaStyleMode로 TitleAndAccentOnly 전환 시 최상단 박스 스타일 즉시 반영
+        manager.SetRangeAreaStyleMode(TooltipCategoryStyleMode.TitleAndAccentOnly);
+        Assert.AreEqual(TooltipCategoryStyleMode.TitleAndAccentOnly, topPanel.CurrentStyleMode);
+        Assert.AreEqual(UIStyleTokens.PanelBackground, topPanel.GetComponent<Image>().color);
+        Assert.AreEqual(UIStyleTokens.AccentGold, topPanel.GetComponent<Outline>().effectColor);
+
+        // 키워드가 없는 단순 카드도 사거리·범위 박스 1개가 정상 표시되어야 함
+        Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("검격", out CardData strikeCard));
+        manager.ShowCardTooltips(strikeCard, ModObjectFactory.GetCardDescription(strikeCard), strikeCard.additionalEffectAreaList);
+        Assert.IsTrue(manager.gameObject.activeSelf);
+        Assert.AreEqual(1, cached.Count);
+        Assert.AreEqual(TooltipSemanticCategory.RangeArea, cached[0].category);
+        Assert.AreEqual("사거리 1 · 전방 단일", cached[0].body);
+    }
+
+    [Test]
+    public void CoreMod_AllPlayableCards_GenerateValidRangeAreaSummaries()
+    {
+        EnsureLuaAndCoreModsLoaded();
+
+        var errors = new List<string>();
+        foreach (KeyValuePair<string, CardData> kv in ModLoader.Instance.CardDatabase)
+        {
+            CardData cardData = kv.Value;
+            bool isUnplayable = CardRangeSummaryFormatter.HasUnplayableDefaultTag(cardData);
+            bool formatted = CardRangeSummaryFormatter.TryFormat(cardData, out string header, out string body);
+
+            if (isUnplayable)
+            {
+                if (formatted)
+                {
+                    errors.Add($"[{kv.Key}] Unplayable 카드는 사거리·범위 박스를 생략해야 합니다. (출력: {body})");
+                }
+            }
+            else
+            {
+                if (!formatted || string.IsNullOrWhiteSpace(header) || string.IsNullOrWhiteSpace(body))
+                {
+                    errors.Add($"[{kv.Key}] 사거리·범위 요약 생성 실패 (targetType={cardData.targetType})");
+                }
+            }
+        }
+
+        Assert.IsEmpty(errors, "Core 전체 카드 사거리·범위 요약 검증 실패:\n" + string.Join("\n", errors));
+    }
+
+    [Test]
+    public void CardUI_HoverTooltip_DisplaysRangeAreaBoxForBothCardDataAndCardInstance()
+    {
+        EnsureLuaAndCoreModsLoaded();
+        TooltipManager manager = CreateTestTooltipManager();
+
+        GameObject cardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/ActionCard.prefab");
+        Assert.IsNotNull(cardPrefab, "ActionCard.prefab을 찾을 수 없습니다.");
+
+        GameObject cardGo = UnityEngine.Object.Instantiate(cardPrefab);
+        _createdObjects.Add(cardGo);
+        CardUI cardUI = cardGo.GetComponent<CardUI>();
+        Assert.IsNotNull(cardUI);
+
+        Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("어깨 치기", out CardData shoulderCardData));
+
+        // 1. CardData 바인딩 경로 (보상 선택, 상점 등)
+        cardUI.UpdateCardData(shoulderCardData);
+        InvokePrivateMethod(cardUI, "ShowCardKeywordTooltips");
+
+        var cached = GetPrivateField<List<TooltipData>>(manager, "_cachedTooltips");
+        Assert.IsTrue(manager.gameObject.activeSelf);
+        Assert.GreaterOrEqual(cached.Count, 2);
+        Assert.AreEqual(TooltipSemanticCategory.RangeArea, cached[0].category);
+        Assert.AreEqual("사거리 1~3 · 단일", cached[0].body);
+
+        // 2. Card 인스턴스 바인딩 경로 (손패, 덱 뷰, 도감 등)
+        Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("대검 휩쓸기", out CardData sweepCardData));
+        Card cardInstance = ModObjectFactory.CreateCard(sweepCardData, null, bindCharacterEvents: false);
+        Assert.IsNotNull(cardInstance);
+        try
+        {
+            cardUI.UpdateCardInstance(cardInstance);
+            InvokePrivateMethod(cardUI, "ShowCardKeywordTooltips");
+
+            Assert.IsTrue(manager.gameObject.activeSelf);
+            Assert.GreaterOrEqual(cached.Count, 1);
+            Assert.AreEqual(TooltipSemanticCategory.RangeArea, cached[0].category);
+            Assert.AreEqual("전방 부채꼴 1칸", cached[0].body);
+        }
+        finally
+        {
+            cardInstance.Dispose();
+        }
+    }
+
     private static void InvokePrivateMethod(object target, string methodName)
     {
         MethodInfo method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
