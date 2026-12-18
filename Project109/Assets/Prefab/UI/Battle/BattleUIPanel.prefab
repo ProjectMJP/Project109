@@ -2436,6 +2436,9 @@ MonoBehaviour:
   maxDiscardStagger: 0.15
   discardEndScale: 0.2
   discardEndRotationZ: -15
+  castDuration: 0.24
+  castRiseOffsetY: 185
+  castPopScale: 1.16
   fallbackDrawOffset: {x: -450, y: -120}
   fallbackDiscardOffset: {x: 450, y: -120}
   drawPileButton: {fileID: 5997576620045139118}
