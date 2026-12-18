@@ -194,7 +194,8 @@ public class CardPlayAction : BattleAction
                 {
                     TriggerCastVfx(castVfxPreset, info, castVfxColor, hasFocusPos, focusPos);
                 }
-                caster.lastDashMovedTiles = 0;
+                caster.BeginCardDamageTracking();
+                caster.pendingJuggernautChargeInjection = caster.isJuggernautActive && Character.IsJuggernautChargeEligible(card);
                 Vector2Int casterCoord = caster.GetGridPosition();
                 LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
                 _castSessionId = CombatFacing.BeginCastSession(caster, card.cardData, casterCoord, casterFacing, info.targetPosition);
@@ -206,7 +207,8 @@ public class CardPlayAction : BattleAction
                 {
                     if (caster != null)
                     {
-                        caster.lastDashMovedTiles = 0;
+                        caster.pendingJuggernautChargeInjection = false;
+                        caster.EndCardDamageTracking();
                     }
                 }
 
@@ -280,6 +282,7 @@ public class CardPlayAction : BattleAction
         // 배리어 확정 결과 전투가 종료되었으면 AfterUseCard 및 피격 회전을 생략하고 즉시 종료
         if (IsBattleEnded())
         {
+            ResetCasterCardExecutionTracking();
             CompleteCastSessionIfActive(applyRotations: false);
             DisposeDeferredCardIfAny();
             RestoreCasterState();
@@ -291,6 +294,7 @@ public class CardPlayAction : BattleAction
 
         if (IsBattleEnded())
         {
+            ResetCasterCardExecutionTracking();
             CompleteCastSessionIfActive(applyRotations: false);
             DisposeDeferredCardIfAny();
             RestoreCasterState();
@@ -308,17 +312,20 @@ public class CardPlayAction : BattleAction
             }
             finally
             {
+                ResetCasterCardExecutionTracking();
                 ReleaseResolutionScope();
             }
 
-            // OnAfterUseCard(예: Juggernaut 전진/밀치기)에서 발생한 강제 이동 연출도 완료까지 대기
-            if (CharacterMove.HasAnyActiveForcedMoveVisual)
+            // OnAfterUseCard(예: Juggernaut 전진/밀치기)에서 발생한 강제 이동 및 시전자 대시 연출도 완료까지 대기
+            if (CharacterMove.HasAnyActiveForcedMoveVisual ||
+                (caster != null && caster.currentState == CharacterState.Move))
             {
-                yield return WaitForActiveMovementVisualsRoutine(includeCasterMove: false);
+                yield return WaitForActiveMovementVisualsRoutine(includeCasterMove: true);
             }
         }
         else
         {
+            ResetCasterCardExecutionTracking();
             RestoreCasterState();
         }
 
@@ -620,10 +627,21 @@ public class CardPlayAction : BattleAction
                 actionMotion.CancelActionMotionIfNotDeath(restoreTransform: true);
             }
         }
+        ResetCasterCardExecutionTracking();
         ReleaseResolutionScope();
         CompleteCastSessionIfActive(applyRotations: false);
         DisposeDeferredCardIfAny();
         RestoreCasterState();
+    }
+
+    private void ResetCasterCardExecutionTracking()
+    {
+        if (caster != null)
+        {
+            caster.pendingJuggernautChargeInjection = false;
+            caster.EndCardDamageTracking();
+            caster.lastCardTotalDamage = 0f;
+        }
     }
 
     private void AcquireResolutionScope()

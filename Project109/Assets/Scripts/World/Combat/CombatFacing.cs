@@ -387,7 +387,14 @@ public static class CombatFacing
             out LookDirection travelDir,
             card.GetEffectiveEffectAreaList());
 
-        DamageInfo simInfo = new DamageInfo(caster, target, baseDamage, DamageFlag.Preview);
+        DamageFlag previewFlags = DamageFlag.Preview;
+        if (Character.HasChargeKeyword(card.cardData) ||
+            (caster.isJuggernautActive && Character.IsJuggernautChargeEligible(card)))
+        {
+            previewFlags |= DamageFlag.Charge;
+        }
+
+        DamageInfo simInfo = new DamageInfo(caster, target, baseDamage, previewFlags);
         if (mode == FacingOriginMode.TravelDirection)
         {
             simInfo.SetIncomingTravelDirection(travelDir);

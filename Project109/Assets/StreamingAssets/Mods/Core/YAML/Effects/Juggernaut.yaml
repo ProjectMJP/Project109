@@ -1,6 +1,6 @@
 effectName: "Juggernaut"
 displayName: "폭주기관차"
-description: "일반 이동력이 0으로 고정됩니다. 공격 카드를 사용할 때마다 전방으로 1칸 전진하며 맞닿은 적을 1칸 밀쳐냅니다."
+description: "일반 이동력이 0으로 고정됩니다. 단일 근접 공격의 첫 타격이 돌진(Charge)으로 판정됩니다. 공격 카드를 사용할 때마다 맞닿은 적을 직전 카드 총 피해 기준으로 1칸 밀쳐내고 시선 방향으로 1칸 대시 전진합니다."
 effectType: "Buff"
 clockType: "Turn"
 isPermanent: false

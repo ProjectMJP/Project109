@@ -291,10 +291,11 @@ public class RelicCatalog27AndRewardPipelineTests
         chargePlayer.AddRelic("돌격수의 박차");
         chargePlayer.AddRelic("철갑 돌격창");
         cChar.TakeEffect(cChar, "Thorns", 4, 999f);
-        cChar.lastDashMovedTiles = 2;
+        cChar.AddDashMoveStack(2);
         Character dummy = CreateTestEnemy("ChargeDummy", 100f);
         DamageInfo chargeHit = dummy.TakeDamage(new DamageInfo(cChar, dummy, 10f, DamageFlag.Charge));
         Assert.AreEqual(28f, chargeHit.finalDamageAmount, 0.01f, "돌격수의 박차(+12)와 철갑 돌격창(가시 4*1.5=+6)이 모두 반영되어야 합니다.");
+        Assert.AreEqual(0, cChar.dashMoveStack, "돌격수의 박차는 Charge 공격 시 누적된 대시 스택을 모두 소비해야 합니다.");
 
         // R-15 톱니 칼날: 적 출혈 감쇠 주기 +50% 연장 (decaySpeed = 1 / 1.5)
         Player bleedPlayer = CreateTestPlayer();

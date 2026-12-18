@@ -75,6 +75,7 @@ namespace EventStructs
         Teleport = 1 << 0,       // 이동 경로의 함정/효과 무시 (순간이동)
         Forced = 1 << 1,         // 밀치기, 당기기 등 강제 이동
         NoCasterEvents = 1 << 2,
+        Dash = 1 << 3,           // 돌진/대시 이동 (DashToTile/DashTo/폭주기관차 전진 전용 — 돌격수의 박차 스택 누적 대상)
     }
 
     [Flags]

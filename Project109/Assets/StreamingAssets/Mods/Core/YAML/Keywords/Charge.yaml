@@ -1,4 +1,4 @@
 keywordId: "Charge"
 displayName: "돌진"
 category: "CombatAction"
-description: "대상이나 지정 방향으로 직선 이동하며 공격합니다. 이동 경로의 함정·장판 효과를 받으며, 돌진 전용 유물·시너지 효과가 적용됩니다."
+description: "적에게 부딪히는 공격 판정입니다. 이동 경로의 함정·장판 효과를 받으며, 돌진 전용 유물·시너지 효과 및 대시 스택 보너스가 적용됩니다."

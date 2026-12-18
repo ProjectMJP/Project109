@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 40
-description: "이번 턴 이동력 0 고정. 공격 카드 사용 시 시선 방향 1칸 전진, 앞 적 [keyword.Knockback] 1칸."
+description: "이번 턴 이동력 0 고정. 단일 근접 공격의 첫 타격에 [keyword.Charge] 부여. 공격 카드 사용 시 앞 적 [keyword.Knockback] 1칸(직전 카드 총 피해 기준 [keyword.Collision]), 시선 방향 1칸 대시 전진."
 baseValues: {}

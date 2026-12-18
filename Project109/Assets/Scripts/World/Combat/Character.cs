@@ -61,8 +61,87 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>충격 역류 파워 활성화 여부 (밀치지 않고 모든 공격이 벽 충돌 강제 발동 + 충돌 피해 50% 자가 피해).</summary>
     public bool isShockwaveBacklashActive = false;
 
-    /// <summary>가장 최근 돌진(DashToTile/DashInDirection/DashTo)에서 실제 이동한 타일 칸수입니다 (돌격수의 박차 등 참조).</summary>
-    public int lastDashMovedTiles { get; set; } = 0;
+    /// <summary>폭주기관차(Juggernaut) 버프 활성화 여부 (단일 근접 공격 첫 타격에 Charge 부여 및 공격 후 밀치기·대시 전진).</summary>
+    public bool isJuggernautActive = false;
+
+    /// <summary>현재 카드의 첫 직접 공격 1회에 DamageFlag.Charge를 주입하기 위한 임시 플래그입니다 (Preview 시 미소비).</summary>
+    public bool pendingJuggernautChargeInjection = false;
+
+    /// <summary>현재 실행 중인 카드의 직접 공격 피해 합계를 집계 중인지 여부입니다.</summary>
+    public bool isTrackingCardDamage = false;
+
+    /// <summary>직전(또는 현재) 카드 실행에서 적에게 입힌 총 확정 피해 합계입니다 (폭주기관차 넉백 충돌 피해 기준).</summary>
+    public float lastCardTotalDamage { get; set; } = 0f;
+
+    /// <summary>이번 턴 MoveFlag.Dash로 실제 이동한 누적 칸수입니다 (턴 종료 시 0 초기화, 돌격수의 박차 등 참조).</summary>
+    public int dashMoveStack { get; set; } = 0;
+
+    /// <summary>이번 턴 대시 이동 스택을 지정한 칸수만큼 누적합니다.</summary>
+    public void AddDashMoveStack(int tiles)
+    {
+        if (tiles > 0)
+        {
+            dashMoveStack += tiles;
+        }
+    }
+
+    /// <summary>누적된 대시 이동 스택을 모두 소비하고 소비 전 스택 수를 반환합니다.</summary>
+    public int ConsumeAllDashMoveStack()
+    {
+        int consumed = dashMoveStack;
+        dashMoveStack = 0;
+        return consumed;
+    }
+
+    /// <summary>카드 실행 중 적에게 입힌 총 피해 합계 집계를 시작합니다.</summary>
+    public void BeginCardDamageTracking()
+    {
+        lastCardTotalDamage = 0f;
+        isTrackingCardDamage = true;
+    }
+
+    /// <summary>카드 실행 중 총 피해 합계 집계를 종료합니다 (lastCardTotalDamage 값은 AfterUseCard 참조를 위해 유지).</summary>
+    public void EndCardDamageTracking()
+    {
+        isTrackingCardDamage = false;
+    }
+
+    /// <summary>카드 데이터 설명에 [keyword.Charge] 키워드가 포함되어 있는지 확인합니다.</summary>
+    public static bool HasChargeKeyword(CardData cardData)
+    {
+        return cardData != null &&
+               !string.IsNullOrEmpty(cardData.description) &&
+               cardData.description.IndexOf("[keyword.Charge]", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>
+    /// 폭주기관차(Juggernaut)의 DamageFlag.Charge 1회 주입 대상(단일 근접 공격)인지 판별합니다.
+    /// 조건: Attack + Directional + 사거리 1 + 추가 효과 범위 없음 + [keyword.Charge] 없음.
+    /// </summary>
+    public static bool IsJuggernautChargeEligible(Card card)
+    {
+        if (card == null || card.cardData == null) return false;
+
+        CardData data = card.cardData;
+        if (!string.Equals(data.cardType, "Attack", StringComparison.OrdinalIgnoreCase)) return false;
+        if (data.parsedTargetType != CardTypes.TargetType.Directional) return false;
+        if (card.GetEffectiveMaxDistance() != 1) return false;
+
+        IReadOnlyList<EffectArea> areas = card.GetEffectiveEffectAreaList();
+        if (areas != null)
+        {
+            for (int i = 0; i < areas.Count; i++)
+            {
+                if (areas[i] != null && !string.IsNullOrEmpty(areas[i].areaType))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (HasChargeKeyword(data)) return false;
+        return true;
+    }
 
     /// <summary>기본 벽 충돌 피해 배율(0.5f)에 가산되는 보너스입니다 (거인의 건틀릿 +0.25f).</summary>
     public float collisionWallDamageRatioBonus = 0f;
@@ -884,7 +963,11 @@ public class Character : MonoBehaviour, IDamageable
         isFreeFrenzyThisTurn = false;
         isBerserkerUnleashed = false;
         isShockwaveBacklashActive = false;
-        lastDashMovedTiles = 0;
+        isJuggernautActive = false;
+        pendingJuggernautChargeInjection = false;
+        isTrackingCardDamage = false;
+        lastCardTotalDamage = 0f;
+        dashMoveStack = 0;
         nextAttackFlatDamageBonusThisTurn = 0;
         shieldBlockedDamageSinceLastTurnEnd = 0f;
         currentTurn = 0;
@@ -981,6 +1064,15 @@ public class Character : MonoBehaviour, IDamageable
             // 1. 공격자의 "공격 직전" 발동 (ex. 힘(Strength) 버프를 통해 baseDamageAmount 증가)
             if (!suppressCasterEvents && info.caster != null)
             {
+                if (!isHpLoss && !isReaction && !ReferenceEquals(info.caster, this) &&
+                    info.caster.pendingJuggernautChargeInjection)
+                {
+                    info.damageFlags |= DamageFlag.Charge;
+                    if (!info.damageFlags.HasFlag(DamageFlag.Preview))
+                    {
+                        info.caster.pendingJuggernautChargeInjection = false;
+                    }
+                }
                 if (!isHpLoss && info.caster.nextAttackFlatDamageBonusThisTurn > 0)
                 {
                     info.baseDamageAmount += info.caster.nextAttackFlatDamageBonusThisTurn;
@@ -1011,6 +1103,14 @@ public class Character : MonoBehaviour, IDamageable
             // 3. 최종 피해 정수 확정 및 실드 관통/실드 배율/체력 배율 분배 적용
             int totalDamage = Mathf.Max(0, Mathf.RoundToInt(info.baseDamageAmount * info.damageMultiplier));
             info.finalDamageAmount = totalDamage;
+
+            if (!isReaction && !isReflected && !isCollision && !isHpLoss && !suppressCasterEvents &&
+                !info.damageFlags.HasFlag(DamageFlag.Preview) &&
+                info.caster != null && !ReferenceEquals(info.caster, this) &&
+                info.caster.isTrackingCardDamage && totalDamage > 0)
+            {
+                info.caster.lastCardTotalDamage += totalDamage;
+            }
 
             info.shieldDamageAmount = 0f;
             info.hpDamageAmount = 0f;
@@ -1809,7 +1909,6 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public int DashToTile(Tile targetTile, Action onHalfway = null, Action onComplete = null)
     {
-        lastDashMovedTiles = 0;
         if (isDead || IsIncapacitated() || IsRooted() || IsAnchored() || characterMove == null || targetTile == null || GameMap.current == null)
         {
             onComplete?.Invoke();
@@ -1839,8 +1938,8 @@ public class Character : MonoBehaviour, IDamageable
         }
 
         int movedTiles = path.Count;
-        lastDashMovedTiles = movedTiles;
-        characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
+        AddDashMoveStack(movedTiles);
+        characterMove.MoveAlongPath(path, targetTile, onComplete, MoveFlag.Dash, 2.5f, onHalfway, trackCamera: true);
         return movedTiles;
     }
 
@@ -1892,7 +1991,6 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public bool DashTo(Character target, Action onHalfway = null, Action onComplete = null)
     {
-        lastDashMovedTiles = 0;
         if (isDead || IsIncapacitated() || IsRooted() || characterMove == null || target == null || target.characterMove == null || GameMap.current == null)
         {
             onComplete?.Invoke();
@@ -1958,8 +2056,8 @@ public class Character : MonoBehaviour, IDamageable
 
         if (bestTile != null && bestPath != null)
         {
-            lastDashMovedTiles = bestPath.Count;
-            characterMove.MoveAlongPath(bestPath, bestTile, onComplete, MoveFlag.Normal, 2.5f, onHalfway, trackCamera: true);
+            AddDashMoveStack(bestPath.Count);
+            characterMove.MoveAlongPath(bestPath, bestTile, onComplete, MoveFlag.Dash, 2.5f, onHalfway, trackCamera: true);
             return true;
         }
 

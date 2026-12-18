@@ -552,7 +552,7 @@ public class CharacterMove
             return CombatVFXPreset.None;
         }
 
-        if (moveFlags.HasFlag(MoveFlag.Forced) || speedMultiplier >= 1.5f)
+        if (moveFlags.HasFlag(MoveFlag.Forced) || moveFlags.HasFlag(MoveFlag.Dash) || speedMultiplier >= 1.5f)
         {
             return CombatVFXPreset.DashDust;
         }
@@ -759,6 +759,10 @@ public class CharacterMove
 
         if (beforeInfo.isCanceled || this.character == null || this.character.isDead || blockedByCC)
         {
+            if (moveFlags.HasFlag(MoveFlag.Dash) && this.character != null && movePath != null && movePath.Count > 0)
+            {
+                this.character.dashMoveStack = Mathf.Max(0, this.character.dashMoveStack - movePath.Count);
+            }
             if (this.character != null && this.character.currentState != CharacterState.Die)
             {
                 this.character.currentState = CharacterState.Idle;
@@ -926,6 +930,14 @@ public class CharacterMove
 
         if (interruptedMidPath)
         {
+            if (moveFlags.HasFlag(MoveFlag.Dash) && this.character != null && movePath != null)
+            {
+                int unmoved = movePath.Count - currentIndex;
+                if (unmoved > 0)
+                {
+                    this.character.dashMoveStack = Mathf.Max(0, this.character.dashMoveStack - unmoved);
+                }
+            }
             activeMoveCoroutine = null;
             ReleaseCameraFollowIfOwned();
             if (this.character != null && !this.character.isDead)

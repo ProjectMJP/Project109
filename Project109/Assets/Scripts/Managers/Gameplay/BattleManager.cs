@@ -754,6 +754,7 @@ public class BattleManager : IInitializable, IDisposable
             {
                 endingCharacter.isFreeFrenzyThisTurn = false;
                 endingCharacter.nextAttackFlatDamageBonusThisTurn = 0;
+                endingCharacter.dashMoveStack = 0;
                 endingCharacter.ResetShieldBlockedDamage();
                 endingCharacter.CommitTurnEndStamina(in turnEndInfo);
             }
