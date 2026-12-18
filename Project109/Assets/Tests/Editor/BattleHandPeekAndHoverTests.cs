@@ -448,4 +448,60 @@ public class BattleHandPeekAndHoverTests
         Assert.AreEqual(90f, cardUI.zoomYOffset, 0.01f);
         Assert.AreEqual(Vector4.zero, bridgeGraphic.raycastPadding);
     }
+
+    [Test]
+    public void BattleHandPanel_PlayedCard_TriggersCastAnimationAndResetsAlphaOnPoolReturn()
+    {
+        var (canvas, _) = CreateTestCanvas("CastTweenCanvas");
+        BattleUIPanel battleUI = InstantiateBattleUIPanel(canvas);
+        BattleHandPanel handPanel = battleUI.HandPanel;
+
+        Card card1 = CreateTestCard("시전카드", 1);
+        Card card2 = CreateTestCard("버림카드", 1);
+        CardUI card1UI = InstantiateActionCardUI(handPanel.contentTransform, "CastCardUI");
+        CardUI card2UI = InstantiateActionCardUI(handPanel.contentTransform, "DiscardCardUI");
+
+        // 1. 시전 포즈 계산 검증 (상향 튕김 + 팝 스케일)
+        handPanel.ComputeCastTargetPose(new Vector2(20f, -105f), out Vector2 castTargetPos, out Vector3 castTargetScale);
+        Assert.AreEqual(20f, castTargetPos.x, 0.01f);
+        Assert.AreEqual(-105f + handPanel.CastRiseOffsetY, castTargetPos.y, 0.01f);
+        Assert.AreEqual(handPanel.CastPopScale, castTargetScale.x, 0.001f);
+
+        // 2. CardUI 시전 상태 진입 시 입력 차단 및 ResetForPool 시 알파/상태 초기화 검증
+        card1UI.SetCanvasGroupAlpha(0.25f);
+        card1UI.SetCasting(true);
+        Assert.IsTrue(card1UI.IsCasting);
+        Assert.IsTrue(card1UI.IsDiscarding);
+        Assert.IsFalse(card1UI.IsInteractable);
+
+        card1UI.ResetForPool();
+        Assert.IsFalse(card1UI.IsCasting);
+        Assert.IsFalse(card1UI.IsDiscarding);
+        Assert.IsTrue(card1UI.IsInteractable);
+        Assert.AreEqual(1f, card1UI.CurrentAlpha, 0.0001f);
+
+        // 3. BattleDeck 이벤트 연동: ResolvePlayedCard → CastAnimation / DiscardCard → DiscardAnimation
+        BattleDeck deck = new BattleDeck(null);
+        deck.hand.Add(card1);
+        deck.hand.Add(card2);
+
+        RegisterCardsInHandPanel(handPanel, (card1, card1UI), (card2, card2UI));
+        handPanel.BindBattleDeck(deck);
+
+        EventStructs.CardInfo noDiscardInfo = new EventStructs.CardInfo(null, null, Vector2Int.zero, card1, EventStructs.CardFlag.NoDiscard);
+        deck.ResolvePlayedCard(card1, noDiscardInfo);
+        Assert.AreEqual(0, handPanel.CastAnimationStartedCount, "NoDiscard 카드는 시전 소멸 연출을 시작하지 않아야 합니다.");
+        Assert.AreEqual(0, handPanel.DiscardAnimationStartedCount);
+
+        deck.ResolvePlayedCard(card1);
+        Assert.AreEqual(1, handPanel.CastAnimationStartedCount, "손패에서 시전된 카드는 시전 상향 튕김 연출 경로로 진입해야 합니다.");
+        Assert.AreEqual(0, handPanel.DiscardAnimationStartedCount);
+        Assert.IsTrue(card1UI == null || Mathf.Approximately(1f, card1UI.CurrentAlpha), "시전 완료 후 풀 반환 시 알파는 1.0으로 복원되거나(풀 활성) 즉시 정리되어야 합니다.");
+
+        deck.DiscardCard(card2);
+        Assert.AreEqual(1, handPanel.CastAnimationStartedCount);
+        Assert.AreEqual(1, handPanel.DiscardAnimationStartedCount, "일반 버림 카드는 기존 버림 더미 이동 연출 경로를 유지해야 합니다.");
+
+        handPanel.UnbindBattleDeck();
+    }
 }

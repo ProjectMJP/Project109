@@ -39,13 +39,25 @@ public class AudioManagerPipelineTests
             CurrentBgmKey = string.Empty;
         }
 
-        public bool PlaySFX(string key, float pitchVariance = 0.05f, float volumeScale = 1f)
+        public bool PlaySFX(string key, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f)
         {
             playedSfxKeys.Add(key);
             return true;
         }
 
-        public bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = 0.05f, float volumeScale = 1f)
+        public bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f)
+        {
+            playedSfxKeys.Add(throttleKey ?? (clip != null ? clip.name : string.Empty));
+            return true;
+        }
+
+        public bool PlaySFXWithPitchRange(string key, float minPitch = AudioServiceLocator.DefaultSfxMinPitch, float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch, float volumeScale = 1f)
+        {
+            playedSfxKeys.Add(key);
+            return true;
+        }
+
+        public bool PlaySFXWithPitchRange(AudioClip clip, string throttleKey = null, float minPitch = AudioServiceLocator.DefaultSfxMinPitch, float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch, float volumeScale = 1f)
         {
             playedSfxKeys.Add(throttleKey ?? (clip != null ? clip.name : string.Empty));
             return true;
@@ -373,9 +385,11 @@ public class AudioManagerPipelineTests
         target.TakeDamage(target, 50f);
 
         CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_SHIELD);
-        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_HIT);
+        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK);
         CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_HEAL);
-        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_DEATH);
+        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_SHIELD_BREAK);
+        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_HIT);
+        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_COMBAT_ENEMY_DEATH);
 
         // 2. 카드 드로우 SFX 훅 검증
         spy.playedSfxKeys.Clear();
@@ -428,5 +442,116 @@ public class AudioManagerPipelineTests
 
         InvokePrivateMethod(runManager, "HandleBattleLost");
         CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_BATTLE_DEFEAT);
+    }
+
+    [Test]
+    public void AudioManager_DefaultPitchRangeAndFallbacks_VaryWithin092To108AndFallbackSafely()
+    {
+        AudioManager manager = CreateTestAudioManager();
+        AudioClip hitClip = CreateDummyClip("HitClip");
+        AudioClip shieldClip = CreateDummyClip("ShieldClip");
+        AudioClip deathClip = CreateDummyClip("DeathClip");
+        AudioClip buffClip = CreateDummyClip("BuffClip");
+
+        manager.RegisterClip(AudioCueKeys.SFX_COMBAT_HIT, hitClip);
+        manager.RegisterClip(AudioCueKeys.SFX_COMBAT_SHIELD, shieldClip);
+        manager.RegisterClip(AudioCueKeys.SFX_COMBAT_DEATH, deathClip);
+
+        float mockClock = 20f;
+        manager.ClockProviderForTest = () => mockClock;
+
+        // 1. 기본 피치 랜덤 범위(0.92~1.08) 검증
+        Assert.AreEqual(0.08f, AudioServiceLocator.DefaultSfxPitchVariance, 0.0001f);
+        for (int i = 0; i < 40; i++)
+        {
+            mockClock += 0.1f;
+            Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_HIT));
+        }
+        AudioSource[] sfxPool = GetPrivateField<AudioSource[]>(manager, "_sfxPool");
+        for (int i = 0; i < sfxPool.Length; i++)
+        {
+            Assert.GreaterOrEqual(sfxPool[i].pitch, 0.92f - 0.0001f);
+            Assert.LessOrEqual(sfxPool[i].pitch, 1.08f + 0.0001f);
+        }
+
+        // 2. 상황별 키 폴백 검증 (에셋 미등록 시 기존 키로 안전 대체)
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB, manager.LastPlayedSfxKey);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_HIT, manager.LastResolvedSfxKey);
+
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_COLLISION));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_HIT, manager.LastResolvedSfxKey);
+
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_SHIELD, manager.LastResolvedSfxKey);
+
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_SHIELD_BREAK));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_SHIELD, manager.LastResolvedSfxKey);
+
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_ENEMY_DEATH));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_DEATH, manager.LastResolvedSfxKey);
+
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_PLAYER_DEATH));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_DEATH, manager.LastResolvedSfxKey);
+
+        // 3. 버프/디버프 키 미등록 시 안전한 무음(false) 처리, 등록 시 정상 재생
+        mockClock += 0.1f;
+        Assert.IsFalse(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_BUFF));
+        Assert.IsFalse(manager.PlaySFX(AudioCueKeys.SFX_COMBAT_DEBUFF));
+
+        manager.RegisterClip(AudioCueKeys.SFX_COMBAT_BUFF, buffClip);
+        mockClock += 0.1f;
+        Assert.IsTrue(manager.PlaySFXWithPitchRange(AudioCueKeys.SFX_COMBAT_BUFF, 0.95f, 1.05f));
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_BUFF, manager.LastResolvedSfxKey);
+    }
+
+    [Test]
+    public void AudioManager_EvaluateDamageAndDeathSfxKeys_RoutesSituationalKeysAndSkipsPreview()
+    {
+        EventStructs.DamageInfo preview = new EventStructs.DamageInfo(null, null, 10f, EventStructs.DamageFlag.Preview) { hpDamageAmount = 10f };
+        AudioManager.EvaluateDamageSfxKeys(in preview, out string pPrimary, out string pSecondary);
+        Assert.IsNull(pPrimary);
+        Assert.IsNull(pSecondary);
+
+        EventStructs.DamageInfo normalHit = new EventStructs.DamageInfo { hpDamageAmount = 12f };
+        AudioManager.EvaluateDamageSfxKeys(in normalHit, out string nPrimary, out string nSecondary);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_HIT, nPrimary);
+        Assert.IsNull(nSecondary);
+
+        EventStructs.DamageInfo backstab = new EventStructs.DamageInfo { hpDamageAmount = 18f, isBackstab = true };
+        AudioManager.EvaluateDamageSfxKeys(in backstab, out string bPrimary, out string bSecondary);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB, bPrimary);
+        Assert.IsNull(bSecondary);
+
+        EventStructs.DamageInfo collision = new EventStructs.DamageInfo { hpDamageAmount = 9f, damageFlags = EventStructs.DamageFlag.Collision };
+        AudioManager.EvaluateDamageSfxKeys(in collision, out string cPrimary, out string cSecondary);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_COLLISION, cPrimary);
+        Assert.IsNull(cSecondary);
+
+        EventStructs.DamageInfo shieldBlock = new EventStructs.DamageInfo { shieldDamageAmount = 6f, hpDamageAmount = 0f, isBlocked = true };
+        AudioManager.EvaluateDamageSfxKeys(in shieldBlock, out string sbPrimary, out string sbSecondary);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK, sbPrimary);
+        Assert.IsNull(sbSecondary);
+
+        EventStructs.DamageInfo shieldBreak = new EventStructs.DamageInfo { shieldDamageAmount = 5f, hpDamageAmount = 7f, isShieldBroken = true };
+        AudioManager.EvaluateDamageSfxKeys(in shieldBreak, out string brPrimary, out string brSecondary);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_SHIELD_BREAK, brPrimary);
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_HIT, brSecondary);
+
+        GameObject playerGo = Track(new GameObject("AudioPlayerChar"));
+        Character playerChar = playerGo.AddComponent<Character>();
+        playerChar.faction = CharacterFaction.Player;
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_PLAYER_DEATH, AudioManager.EvaluateDeathSfxKey(playerChar));
+
+        GameObject enemyGo = Track(new GameObject("AudioEnemyChar"));
+        Character enemyChar = enemyGo.AddComponent<Character>();
+        enemyChar.faction = CharacterFaction.Enemy;
+        Assert.AreEqual(AudioCueKeys.SFX_COMBAT_ENEMY_DEATH, AudioManager.EvaluateDeathSfxKey(enemyChar));
     }
 }

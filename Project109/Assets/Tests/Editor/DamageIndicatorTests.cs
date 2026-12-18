@@ -141,6 +141,63 @@ public class DamageIndicatorTests
         Assert.AreEqual(0.3f, indicator.HoldDuration, 0.001f, "기본 제자리 체류 시간은 0.3초여야 합니다.");
     }
 
+    [Test]
+    public void ResolveDamageStyle_AppliesEmphasisForBackstabShieldBreakCollisionAndResetsOnReuse()
+    {
+        EventStructs.DamageInfo backstab = new EventStructs.DamageInfo { hpDamageAmount = 18f, isBackstab = true };
+        DamageIndicatorManager.ResolveDamageStyle(in backstab, out string bsText, out Color bsColor, out float bsScale, out bool bsEmp, out float bsPunch);
+        Assert.AreEqual("배후! 18", bsText);
+        Assert.Greater(bsScale, 1.3f);
+        Assert.IsTrue(bsEmp);
+        Assert.Greater(bsPunch, 1.4f);
+        Assert.Greater(bsColor.g, 0.7f);
+
+        EventStructs.DamageInfo shieldBreak = new EventStructs.DamageInfo { shieldDamageAmount = 5f, hpDamageAmount = 7f, isShieldBroken = true };
+        DamageIndicatorManager.ResolveDamageStyle(in shieldBreak, out string brText, out Color brColor, out float brScale, out bool brEmp, out _);
+        Assert.AreEqual("파괴! 7", brText);
+        Assert.Greater(brScale, 1.2f);
+        Assert.IsTrue(brEmp);
+        Assert.Greater(brColor.b, 0.9f);
+
+        EventStructs.DamageInfo collision = new EventStructs.DamageInfo { hpDamageAmount = 10f, damageFlags = EventStructs.DamageFlag.Collision };
+        DamageIndicatorManager.ResolveDamageStyle(in collision, out string colText, out _, out float colScale, out bool colEmp, out _);
+        Assert.AreEqual("충돌! 10", colText);
+        Assert.Greater(colScale, 1.15f);
+        Assert.IsTrue(colEmp);
+
+        EventStructs.DamageInfo combined = new EventStructs.DamageInfo { hpDamageAmount = 22f, isBackstab = true, isShieldBroken = true };
+        DamageIndicatorManager.ResolveDamageStyle(in combined, out string cmbText, out _, out float cmbScale, out bool cmbEmp, out _);
+        Assert.AreEqual("배후·파괴! 22", cmbText);
+        Assert.Greater(cmbScale, bsScale);
+        Assert.IsTrue(cmbEmp);
+
+        EventStructs.DamageInfo blocked = new EventStructs.DamageInfo { shieldDamageAmount = 6f, hpDamageAmount = 0f, isBlocked = true };
+        DamageIndicatorManager.ResolveDamageStyle(in blocked, out string blkText, out _, out float blkScale, out bool blkEmp, out _);
+        Assert.AreEqual("막음 6", blkText);
+        Assert.Less(blkScale, 1.0f);
+        Assert.IsFalse(blkEmp);
+
+        // 실드 완전 흡수(HP 피해 0)는 배후·충돌 플래그가 함께 있어도 강조 표기("배후! 0") 대신 막음 처리 우선
+        EventStructs.DamageInfo blockedBackstab = new EventStructs.DamageInfo { shieldDamageAmount = 12f, hpDamageAmount = 0f, isBlocked = true, isBackstab = true, damageFlags = EventStructs.DamageFlag.Collision };
+        DamageIndicatorManager.ResolveDamageStyle(in blockedBackstab, out string blkBsText, out _, out float blkBsScale, out bool blkBsEmp, out _);
+        Assert.AreEqual("막음 12", blkBsText);
+        Assert.Less(blkBsScale, 1.0f);
+        Assert.IsFalse(blkBsEmp);
+
+        // 풀 재사용 시 강조(Bold/펀치 배수)가 일반 타격으로 깔끔하게 초기화되는지 검증
+        (DamageIndicator indicator, TextMeshPro textMesh) = CreateIndicator();
+        FontStyles defaultStyle = textMesh.fontStyle;
+        indicator.Setup(bsText, bsColor, bsScale, Vector3.zero, null, emphasized: bsEmp, punchScaleOverride: bsPunch);
+        Assert.IsTrue(indicator.IsEmphasized);
+        Assert.IsTrue((textMesh.fontStyle & FontStyles.Bold) == FontStyles.Bold);
+        Assert.AreEqual(bsPunch, indicator.ActivePunchScaleMultiplier, 0.001f);
+
+        indicator.Setup("9", Color.red, 1.0f, Vector3.zero, null);
+        Assert.IsFalse(indicator.IsEmphasized);
+        Assert.AreEqual(defaultStyle, textMesh.fontStyle);
+        Assert.AreEqual(1.25f, indicator.ActivePunchScaleMultiplier, 0.001f);
+    }
+
     private (DamageIndicator indicator, TextMeshPro textMesh) CreateIndicator()
     {
         GameObject go = new GameObject("TestDamageIndicator");

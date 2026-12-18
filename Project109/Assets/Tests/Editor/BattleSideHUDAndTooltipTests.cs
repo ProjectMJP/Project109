@@ -742,6 +742,87 @@ public class BattleSideHUDAndTooltipTests
         }
     }
 
+    [Test]
+    public void CharacterIntentUI_Telegraphing_ScalesWithBattleSpeedAndRestoresOnCancelOrDeath()
+    {
+        GameObject intentPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterIntentUI.prefab");
+        Assert.IsNotNull(intentPrefab);
+
+        Canvas worldCanvas = CreateTestCanvas("TelegraphWorldCanvas");
+        Character enemyChar = CreateCharacter("TelegraphEnemy", CharacterFaction.Enemy, 80f, 100f);
+        CharacterUIController enemyUiCtrl = enemyChar.gameObject.AddComponent<CharacterUIController>();
+        InvokePrivateMethod(enemyUiCtrl, "Awake");
+
+        CharacterIntentUI intentUI = Track(UnityEngine.Object.Instantiate(intentPrefab, worldCanvas.transform, false)).GetComponent<CharacterIntentUI>();
+        InvokePrivateMethod(intentUI, "Awake");
+        BindCharacterWorldViews(enemyUiCtrl, null, null, intentUI);
+
+        EnemyIntentInfo attackIntent = new EnemyIntentInfo
+        {
+            intentType = EnemyIntentType.Attack,
+            estimatedValue = 12,
+            isValid = true
+        };
+        enemyChar.UpdateIntent(in attackIntent);
+        intentUI.SetIntent(in attackIntent);
+        intentUI.Show();
+
+        Image bgImage = GetPrivateField<Image>(intentUI, "backgroundBadgeImage");
+        Image iconImage = GetPrivateField<Image>(intentUI, "iconImage");
+        Vector3 restScale = intentUI.transform.localScale;
+        Color restBgColor = bgImage.color;
+        Color restIconColor = iconImage.color;
+
+        float savedSpeed = BattleManager.GlobalBattleSpeed;
+        try
+        {
+            // 1. 1x 배속 예고 연출 시작 및 스케일 펀치·점멸 확인
+            BattleManager.SetGlobalBattleSpeed(1f, savePrefs: false);
+            enemyChar.NotifyActionTelegraphStarted(0f);
+            Assert.IsTrue(intentUI.IsTelegraphing);
+            float duration1x = intentUI.TelegraphDuration;
+            Assert.AreEqual(intentUI.TelegraphBaseDuration, duration1x, 0.001f);
+
+            intentUI.AdvanceTelegraphForTest(duration1x * 0.25f);
+            Assert.Greater(intentUI.transform.localScale.x, restScale.x * 1.15f, "예고 초반에는 스케일 펀치로 커져야 합니다.");
+            Assert.Less(iconImage.color.a, restIconColor.a, "예고 중에는 아이콘 알파 점멸이 발생해야 합니다.");
+
+            // 2. 완료 시 기준 스케일·색상 원복
+            intentUI.AdvanceTelegraphForTest(duration1x);
+            Assert.IsFalse(intentUI.IsTelegraphing);
+            Assert.AreEqual(restScale, intentUI.transform.localScale);
+            Assert.AreEqual(restBgColor, bgImage.color);
+            Assert.AreEqual(restIconColor, iconImage.color);
+
+            // 3. 2x 배속 연동 및 취소 시 즉시 원복
+            BattleManager.SetGlobalBattleSpeed(2f, savePrefs: false);
+            enemyChar.NotifyActionTelegraphStarted(0f);
+            Assert.IsTrue(intentUI.IsTelegraphing);
+            Assert.AreEqual(duration1x * 0.5f, intentUI.TelegraphDuration, 0.001f);
+            intentUI.AdvanceTelegraphForTest(intentUI.TelegraphDuration * 0.30f);
+            Assert.Greater(intentUI.transform.localScale.x, restScale.x * 1.1f);
+
+            enemyChar.NotifyActionTelegraphCanceled();
+            Assert.IsFalse(intentUI.IsTelegraphing);
+            Assert.AreEqual(restScale, intentUI.transform.localScale);
+            Assert.AreEqual(restBgColor, bgImage.color);
+            Assert.AreEqual(restIconColor, iconImage.color);
+
+            // 4. 사망 시 즉시 중단 및 원복
+            enemyChar.NotifyActionTelegraphStarted(0f);
+            Assert.IsTrue(intentUI.IsTelegraphing);
+            InvokePrivateMethod(enemyUiCtrl, "OnCharacterDied", enemyChar);
+            Assert.IsFalse(intentUI.IsTelegraphing);
+            Assert.AreEqual(restScale, intentUI.transform.localScale);
+            Assert.AreEqual(restBgColor, bgImage.color);
+            Assert.AreEqual(restIconColor, iconImage.color);
+        }
+        finally
+        {
+            BattleManager.SetGlobalBattleSpeed(savedSpeed > 0f ? savedSpeed : 1f, savePrefs: false);
+        }
+    }
+
     private static void BindCharacterWorldViews(
         CharacterUIController ctrl,
         CharacterStatusBarUI statusBar,
