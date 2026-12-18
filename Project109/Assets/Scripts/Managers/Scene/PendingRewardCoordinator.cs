@@ -14,6 +14,7 @@ public sealed class PendingRewardCoordinator
     private readonly Func<ExploreNode> _getCurrentNode;
     private readonly Action _notifyNodeContextChanged;
     private readonly Action _saveGame;
+    private bool _hasDismissedPendingRewardUI;
 
     public PendingRewardCoordinator(
         Func<PendingRewardSession> getOrCreateSession,
@@ -38,6 +39,8 @@ public sealed class PendingRewardCoordinator
         }
     }
 
+    public bool CanReopenPendingRewards => HasPendingRewards && _hasDismissedPendingRewardUI;
+
     public int PendingRewardCount
     {
         get
@@ -60,10 +63,17 @@ public sealed class PendingRewardCoordinator
     public void ClearPendingRewards(bool notify = true)
     {
         _getSession()?.Clear();
+        _hasDismissedPendingRewardUI = false;
         if (notify)
         {
             _notifyNodeContextChanged?.Invoke();
         }
+    }
+
+    public void NotifyPendingRewardUIClosed()
+    {
+        _hasDismissedPendingRewardUI = HasPendingRewards;
+        _notifyNodeContextChanged?.Invoke();
     }
 
     public List<PendingRewardEntry> ExportPendingRewardsForSave()
@@ -78,6 +88,7 @@ public sealed class PendingRewardCoordinator
     {
         PendingRewardSession session = _getOrCreateSession();
         session.ReplaceEntries(savedEntries);
+        _hasDismissedPendingRewardUI = false;
         _notifyNodeContextChanged?.Invoke();
     }
 
@@ -168,6 +179,7 @@ public sealed class PendingRewardCoordinator
         }
 
         PreRollPendingEntries();
+        _hasDismissedPendingRewardUI = false;
         _notifyNodeContextChanged?.Invoke();
     }
 
@@ -254,6 +266,7 @@ public sealed class PendingRewardCoordinator
         }
 
         PreRollPendingEntries();
+        _hasDismissedPendingRewardUI = false;
         _notifyNodeContextChanged?.Invoke();
     }
 
@@ -293,6 +306,7 @@ public sealed class PendingRewardCoordinator
         }
 
         PreRollPendingEntries();
+        _hasDismissedPendingRewardUI = false;
         _notifyNodeContextChanged?.Invoke();
         return createdEntry;
     }
@@ -307,6 +321,7 @@ public sealed class PendingRewardCoordinator
         RewardListUIHandler panel = UIManager.instance.OpenUI<RewardListUIHandler>(UIConstants.PANEL_REWARD_LIST, UILayerType.Normal);
         if (panel != null)
         {
+            _hasDismissedPendingRewardUI = false;
             panel.RefreshFromSession();
         }
         _notifyNodeContextChanged?.Invoke();
@@ -369,6 +384,10 @@ public sealed class PendingRewardCoordinator
         }
 
         session.RemoveEntry(entryId);
+        if (!session.HasPendingRewards)
+        {
+            _hasDismissedPendingRewardUI = false;
+        }
         AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_REWARD_CLAIM, 0.04f);
 
         if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)

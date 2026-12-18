@@ -324,6 +324,10 @@ public class DialogueActionExecutor
             {
                 RunManager.instance.OpenPendingRewardUI();
             }
+            else
+            {
+                DialogueManager.Instance.MarkRewardSpawnedDuringDialogue();
+            }
             return;
         }
 
@@ -373,6 +377,10 @@ public class DialogueActionExecutor
         if (DialogueManager.Instance == null || !DialogueManager.Instance.IsDialogueActive)
         {
             RunManager.instance.OpenPendingRewardUI();
+        }
+        else
+        {
+            DialogueManager.Instance.MarkRewardSpawnedDuringDialogue();
         }
     }
 

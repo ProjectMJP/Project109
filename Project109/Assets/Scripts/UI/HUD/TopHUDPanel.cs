@@ -557,9 +557,10 @@ public class TopHUDPanel : UIPanelBase
         bool inBattle = RunManager.instance != null &&
                         RunManager.instance.currentStage != null &&
                         RunManager.instance.currentStage.currentMapState == MapState.Battle;
+        bool isDialogueActive = DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive;
 
-        if (!inBattle && inDungeon && RunManager.instance != null &&
-            RunManager.instance.HasPendingRewards && !IsRewardListOpen())
+        if (!inBattle && inDungeon && !isDialogueActive && RunManager.instance != null &&
+            RunManager.instance.CanReopenPendingRewards && !IsRewardListOpen())
         {
             if (!nodeReopenButton.gameObject.activeSelf)
             {
@@ -623,7 +624,7 @@ public class TopHUDPanel : UIPanelBase
             return;
         }
 
-        if (RunManager.instance.HasPendingRewards)
+        if (RunManager.instance.CanReopenPendingRewards)
         {
             RunManager.instance.OpenPendingRewardUI();
         }

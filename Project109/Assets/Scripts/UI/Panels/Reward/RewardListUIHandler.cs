@@ -61,7 +61,7 @@ public class RewardListUIHandler : UIPanelBase
 
         if (RunManager.instance != null)
         {
-            RunManager.instance.NotifyNodeContextChanged();
+            RunManager.instance.NotifyPendingRewardUIClosed();
         }
     }
 

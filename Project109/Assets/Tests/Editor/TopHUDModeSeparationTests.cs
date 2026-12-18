@@ -254,13 +254,16 @@ public class TopHUDModeSeparationTests
         GameObject nodeReopenGo = topHud.transform.Find("NodeReopenButton").gameObject;
         TextMeshProUGUI locationText = GetPrivateField<TextMeshProUGUI>(topHud, "locationFloorText");
 
-        // 1. 던전 5층 상태 진입
+        // 1. 던전 5층 상태 진입 (최초 보상 화면 닫기 전에는 재확인 버튼 미노출, 닫은 뒤에만 노출)
         gsm.SetInDungeonState(true);
         Assert.AreEqual(TopHUDDisplayMode.Dungeon, topHud.CurrentDisplayMode);
         Assert.AreEqual("사원 (Temple) - 5F", locationText.text);
         Assert.IsTrue(goldGroup.activeSelf);
         Assert.IsTrue(speedButtonGo.activeSelf);
         Assert.IsTrue(mapButtonGo.activeSelf);
+        Assert.IsFalse(nodeReopenGo.activeSelf, "보상 화면을 한 번 닫기 전에는 '보상 확인' 버튼이 노출되면 안 됩니다.");
+
+        runManager.NotifyPendingRewardUIClosed();
         Assert.IsTrue(nodeReopenGo.activeSelf);
 
         // 2. 은신처 복귀(공통 런 초기화) -> 이전 던전 층수 및 던전 전용 버튼이 즉시 제거되어야 함

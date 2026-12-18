@@ -102,6 +102,7 @@ public class RunManager : MonoBehaviour
         saveGame: SaveGame);
 
     public bool HasPendingRewards => RewardCoordinator.HasPendingRewards;
+    public bool CanReopenPendingRewards => RewardCoordinator.CanReopenPendingRewards;
     public int PendingRewardCount => RewardCoordinator.PendingRewardCount;
 
     public ShopNPC ActiveNodeShopNPC { get; private set; }
@@ -530,6 +531,8 @@ public class RunManager : MonoBehaviour
     public int GetDefaultCardChoiceCount() => RewardCoordinator.GetDefaultCardChoiceCount();
 
     public void ClearPendingRewards(bool notify = true) => RewardCoordinator.ClearPendingRewards(notify);
+
+    public void NotifyPendingRewardUIClosed() => RewardCoordinator.NotifyPendingRewardUIClosed();
 
     public List<PendingRewardEntry> ExportPendingRewardsForSave() => RewardCoordinator.ExportPendingRewardsForSave();
 

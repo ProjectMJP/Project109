@@ -45,6 +45,21 @@ public class DialogueManager : MonoBehaviour
     private bool endDialogueTriggered = false;
     private bool _isWaitingForChoice = false;
     private bool _pendingMarkActiveInteractableUsed = false;
+    private bool _rewardSpawnedDuringDialogue = false;
+
+    private readonly struct PreparedChoice
+    {
+        public readonly ChoiceData data;
+        public readonly string extraDesc;
+        public readonly bool isSelectable;
+
+        public PreparedChoice(ChoiceData data, string extraDesc, bool isSelectable)
+        {
+            this.data = data;
+            this.extraDesc = extraDesc;
+            this.isSelectable = isSelectable;
+        }
+    }
 
     public bool IsWaitingForChoice => _isWaitingForChoice;
 
@@ -137,6 +152,11 @@ public class DialogueManager : MonoBehaviour
         dialogueUI.ResetDialogueVisuals();
         dialogueUI.Open();
 
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.NotifyNodeContextChanged();
+        }
+
         string initialNodeID = !string.IsNullOrEmpty(overrideStartNodeID) && nodeMap.ContainsKey(overrideStartNodeID)
             ? overrideStartNodeID
             : data.startNodeID;
@@ -179,6 +199,7 @@ public class DialogueManager : MonoBehaviour
         isDialoguePaused = false;
         pendingNextNodeID = null;
         _pendingMarkActiveInteractableUsed = false;
+        _rewardSpawnedDuringDialogue = false;
         luaNextNodeOverride = null;
         endDialogueTriggered = false;
         _isWaitingForChoice = false;
@@ -203,7 +224,6 @@ public class DialogueManager : MonoBehaviour
         }
         else
         {
-            _isWaitingForChoice = true;
             SetupChoiceButtons();
         }
     }
@@ -233,9 +253,6 @@ public class DialogueManager : MonoBehaviour
     /// </summary>
     private void SetupChoiceButtons()
     {
-        dialogueUI.ClearChoiceButton();
-        dialogueUI.SetChoiceMode(true);
-
         List<ChoiceData> choicesToDisplay = new List<ChoiceData>();
         if (currentNode.choices != null)
         {
@@ -244,20 +261,14 @@ public class DialogueManager : MonoBehaviour
 
         OnPopulateChoices?.Invoke(currentNode, choicesToDisplay);
 
-        if (choicesToDisplay.Count == 0)
-        {
-            Button closeBtn = dialogueUI.CreateChoiceButton("대화를 끝마친다.", string.Empty, isSelectable: true, staggerIndex: 0);
-            if (closeBtn != null)
-            {
-                closeBtn.onClick.AddListener(EndDialogue);
-            }
-            return;
-        }
-
-        int visibleIndex = 0;
+        List<PreparedChoice> visibleChoices = new List<PreparedChoice>(choicesToDisplay.Count);
         foreach (var choice in choicesToDisplay)
         {
-            string choiceTitle = choice.description;
+            if (choice == null)
+            {
+                continue;
+            }
+
             string extraDesc = string.Empty;
             bool isSelectable = true;
 
@@ -278,12 +289,88 @@ public class DialogueManager : MonoBehaviour
                 }
             }
 
-            Button choiceBtn = dialogueUI.CreateChoiceButton(choiceTitle, extraDesc, isSelectable, visibleIndex);
+            visibleChoices.Add(new PreparedChoice(choice, extraDesc, isSelectable));
+        }
+
+        // 대화 중 보상이 생성되었고 남은 선택지가 순수 종료('지나간다.' 등)뿐이면 선택지 모드를 거치지 않고 즉시 보상 화면으로 전환합니다.
+        if (ShouldAutoEndForPendingReward(visibleChoices))
+        {
+            _isWaitingForChoice = false;
+            EndDialogue();
+            return;
+        }
+
+        _isWaitingForChoice = true;
+        dialogueUI.ClearChoiceButton();
+        dialogueUI.SetChoiceMode(true);
+
+        if (choicesToDisplay.Count == 0)
+        {
+            Button closeBtn = dialogueUI.CreateChoiceButton("대화를 끝마친다.", string.Empty, isSelectable: true, staggerIndex: 0);
+            if (closeBtn != null)
+            {
+                closeBtn.onClick.AddListener(EndDialogue);
+            }
+            return;
+        }
+
+        int visibleIndex = 0;
+        for (int i = 0; i < visibleChoices.Count; i++)
+        {
+            PreparedChoice prepared = visibleChoices[i];
+            ChoiceData choice = prepared.data;
+            Button choiceBtn = dialogueUI.CreateChoiceButton(choice.description, prepared.extraDesc, prepared.isSelectable, visibleIndex);
             if (choiceBtn != null)
             {
                 choiceBtn.onClick.AddListener(() => OnChoiceClicked(choice));
                 visibleIndex++;
             }
+        }
+    }
+
+    private bool ShouldAutoEndForPendingReward(List<PreparedChoice> visibleChoices)
+    {
+        if (!_rewardSpawnedDuringDialogue || isDialoguePaused)
+        {
+            return false;
+        }
+
+        if (RunManager.instance == null || !RunManager.instance.HasPendingRewards)
+        {
+            return false;
+        }
+
+        if (visibleChoices.Count == 0)
+        {
+            return true;
+        }
+
+        if (visibleChoices.Count == 1)
+        {
+            PreparedChoice onlyChoice = visibleChoices[0];
+            if (onlyChoice.isSelectable &&
+                string.IsNullOrEmpty(onlyChoice.data.luaScript) &&
+                IsTerminalNodeID(onlyChoice.data.nextNodeID))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsTerminalNodeID(string nodeID)
+    {
+        return string.IsNullOrEmpty(nodeID) ||
+               nodeID == "END_DIALOGUE" ||
+               !nodeMap.ContainsKey(nodeID);
+    }
+
+    public void MarkRewardSpawnedDuringDialogue()
+    {
+        if (IsDialogueActive)
+        {
+            _rewardSpawnedDuringDialogue = true;
         }
     }
 
@@ -422,9 +509,19 @@ public class DialogueManager : MonoBehaviour
             dialogueUI.Close();
         }
 
-        if (RunManager.instance != null && RunManager.instance.HasPendingRewards)
+        if (RunManager.instance != null)
         {
-            RunManager.instance.OpenPendingRewardUI();
+            if (RunManager.instance.HasPendingRewards)
+            {
+                if (RunManager.instance.OpenPendingRewardUI() == null)
+                {
+                    RunManager.instance.NotifyNodeContextChanged();
+                }
+            }
+            else
+            {
+                RunManager.instance.NotifyNodeContextChanged();
+            }
         }
     }
 

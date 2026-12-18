@@ -548,4 +548,155 @@ public class RewardSystemOverhaulTests
         Assert.IsNotNull(restoredCardEntry);
         CollectionAssert.AreEqual(savedRolledCards, restoredCardEntry.rolledCardNames);
     }
+
+    [Test]
+    public void DialogueReward_HidesReopenButtonUntilDismissed_AndAutoTransitionsPastTerminalExitChoice()
+    {
+        var (runManager, _, uiManager, topHud, _) = CreateFullRewardHarness(EncountType.SecretBox, BattleExtraRewardType.None);
+
+        GameObject dialoguePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SetupDialogueUIPrefab.DialoguePrefabPath);
+        Assert.IsNotNull(dialoguePrefab, "DialogueUI.prefab을 찾을 수 없습니다.");
+        Dictionary<string, GameObject> uiDict = GetPrivateField<Dictionary<string, GameObject>>(AssetCacheManager.instance, "uiDict");
+        uiDict[UIConstants.PANEL_DIALOGUE] = dialoguePrefab;
+
+        DialogueManager dm = DialogueManager.Instance;
+        if (dm == null)
+        {
+            GameObject dmGo = Track(new GameObject("TestDialogueManager"));
+            dm = dmGo.AddComponent<DialogueManager>();
+            InvokePrivateMethod(dm, "Awake");
+        }
+
+        Button reopenButton = GetPrivateField<Button>(topHud, "nodeReopenButton");
+        TMP_Text reopenText = GetPrivateField<TMP_Text>(topHud, "nodeReopenButtonText");
+
+        // 1. 보상이 생성되는 대화: 대사 중에는 '보상 확인' 버튼 미노출, 마지막 대사 진행 시 '지나간다.' 없이 즉시 보상 화면 전환
+        DialogueData rewardDialogue = new DialogueData
+        {
+            dialogueID = "Test_Reward_Dialogue",
+            startNodeID = "START",
+            nodes = new List<DialogueNode>
+            {
+                new DialogueNode
+                {
+                    nodeID = "START",
+                    speakerName = "제단",
+                    lines = new List<string> { "축복이 스며듭니다." },
+                    choices = new List<ChoiceData>
+                    {
+                        new ChoiceData { description = "지나간다.", nextNodeID = string.Empty, luaScript = string.Empty }
+                    }
+                }
+            }
+        };
+
+        dm.StartDialogue(rewardDialogue);
+        dm.SpawnReward("gold", "50");
+
+        Assert.IsTrue(dm.IsDialogueActive);
+        Assert.IsTrue(runManager.HasPendingRewards);
+        Assert.IsFalse(runManager.CanReopenPendingRewards, "보상 화면을 닫기 전에는 재확인 가능 상태가 아니어야 합니다.");
+        Assert.IsFalse(reopenButton.gameObject.activeSelf, "대화 진행 중 보상 생성 시 '보상 확인' 버튼이 노출되면 안 됩니다.");
+
+        DialogueUI dialogueUI = uiManager.GetUI<DialogueUI>(UIConstants.PANEL_DIALOGUE);
+        Assert.IsNotNull(dialogueUI);
+        if (dialogueUI.IsTyping)
+        {
+            dialogueUI.SkipTyping();
+        }
+
+        InvokePrivateMethod(dm, "HandleAdvanceRequested");
+
+        Assert.IsFalse(dm.IsDialogueActive, "보상이 생성된 대화는 순수 종료 선택지를 건너뛰고 즉시 종료되어야 합니다.");
+        RewardListUIHandler rewardPanel = uiManager.GetUI<RewardListUIHandler>(UIConstants.PANEL_REWARD_LIST);
+        Assert.IsNotNull(rewardPanel);
+        Assert.IsTrue(rewardPanel.gameObject.activeSelf && rewardPanel.IsPanelOpen, "대화 종료와 동시에 보상 화면이 열려야 합니다.");
+        Assert.IsFalse(reopenButton.gameObject.activeSelf, "보상 화면이 열려 있는 동안에는 재확인 버튼이 숨겨져야 합니다.");
+
+        // 2. 보상 화면을 닫고 나오면 미수령 보상 개수만큼 재확인 버튼 노출, 수령 완료 시 즉시 숨김
+        rewardPanel.Close();
+        Assert.IsTrue(runManager.CanReopenPendingRewards);
+        Assert.IsTrue(reopenButton.gameObject.activeSelf);
+        Assert.AreEqual("보상 확인(1)", reopenText.text);
+
+        PendingRewardEntry goldEntry = runManager.pendingRewardSession.entries[0];
+        Assert.IsTrue(runManager.TryClaimPendingReward(goldEntry.entryId));
+        Assert.IsFalse(runManager.CanReopenPendingRewards);
+        Assert.IsFalse(reopenButton.gameObject.activeSelf);
+
+        // 3. 보상이 없는 일반 대화는 기존처럼 '지나간다.' 선택지를 정상 표시
+        DialogueData normalDialogue = new DialogueData
+        {
+            dialogueID = "Test_Normal_Dialogue",
+            startNodeID = "START",
+            nodes = new List<DialogueNode>
+            {
+                new DialogueNode
+                {
+                    nodeID = "START",
+                    speakerName = "제단",
+                    lines = new List<string> { "아무 일도 일어나지 않았습니다." },
+                    choices = new List<ChoiceData>
+                    {
+                        new ChoiceData { description = "지나간다.", nextNodeID = string.Empty, luaScript = string.Empty }
+                    }
+                }
+            }
+        };
+
+        dm.StartDialogue(normalDialogue);
+        if (dialogueUI.IsTyping)
+        {
+            dialogueUI.SkipTyping();
+        }
+        InvokePrivateMethod(dm, "HandleAdvanceRequested");
+
+        Assert.IsTrue(dm.IsDialogueActive, "보상이 없는 일반 대화는 자동 종료되면 안 됩니다.");
+        Assert.IsTrue(dialogueUI.IsChoiceMode, "보상이 없는 일반 대화는 선택지 모드로 진입해야 합니다.");
+        dm.EndDialogue();
+
+        // 4. 보상이 생성되었더라도 후속 분기 선택지가 남아 있으면 조기 종료하지 않음
+        DialogueData branchedRewardDialogue = new DialogueData
+        {
+            dialogueID = "Test_Branched_Reward_Dialogue",
+            startNodeID = "START",
+            nodes = new List<DialogueNode>
+            {
+                new DialogueNode
+                {
+                    nodeID = "START",
+                    speakerName = "제단",
+                    lines = new List<string> { "보상을 얻었습니다. 더 살펴보시겠습니까?" },
+                    choices = new List<ChoiceData>
+                    {
+                        new ChoiceData { description = "계속 살펴본다.", nextNodeID = "NEXT", luaScript = string.Empty },
+                        new ChoiceData { description = "지나간다.", nextNodeID = string.Empty, luaScript = string.Empty }
+                    }
+                },
+                new DialogueNode
+                {
+                    nodeID = "NEXT",
+                    speakerName = "제단",
+                    lines = new List<string> { "끝입니다." },
+                    choices = new List<ChoiceData>
+                    {
+                        new ChoiceData { description = "지나간다.", nextNodeID = string.Empty, luaScript = string.Empty }
+                    }
+                }
+            }
+        };
+
+        dm.StartDialogue(branchedRewardDialogue);
+        dm.SpawnReward("gold", "25");
+        if (dialogueUI.IsTyping)
+        {
+            dialogueUI.SkipTyping();
+        }
+        InvokePrivateMethod(dm, "HandleAdvanceRequested");
+
+        Assert.IsTrue(dm.IsDialogueActive, "분기 선택지가 남아 있는 대화는 조기 종료되면 안 됩니다.");
+        Assert.IsTrue(dialogueUI.IsChoiceMode);
+        Assert.IsFalse(reopenButton.gameObject.activeSelf);
+        dm.EndDialogue();
+    }
 }
