@@ -506,6 +506,35 @@ public class CameraController : MonoBehaviour
     }
 
     /// <summary>
+    /// 플레이어 사망 등 강조 연출용 짧은 슬로우모션(unscaledDuration 기준)을 발동합니다.
+    /// 일반 히트스톱과 동일한 PauseMenuPanel 충돌 가드 및 자동 Time.timeScale 복원 경로를 공유합니다.
+    /// </summary>
+    public void TriggerSlowMotion(float unscaledDuration, float slowTimeScale = 0.2f)
+    {
+        if (unscaledDuration <= 0f || Time.timeScale <= 0f)
+        {
+            return;
+        }
+
+        float clampedDuration = Mathf.Min(unscaledDuration, 0.5f);
+        float targetScale = Mathf.Clamp(slowTimeScale, 0.05f, 0.75f);
+
+        if (!_isHitStopActive)
+        {
+            _hitStopPreTimeScale = Time.timeScale;
+            _isHitStopActive = true;
+            _hitStopRemaining = clampedDuration;
+            _restoreTimeScaleOnUnpause = false;
+            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
+        }
+        else
+        {
+            _hitStopRemaining = Mathf.Max(_hitStopRemaining, clampedDuration);
+            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
+        }
+    }
+
+    /// <summary>
     /// 진행 중인 히트스톱을 즉시 중단하고 이전 Time.timeScale로 원복합니다.
     /// (현재 일시정지 상태라면 Time.timeScale == 0을 유지하고 일시정지 해제 시 복원합니다.)
     /// </summary>

@@ -2,6 +2,8 @@ cardName: "적_출혈 뼈 투창"
 weaponClasses:
   - Common
 cardType: "Attack"
+vfxPreset: "Projectile"
+vfxColor: "#DC2626"
 targetType: "SingleEnemy"
 targetMinDistance: 2
 targetMaxDistance: 3

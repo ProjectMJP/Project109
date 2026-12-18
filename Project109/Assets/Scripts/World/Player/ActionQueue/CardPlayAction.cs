@@ -14,12 +14,16 @@ public class CardPlayAction : BattleAction
     private const float FallbackBraceRecover = 0.20f;
 
     private static readonly Color AoEImpactFlashColor = new Color(1.00f, 0.56f, 0.30f, 1f);
+    private const float AoEWaveDelayPerDistance = 0.04f;
+    private static readonly List<Vector3> _aoeWavePositionsBuffer = new List<Vector3>(32);
+    private static readonly List<int> _aoeWaveDistancesBuffer = new List<int>(32);
 
     public Card card { get; private set; }
     public List<Character> targets { get; private set; }
     public Vector2Int targetPosition { get; private set; }
     public CharacterActionMotion.ActionMotionType LastResolvedMotionType { get; private set; } = CharacterActionMotion.ActionMotionType.None;
     public CharacterActionMotion.MotionTiming LastResolvedTiming { get; private set; }
+    public CombatVFXPreset LastResolvedVfxPreset { get; private set; } = CombatVFXPreset.None;
     private int _castSessionId;
     private bool _hasResolutionScope;
     private bool _hasCommittedCardZone;
@@ -143,6 +147,41 @@ public class CardPlayAction : BattleAction
         // 대기 중 사망한 타깃 재필터링
         FilterDeadTargets();
 
+        // 3-1. 시전 측 공용 VFX 프리셋 결정 및 투사체(Projectile) 비행 동기화
+        //      투사체는 시전자에서 타깃으로 이동한 뒤 도착 시점에 맞춰 card.Execute(데미지 정산)를 실행합니다.
+        CombatVFXPreset castVfxPreset = ResolveCastVfxPreset(card);
+        LastResolvedVfxPreset = castVfxPreset;
+        Color? castVfxColor = (card != null && card.cardData != null && card.cardData.hasParsedVfxColor)
+            ? (Color?)card.cardData.parsedVfxColor
+            : null;
+
+        if (castVfxPreset == CombatVFXPreset.Projectile && CombatVFXServiceLocator.Current != null)
+        {
+            float projectileTravelSeconds = LaunchProjectilesForCard(info, castVfxColor, hasFocusPos, focusPos);
+            if (projectileTravelSeconds > 0f)
+            {
+                yield return WaitForActionPhaseRoutine(projectileTravelSeconds);
+
+                if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+                {
+                    AcquireResolutionScope();
+                    try
+                    {
+                        TryResolvePlayedCardZone(info);
+                    }
+                    finally
+                    {
+                        ReleaseResolutionScope();
+                    }
+                    DisposeDeferredCardIfAny();
+                    RestoreCasterState();
+                    yield break;
+                }
+
+                FilterDeadTargets();
+            }
+        }
+
         // 4. 정산 배리어 진입: 카드 실행 → 파괴 오브젝트 타격 → 카드 버림/소멸/완전제외/일회용 정산 → 돌진 이동 완료 대기까지
         //    승패 확정·Lua Dispose(BattleDeck/EffectManager/_cardPool)를 배리어 종료 시점으로 지연한다.
         AcquireResolutionScope();
@@ -151,6 +190,10 @@ public class CardPlayAction : BattleAction
             if (card != null && caster != null && !caster.isDead && !caster.IsIncapacitated() && !IsBattleEnded())
             {
                 AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_PLAY, 0.05f);
+                if (castVfxPreset != CombatVFXPreset.None && castVfxPreset != CombatVFXPreset.Projectile)
+                {
+                    TriggerCastVfx(castVfxPreset, info, castVfxColor, hasFocusPos, focusPos);
+                }
                 caster.lastDashMovedTiles = 0;
                 Vector2Int casterCoord = caster.GetGridPosition();
                 LookDirection casterFacing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
@@ -327,6 +370,152 @@ public class CardPlayAction : BattleAction
             remaining -= Time.deltaTime;
             yield return null;
         }
+    }
+
+    /// <summary>
+    /// 카드 인스턴스(강화된 범위/사거리 반영)의 시전 측 공용 VFX 프리셋을 결정합니다.
+    /// </summary>
+    public static CombatVFXPreset ResolveCastVfxPreset(Card cardInstance)
+    {
+        if (cardInstance == null || cardInstance.cardData == null)
+        {
+            return CombatVFXPreset.None;
+        }
+
+        return cardInstance.cardData.ResolveEffectiveVfxPreset(
+            cardInstance.GetEffectiveEffectAreaList(),
+            cardInstance.GetEffectiveMaxDistance());
+    }
+
+    private float LaunchProjectilesForCard(CardInfo info, Color? colorOverride, bool hasFocusPos, Vector3 focusPos)
+    {
+        if (caster == null) return 0f;
+
+        Vector3 from = caster.transform.position + Vector3.up * 0.9f;
+        float maxDuration = 0f;
+        bool launchedAny = false;
+
+        if (targets != null && targets.Count > 0)
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                Character target = targets[i];
+                if (target == null || target.isDead) continue;
+                Vector3 to = target.transform.position + Vector3.up * 0.9f;
+                float dur = CombatVFXServiceLocator.PlayProjectile(from, to, colorOverride);
+                if (dur > maxDuration) maxDuration = dur;
+                launchedAny = true;
+            }
+        }
+
+        if (!launchedAny)
+        {
+            Vector3 to;
+            if (TryGetTargetTileWorldPosition(out Vector3 tilePos))
+            {
+                to = tilePos + Vector3.up * 0.7f;
+            }
+            else if (hasFocusPos)
+            {
+                to = focusPos + Vector3.up * 0.7f;
+            }
+            else
+            {
+                to = from + caster.transform.forward * 2f;
+            }
+
+            maxDuration = CombatVFXServiceLocator.PlayProjectile(from, to, colorOverride);
+        }
+
+        return maxDuration;
+    }
+
+    private void TriggerCastVfx(CombatVFXPreset preset, CardInfo info, Color? colorOverride, bool hasFocusPos, Vector3 focusPos)
+    {
+        if (caster == null || CombatVFXServiceLocator.Current == null) return;
+
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        Vector3 casterPos = caster.transform.position;
+
+        if (preset == CombatVFXPreset.AoEWave)
+        {
+            TriggerAoEWaveVfx(info, colorOverride);
+            return;
+        }
+
+        if (preset == CombatVFXPreset.Slash || preset == CombatVFXPreset.Thrust)
+        {
+            Vector3 aimPos = hasFocusPos ? focusPos : (casterPos + caster.transform.forward * 1.2f);
+            Vector3 dir = aimPos - casterPos;
+            dir.y = 0f;
+            Quaternion rot = dir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(dir.normalized) : caster.transform.rotation;
+            Vector3 spawnPos = Vector3.Lerp(casterPos, aimPos, 0.55f) + Vector3.up * 0.85f;
+            CombatVFXRequest req = CombatVFXRequest.Create(preset, spawnPos, rot, colorOverride, scale: 1f, speedScale: battleSpeed);
+            CombatVFXServiceLocator.Play(in req);
+            return;
+        }
+
+        // Heal / ShieldGain / BuffAura / DebuffMark 등 대상 중심 시전 연출
+        TargetType targetType = card != null && card.cardData != null ? card.cardData.parsedTargetType : TargetType.Self;
+        if (targetType == TargetType.Self || targetType == TargetType.AreaSelf || targets == null || targets.Count == 0)
+        {
+            CombatVFXRequest selfReq = CombatVFXRequest.Create(preset, casterPos + Vector3.up * 0.1f, Quaternion.identity, colorOverride, scale: 1f, speedScale: battleSpeed);
+            CombatVFXServiceLocator.Play(in selfReq);
+            return;
+        }
+
+        for (int i = 0; i < targets.Count; i++)
+        {
+            Character target = targets[i];
+            if (target == null || target.isDead) continue;
+            CombatVFXRequest targetReq = CombatVFXRequest.Create(preset, target.transform.position + Vector3.up * 0.1f, Quaternion.identity, colorOverride, scale: 1f, speedScale: battleSpeed);
+            CombatVFXServiceLocator.Play(in targetReq);
+        }
+    }
+
+    private void TriggerAoEWaveVfx(CardInfo info, Color? colorOverride)
+    {
+        if (GameMap.current != null && card != null && card.cardData != null)
+        {
+            Vector2Int originCoord = GameMap.current.GetCharacterCoordinate(caster);
+            LookDirection facing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
+            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing);
+
+            if (aoeCoords != null && aoeCoords.Count > 0)
+            {
+                TargetType targetType = card.cardData.parsedTargetType;
+                Vector2Int centerCoord = (targetType == TargetType.AreaSelf || targetType == TargetType.Directional || targetType == TargetType.AllEnemies)
+                    ? originCoord
+                    : info.targetPosition;
+
+                _aoeWavePositionsBuffer.Clear();
+                _aoeWaveDistancesBuffer.Clear();
+
+                for (int i = 0; i < aoeCoords.Count; i++)
+                {
+                    Tile tile = GameMap.current.GetTile(aoeCoords[i]);
+                    if (tile == null) continue;
+                    _aoeWavePositionsBuffer.Add(tile.transform.position);
+                    _aoeWaveDistancesBuffer.Add(HexMath.Distance(centerCoord, aoeCoords[i]));
+                }
+
+                if (_aoeWavePositionsBuffer.Count > 0)
+                {
+                    Tile centerTile = GameMap.current.GetTile(centerCoord);
+                    Vector3 centerWorld = centerTile != null ? centerTile.transform.position : _aoeWavePositionsBuffer[0];
+                    CombatVFXServiceLocator.PlayAoEWave(centerWorld, _aoeWavePositionsBuffer, _aoeWaveDistancesBuffer, colorOverride, AoEWaveDelayPerDistance, scale: 1f);
+                    return;
+                }
+            }
+        }
+
+        // 맵 좌표가 없는 경우(테스트/단일 대상 폴백) 중심 1회 파동 재생
+        Vector3 fallbackPos = TryGetTargetTileWorldPosition(out Vector3 tPos)
+            ? tPos
+            : (TryGetLivingTargetsCentroid(out Vector3 cPos) ? cPos : caster.transform.position);
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        CombatVFXRequest fallbackReq = CombatVFXRequest.Create(CombatVFXPreset.AoEWave, fallbackPos + Vector3.up * 0.08f, Quaternion.identity, colorOverride, scale: 1.15f, speedScale: battleSpeed);
+        CombatVFXServiceLocator.Play(in fallbackReq);
     }
 
     private void TriggerAoETileImpactsIfNeeded(CardInfo info, CharacterActionMotion.ActionMotionType motionType)

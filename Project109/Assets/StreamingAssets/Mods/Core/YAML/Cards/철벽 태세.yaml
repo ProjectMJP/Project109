@@ -2,6 +2,8 @@ cardName: "철벽 태세"
 weaponClasses:
   - Sword
 cardType: "Skill"
+vfxPreset: "ShieldGain"
+vfxColor: "#38BDF8"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0

@@ -2,6 +2,8 @@ cardName: "분노의 각성"
 weaponClasses:
   - Sword
 cardType: "Skill"
+vfxPreset: "BuffAura"
+vfxColor: "#EF4444"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0

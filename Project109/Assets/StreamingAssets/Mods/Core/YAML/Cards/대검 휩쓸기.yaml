@@ -2,6 +2,7 @@ cardName: "대검 휩쓸기"
 weaponClasses:
   - Sword
 cardType: "Attack"
+vfxPreset: "AoEWave"
 targetType: "Directional"
 targetMinDistance: 0
 targetMaxDistance: 0

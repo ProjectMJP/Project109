@@ -2,6 +2,8 @@ cardName: "적_황금 창 찌르기"
 weaponClasses:
   - Common
 cardType: "Attack"
+vfxPreset: "Thrust"
+vfxColor: "#F59E0B"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 2

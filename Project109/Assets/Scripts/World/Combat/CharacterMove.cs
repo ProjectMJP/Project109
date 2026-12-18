@@ -486,6 +486,7 @@ public class CharacterMove
     {
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
         int currentIndex = 0;
+        int lastDustStepIndex = -1;
 
         while (currentIndex < confirmedPath.Count)
         {
@@ -499,6 +500,13 @@ public class CharacterMove
             {
                 currentIndex++;
                 continue;
+            }
+
+            if (currentIndex != lastDustStepIndex)
+            {
+                lastDustStepIndex = currentIndex;
+                Vector3 dir = stepTile.transform.position - this.character.transform.position;
+                EmitMoveDustVfx(CombatVFXPreset.DashDust, dir);
             }
 
             float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
@@ -531,6 +539,47 @@ public class CharacterMove
         IsForcedMoveVisualActive = false;
         _activeForcedMoveVisuals.Remove(this);
         onComplete?.Invoke();
+    }
+
+    /// <summary>
+    /// 이동 플래그와 속도 배율에 따라 일반 이동 먼지(StepDust)와 돌진·강제 이동 먼지(DashDust)를 구분합니다.
+    /// 순간이동(Teleport)은 이동 먼지를 생성하지 않습니다.
+    /// </summary>
+    public static CombatVFXPreset ResolveMoveDustPreset(MoveFlag moveFlags, float speedMultiplier)
+    {
+        if (moveFlags.HasFlag(MoveFlag.Teleport))
+        {
+            return CombatVFXPreset.None;
+        }
+
+        if (moveFlags.HasFlag(MoveFlag.Forced) || speedMultiplier >= 1.5f)
+        {
+            return CombatVFXPreset.DashDust;
+        }
+
+        return CombatVFXPreset.StepDust;
+    }
+
+    private void EmitMoveDustVfx(CombatVFXPreset preset, Vector3 travelDirection)
+    {
+        if (preset == CombatVFXPreset.None || this.character == null || CombatVFXServiceLocator.Current == null)
+        {
+            return;
+        }
+
+        travelDirection.y = 0f;
+        Quaternion rot = travelDirection.sqrMagnitude > 0.0001f
+            ? Quaternion.LookRotation(travelDirection.normalized)
+            : this.character.transform.rotation;
+
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        CombatVFXRequest req = CombatVFXRequest.Create(
+            preset,
+            this.character.transform.position + Vector3.up * 0.06f,
+            rot,
+            scale: preset == CombatVFXPreset.DashDust ? 1.05f : 0.85f,
+            speedScale: battleSpeed);
+        CombatVFXServiceLocator.Play(in req);
     }
 
     public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveRange = false)
@@ -609,6 +658,7 @@ public class CharacterMove
         Vector3 targetPosXZ = new Vector3(targetTile.transform.position.x, startPos.y, targetTile.transform.position.z);
         Vector3 midPoint = Vector3.Lerp(startPos, targetPosXZ, 0.5f);
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
+        EmitMoveDustVfx(CombatVFXPreset.DashDust, targetPosXZ - startPos);
 
         while (Vector3.Distance(this.character.transform.position, midPoint) > 0.02f)
         {
@@ -779,6 +829,8 @@ public class CharacterMove
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
         int currentIndex = 0;
         int lastSidestepTriggeredIndex = -1;
+        int lastDustStepIndex = -1;
+        CombatVFXPreset moveDustPreset = ResolveMoveDustPreset(moveFlags, speedMultiplier);
         bool interruptedMidPath = false;
         while (currentIndex < movePath.Count)
         {
@@ -794,6 +846,13 @@ public class CharacterMove
             {
                 currentIndex++;
                 continue;
+            }
+
+            if (currentIndex != lastDustStepIndex && moveDustPreset != CombatVFXPreset.None)
+            {
+                lastDustStepIndex = currentIndex;
+                Vector3 dustDir = stepTile.transform.position - this.character.transform.position;
+                EmitMoveDustVfx(moveDustPreset, dustDir);
             }
 
             // 아군 점유 타일 경유 통과 시 서 있던 아군 모델 비켜서기 오프셋 연출 1회 트리거

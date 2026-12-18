@@ -2,6 +2,8 @@ cardName: "피의 회오리"
 weaponClasses:
   - Sword
 cardType: "Attack"
+vfxPreset: "AoEWave"
+vfxColor: "#DC2626"
 targetType: "AreaSelf"
 targetMinDistance: 0
 targetMaxDistance: 0

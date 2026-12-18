@@ -2,6 +2,7 @@ cardName: "검격"
 weaponClasses:
   - Sword
 cardType: "Attack"
+vfxPreset: "Slash"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 1

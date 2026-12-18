@@ -105,6 +105,7 @@ public class BattleManager : IInitializable, IDisposable
     {
         OnBattleSpeedChanged -= HandleBattleSpeedChanged;
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
+        UnsubscribeGlobalVfxEvents();
         OnBattleIntroRequested = null;
         OnBattleWon = null;
         OnBattleLost = null;
@@ -258,6 +259,13 @@ public class BattleManager : IInitializable, IDisposable
     {
         // 이전 전투 잔여 데이터 강제 정리 (선행 호출된 playerBattleController.OnBattleStart()의 BattleDeck은 유지)
         ClearBattle(disposePlayerBattleDeck: false);
+        _deathVfxPlayedInstanceIds.Clear();
+        CombatVFXServiceLocator.ClearAllActive();
+        if (Application.isPlaying && CombatVFXServiceLocator.Current == null)
+        {
+            _ = CombatVFXManager.Instance;
+        }
+        SubscribeGlobalVfxEvents();
         CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         GameMap.OnAnyTileTerrainChanged += HandleMapTileTerrainChanged;
@@ -780,6 +788,28 @@ public class BattleManager : IInitializable, IDisposable
     #region Enemy Intent Synchronization
 
     private readonly List<Character> _dyingVisualCharacters = new List<Character>(8);
+    private readonly HashSet<int> _deathVfxPlayedInstanceIds = new HashSet<int>(8);
+    private bool _isGlobalVfxEventsSubscribed;
+    private const float AutoEventVfxDuplicateWindow = 0.08f;
+
+    private static readonly Color BackstabSparkColor = new Color(1.00f, 0.82f, 0.30f, 1f);
+    private static readonly Color CollisionRingColor = new Color(1.00f, 0.72f, 0.24f, 1f);
+
+    private void SubscribeGlobalVfxEvents()
+    {
+        if (_isGlobalVfxEventsSubscribed) return;
+        _isGlobalVfxEventsSubscribed = true;
+        Character.OnCharacterShieldGained += HandleGlobalShieldGainedVfx;
+        Character.OnCharacterHealedIndicator += HandleGlobalHealedVfx;
+    }
+
+    private void UnsubscribeGlobalVfxEvents()
+    {
+        if (!_isGlobalVfxEventsSubscribed) return;
+        _isGlobalVfxEventsSubscribed = false;
+        Character.OnCharacterShieldGained -= HandleGlobalShieldGainedVfx;
+        Character.OnCharacterHealedIndicator -= HandleGlobalHealedVfx;
+    }
 
     private void SubscribeCombatantIntentEvents(Character character)
     {
@@ -787,6 +817,12 @@ public class BattleManager : IInitializable, IDisposable
 
         character.OnCharacterHitVisual -= HandleCombatantHitVisual;
         character.OnCharacterHitVisual += HandleCombatantHitVisual;
+
+        if (character.effectManager != null)
+        {
+            character.effectManager.OnEffectAdded -= HandleCombatantEffectAddedVfx;
+            character.effectManager.OnEffectAdded += HandleCombatantEffectAddedVfx;
+        }
 
         if (character.characterMove != null)
         {
@@ -814,6 +850,11 @@ public class BattleManager : IInitializable, IDisposable
         if (character == null) return;
 
         character.OnCharacterHitVisual -= HandleCombatantHitVisual;
+
+        if (character.effectManager != null)
+        {
+            character.effectManager.OnEffectAdded -= HandleCombatantEffectAddedVfx;
+        }
 
         if (character.characterMove != null)
         {
@@ -957,6 +998,221 @@ public class BattleManager : IInitializable, IDisposable
             {
                 tile.PlayImpactFeedback(tileIntensity, tileFlashColor);
             }
+        }
+
+        if (target != null && CombatVFXServiceLocator.Current != null)
+        {
+            EvaluateHitVfx(
+                in info,
+                out CombatVFXPreset primaryPreset,
+                out CombatVFXPreset secondaryPreset,
+                out bool triggerBackstabSpark,
+                out bool triggerCollisionRing);
+
+            float battleSpeed = Mathf.Max(0.1f, GlobalBattleSpeed);
+            Vector3 hitPos = target.transform.position + Vector3.up * 0.85f;
+            Vector3 groundPos = target.transform.position + Vector3.up * 0.10f;
+
+            if (primaryPreset != CombatVFXPreset.None)
+            {
+                CombatVFXRequest primaryReq = CombatVFXRequest.Create(primaryPreset, hitPos, Quaternion.identity, speedScale: battleSpeed);
+                CombatVFXServiceLocator.Play(in primaryReq);
+            }
+
+            if (secondaryPreset != CombatVFXPreset.None)
+            {
+                CombatVFXRequest secondaryReq = CombatVFXRequest.Create(secondaryPreset, hitPos, Quaternion.identity, speedScale: battleSpeed);
+                CombatVFXServiceLocator.Play(in secondaryReq);
+            }
+
+            if (triggerBackstabSpark)
+            {
+                CombatVFXRequest backstabReq = CombatVFXRequest.Create(
+                    CombatVFXPreset.HitImpact,
+                    hitPos + Vector3.up * 0.12f,
+                    Quaternion.identity,
+                    BackstabSparkColor,
+                    scale: 1.45f,
+                    speedScale: battleSpeed);
+                CombatVFXServiceLocator.Play(in backstabReq);
+            }
+
+            if (triggerCollisionRing)
+            {
+                CombatVFXRequest collisionReq = CombatVFXRequest.Create(
+                    CombatVFXPreset.AoEWave,
+                    groundPos,
+                    Quaternion.identity,
+                    CollisionRingColor,
+                    scale: 1.15f,
+                    speedScale: battleSpeed);
+                CombatVFXServiceLocator.Play(in collisionReq);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 피격 정보(DamageInfo)에 따라 실드 방어/파괴/일반 피격 VFX 및 배후·충돌 특수 임팩트 조합을 결정론적으로 산출합니다.
+    /// </summary>
+    public static void EvaluateHitVfx(
+        in DamageInfo info,
+        out CombatVFXPreset primaryPreset,
+        out CombatVFXPreset secondaryPreset,
+        out bool triggerBackstabSpark,
+        out bool triggerCollisionRing)
+    {
+        primaryPreset = CombatVFXPreset.None;
+        secondaryPreset = CombatVFXPreset.None;
+        triggerBackstabSpark = false;
+        triggerCollisionRing = false;
+
+        if (info.damageFlags.HasFlag(DamageFlag.Preview))
+        {
+            return;
+        }
+
+        bool hasHpDamage = info.hpDamageAmount > 0f;
+        bool hasShieldDamage = info.shieldDamageAmount > 0f;
+        if (!hasHpDamage && !hasShieldDamage)
+        {
+            return;
+        }
+
+        if (info.isShieldBroken)
+        {
+            primaryPreset = CombatVFXPreset.ShieldBreak;
+            if (hasHpDamage)
+            {
+                secondaryPreset = CombatVFXPreset.HitImpact;
+            }
+        }
+        else if (hasShieldDamage && !hasHpDamage)
+        {
+            primaryPreset = CombatVFXPreset.ShieldBlock;
+        }
+        else
+        {
+            primaryPreset = CombatVFXPreset.HitImpact;
+            if (hasShieldDamage)
+            {
+                secondaryPreset = CombatVFXPreset.ShieldBlock;
+            }
+        }
+
+        triggerBackstabSpark = info.isBackstab;
+        triggerCollisionRing = info.damageFlags.HasFlag(DamageFlag.Collision);
+    }
+
+    private void HandleGlobalShieldGainedVfx(Character target, float amount)
+    {
+        if (amount <= 0f || target == null || CombatVFXServiceLocator.Current == null || !IsRegisteredCombatant(target))
+        {
+            return;
+        }
+
+        CombatVFXRequest req = CombatVFXRequest.Create(
+            CombatVFXPreset.ShieldGain,
+            target.transform.position + Vector3.up * 0.10f,
+            Quaternion.identity,
+            speedScale: Mathf.Max(0.1f, GlobalBattleSpeed),
+            suppressDuplicateWindow: AutoEventVfxDuplicateWindow);
+        CombatVFXServiceLocator.Play(in req);
+    }
+
+    private void HandleGlobalHealedVfx(Character target, float amount)
+    {
+        if (amount <= 0f || target == null || CombatVFXServiceLocator.Current == null || !IsRegisteredCombatant(target))
+        {
+            return;
+        }
+
+        CombatVFXRequest req = CombatVFXRequest.Create(
+            CombatVFXPreset.Heal,
+            target.transform.position + Vector3.up * 0.10f,
+            Quaternion.identity,
+            speedScale: Mathf.Max(0.1f, GlobalBattleSpeed),
+            suppressDuplicateWindow: AutoEventVfxDuplicateWindow);
+        CombatVFXServiceLocator.Play(in req);
+    }
+
+    private void HandleCombatantEffectAddedVfx(Effect effect)
+    {
+        if (effect == null || effect.Data == null || effect.target == null || CombatVFXServiceLocator.Current == null)
+        {
+            return;
+        }
+
+        CombatVFXPreset preset = effect.Data.effectType == EffectType.Debuff
+            ? CombatVFXPreset.DebuffMark
+            : CombatVFXPreset.BuffAura;
+
+        CombatVFXRequest req = CombatVFXRequest.Create(
+            preset,
+            effect.target.transform.position + Vector3.up * 0.10f,
+            Quaternion.identity,
+            speedScale: Mathf.Max(0.1f, GlobalBattleSpeed),
+            suppressDuplicateWindow: AutoEventVfxDuplicateWindow);
+        CombatVFXServiceLocator.Play(in req);
+    }
+
+    private bool IsRegisteredCombatant(Character target)
+    {
+        if (target == null) return false;
+        if (FindControllerInList(playerTeam, target) != null) return true;
+        return FindControllerInList(enemyTeam, target) != null;
+    }
+
+    private bool IsPrimaryPlayerCharacter(Character target)
+    {
+        if (target == null) return false;
+        if (_primaryPlayerController != null && _primaryPlayerController.controlledCharacter == target)
+        {
+            return true;
+        }
+        return GameSceneManager.instance != null &&
+               GameSceneManager.instance.player != null &&
+               GameSceneManager.instance.player.character == target;
+    }
+
+    private void TriggerDeathVfxIfNeeded(Character deadCharacter)
+    {
+        if (deadCharacter == null || !_deathVfxPlayedInstanceIds.Add(deadCharacter.GetInstanceID()))
+        {
+            return;
+        }
+
+        Vector3 deathPos = deadCharacter.transform.position + Vector3.up * 0.25f;
+        bool isPlayer = IsPrimaryPlayerCharacter(deadCharacter);
+
+        if (isPlayer)
+        {
+            if (CombatVFXServiceLocator.Current != null)
+            {
+                CombatVFXRequest playerDeathReq = CombatVFXRequest.Create(
+                    CombatVFXPreset.PlayerDeath,
+                    deathPos,
+                    Quaternion.identity,
+                    scale: 1.55f,
+                    useUnscaledTime: true,
+                    speedScale: 1f);
+                CombatVFXServiceLocator.Play(in playerDeathReq);
+            }
+
+            if (CameraController.instance != null)
+            {
+                CameraController.instance.AddShake(0.48f, 0.40f);
+                CameraController.instance.TriggerSlowMotion(0.30f, 0.18f);
+            }
+        }
+        else if (CombatVFXServiceLocator.Current != null)
+        {
+            CombatVFXRequest enemyDeathReq = CombatVFXRequest.Create(
+                CombatVFXPreset.DeathBurst,
+                deathPos,
+                Quaternion.identity,
+                scale: 1.15f,
+                speedScale: Mathf.Max(0.1f, GlobalBattleSpeed));
+            CombatVFXServiceLocator.Play(in enemyDeathReq);
         }
     }
 
@@ -1145,6 +1401,8 @@ public class BattleManager : IInitializable, IDisposable
     private void OnCharacterDied(Character deadCharacter)
     {
         if (battleState == BattleState.BattleEnd || deadCharacter == null) return;
+
+        TriggerDeathVfxIfNeeded(deadCharacter);
 
         // 배리어 활성 중에는 즉시 승패 확정·EndTurn·적 비활성화·Lua Dispose를 수행하지 않고 지연 대기열에만 적재한다.
         if (!_pendingDeadCharacters.Contains(deadCharacter))
@@ -1443,7 +1701,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         CleanupCombatants();
-        ResetBattleCameraState();
+        ResetBattleCameraState(preserveDeathFeedback: true);
 
         // 상위 시스템에 전투 패배 알림
         OnBattleLost?.Invoke();
@@ -1525,6 +1783,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         FlushDyingVisualCharactersImmediate();
+        UnsubscribeGlobalVfxEvents();
         playerTeam.Clear();
         enemyTeam.Clear();
         _turnReadyQueue.Clear();
@@ -1543,6 +1802,8 @@ public class BattleManager : IInitializable, IDisposable
     {
         currentTurnController = null;
         FlushDyingVisualCharactersImmediate();
+        UnsubscribeGlobalVfxEvents();
+        CombatVFXServiceLocator.ClearAllActive();
 
         for (int i = 0; i < playerTeam.Count; i++)
         {
@@ -1678,7 +1939,7 @@ public class BattleManager : IInitializable, IDisposable
         }
     }
 
-    private static void ResetBattleCameraState()
+    private static void ResetBattleCameraState(bool preserveDeathFeedback = false)
     {
         bool stopHandled = PlayerInputController.HasInstance &&
                            PlayerInputController.instance.RequestCameraStopFollow(null);
@@ -1694,7 +1955,7 @@ public class BattleManager : IInitializable, IDisposable
             CameraController.instance.ResetZoom();
         }
 
-        if (CameraController.instance != null)
+        if (!preserveDeathFeedback && CameraController.instance != null)
         {
             CameraController.instance.ClearShakeImmediate();
             CameraController.instance.CancelHitStopImmediate();

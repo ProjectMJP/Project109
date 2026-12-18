@@ -2,6 +2,7 @@ cardName: "적_뼈 투창"
 weaponClasses:
   - Common
 cardType: "Attack"
+vfxPreset: "Projectile"
 targetType: "SingleEnemy"
 targetMinDistance: 2
 targetMaxDistance: 3

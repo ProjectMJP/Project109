@@ -2,6 +2,7 @@ cardName: "관통 분쇄"
 weaponClasses:
   - Sword
 cardType: "Attack"
+vfxPreset: "Thrust"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 1

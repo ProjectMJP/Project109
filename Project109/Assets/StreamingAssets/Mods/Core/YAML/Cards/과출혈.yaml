@@ -2,6 +2,8 @@ cardName: "과출혈"
 weaponClasses:
   - Sword
 cardType: "Skill"
+vfxPreset: "DebuffMark"
+vfxColor: "#9333EA"
 targetType: "SingleEnemy"
 targetMinDistance: 1
 targetMaxDistance: 2

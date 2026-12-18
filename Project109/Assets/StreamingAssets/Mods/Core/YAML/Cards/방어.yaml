@@ -2,6 +2,7 @@ cardName: "방어"
 weaponClasses:
   - Sword
 cardType: "Skill"
+vfxPreset: "ShieldGain"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0

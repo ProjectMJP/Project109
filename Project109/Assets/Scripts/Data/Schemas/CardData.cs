@@ -801,6 +801,48 @@ public class CardData : IModAssetResolver, IIdentifiable
     // 적 AI 행동 예고 아이콘 분류 선택적 오버라이드 (예: Attack, Defend, Buff, Debuff, Special)
     public string intentType { get; set; }
 
+    private string _vfxPreset;
+    // 시전/공격 측 공용 전투 VFX 프리셋 선택적 오버라이드 (예: Slash, Thrust, Projectile, AoEWave, ShieldGain, Heal, BuffAura, DebuffMark, None)
+    public string vfxPreset
+    {
+        get => _vfxPreset;
+        set
+        {
+            _vfxPreset = value;
+            hasValidVfxPreset = CombatVFXPresetUtility.TryParsePreset(value, out CombatVFXPreset parsed);
+            parsedVfxPreset = hasValidVfxPreset ? parsed : CombatVFXPreset.None;
+        }
+    }
+
+    private string _vfxColor;
+    // 시전 VFX 색상 선택적 오버라이드 (HTML Hex, 예: "#FF5A36", "#38BDF8")
+    public string vfxColor
+    {
+        get => _vfxColor;
+        set
+        {
+            _vfxColor = value;
+            hasParsedVfxColor = CombatVFXPresetUtility.TryParseColor(value, out Color parsed);
+            parsedVfxColor = hasParsedVfxColor ? parsed : Color.white;
+        }
+    }
+
+    [YamlIgnore]
+    public CombatVFXPreset parsedVfxPreset { get; set; } = CombatVFXPreset.None;
+
+    [YamlIgnore]
+    public bool hasValidVfxPreset { get; set; } = false;
+
+    [YamlIgnore]
+    public bool hasParsedVfxColor { get; set; } = false;
+
+    [YamlIgnore]
+    public Color parsedVfxColor { get; set; } = Color.white;
+
+    /// <summary>YAML에 vfxPreset이 명시적으로 기재되었는지 여부(None 명시 포함).</summary>
+    [YamlIgnore]
+    public bool HasExplicitVfxPreset => !string.IsNullOrWhiteSpace(_vfxPreset);
+
     private string _targetType;
     public string targetType
     {
@@ -966,10 +1008,110 @@ public class CardData : IModAssetResolver, IIdentifiable
         }
     }
 
+    /// <summary>
+    /// YAML에 vfxPreset이 명시되어 있으면 해당 프리셋(명시적 None 포함)을 반환하고,
+    /// 미지정 시 카드 타입·타깃팅·범위·기본 수치를 기반으로 기본 VFX 프리셋을 자동 추론합니다.
+    /// </summary>
+    public CombatVFXPreset ResolveEffectiveVfxPreset(IReadOnlyList<EffectArea> effectiveAreasOverride = null, int? effectiveMaxDistanceOverride = null)
+    {
+        if (HasExplicitVfxPreset)
+        {
+            if (hasValidVfxPreset)
+            {
+                return parsedVfxPreset;
+            }
+            if (CombatVFXPresetUtility.TryParsePreset(_vfxPreset, out CombatVFXPreset reparsed))
+            {
+                hasValidVfxPreset = true;
+                parsedVfxPreset = reparsed;
+                return reparsed;
+            }
+        }
+
+        if (string.Equals(cardType, "Curse", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cardType, "Status", StringComparison.OrdinalIgnoreCase))
+        {
+            return CombatVFXPreset.None;
+        }
+
+        bool hasDamage = baseValues != null && baseValues.TryGetValue("damage", out float dmgVal) && dmgVal > 0f;
+        bool isAttack = string.Equals(cardType, "Attack", StringComparison.OrdinalIgnoreCase) || hasDamage;
+        IReadOnlyList<EffectArea> areas = effectiveAreasOverride ?? additionalEffectAreaList;
+        int maxDist = effectiveMaxDistanceOverride.HasValue ? effectiveMaxDistanceOverride.Value : targetMaxDistance;
+
+        if (isAttack)
+        {
+            bool hasAoE = (areas != null && areas.Count > 0) ||
+                          parsedTargetType == TargetType.AreaGround ||
+                          parsedTargetType == TargetType.AreaSelf ||
+                          parsedTargetType == TargetType.AllEnemies;
+            if (hasAoE)
+            {
+                return CombatVFXPreset.AoEWave;
+            }
+
+            if (maxDist >= 2 && parsedTargetType != TargetType.Directional)
+            {
+                return CombatVFXPreset.Projectile;
+            }
+
+            if (maxDist >= 2 && parsedTargetType == TargetType.Directional)
+            {
+                return CombatVFXPreset.Thrust;
+            }
+
+            return CombatVFXPreset.Slash;
+        }
+
+        if (baseValues != null && baseValues.TryGetValue("heal", out float healVal) && healVal > 0f)
+        {
+            return CombatVFXPreset.Heal;
+        }
+
+        if (baseValues != null && baseValues.TryGetValue("shield", out float shieldVal) && shieldVal > 0f)
+        {
+            return CombatVFXPreset.ShieldGain;
+        }
+
+        if (string.Equals(cardType, "Power", StringComparison.OrdinalIgnoreCase) ||
+            parsedTargetType == TargetType.Self ||
+            parsedTargetType == TargetType.AreaSelf ||
+            parsedTargetType == TargetType.SingleAlly ||
+            parsedTargetType == TargetType.AllAllies)
+        {
+            return CombatVFXPreset.BuffAura;
+        }
+
+        if (string.Equals(cardType, "Skill", StringComparison.OrdinalIgnoreCase))
+        {
+            return CombatVFXPreset.DebuffMark;
+        }
+
+        return CombatVFXPreset.None;
+    }
+
     public bool ResolveAndValidate(string modDirectory, LuaEnv luaEnv = null)
     {
-        // 0. 타깃팅 타입 문자열 사전 파싱 및 캐싱
+        // 0. 타깃팅 타입 및 VFX 메타 문자열 사전 파싱·캐싱
         this.parsedTargetType = ParseTargetType(this.targetType);
+        if (!string.IsNullOrWhiteSpace(this._vfxPreset))
+        {
+            this.hasValidVfxPreset = CombatVFXPresetUtility.TryParsePreset(this._vfxPreset, out CombatVFXPreset parsedPreset);
+            this.parsedVfxPreset = this.hasValidVfxPreset ? parsedPreset : CombatVFXPreset.None;
+            if (!this.hasValidVfxPreset)
+            {
+                Debug.LogWarning($"[CardData] '{cardName}'의 vfxPreset('{this._vfxPreset}')이 유효하지 않아 기본 폴백으로 처리됩니다.");
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(this._vfxColor))
+        {
+            this.hasParsedVfxColor = CombatVFXPresetUtility.TryParseColor(this._vfxColor, out Color parsedColor);
+            this.parsedVfxColor = this.hasParsedVfxColor ? parsedColor : Color.white;
+            if (!this.hasParsedVfxColor)
+            {
+                Debug.LogWarning($"[CardData] '{cardName}'의 vfxColor('{this._vfxColor}')가 유효한 HTML 색상이 아닙니다.");
+            }
+        }
 
         // 0-1. 카드별 고유 분기를 Unique 등급으로 정규화 및 고유 플래그 마킹
         if (this.specialUpgrades != null)

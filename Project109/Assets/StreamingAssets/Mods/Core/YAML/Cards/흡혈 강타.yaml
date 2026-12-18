@@ -2,6 +2,8 @@ cardName: "흡혈 강타"
 weaponClasses:
   - Sword
 cardType: "Attack"
+vfxPreset: "Slash"
+vfxColor: "#E11D48"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 1
