@@ -663,7 +663,6 @@ MonoBehaviour:
   useStamina: {fileID: 9172902331229968888}
   cardImage: {fileID: 4295294686809833965}
   selectHighlightObject: {fileID: 1628734935185485727}
-  masteryUpgradeAvailableUI: {fileID: 0}
   effectAreaCheckButton: {fileID: 6671982917015421376}
   OnCardClick:
     m_PersistentCalls:
