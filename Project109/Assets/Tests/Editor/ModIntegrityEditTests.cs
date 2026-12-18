@@ -196,6 +196,17 @@ public class ModIntegrityEditTests
                     errors.Add($"[Battle:{battle.ID}] monsterName '{monsterName}'가 Enemies DB에 존재하지 않습니다.");
                 }
             }
+
+            if (battle.requiredMonsters != null)
+            {
+                foreach (string reqMonster in battle.requiredMonsters)
+                {
+                    if (string.IsNullOrEmpty(reqMonster) || !enemies.ContainsKey(reqMonster))
+                    {
+                        errors.Add($"[Battle:{battle.ID}] requiredMonster '{reqMonster}'가 Enemies DB에 존재하지 않습니다.");
+                    }
+                }
+            }
         }
 
         // 2-5. StarterKitData: 시작 카드/유물/이펙트
