@@ -1,10 +1,16 @@
 using GameItem.Types;
+using LitMotion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
+public class ItemRewardUIHandler : MonoBehaviour,
+    IPointerClickHandler,
+    IPointerEnterHandler,
+    IPointerExitHandler,
+    IPointerDownHandler,
+    IPointerUpHandler
 {
     private PendingRewardEntry _boundEntry;
     private RewardListUIHandler _ownerPanel;
@@ -12,81 +18,143 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
     private CardData _resolvedSpecificCard;
     private RewardType _rewardType;
     private int _rewardValue;
+    private bool _isInteractable = true;
+    private bool _isHovered;
+    private bool _isPressed;
+    private bool _isChoiceIndicator;
+    private Color _normalIndicatorColor = UIStyleTokens.TextSecondary;
+    private Color _hoverIndicatorColor = UIStyleTokens.AccentGold;
 
+    private MotionHandle _bgColorHandle;
+    private MotionHandle _indicatorColorHandle;
+
+    [Header("Core UI References")]
     [SerializeField] private Image itemTexture;
     [SerializeField] private TextMeshProUGUI itemText;
+    [SerializeField] private TextMeshProUGUI subtitleText;
+    [SerializeField] private TextMeshProUGUI indicatorText;
+
+    [Header("Style References")]
+    [SerializeField] private Image backgroundImage;
+    [SerializeField] private Outline borderOutline;
+    [SerializeField] private UIStyledPanelSurface iconFrameSurface;
+    [SerializeField] private CanvasGroup slotCanvasGroup;
 
     [Header("ItemTextures")]
     [SerializeField] private Sprite goldTexture;
     [SerializeField] private Sprite memorySharpTexture;
+    [SerializeField] private Sprite cardChoiceTexture;
+    [SerializeField] private Sprite relicFallbackTexture;
 
     public PendingRewardEntry BoundEntry => _boundEntry;
+    public bool IsInteractable => _isInteractable;
+
+    private void Awake()
+    {
+        ResolveStyleReferences();
+        ApplyVisualStateImmediate();
+    }
+
+    private void OnEnable()
+    {
+        _isHovered = false;
+        _isPressed = false;
+        ApplyVisualStateImmediate();
+    }
+
+    private void OnDisable()
+    {
+        CancelAllMotions();
+        _isHovered = false;
+        _isPressed = false;
+        ApplyVisualStateImmediate();
+    }
+
+    private void OnDestroy()
+    {
+        CancelAllMotions();
+    }
+
+    public void SetInteractable(bool interactable)
+    {
+        ResolveStyleReferences();
+        bool wasDisabled = !_isInteractable;
+        _isInteractable = interactable;
+        if (!interactable)
+        {
+            _isHovered = false;
+            _isPressed = false;
+        }
+        else if (wasDisabled && slotCanvasGroup != null)
+        {
+            slotCanvasGroup.alpha = 1f;
+        }
+        ApplyVisualStateImmediate();
+    }
 
     public void BindPendingEntry(PendingRewardEntry entry, RewardListUIHandler ownerPanel)
     {
+        ResolveStyleReferences();
         _boundEntry = entry;
         _ownerPanel = ownerPanel;
         _resolvedRelicData = null;
         _resolvedSpecificCard = null;
+        _isInteractable = true;
+        _isHovered = false;
+        _isPressed = false;
 
         if (entry == null)
         {
+            ApplyVisualStateImmediate();
             return;
         }
 
         _rewardType = entry.rewardType == RewardType.Card ? RewardType.CardChoice : entry.rewardType;
         _rewardValue = entry.amount;
 
+        Sprite resolvedSprite = null;
+        string title = string.Empty;
+        string subtitle = string.Empty;
+        bool useGoldIconBorder = false;
+        bool isChoice = false;
+
         switch (_rewardType)
         {
             case RewardType.Gold:
-                if (itemTexture != null)
-                {
-                    itemTexture.gameObject.SetActive(true);
-                    if (goldTexture != null) itemTexture.sprite = goldTexture;
-                }
-                if (itemText != null)
-                {
-                    itemText.text = $"{entry.amount} 골드";
-                }
+                resolvedSprite = goldTexture;
+                title = $"{entry.amount} 골드";
+                subtitle = "즉시 획득";
+                useGoldIconBorder = true;
+                isChoice = false;
                 break;
 
             case RewardType.MemorySharp:
-                if (itemTexture != null)
-                {
-                    itemTexture.gameObject.SetActive(true);
-                    if (memorySharpTexture != null) itemTexture.sprite = memorySharpTexture;
-                }
-                if (itemText != null)
-                {
-                    itemText.text = $"기억의 파편 x{entry.amount}";
-                }
+                resolvedSprite = memorySharpTexture;
+                title = $"기억의 파편 x{entry.amount}";
+                subtitle = "즉시 획득 · 영구 재화";
+                useGoldIconBorder = false;
+                isChoice = false;
                 break;
 
             case RewardType.CardChoice:
-                if (itemTexture != null)
-                {
-                    itemTexture.gameObject.SetActive(false);
-                }
-                if (itemText != null)
-                {
-                    itemText.text = "새로운 기억 보상!";
-                }
+                resolvedSprite = cardChoiceTexture;
+                int cardCount = entry.amount > 0 ? entry.amount : 4;
+                title = "새로운 기억 보상";
+                subtitle = $"{cardCount}장 중 1장 선택";
+                useGoldIconBorder = false;
+                isChoice = true;
                 break;
 
             case RewardType.SpecificCard:
-                if (itemTexture != null)
-                {
-                    itemTexture.gameObject.SetActive(false);
-                }
+                resolvedSprite = cardChoiceTexture;
                 if (GameItemRewardManager.instance != null)
                 {
                     _resolvedSpecificCard = GameItemRewardManager.instance.GetCardDataByName(entry.referenceID);
                 }
-                if (itemText != null)
-                {
-                    itemText.text = _resolvedSpecificCard != null ? _resolvedSpecificCard.LocalizedName : "새로운 기억 보상!";
-                }
+                title = _resolvedSpecificCard != null ? _resolvedSpecificCard.LocalizedName : "새로운 기억 보상";
+                subtitle = "카드 1장 확인";
+                useGoldIconBorder = false;
+                isChoice = true;
                 break;
 
             case RewardType.Relic:
@@ -95,42 +163,82 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
                 {
                     _resolvedRelicData = GameItemRewardManager.instance.ResolveOrRollRelicForEntry(entry);
                 }
-
-                if (itemTexture != null)
-                {
-                    if (_resolvedRelicData != null && _resolvedRelicData.iconSprite != null)
-                    {
-                        itemTexture.sprite = _resolvedRelicData.iconSprite;
-                        itemTexture.gameObject.SetActive(true);
-                    }
-                    else
-                    {
-                        itemTexture.gameObject.SetActive(false);
-                    }
-                }
-
-                if (itemText != null)
-                {
-                    itemText.text = _resolvedRelicData != null ? _resolvedRelicData.LocalizedName : "유물 보상";
-                }
+                resolvedSprite = _resolvedRelicData != null && _resolvedRelicData.iconSprite != null
+                    ? _resolvedRelicData.iconSprite
+                    : relicFallbackTexture;
+                title = _resolvedRelicData != null ? _resolvedRelicData.LocalizedName : "유물 보상";
+                subtitle = "유물 · 즉시 획득";
+                useGoldIconBorder = true;
+                isChoice = false;
                 break;
 
             case RewardType.RelicChoice:
-                if (itemTexture != null)
-                {
-                    itemTexture.gameObject.SetActive(false);
-                }
-                if (itemText != null)
-                {
-                    itemText.text = "보스 유물 보상 (3택 1)";
-                }
+                resolvedSprite = relicFallbackTexture;
+                int relicCount = entry.amount > 0 ? entry.amount : 3;
+                title = "보스 유물 보상";
+                subtitle = $"{relicCount}개 중 1개 선택";
+                useGoldIconBorder = true;
+                isChoice = true;
                 break;
         }
+
+        if (itemTexture != null)
+        {
+            if (resolvedSprite != null)
+            {
+                itemTexture.sprite = resolvedSprite;
+                itemTexture.color = Color.white;
+                itemTexture.gameObject.SetActive(true);
+            }
+            else
+            {
+                itemTexture.gameObject.SetActive(false);
+            }
+        }
+
+        if (itemText != null)
+        {
+            itemText.text = title;
+        }
+
+        if (subtitleText != null)
+        {
+            subtitleText.text = subtitle;
+            subtitleText.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
+        }
+
+        if (iconFrameSurface != null)
+        {
+            iconFrameSurface.Configure(UISurfaceRole.Panel, enableBorder: true, accentBorder: useGoldIconBorder, thickness: UIStyleTokens.BorderThin);
+        }
+
+        _isChoiceIndicator = isChoice;
+        if (indicatorText != null)
+        {
+            if (isChoice)
+            {
+                indicatorText.text = ">";
+                indicatorText.fontSize = UIStyleTokens.HeaderFontSize;
+                indicatorText.fontStyle = FontStyles.Normal;
+                _normalIndicatorColor = UIStyleTokens.TextSecondary;
+                _hoverIndicatorColor = UIStyleTokens.AccentGold;
+            }
+            else
+            {
+                indicatorText.text = "획득";
+                indicatorText.fontSize = UIStyleTokens.CaptionFontSize;
+                indicatorText.fontStyle = FontStyles.Bold;
+                _normalIndicatorColor = UIStyleTokens.StatePositive;
+                _hoverIndicatorColor = UIStyleTokens.StatePositive;
+            }
+        }
+
+        ApplyVisualStateImmediate();
     }
 
     public void OnPointerClick(PointerEventData eventData)
     {
-        if (_boundEntry == null)
+        if (!_isInteractable || _boundEntry == null)
         {
             return;
         }
@@ -177,6 +285,12 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
 
     public void OnPointerEnter(PointerEventData eventData)
     {
+        if (_isInteractable)
+        {
+            _isHovered = true;
+            AnimateVisualState();
+        }
+
         if (TooltipManager.Instance == null || _boundEntry == null)
         {
             return;
@@ -209,9 +323,121 @@ public class ItemRewardUIHandler : MonoBehaviour, IPointerClickHandler, IPointer
 
     public void OnPointerExit(PointerEventData eventData)
     {
+        _isHovered = false;
+        _isPressed = false;
+        AnimateVisualState();
+
         if (TooltipManager.HasInstance)
         {
             TooltipManager.Instance.HideTooltip();
         }
+    }
+
+    public void OnPointerDown(PointerEventData eventData)
+    {
+        if (!_isInteractable)
+        {
+            return;
+        }
+
+        if (eventData != null && eventData.button != PointerEventData.InputButton.Left)
+        {
+            return;
+        }
+
+        _isPressed = true;
+        AnimateVisualState();
+    }
+
+    public void OnPointerUp(PointerEventData eventData)
+    {
+        _isPressed = false;
+        AnimateVisualState();
+    }
+
+    private void ResolveStyleReferences()
+    {
+        if (backgroundImage == null)
+        {
+            backgroundImage = GetComponent<Image>();
+        }
+
+        if (borderOutline == null)
+        {
+            borderOutline = GetComponent<Outline>();
+        }
+
+        if (slotCanvasGroup == null)
+        {
+            slotCanvasGroup = GetComponent<CanvasGroup>();
+        }
+    }
+
+    private void ApplyVisualStateImmediate()
+    {
+        CancelAllMotions();
+
+        if (!_isInteractable)
+        {
+            if (backgroundImage != null) backgroundImage.color = UIStyleTokens.StateDisabled;
+            if (borderOutline != null) borderOutline.effectColor = UIStyleTokens.StateDisabled;
+            if (indicatorText != null) indicatorText.color = UIStyleTokens.StateDisabled;
+            if (slotCanvasGroup != null)
+            {
+                slotCanvasGroup.interactable = false;
+                slotCanvasGroup.alpha = UIStyleTokens.DisabledAlpha;
+            }
+            return;
+        }
+
+        Color targetBg = _isPressed
+            ? UIStyleTokens.SurfacePressed
+            : (_isHovered ? UIStyleTokens.SurfaceHover : UIStyleTokens.SurfaceElevated);
+        Color targetBorder = _isHovered || _isPressed ? UIStyleTokens.AccentGold : UIStyleTokens.Border;
+        Color targetIndicator = _isHovered && _isChoiceIndicator ? _hoverIndicatorColor : _normalIndicatorColor;
+
+        if (backgroundImage != null) backgroundImage.color = targetBg;
+        if (borderOutline != null) borderOutline.effectColor = targetBorder;
+        if (indicatorText != null) indicatorText.color = targetIndicator;
+        if (slotCanvasGroup != null)
+        {
+            slotCanvasGroup.interactable = true;
+        }
+    }
+
+    private void AnimateVisualState()
+    {
+        if (!Application.isPlaying || !_isInteractable)
+        {
+            ApplyVisualStateImmediate();
+            return;
+        }
+
+        Color targetBg = _isPressed
+            ? UIStyleTokens.SurfacePressed
+            : (_isHovered ? UIStyleTokens.SurfaceHover : UIStyleTokens.SurfaceElevated);
+        Color targetBorder = _isHovered || _isPressed ? UIStyleTokens.AccentGold : UIStyleTokens.Border;
+        Color targetIndicator = _isHovered && _isChoiceIndicator ? _hoverIndicatorColor : _normalIndicatorColor;
+
+        if (backgroundImage != null)
+        {
+            UIMotionUtility.PlayGraphicColor(backgroundImage, targetBg, ref _bgColorHandle, UIStyleTokens.MotionButtonHoverDuration);
+        }
+
+        if (borderOutline != null)
+        {
+            borderOutline.effectColor = targetBorder;
+        }
+
+        if (indicatorText != null)
+        {
+            UIMotionUtility.PlayGraphicColor(indicatorText, targetIndicator, ref _indicatorColorHandle, UIStyleTokens.MotionButtonHoverDuration);
+        }
+    }
+
+    private void CancelAllMotions()
+    {
+        UIMotionUtility.CancelIfActive(ref _bgColorHandle);
+        UIMotionUtility.CancelIfActive(ref _indicatorColorHandle);
     }
 }
