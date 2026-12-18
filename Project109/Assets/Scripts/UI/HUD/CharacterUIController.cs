@@ -134,6 +134,10 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         {
             statusBarUI.ClearDamagePreview();
         }
+        if (intentUI != null)
+        {
+            intentUI.StopTelegraph(restoreVisuals: true);
+        }
         SetTargetingHighlight(false);
     }
 
@@ -166,6 +170,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
             if (intentUI != null)
             {
+                intentUI.StopTelegraph(restoreVisuals: true);
                 UIManager.instance.ReleaseWorldUI(intentUI);
                 intentUI = null;
             }
@@ -283,6 +288,12 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         character.OnDamagePreviewChanged -= OnDamagePreviewChanged;
         character.OnDamagePreviewChanged += OnDamagePreviewChanged;
 
+        character.OnActionTelegraphStarted -= OnActionTelegraphStarted;
+        character.OnActionTelegraphStarted += OnActionTelegraphStarted;
+
+        character.OnActionTelegraphCanceled -= OnActionTelegraphCanceled;
+        character.OnActionTelegraphCanceled += OnActionTelegraphCanceled;
+
         if (character.effectManager != null)
         {
             character.effectManager.OnEffectAdded -= OnEffectAdded;
@@ -317,6 +328,8 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         character.OnCharacterLeftBattle -= OnLeftBattle;
         character.OnIntentChanged -= OnIntentChanged;
         character.OnDamagePreviewChanged -= OnDamagePreviewChanged;
+        character.OnActionTelegraphStarted -= OnActionTelegraphStarted;
+        character.OnActionTelegraphCanceled -= OnActionTelegraphCanceled;
 
         if (character.effectManager != null)
         {
@@ -407,6 +420,27 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             {
                 intentUI.Hide();
             }
+        }
+    }
+
+    private void OnActionTelegraphStarted(Character c, float durationSeconds)
+    {
+        if (!_isBattleActive || character == null || character.isDead || intentUI == null)
+        {
+            return;
+        }
+
+        if (character.CurrentIntent.isValid && character.CurrentIntent.intentType != EnemyIntentType.None)
+        {
+            intentUI.PlayTelegraph(durationSeconds);
+        }
+    }
+
+    private void OnActionTelegraphCanceled(Character c)
+    {
+        if (intentUI != null)
+        {
+            intentUI.StopTelegraph(restoreVisuals: true);
         }
     }
 
@@ -558,7 +592,11 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         SetTargetingHighlight(false);
         if (statusBarUI != null) statusBarUI.Hide();
         if (effectListUI != null) effectListUI.Hide();
-        if (intentUI != null) intentUI.Hide();
+        if (intentUI != null)
+        {
+            intentUI.StopTelegraph(restoreVisuals: true);
+            intentUI.Hide();
+        }
     }
 
     /// <summary>

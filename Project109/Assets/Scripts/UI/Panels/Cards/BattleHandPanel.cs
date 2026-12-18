@@ -25,6 +25,9 @@ public class BattleHandPanel : UIPanelBase
     [SerializeField] private float maxDiscardStagger = 0.15f;
     [SerializeField] private float discardEndScale = 0.2f;
     [SerializeField] private float discardEndRotationZ = -15f;
+    [SerializeField] private float castDuration = 0.24f;
+    [SerializeField] private float castRiseOffsetY = 185f;
+    [SerializeField] private float castPopScale = 1.16f;
     [SerializeField] private Vector2 fallbackDrawOffset = new Vector2(-450f, -120f);
     [SerializeField] private Vector2 fallbackDiscardOffset = new Vector2(450f, -120f);
 
@@ -54,6 +57,11 @@ public class BattleHandPanel : UIPanelBase
 
     public float RestingCardYOffset => restingCardYOffset;
     public float HoverRevealYOffset => hoverRevealYOffset;
+    public float CastDuration => Mathf.Max(0f, castDuration);
+    public float CastRiseOffsetY => castRiseOffsetY;
+    public float CastPopScale => Mathf.Max(1f, castPopScale);
+    public int CastAnimationStartedCount { get; private set; }
+    public int DiscardAnimationStartedCount { get; private set; }
 
     private sealed class HandCardEntry
     {
@@ -64,7 +72,9 @@ public class BattleHandPanel : UIPanelBase
         public MotionHandle posHandle;
         public MotionHandle scaleHandle;
         public MotionHandle rotHandle;
+        public MotionHandle alphaHandle;
         public bool isDiscarding;
+        public bool isCasting;
         public bool isReturnedToPool;
     }
 
@@ -72,6 +82,7 @@ public class BattleHandPanel : UIPanelBase
     private readonly Dictionary<Card, HandCardEntry> _activeEntryMap = new Dictionary<Card, HandCardEntry>();
     private readonly List<HandCardEntry> _discardingEntries = new List<HandCardEntry>();
     private readonly Stack<HandCardEntry> _entryPool = new Stack<HandCardEntry>();
+    private readonly HashSet<Card> _pendingCastAnimationCards = new HashSet<Card>();
 
     // 손패 차분 동기화용 재사용 스크래치 컬렉션
     private readonly HashSet<Card> _newHandSet = new HashSet<Card>();
@@ -269,6 +280,7 @@ public class BattleHandPanel : UIPanelBase
         if (_boundDeck != null)
         {
             _boundDeck.OnHandChanged += HandleHandChanged;
+            _boundDeck.OnCardPlayedFromHand += HandleCardPlayedFromHand;
             _boundDeck.OnDrawPileChanged += RefreshDrawPileCount;
             _boundDeck.OnDiscardPileChanged += RefreshDiscardPileCount;
 
@@ -286,9 +298,19 @@ public class BattleHandPanel : UIPanelBase
         if (_boundDeck != null)
         {
             _boundDeck.OnHandChanged -= HandleHandChanged;
+            _boundDeck.OnCardPlayedFromHand -= HandleCardPlayedFromHand;
             _boundDeck.OnDrawPileChanged -= RefreshDrawPileCount;
             _boundDeck.OnDiscardPileChanged -= RefreshDiscardPileCount;
             _boundDeck = null;
+        }
+        _pendingCastAnimationCards.Clear();
+    }
+
+    private void HandleCardPlayedFromHand(Card card)
+    {
+        if (card != null)
+        {
+            _pendingCastAnimationCards.Add(card);
         }
     }
 
@@ -719,11 +741,22 @@ public class BattleHandPanel : UIPanelBase
             }
         }
 
+        int discardStaggerIndex = 0;
         for (int i = 0; i < _scratchRemovedEntries.Count; i++)
         {
-            StartDiscardAnimation(_scratchRemovedEntries[i], i);
+            HandCardEntry removedEntry = _scratchRemovedEntries[i];
+            if (_pendingCastAnimationCards.Remove(removedEntry.card))
+            {
+                StartCastAnimation(removedEntry);
+            }
+            else
+            {
+                StartDiscardAnimation(removedEntry, discardStaggerIndex);
+                discardStaggerIndex++;
+            }
         }
         _scratchRemovedEntries.Clear();
+        _pendingCastAnimationCards.Clear();
 
         if (handCards == null || handCards.Count == 0)
         {
@@ -1060,6 +1093,93 @@ public class BattleHandPanel : UIPanelBase
         cardUI.usePlayGesture = true;
     }
 
+    /// <summary>
+    /// 손패 카드 시전 연출의 목표 위치(상향 튕김) 및 팝 스케일을 계산합니다.
+    /// </summary>
+    public void ComputeCastTargetPose(Vector2 startPos, out Vector2 targetPos, out Vector3 targetScale)
+    {
+        targetPos = new Vector2(startPos.x, startPos.y + castRiseOffsetY);
+        float popScale = Mathf.Max(1f, castPopScale);
+        targetScale = new Vector3(popScale, popScale, 1f);
+    }
+
+    private void StartCastAnimation(HandCardEntry entry)
+    {
+        if (entry == null) return;
+
+        if (entry.cardObj == null)
+        {
+            RecycleEntry(entry);
+            return;
+        }
+
+        CastAnimationStartedCount++;
+        CancelEntryHandles(entry);
+        entry.isDiscarding = true;
+        entry.isCasting = true;
+        entry.isReturnedToPool = false;
+        _discardingEntries.Add(entry);
+
+        if (entry.cardUI != null)
+        {
+            entry.cardUI.OnHoverZoomStarted -= HandleCardHoverZoomStarted;
+            entry.cardUI.OnHoverZoomEnded -= HandleCardHoverZoomEnded;
+            entry.cardUI.OnCardClick.RemoveAllListeners();
+            entry.cardUI.OffSelectHighlight();
+            entry.cardUI.bIsCardHighlight = false;
+            entry.cardUI.bShowEffectAreaUI = false;
+            entry.cardUI.SetCasting(true);
+        }
+
+        entry.cardObj.transform.SetAsLastSibling();
+
+        RectTransform rect = entry.rectTransform;
+        float duration = Mathf.Max(0f, castDuration);
+        if (rect == null || !Application.isPlaying || !gameObject.activeInHierarchy || duration <= 0f)
+        {
+            CompleteDiscardEntry(entry);
+            return;
+        }
+
+        ComputeCastTargetPose(rect.anchoredPosition, out Vector2 targetPos, out Vector3 targetScale);
+        HandCardEntry capturedEntry = entry;
+        CanvasGroup canvasGroup = entry.cardUI != null ? entry.cardUI.CachedCanvasGroup : entry.cardObj.GetComponent<CanvasGroup>();
+
+        var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, duration)
+            .WithEase(Ease.OutCubic)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
+
+        if (canvasGroup == null)
+        {
+            // CanvasGroup이 없는 폴백 카드 오브젝트는 위치 트윈 완료 시점에 안전 반환
+            posBuilder = posBuilder.WithOnComplete(() => CompleteDiscardEntry(capturedEntry));
+        }
+
+        entry.posHandle = posBuilder.BindToAnchoredPosition(rect);
+
+        entry.scaleHandle = LMotion.Create(rect.localScale, targetScale, duration)
+            .WithEase(Ease.OutBack)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
+            .BindToLocalScale(rect);
+
+        entry.rotHandle = LMotion.Create(rect.localRotation, Quaternion.identity, duration)
+            .WithEase(Ease.OutCubic)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
+            .BindToLocalRotation(rect);
+
+        if (canvasGroup != null)
+        {
+            float fadeDelay = duration * 0.25f;
+            float fadeDuration = Mathf.Max(0.04f, duration - fadeDelay);
+            entry.alphaHandle = LMotion.Create(canvasGroup.alpha, 0f, fadeDuration)
+                .WithDelay(fadeDelay, DelayType.FirstLoop, skipValuesDuringDelay: false)
+                .WithEase(Ease.InQuad)
+                .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
+                .WithOnComplete(() => CompleteDiscardEntry(capturedEntry))
+                .BindToAlpha(canvasGroup);
+        }
+    }
+
     private void StartDiscardAnimation(HandCardEntry entry, int discardIndex)
     {
         if (entry == null) return;
@@ -1070,8 +1190,10 @@ public class BattleHandPanel : UIPanelBase
             return;
         }
 
+        DiscardAnimationStartedCount++;
         CancelEntryHandles(entry);
         entry.isDiscarding = true;
+        entry.isCasting = false;
         entry.isReturnedToPool = false;
         _discardingEntries.Add(entry);
 
@@ -1314,6 +1436,7 @@ public class BattleHandPanel : UIPanelBase
         _scratchOrderedEntries.Clear();
         _scratchRemovedEntries.Clear();
         _scratchNewlyDrawnSet.Clear();
+        _pendingCastAnimationCards.Clear();
     }
 
     private void ReturnCardObjectToPool(GameObject cardObj, CardUI cardUI)
@@ -1355,10 +1478,12 @@ public class BattleHandPanel : UIPanelBase
         if (entry.posHandle.IsActive()) entry.posHandle.TryCancel();
         if (entry.scaleHandle.IsActive()) entry.scaleHandle.TryCancel();
         if (entry.rotHandle.IsActive()) entry.rotHandle.TryCancel();
+        if (entry.alphaHandle.IsActive()) entry.alphaHandle.TryCancel();
 
         entry.posHandle = MotionHandle.None;
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
+        entry.alphaHandle = MotionHandle.None;
     }
 
     private HandCardEntry RentEntry()
@@ -1371,7 +1496,9 @@ public class BattleHandPanel : UIPanelBase
         entry.posHandle = MotionHandle.None;
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
+        entry.alphaHandle = MotionHandle.None;
         entry.isDiscarding = false;
+        entry.isCasting = false;
         entry.isReturnedToPool = false;
         return entry;
     }
@@ -1387,7 +1514,9 @@ public class BattleHandPanel : UIPanelBase
         entry.posHandle = MotionHandle.None;
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
+        entry.alphaHandle = MotionHandle.None;
         entry.isDiscarding = false;
+        entry.isCasting = false;
         entry.isReturnedToPool = false;
         _entryPool.Push(entry);
     }

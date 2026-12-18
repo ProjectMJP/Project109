@@ -19,6 +19,7 @@ public class BattleDeck
 
     // 더미별 변경 이벤트
     public event Action OnHandChanged;
+    public event Action<Card> OnCardPlayedFromHand;
     public event Action OnDrawPileChanged;
     public event Action OnDiscardPileChanged;
     public event Action OnExhaustPileChanged;
@@ -439,6 +440,11 @@ public class BattleDeck
     {
         if (card == null || card.IsDisposed) return false;
         if (info != null && info.cardFlags.HasFlag(CardFlag.NoDiscard)) return false;
+
+        if (hand.Contains(card))
+        {
+            OnCardPlayedFromHand?.Invoke(card);
+        }
 
         bool allowExhaust = info == null || !info.cardFlags.HasFlag(CardFlag.NoExhaust);
         if (allowExhaust)

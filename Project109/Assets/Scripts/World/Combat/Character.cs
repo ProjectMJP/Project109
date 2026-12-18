@@ -724,8 +724,15 @@ public class Character : MonoBehaviour, IDamageable
     public event Action<Character, CharacterState> OnCharacterStateChanged;
     public event Action<Character> OnCharacterMoveRangeChanged;
 
+    // 적 AI 행동 실행 직전 인텐트 예고(Telegraphing) 연동 이벤트
+    public event Action<Character, float> OnActionTelegraphStarted;
+    public event Action<Character> OnActionTelegraphCanceled;
+
+    public void NotifyActionTelegraphStarted(float durationSeconds = 0f) => OnActionTelegraphStarted?.Invoke(this, durationSeconds);
+    public void NotifyActionTelegraphCanceled() => OnActionTelegraphCanceled?.Invoke(this);
+
     // UI 및 오디오 계층과의 결합도를 낮추기 위한 정적 이벤트
-    public static event Action<Character, float, DamageFlag> OnCharacterDamagedIndicator;
+    public static event Action<Character, DamageInfo> OnCharacterDamagedIndicator;
     public static event Action<Character, float> OnCharacterHealedIndicator;
     public static event Action<Character, float> OnCharacterShieldGained;
     public static event Action<Character> OnCharacterAnyDied;
@@ -1189,9 +1196,6 @@ public class Character : MonoBehaviour, IDamageable
                 curHealth -= info.hpDamageAmount;
             }
 
-            // 데미지 표시기 이벤트 트리거 (UI 계층 직접 의존 탈피)
-            OnCharacterDamagedIndicator?.Invoke(this, info.hpDamageAmount, info.damageFlags);
-
             // 4. 결과 기록 및 즉시 사망 플래그 선반영 (후속 이벤트에서 죽은 유닛 재피격 방어)
             if (curHealth <= 0f)
             {
@@ -1208,6 +1212,12 @@ public class Character : MonoBehaviour, IDamageable
                         tile.occupyingCharacter = null;
                     }
                 }
+            }
+
+            // 데미지 표시기 및 상황별 피격 SFX 이벤트 트리거 (isFatal 확정 후 발행, 프리뷰 피해 제외)
+            if (!info.damageFlags.HasFlag(DamageFlag.Preview))
+            {
+                OnCharacterDamagedIndicator?.Invoke(this, info);
             }
 
             // 피격 비주얼 연출(플래시/휘청거림/셰이크·히트스톱 브릿지) 이벤트 트리거 (isFatal 확정 후 발행, 프리뷰 피해 제외)

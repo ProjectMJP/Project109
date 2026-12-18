@@ -27,6 +27,7 @@ public class CardPlayAction : BattleAction
     private int _castSessionId;
     private bool _hasResolutionScope;
     private bool _hasCommittedCardZone;
+    private bool _hasStartedActionTelegraph;
     private Card _deferredDisposeCard;
 
     public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition)
@@ -125,7 +126,9 @@ public class CardPlayAction : BattleAction
         LastResolvedTiming = timing;
 
         // 3. 선딜(Anticipation) 대기 — 모션 타격 정점(Impact)에 맞춰 데미지/효과 정산을 동기화합니다.
+        StartEnemyActionTelegraphIfApplicable(timing.anticipationSeconds);
         yield return WaitForActionPhaseRoutine(timing.anticipationSeconds);
+        CancelEnemyActionTelegraphIfActive();
 
         // 대기 중 시전자가 사망·기절했거나 전투가 종료되었으면 이미 커밋된 카드만 정산하고 즉시 중단
         if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
@@ -164,6 +167,7 @@ public class CardPlayAction : BattleAction
 
                 if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
                 {
+                    CancelEnemyActionTelegraphIfActive();
                     AcquireResolutionScope();
                     try
                     {
@@ -619,6 +623,7 @@ public class CardPlayAction : BattleAction
     public override void OnCanceled()
     {
         base.OnCanceled();
+        CancelEnemyActionTelegraphIfActive();
         if (caster != null)
         {
             CharacterActionMotion actionMotion = caster.GetComponent<CharacterActionMotion>();
@@ -968,8 +973,34 @@ public class CardPlayAction : BattleAction
         }
     }
 
+    private void StartEnemyActionTelegraphIfApplicable(float scaledAnticipationSeconds)
+    {
+        if (caster == null || caster.faction != CharacterFaction.Enemy || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+        {
+            return;
+        }
+
+        _hasStartedActionTelegraph = true;
+        caster.NotifyActionTelegraphStarted(scaledAnticipationSeconds > 0f ? scaledAnticipationSeconds : 0f);
+    }
+
+    private void CancelEnemyActionTelegraphIfActive()
+    {
+        if (!_hasStartedActionTelegraph)
+        {
+            return;
+        }
+
+        _hasStartedActionTelegraph = false;
+        if (caster != null)
+        {
+            caster.NotifyActionTelegraphCanceled();
+        }
+    }
+
     private void RestoreCasterState()
     {
+        CancelEnemyActionTelegraphIfActive();
         if (caster != null && !caster.isDead && caster.currentState != CharacterState.Idle)
         {
             caster.currentState = CharacterState.Idle;

@@ -62,11 +62,18 @@ public class DamageIndicatorManager : MonoBehaviour
         }
     }
 
-    private void HandleCharacterDamaged(Character character, float amount, DamageFlag flags)
+    private static readonly Color NormalDamageColor = new Color(1.0f, 0.3f, 0.2f);
+    private static readonly Color BackstabDamageColor = new Color(1.0f, 0.84f, 0.22f);
+    private static readonly Color ShieldBreakColor = new Color(0.40f, 0.90f, 1.0f);
+    private static readonly Color CollisionDamageColor = new Color(1.0f, 0.62f, 0.16f);
+    private static readonly Color IgnoreShieldColor = new Color(0.85f, 0.45f, 1.0f);
+    private static readonly Color ShieldBlockedColor = new Color(0.58f, 0.85f, 1.0f);
+
+    private void HandleCharacterDamaged(Character character, DamageInfo info)
     {
-        if (character != null)
+        if (character != null && !info.damageFlags.HasFlag(DamageFlag.Preview))
         {
-            ShowIndicator(character.transform.position, amount, flags);
+            ShowIndicator(character.transform.position, in info);
         }
     }
 
@@ -113,40 +120,153 @@ public class DamageIndicatorManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 외부 캐릭터 스크립트에서 데미지 발생 시 호출
+    /// 피격 상세 정보(DamageInfo)에 따라 배후(1.5x)·실드 파괴·충돌·관통·방어 강조 스타일을 결정론적으로 산출합니다.
     /// </summary>
-    public void ShowIndicator(Vector3 worldPos, float amount, DamageFlag flags)
+    public static void ResolveDamageStyle(
+        in DamageInfo info,
+        out string text,
+        out Color color,
+        out float scale,
+        out bool emphasized,
+        out float punchScaleOverride)
     {
-        if (_pool == null) return;
-        DamageIndicator indicator = _pool.Get();
-        if (indicator == null) return;
-        
-        string text = Mathf.RoundToInt(amount).ToString();
-        Color color = Color.white;
-        float scale = 1f;
+        int hpInt = Mathf.RoundToInt(info.hpDamageAmount);
+        int shieldInt = Mathf.RoundToInt(info.shieldDamageAmount);
+        bool hasHpDamage = info.hpDamageAmount > 0f;
+        bool hasShieldDamage = info.shieldDamageAmount > 0f;
+        bool isBackstab = info.isBackstab;
+        bool isShieldBroken = info.isShieldBroken;
+        bool isCollision = info.damageFlags.HasFlag(DamageFlag.Collision);
+        bool isIgnoreShield = info.damageFlags.HasFlag(DamageFlag.IgnoreShield);
+        bool isBlocked = info.isBlocked || (hasShieldDamage && !hasHpDamage && !isShieldBroken);
 
-        // 데미지 플래그 별 색상 및 스케일 분기
-        if (flags.HasFlag(DamageFlag.IgnoreShield)) // 실드 무시/관통
+        string dmgText = hpInt.ToString();
+        color = NormalDamageColor;
+        scale = 1.0f;
+        emphasized = false;
+        punchScaleOverride = 0f;
+
+        if (isBackstab && isShieldBroken)
         {
-            color = new Color(0.85f, 0.45f, 1.0f); // 보라색
-            text = "⚡ " + text;
+            text = hasHpDamage ? "배후·파괴! " + dmgText : "배후·파괴!";
+            color = BackstabDamageColor;
+            scale = 1.45f;
+            emphasized = true;
+            punchScaleOverride = 1.50f;
+            return;
         }
-        else if (amount <= 0) // 무효화/블록
+
+        if (isShieldBroken && isCollision)
+        {
+            text = hasHpDamage ? "파괴·충돌! " + dmgText : "파괴·충돌!";
+            color = ShieldBreakColor;
+            scale = 1.32f;
+            emphasized = true;
+            punchScaleOverride = 1.45f;
+            return;
+        }
+
+        if (isShieldBroken)
+        {
+            text = hasHpDamage ? "파괴! " + dmgText : "파괴!";
+            color = ShieldBreakColor;
+            scale = 1.25f;
+            emphasized = true;
+            punchScaleOverride = 1.42f;
+            return;
+        }
+
+        // 무효화·실드 완전 흡수 경계 조건은 배후/충돌 강조보다 우선 평가하여 0피해 강조 출력을 차단
+        if (isBlocked)
+        {
+            text = shieldInt > 0 ? "막음 " + shieldInt.ToString() : "Blocked";
+            color = ShieldBlockedColor;
+            scale = 0.88f;
+            return;
+        }
+
+        if (!hasHpDamage)
         {
             text = "Blocked";
             color = Color.gray;
             scale = 0.8f;
+            return;
         }
-        else
+
+        if (isBackstab && isCollision)
         {
-            // 기본 데미지 (주황/빨간 계열)
-            color = new Color(1.0f, 0.3f, 0.2f);
+            text = "배후·충돌! " + dmgText;
+            color = BackstabDamageColor;
+            scale = 1.42f;
+            emphasized = true;
+            punchScaleOverride = 1.48f;
+            return;
         }
+
+        if (isBackstab)
+        {
+            text = "배후! " + dmgText;
+            color = BackstabDamageColor;
+            scale = 1.38f;
+            emphasized = true;
+            punchScaleOverride = 1.46f;
+            return;
+        }
+
+        if (isCollision)
+        {
+            text = "충돌! " + dmgText;
+            color = CollisionDamageColor;
+            scale = 1.20f;
+            emphasized = true;
+            punchScaleOverride = 1.40f;
+            return;
+        }
+
+        if (isIgnoreShield)
+        {
+            text = "⚡ " + dmgText;
+            color = IgnoreShieldColor;
+            scale = 1.05f;
+            return;
+        }
+
+        text = dmgText;
+    }
+
+    /// <summary>
+    /// 외부 파괴 오브젝트 등 단순 수치/플래그 기반 데미지 발생 시 호출합니다.
+    /// </summary>
+    public void ShowIndicator(Vector3 worldPos, float amount, DamageFlag flags)
+    {
+        DamageInfo info = new DamageInfo(null, null, amount, flags)
+        {
+            hpDamageAmount = amount
+        };
+        ShowIndicator(worldPos, in info);
+    }
+
+    /// <summary>
+    /// 캐릭터 상세 피격 정보(DamageInfo) 기반으로 강조 스타일을 적용한 데미지 표시기를 생성합니다.
+    /// </summary>
+    public void ShowIndicator(Vector3 worldPos, in DamageInfo info)
+    {
+        if (_pool == null || info.damageFlags.HasFlag(DamageFlag.Preview)) return;
+        DamageIndicator indicator = _pool.Get();
+        if (indicator == null) return;
+
+        ResolveDamageStyle(
+            in info,
+            out string text,
+            out Color color,
+            out float scale,
+            out bool emphasized,
+            out float punchScaleOverride);
 
         // 월드 좌표 상에 약간의 랜덤 노이즈 오프셋 추가
         Vector3 spawnPos = worldPos + new Vector3(Random.Range(-0.3f, 0.3f), Random.Range(0.8f, 1.2f), Random.Range(-0.3f, 0.3f));
 
-        indicator.Setup(text, color, scale, spawnPos, OnIndicatorFinished);
+        indicator.Setup(text, color, scale, spawnPos, OnIndicatorFinished, emphasized, punchScaleOverride);
     }
 
     public void ShowHealIndicator(Vector3 worldPos, float amount)

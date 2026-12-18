@@ -18,9 +18,17 @@ public static class AudioCueKeys
 
     // 전투 SFX 키
     public const string SFX_COMBAT_HIT = "sfx_combat_hit";
+    public const string SFX_COMBAT_CRIT_BACKSTAB = "sfx_combat_crit_backstab";
     public const string SFX_COMBAT_SHIELD = "sfx_combat_shield";
+    public const string SFX_COMBAT_SHIELD_BLOCK = "sfx_combat_shield_block";
+    public const string SFX_COMBAT_SHIELD_BREAK = "sfx_combat_shield_break";
+    public const string SFX_COMBAT_COLLISION = "sfx_combat_collision";
     public const string SFX_COMBAT_HEAL = "sfx_combat_heal";
     public const string SFX_COMBAT_DEATH = "sfx_combat_death";
+    public const string SFX_COMBAT_ENEMY_DEATH = "sfx_combat_enemy_death";
+    public const string SFX_COMBAT_PLAYER_DEATH = "sfx_combat_player_death";
+    public const string SFX_COMBAT_BUFF = "sfx_combat_buff";
+    public const string SFX_COMBAT_DEBUFF = "sfx_combat_debuff";
 
     // 경제 / 보상 / 전투 결과 SFX 키
     public const string SFX_SHOP_PURCHASE = "sfx_shop_purchase";

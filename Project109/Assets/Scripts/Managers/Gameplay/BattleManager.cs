@@ -1138,12 +1138,22 @@ public class BattleManager : IInitializable, IDisposable
 
     private void HandleCombatantEffectAddedVfx(Effect effect)
     {
-        if (effect == null || effect.Data == null || effect.target == null || CombatVFXServiceLocator.Current == null)
+        if (effect == null || effect.Data == null || effect.target == null)
         {
             return;
         }
 
-        CombatVFXPreset preset = effect.Data.effectType == EffectType.Debuff
+        bool isDebuff = effect.Data.effectType == EffectType.Debuff;
+        AudioServiceLocator.PlaySFX(
+            isDebuff ? AudioCueKeys.SFX_COMBAT_DEBUFF : AudioCueKeys.SFX_COMBAT_BUFF,
+            AudioServiceLocator.DefaultSfxPitchVariance);
+
+        if (CombatVFXServiceLocator.Current == null)
+        {
+            return;
+        }
+
+        CombatVFXPreset preset = isDebuff
             ? CombatVFXPreset.DebuffMark
             : CombatVFXPreset.BuffAura;
 

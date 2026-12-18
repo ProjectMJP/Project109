@@ -38,6 +38,10 @@ public class DamageIndicator : MonoBehaviour
     private Vector3 _startPosition;
     private Vector3 _baseScale = Vector3.one;
     private Color _originalColor = Color.white;
+    private FontStyles _defaultFontStyle = FontStyles.Normal;
+    private bool _hasCapturedDefaultFontStyle;
+    private float _activePunchScaleMultiplier = 1.25f;
+    private bool _isEmphasized;
     private Action<DamageIndicator> _onComplete;
 
     private MotionHandle _motionHandle;
@@ -53,6 +57,8 @@ public class DamageIndicator : MonoBehaviour
     public IndicatorPhase CurrentPhase => _currentPhase;
     public float CurrentAlpha => _currentAlpha;
     public float ElapsedTime => _elapsed;
+    public bool IsEmphasized => _isEmphasized;
+    public float ActivePunchScaleMultiplier => _activePunchScaleMultiplier;
     public float HoldDuration => Mathf.Max(0f, _holdDuration);
     public float RiseDuration => Mathf.Max(0.01f, _riseDuration);
     public float TotalDuration => HoldDuration + RiseDuration;
@@ -74,7 +80,14 @@ public class DamageIndicator : MonoBehaviour
         CancelMotion(clearCallback: true);
     }
 
-    public void Setup(string text, Color color, float scaleMultiplier, Vector3 startPos, Action<DamageIndicator> onComplete)
+    public void Setup(
+        string text,
+        Color color,
+        float scaleMultiplier,
+        Vector3 startPos,
+        Action<DamageIndicator> onComplete,
+        bool emphasized = false,
+        float punchScaleOverride = 0f)
     {
         EnsureDelegates();
         CancelMotion(clearCallback: false);
@@ -83,14 +96,34 @@ public class DamageIndicator : MonoBehaviour
         _baseScale = Vector3.one * scaleMultiplier;
         _originalColor = new Color(color.r, color.g, color.b, 1f);
         _onComplete = onComplete;
+        _isEmphasized = emphasized;
 
         transform.position = _startPosition;
 
-        float punchMultiplier = Mathf.Max(1f, _punchScaleMultiplier);
-        transform.localScale = _punchDuration > 0.0001f ? _baseScale * punchMultiplier : _baseScale;
+        float defaultPunch = Mathf.Max(1f, _punchScaleMultiplier);
+        if (punchScaleOverride > 1f)
+        {
+            _activePunchScaleMultiplier = punchScaleOverride;
+        }
+        else if (emphasized)
+        {
+            _activePunchScaleMultiplier = Mathf.Max(defaultPunch, 1.42f);
+        }
+        else
+        {
+            _activePunchScaleMultiplier = defaultPunch;
+        }
+
+        transform.localScale = _punchDuration > 0.0001f ? _baseScale * _activePunchScaleMultiplier : _baseScale;
 
         if (_textMesh != null)
         {
+            if (!_hasCapturedDefaultFontStyle)
+            {
+                _defaultFontStyle = _textMesh.fontStyle;
+                _hasCapturedDefaultFontStyle = true;
+            }
+            _textMesh.fontStyle = emphasized ? (_defaultFontStyle | FontStyles.Bold) : _defaultFontStyle;
             _textMesh.text = text;
             _textMesh.color = _originalColor;
             _textMesh.alpha = 1f;
@@ -165,7 +198,7 @@ public class DamageIndicator : MonoBehaviour
         float holdDuration = HoldDuration;
         float riseDuration = RiseDuration;
         float punchDuration = Mathf.Max(0f, _punchDuration);
-        float punchMultiplier = Mathf.Max(1f, _punchScaleMultiplier);
+        float punchMultiplier = Mathf.Max(1f, _activePunchScaleMultiplier);
 
         // 1. 초기 펀치 스케일 복원 (체류 초반부 내 부드럽게 기본 크기로 수렴)
         if (punchDuration > 0.0001f && _elapsed < punchDuration)

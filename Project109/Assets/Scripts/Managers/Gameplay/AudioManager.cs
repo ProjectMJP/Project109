@@ -149,7 +149,25 @@ public class AudioManager : MonoBehaviour, IAudioService
     {
         { AudioCueKeys.SFX_CARD_HOVER, 0.06f },
         { AudioCueKeys.SFX_CARD_DRAW, 0.045f },
-        { AudioCueKeys.SFX_COMBAT_HIT, 0.05f }
+        { AudioCueKeys.SFX_COMBAT_HIT, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_COLLISION, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_SHIELD_BREAK, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_ENEMY_DEATH, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_PLAYER_DEATH, 0.05f },
+        { AudioCueKeys.SFX_COMBAT_BUFF, 0.06f },
+        { AudioCueKeys.SFX_COMBAT_DEBUFF, 0.06f }
+    };
+
+    private static readonly Dictionary<string, string> _sfxFallbackKeys = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        { AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB, AudioCueKeys.SFX_COMBAT_HIT },
+        { AudioCueKeys.SFX_COMBAT_COLLISION, AudioCueKeys.SFX_COMBAT_HIT },
+        { AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK, AudioCueKeys.SFX_COMBAT_SHIELD },
+        { AudioCueKeys.SFX_COMBAT_SHIELD_BREAK, AudioCueKeys.SFX_COMBAT_SHIELD },
+        { AudioCueKeys.SFX_COMBAT_ENEMY_DEATH, AudioCueKeys.SFX_COMBAT_DEATH },
+        { AudioCueKeys.SFX_COMBAT_PLAYER_DEATH, AudioCueKeys.SFX_COMBAT_DEATH }
     };
 
     private AudioSource _bgmSourceA;
@@ -167,6 +185,7 @@ public class AudioManager : MonoBehaviour, IAudioService
     private float _fadeOutStartVolume = 0f;
     private string _currentBgmKey = string.Empty;
     private string _lastPlayedSfxKey = string.Empty;
+    private string _lastResolvedSfxKey = string.Empty;
 
     public Func<float> ClockProviderForTest { get; set; }
 
@@ -175,6 +194,7 @@ public class AudioManager : MonoBehaviour, IAudioService
     public float SfxVolume => _sfxVolume;
     public string CurrentBgmKey => _currentBgmKey;
     public string LastPlayedSfxKey => _lastPlayedSfxKey;
+    public string LastResolvedSfxKey => _lastResolvedSfxKey;
     public int SfxPoolCount => _sfxPool != null ? _sfxPool.Length : 0;
     public bool IsCrossfading => _isCrossfading;
     public float ActiveBgmVolume => _activeBgmSource != null ? _activeBgmSource.volume : 0f;
@@ -538,22 +558,98 @@ public class AudioManager : MonoBehaviour, IAudioService
         _isCrossfading = true;
     }
 
-    public bool PlaySFX(string key, float pitchVariance = 0.05f, float volumeScale = 1f)
+    public static bool TryGetFallbackSfxKey(string key, out string fallbackKey)
+    {
+        fallbackKey = null;
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        return _sfxFallbackKeys.TryGetValue(key, out fallbackKey) && !string.IsNullOrEmpty(fallbackKey);
+    }
+
+    /// <summary>
+    /// 요청된 SFX 키에 해당하는 클립을 우선 조회하고, 미등록 시 정의된 폴백 키(예: 배후/충돌 → 일반 피격)로 대체 조회합니다.
+    /// </summary>
+    public bool TryResolveSfxClip(string key, out AudioClip clip, out string resolvedKey)
+    {
+        clip = null;
+        resolvedKey = null;
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        if (TryResolveClip(key, out clip))
+        {
+            resolvedKey = key;
+            return true;
+        }
+
+        if (TryGetFallbackSfxKey(key, out string fallbackKey) && TryResolveClip(fallbackKey, out clip))
+        {
+            resolvedKey = fallbackKey;
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool PlaySFX(string key, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f)
+    {
+        float clampedVariance = Mathf.Clamp(pitchVariance, 0f, 0.5f);
+        return PlaySFXWithPitchRange(key, 1f - clampedVariance, 1f + clampedVariance, volumeScale);
+    }
+
+    public bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f)
+    {
+        float clampedVariance = Mathf.Clamp(pitchVariance, 0f, 0.5f);
+        return PlaySFXWithPitchRange(clip, throttleKey, 1f - clampedVariance, 1f + clampedVariance, volumeScale);
+    }
+
+    public bool PlaySFXWithPitchRange(
+        string key,
+        float minPitch = AudioServiceLocator.DefaultSfxMinPitch,
+        float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch,
+        float volumeScale = 1f)
     {
         if (string.IsNullOrEmpty(key))
         {
             return false;
         }
 
-        if (!TryResolveClip(key, out AudioClip clip))
+        if (!TryResolveSfxClip(key, out AudioClip clip, out string resolvedKey))
         {
             return false;
         }
 
-        return PlaySFX(clip, key, pitchVariance, volumeScale);
+        return PlaySfxInternal(clip, key, resolvedKey, minPitch, maxPitch, volumeScale);
     }
 
-    public bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = 0.05f, float volumeScale = 1f)
+    public bool PlaySFXWithPitchRange(
+        AudioClip clip,
+        string throttleKey = null,
+        float minPitch = AudioServiceLocator.DefaultSfxMinPitch,
+        float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch,
+        float volumeScale = 1f)
+    {
+        if (clip == null)
+        {
+            return false;
+        }
+
+        string effectiveKey = !string.IsNullOrEmpty(throttleKey) ? throttleKey : clip.name;
+        return PlaySfxInternal(clip, effectiveKey, effectiveKey, minPitch, maxPitch, volumeScale);
+    }
+
+    private bool PlaySfxInternal(
+        AudioClip clip,
+        string throttleKey,
+        string resolvedKey,
+        float minPitch,
+        float maxPitch,
+        float volumeScale)
     {
         if (clip == null)
         {
@@ -582,11 +678,11 @@ public class AudioManager : MonoBehaviour, IAudioService
 
         _lastSfxPlayedTime[effectiveKey] = now;
         _lastPlayedSfxKey = effectiveKey;
+        _lastResolvedSfxKey = !string.IsNullOrEmpty(resolvedKey) ? resolvedKey : effectiveKey;
 
-        float clampedVariance = Mathf.Clamp(pitchVariance, 0f, 0.5f);
-        source.pitch = clampedVariance > 0f
-            ? 1f + UnityEngine.Random.Range(-clampedVariance, clampedVariance)
-            : 1f;
+        float lo = Mathf.Clamp(Mathf.Min(minPitch, maxPitch), 0.5f, 2.0f);
+        float hi = Mathf.Clamp(Mathf.Max(minPitch, maxPitch), 0.5f, 2.0f);
+        source.pitch = Mathf.Approximately(lo, hi) ? lo : UnityEngine.Random.Range(lo, hi);
         source.volume = Mathf.Clamp01(_sfxVolume * Mathf.Clamp01(volumeScale));
         source.clip = clip;
         source.Play();
@@ -674,16 +770,106 @@ public class AudioManager : MonoBehaviour, IAudioService
         Character.OnCharacterAnyDied -= HandleCharacterDied;
     }
 
-    private void HandleCharacterDamaged(Character target, float hpDamageAmount, EventStructs.DamageFlag flags)
+    /// <summary>
+    /// 피격 정보(DamageInfo)에 따라 일반 피격/배후/충돌/실드 방어/실드 파괴 SFX 키 조합을 결정론적으로 산출합니다.
+    /// </summary>
+    public static void EvaluateDamageSfxKeys(
+        in EventStructs.DamageInfo info,
+        out string primaryKey,
+        out string secondaryKey)
     {
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_COMBAT_HIT, 0.06f);
+        primaryKey = null;
+        secondaryKey = null;
+
+        if (info.damageFlags.HasFlag(EventStructs.DamageFlag.Preview))
+        {
+            return;
+        }
+
+        bool hasHpDamage = info.hpDamageAmount > 0f;
+        bool hasShieldDamage = info.shieldDamageAmount > 0f;
+        if (!hasHpDamage && !hasShieldDamage)
+        {
+            return;
+        }
+
+        if (info.isShieldBroken)
+        {
+            primaryKey = AudioCueKeys.SFX_COMBAT_SHIELD_BREAK;
+            if (info.isBackstab)
+            {
+                secondaryKey = AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB;
+            }
+            else if (info.damageFlags.HasFlag(EventStructs.DamageFlag.Collision))
+            {
+                secondaryKey = AudioCueKeys.SFX_COMBAT_COLLISION;
+            }
+            else if (hasHpDamage)
+            {
+                secondaryKey = AudioCueKeys.SFX_COMBAT_HIT;
+            }
+            return;
+        }
+
+        if (info.isBlocked || (hasShieldDamage && !hasHpDamage))
+        {
+            primaryKey = AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK;
+            if (info.damageFlags.HasFlag(EventStructs.DamageFlag.Collision))
+            {
+                secondaryKey = AudioCueKeys.SFX_COMBAT_COLLISION;
+            }
+            return;
+        }
+
+        if (info.isBackstab)
+        {
+            primaryKey = AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB;
+        }
+        else if (info.damageFlags.HasFlag(EventStructs.DamageFlag.Collision))
+        {
+            primaryKey = AudioCueKeys.SFX_COMBAT_COLLISION;
+        }
+        else
+        {
+            primaryKey = AudioCueKeys.SFX_COMBAT_HIT;
+        }
+
+        if (hasShieldDamage)
+        {
+            secondaryKey = AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK;
+        }
+    }
+
+    /// <summary>
+    /// 사망 대상 진영에 따라 플레이어/적 전용 사망 SFX 키를 반환합니다.
+    /// </summary>
+    public static string EvaluateDeathSfxKey(Character deadCharacter)
+    {
+        if (deadCharacter != null && deadCharacter.faction == CharacterFaction.Player)
+        {
+            return AudioCueKeys.SFX_COMBAT_PLAYER_DEATH;
+        }
+        return AudioCueKeys.SFX_COMBAT_ENEMY_DEATH;
+    }
+
+    private void HandleCharacterDamaged(Character target, EventStructs.DamageInfo info)
+    {
+        EvaluateDamageSfxKeys(in info, out string primaryKey, out string secondaryKey);
+        if (!string.IsNullOrEmpty(primaryKey))
+        {
+            AudioServiceLocator.PlaySFX(primaryKey, AudioServiceLocator.DefaultSfxPitchVariance);
+        }
+        if (!string.IsNullOrEmpty(secondaryKey))
+        {
+            AudioServiceLocator.PlaySFX(secondaryKey, AudioServiceLocator.DefaultSfxPitchVariance);
+        }
     }
 
     private void HandleCharacterHealed(Character target, float healAmount)
     {
         if (healAmount > 0f)
         {
-            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_COMBAT_HEAL, 0.04f);
+            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_COMBAT_HEAL, AudioServiceLocator.DefaultSfxPitchVariance);
         }
     }
 
@@ -691,12 +877,12 @@ public class AudioManager : MonoBehaviour, IAudioService
     {
         if (shieldAmount > 0f)
         {
-            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_COMBAT_SHIELD, 0.04f);
+            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_COMBAT_SHIELD, AudioServiceLocator.DefaultSfxPitchVariance);
         }
     }
 
     private void HandleCharacterDied(Character deadCharacter)
     {
-        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_COMBAT_DEATH, 0.05f);
+        AudioServiceLocator.PlaySFX(EvaluateDeathSfxKey(deadCharacter), AudioServiceLocator.DefaultSfxPitchVariance);
     }
 }

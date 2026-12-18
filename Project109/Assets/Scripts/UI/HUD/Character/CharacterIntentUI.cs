@@ -1,4 +1,6 @@
+using System;
 using System.Text;
+using LitMotion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -20,12 +22,40 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
     [SerializeField] private Image iconImage;
     [SerializeField] private TMP_Text valueText;
 
+    [Header("Telegraphing Settings")]
+    [SerializeField, Min(0.05f)] private float telegraphBaseDuration = 0.28f;
+    [SerializeField, Min(1.0f)] private float telegraphPunchScale = 1.38f;
+    [SerializeField, Range(1, 5)] private int telegraphBlinkCycles = 2;
+    [SerializeField] private Color telegraphFlashColor = Color.white;
+    [SerializeField, Range(0.1f, 1f)] private float telegraphMinIconAlpha = 0.45f;
+
     private Camera cachedCamera;
     private Character _targetCharacter;
     private EnemyIntentInfo _currentIntent;
     private bool _isPointerHovering;
     private bool _hasShownTooltip;
     private bool _hasHighlightedAoE;
+
+    private Vector3 _restScale = Vector3.one;
+    private bool _hasCapturedRestScale;
+    private Color _restBackgroundColor = new Color(0.14f, 0.16f, 0.22f, 0.92f);
+    private bool _hasCapturedRestBackgroundColor;
+    private Color _restIconColor = Color.white;
+    private bool _hasCapturedRestIconColor;
+
+    private MotionHandle _telegraphHandle;
+    private Action<float> _onTelegraphUpdate;
+    private Action _onTelegraphComplete;
+    private bool _isTelegraphing;
+    private float _telegraphDuration;
+    private float _telegraphElapsedForTest;
+    private float _telegraphNormalizedTime;
+
+    public bool IsTelegraphing => _isTelegraphing;
+    public float TelegraphDuration => _telegraphDuration;
+    public float TelegraphNormalizedTime => _telegraphNormalizedTime;
+    public float TelegraphBaseDuration => Mathf.Max(0.05f, telegraphBaseDuration);
+    public float TelegraphPunchScale => Mathf.Max(1.0f, telegraphPunchScale);
 
     public Transform TargetTransform => targetTransform;
     public Vector3 WorldOffset
@@ -37,6 +67,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
     private void Awake()
     {
         cachedCamera = Camera.main;
+        EnsureTelegraphInitialized();
 
         if (iconImage == null)
         {
@@ -46,7 +77,13 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
 
     private void OnDisable()
     {
+        StopTelegraph(restoreVisuals: true);
         ClearHoverVisuals();
+    }
+
+    private void OnDestroy()
+    {
+        StopTelegraph(restoreVisuals: true);
     }
 
     /// <summary>
@@ -73,6 +110,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
 
         if (!_currentIntent.isValid || _currentIntent.intentType == EnemyIntentType.None)
         {
+            StopTelegraph(restoreVisuals: true);
             ClearHoverVisuals();
             if (valueText != null)
             {
@@ -86,17 +124,27 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
 
         if (backgroundBadgeImage != null)
         {
-            backgroundBadgeImage.color = new Color(
+            _restBackgroundColor = new Color(
                 intentColor.r * 0.72f,
                 intentColor.g * 0.72f,
                 intentColor.b * 0.72f,
                 0.92f);
+            _hasCapturedRestBackgroundColor = true;
+            if (!_isTelegraphing)
+            {
+                backgroundBadgeImage.color = _restBackgroundColor;
+            }
         }
 
         if (iconImage != null)
         {
             iconImage.sprite = intentSprite;
-            iconImage.color = Color.white;
+            _restIconColor = Color.white;
+            _hasCapturedRestIconColor = true;
+            if (!_isTelegraphing)
+            {
+                iconImage.color = _restIconColor;
+            }
             iconImage.enabled = (intentSprite != null);
         }
 
@@ -128,8 +176,192 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
 
     public void Hide()
     {
+        StopTelegraph(restoreVisuals: true);
         ClearHoverVisuals();
         gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// 적 AI 행동 실행 직전 인텐트 배지의 짧은 스케일 펀치·점멸 예고 연출을 재생합니다.
+    /// 지속 시간은 BattleManager.GlobalBattleSpeed 배속에 연동됩니다.
+    /// </summary>
+    public bool PlayTelegraph(float durationOverride = 0f)
+    {
+        if (!_currentIntent.isValid ||
+            _currentIntent.intentType == EnemyIntentType.None ||
+            _currentIntent.intentType == EnemyIntentType.Stunned ||
+            !gameObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        EnsureTelegraphInitialized();
+        StopTelegraph(restoreVisuals: true);
+
+        float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        float baseDur = durationOverride > 0f
+            ? durationOverride
+            : (Mathf.Max(0.05f, telegraphBaseDuration) / battleSpeed);
+
+        _telegraphDuration = Mathf.Max(0.05f, baseDur);
+        _telegraphElapsedForTest = 0f;
+        _telegraphNormalizedTime = 0f;
+        _isTelegraphing = true;
+
+        EvaluateTelegraphAt(0f);
+
+        if (Application.isPlaying)
+        {
+            _telegraphHandle = LMotion.Create(0f, 1f, _telegraphDuration)
+                .WithOnComplete(_onTelegraphComplete)
+                .Bind(_onTelegraphUpdate);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 진행 중인 예고 점멸/스케일 펀치 연출을 즉시 중단하고 기준 스케일·색상을 원복합니다.
+    /// </summary>
+    public void StopTelegraph(bool restoreVisuals = true)
+    {
+        if (_telegraphHandle.IsActive())
+        {
+            _telegraphHandle.Cancel();
+        }
+        _telegraphHandle = default;
+
+        _isTelegraphing = false;
+        _telegraphElapsedForTest = 0f;
+        _telegraphNormalizedTime = 0f;
+
+        if (restoreVisuals)
+        {
+            RestoreTelegraphVisuals();
+        }
+    }
+
+    /// <summary>
+    /// EditMode 단위 테스트에서 예고 연출 진행을 결정론적으로 검증하기 위한 수동 시간 진행 헬퍼입니다.
+    /// </summary>
+    public void AdvanceTelegraphForTest(float deltaTime)
+    {
+        if (!_isTelegraphing || deltaTime <= 0f)
+        {
+            return;
+        }
+
+        _telegraphElapsedForTest += deltaTime;
+        float t = _telegraphDuration > 0.0001f ? Mathf.Clamp01(_telegraphElapsedForTest / _telegraphDuration) : 1f;
+        if (t >= 1f)
+        {
+            CompleteTelegraph();
+            return;
+        }
+
+        EvaluateTelegraphAt(t);
+    }
+
+    private void EnsureTelegraphInitialized()
+    {
+        if (!_hasCapturedRestScale)
+        {
+            _restScale = transform.localScale;
+            _hasCapturedRestScale = true;
+        }
+
+        if (!_hasCapturedRestBackgroundColor && backgroundBadgeImage != null)
+        {
+            _restBackgroundColor = backgroundBadgeImage.color;
+            _hasCapturedRestBackgroundColor = true;
+        }
+
+        if (!_hasCapturedRestIconColor && iconImage != null)
+        {
+            _restIconColor = iconImage.color;
+            _hasCapturedRestIconColor = true;
+        }
+
+        if (_onTelegraphUpdate == null)
+        {
+            _onTelegraphUpdate = EvaluateTelegraphAt;
+        }
+
+        if (_onTelegraphComplete == null)
+        {
+            _onTelegraphComplete = CompleteTelegraph;
+        }
+    }
+
+    private void EvaluateTelegraphAt(float normalizedTime)
+    {
+        if (!_isTelegraphing)
+        {
+            return;
+        }
+
+        float t = Mathf.Clamp01(normalizedTime);
+        _telegraphNormalizedTime = t;
+
+        // 스케일 펀치: 초반 30% 급팽창 후 나머지 70% 부드럽게 원복
+        float punchPeak = Mathf.Max(1.0f, telegraphPunchScale);
+        float scaleFactor;
+        if (t < 0.30f)
+        {
+            float u = t / 0.30f;
+            float inv = 1f - u;
+            float easeOutCubic = 1f - (inv * inv * inv);
+            scaleFactor = Mathf.Lerp(1.0f, punchPeak, easeOutCubic);
+        }
+        else
+        {
+            float u = (t - 0.30f) / 0.70f;
+            float inv = 1f - u;
+            float easeOutQuad = 1f - (inv * inv);
+            scaleFactor = Mathf.Lerp(punchPeak, 1.0f, easeOutQuad);
+        }
+        transform.localScale = _restScale * scaleFactor;
+
+        // 점멸: 지정 횟수만큼 배경 하이라이트 및 아이콘 알파 펄스 반복
+        int cycles = Mathf.Clamp(telegraphBlinkCycles, 1, 5);
+        float pulse = Mathf.Abs(Mathf.Sin(t * Mathf.PI * cycles));
+
+        if (backgroundBadgeImage != null)
+        {
+            Color targetFlash = new Color(telegraphFlashColor.r, telegraphFlashColor.g, telegraphFlashColor.b, _restBackgroundColor.a);
+            backgroundBadgeImage.color = Color.Lerp(_restBackgroundColor, targetFlash, pulse * 0.78f);
+        }
+
+        if (iconImage != null)
+        {
+            float minAlpha = Mathf.Clamp(telegraphMinIconAlpha, 0.1f, 1f);
+            Color c = _restIconColor;
+            c.a = Mathf.Lerp(_restIconColor.a, _restIconColor.a * minAlpha, pulse);
+            iconImage.color = c;
+        }
+    }
+
+    private void CompleteTelegraph()
+    {
+        StopTelegraph(restoreVisuals: true);
+    }
+
+    private void RestoreTelegraphVisuals()
+    {
+        if (_hasCapturedRestScale)
+        {
+            transform.localScale = _restScale;
+        }
+
+        if (_hasCapturedRestBackgroundColor && backgroundBadgeImage != null)
+        {
+            backgroundBadgeImage.color = _restBackgroundColor;
+        }
+
+        if (_hasCapturedRestIconColor && iconImage != null)
+        {
+            iconImage.color = _restIconColor;
+        }
     }
 
     private void LateUpdate()

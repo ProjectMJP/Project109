@@ -70,6 +70,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     private bool _isInteractable = true;
     private bool _isEntering = false;
     private bool _isDiscarding = false;
+    private bool _isCasting = false;
     private bool _hasHandSlot = false;
     private Vector2 _baseAnchoredPosition;
     private Vector3 _baseScale = Vector3.one;
@@ -138,7 +139,38 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     public bool IsZoomed => isZoomed;
     public bool IsEntering => _isEntering;
     public bool IsDiscarding => _isDiscarding;
+    public bool IsCasting => _isCasting;
     public bool IsDragging => _isDragging;
+
+    public CanvasGroup CachedCanvasGroup
+    {
+        get
+        {
+            EnsureCachedComponents();
+            return _canvasGroup;
+        }
+    }
+
+    public float CurrentAlpha
+    {
+        get
+        {
+            EnsureCachedComponents();
+            return _canvasGroup != null ? _canvasGroup.alpha : 1f;
+        }
+    }
+
+    /// <summary>
+    /// 카드 UI의 CanvasGroup 알파를 안전하게 갱신합니다. (시전 페이드 트윈·풀 초기화 공용)
+    /// </summary>
+    public void SetCanvasGroupAlpha(float alpha)
+    {
+        EnsureCachedComponents();
+        if (_canvasGroup != null)
+        {
+            _canvasGroup.alpha = Mathf.Clamp01(alpha);
+        }
+    }
 
     private static void PruneDeadDraggingCards()
     {
@@ -275,6 +307,15 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         else
         {
             isZoomed = false;
+        }
+
+        if (_isCasting)
+        {
+            _isCasting = false;
+            if (_canvasGroup != null)
+            {
+                _canvasGroup.alpha = 1f;
+            }
         }
     }
 
@@ -513,6 +554,19 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     }
 
     /// <summary>
+    /// 손패 카드 시전(상향 튕김·페이드 소멸) 연출 중 여부를 설정합니다.
+    /// 시전 연출 진입 즉시 입력 차단(SetDiscarding(true))을 적용하여 다음 입력과 충돌하지 않습니다.
+    /// </summary>
+    public void SetCasting(bool casting)
+    {
+        _isCasting = casting;
+        if (casting)
+        {
+            SetDiscarding(true);
+        }
+    }
+
+    /// <summary>
     /// 손패 레이아웃에서의 기준 슬롯 위치, 스케일, 형제 순서를 동기화합니다.
     /// 호버 중일 경우 새로운 슬롯 기준점에 맞춰 호버 목표 위치를 부드럽게 보정합니다.
     /// </summary>
@@ -560,6 +614,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         isZoomed = false;
         _isEntering = false;
         _isDiscarding = false;
+        _isCasting = false;
         _hasHandSlot = false;
         SetDraggingState(false);
         _dragCanceled = false;
@@ -581,6 +636,10 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         SetInteractable(true);
 
         EnsureCachedComponents();
+        if (_canvasGroup != null)
+        {
+            _canvasGroup.alpha = 1f;
+        }
         if (_rectTransform != null)
         {
             // 도감/보상 등의 LayoutGroup이 변경한 좌상단 앵커를 중앙 앵커 규격으로 복원

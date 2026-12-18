@@ -15,8 +15,10 @@ public interface IAudioService
     void PlayBGM(AudioClip clip, float fadeDuration = 0.8f, string clipKey = null);
     void StopBGM(float fadeDuration = 0.5f);
 
-    bool PlaySFX(string key, float pitchVariance = 0.05f, float volumeScale = 1f);
-    bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = 0.05f, float volumeScale = 1f);
+    bool PlaySFX(string key, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f);
+    bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f);
+    bool PlaySFXWithPitchRange(string key, float minPitch = AudioServiceLocator.DefaultSfxMinPitch, float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch, float volumeScale = 1f);
+    bool PlaySFXWithPitchRange(AudioClip clip, string throttleKey = null, float minPitch = AudioServiceLocator.DefaultSfxMinPitch, float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch, float volumeScale = 1f);
 }
 
 /// <summary>
@@ -25,6 +27,10 @@ public interface IAudioService
 /// </summary>
 public static class AudioServiceLocator
 {
+    public const float DefaultSfxMinPitch = 0.92f;
+    public const float DefaultSfxMaxPitch = 1.08f;
+    public const float DefaultSfxPitchVariance = 0.08f;
+
     private static IAudioService _current;
 
     public static IAudioService Current => _current;
@@ -52,8 +58,13 @@ public static class AudioServiceLocator
         _current?.StopBGM(fadeDuration);
     }
 
-    public static bool PlaySFX(string key, float pitchVariance = 0.05f, float volumeScale = 1f)
+    public static bool PlaySFX(string key, float pitchVariance = DefaultSfxPitchVariance, float volumeScale = 1f)
     {
         return _current != null && _current.PlaySFX(key, pitchVariance, volumeScale);
+    }
+
+    public static bool PlaySFXWithPitchRange(string key, float minPitch = DefaultSfxMinPitch, float maxPitch = DefaultSfxMaxPitch, float volumeScale = 1f)
+    {
+        return _current != null && _current.PlaySFXWithPitchRange(key, minPitch, maxPitch, volumeScale);
     }
 }
