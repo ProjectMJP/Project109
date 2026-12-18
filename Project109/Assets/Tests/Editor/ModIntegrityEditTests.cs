@@ -121,6 +121,16 @@ public class ModIntegrityEditTests
                 errors.Add($"[Card:{card.cardName}] 대응 Lua 스크립트 누락 (Scripts/Cards/{card.cardName}.lua)");
             }
 
+            if (!string.IsNullOrWhiteSpace(card.vfxPreset) && !CombatVFXPresetUtility.TryParsePreset(card.vfxPreset, out _))
+            {
+                errors.Add($"[Card:{card.cardName}] vfxPreset '{card.vfxPreset}'가 유효한 CombatVFXPreset 값이 아닙니다.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(card.vfxColor) && !CombatVFXPresetUtility.TryParseColor(card.vfxColor, out _))
+            {
+                errors.Add($"[Card:{card.cardName}] vfxColor '{card.vfxColor}'가 유효한 HTML 색상 형식이 아닙니다.");
+            }
+
             if (card.defaultTags != null)
             {
                 foreach (string tagName in card.defaultTags)
