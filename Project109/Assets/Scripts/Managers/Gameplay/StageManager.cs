@@ -138,8 +138,8 @@ public class StageManager : IInitializable, System.IDisposable
             enc.stageSeed = ComputeDeterministicStageSeed(node.floor, node.index, enc.mapDataId, enc.battleDataId);
         }
 
-        // 5. 스테이지 생성 실행 (저장된 맵 ID 우선 로드 및 결정론적 시드 적용)
-        GenerateStage(enc.locationType, enc.encountType, playerChar, eventData, battleData, enc.mapDataId, enc.stageSeed, isNodeCleared: node.isCleared);
+        // 5. 스테이지 생성 실행 (저장된 맵 ID 우선 로드 및 결정론적 시드·층 진행도 적용)
+        GenerateStage(enc.locationType, enc.encountType, playerChar, eventData, battleData, enc.mapDataId, enc.stageSeed, isNodeCleared: node.isCleared, floor: node.floor);
 
         // 6. 최초 진입이거나 저장된 맵 ID가 유효하지 않아 폴백된 경우 선택된 맵 ID를 노드에 영속화
         if (currentMapData != null && !string.Equals(enc.mapDataId, currentMapData.ID, StringComparison.Ordinal))
@@ -157,7 +157,8 @@ public class StageManager : IInitializable, System.IDisposable
         BattleData battleData = null,
         string preferredMapDataId = null,
         int stageSeed = 0,
-        bool isNodeCleared = false)
+        bool isNodeCleared = false,
+        int floor = -1)
     {
         // 플레이어 캐릭터가 인자로 오지 않은 경우 GameSceneManager에서 자동 조회
         Character targetPlayer = playerCharacter != null ? playerCharacter
@@ -279,9 +280,11 @@ public class StageManager : IInitializable, System.IDisposable
 
         if (!isNodeCleared && battleData != null && battleData.monsterNames != null && EncountType.IsCombat())
         {
+            IReadOnlyDictionary<string, NPCUnitData> npcDb = ModLoader.Instance != null ? ModLoader.Instance.NPCUnitDatabase : null;
+            List<string> resolvedMonsters = EncounterSpawnResolver.ResolveSpawnList(battleData, EncountType, floor, stageSeed, npcDb);
             ShuffleWithSeed(spawnEnemyCells, stageSeed, EnemySpawnSeedSalt);
-            int spawnEnemyCount = Mathf.Min(spawnEnemyCells.Count, battleData.monsterNames.Count);
-            GenerateEnemy(currentMapData, battleData.monsterNames, spawnEnemyCount);
+            int spawnEnemyCount = Mathf.Min(spawnEnemyCells.Count, resolvedMonsters.Count);
+            GenerateEnemy(currentMapData, resolvedMonsters, spawnEnemyCount);
         }
 
         SpawnPlayerInMap(currentMapData, targetPlayer, spawnPlayerCells.Count, stageSeed);

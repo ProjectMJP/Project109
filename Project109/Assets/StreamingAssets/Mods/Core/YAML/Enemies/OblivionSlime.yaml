@@ -3,6 +3,7 @@ prefabAddress: "Enemy_SkeletonWarrior"
 className: "Oblivion"
 monsterType: "Minion"
 appearLevel: 2
+threatCost: 2
 displayName: "망각의 점액"
 characterStat:
   maxHealth: 28

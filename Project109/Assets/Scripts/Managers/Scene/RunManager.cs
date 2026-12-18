@@ -964,7 +964,8 @@ public class RunManager : MonoBehaviour
         LocationType loc = (currentStage.currentMapData != null) ? currentStage.currentMapData.locationType : LocationType.Temple;
         Character playerChar = (GameSceneManager.instance != null && GameSceneManager.instance.player != null) ? GameSceneManager.instance.player.character : null;
 
-        currentStage.GenerateStage(loc, EncountType.Battle, playerChar, null, nodeData);
+        int currentFloor = currentExploreNode != null ? currentExploreNode.floor : -1;
+        currentStage.GenerateStage(loc, EncountType.Battle, playerChar, null, nodeData, floor: currentFloor);
         OnMapStateChanged(MapState.Battle);
     }
 

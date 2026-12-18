@@ -3,6 +3,7 @@ prefabAddress: "Enemy_SkeletonGuard"
 className: "Usurper"
 monsterType: "Boss"
 appearLevel: 3
+threatCost: 8
 displayName: "황금빛 켄타우로스 장군"
 isBoss: true
 phase2HealthRatioThreshold: 0.5

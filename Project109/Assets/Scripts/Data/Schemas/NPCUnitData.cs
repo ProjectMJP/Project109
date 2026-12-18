@@ -12,6 +12,9 @@ public class NPCUnitData : IModAssetResolver, IIdentifiable
     public string className { get; set; }
     public string monsterType { get; set; }
     public int appearLevel { get; set; }
+
+    // 조우 밸런싱용 위협도 코스트 (YAML 미지정 시 기본 1)
+    public int threatCost { get; set; } = 1;
     
     public string ID => unitId;
 

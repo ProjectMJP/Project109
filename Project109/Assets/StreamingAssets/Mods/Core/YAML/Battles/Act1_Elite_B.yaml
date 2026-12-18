@@ -3,6 +3,8 @@ battleDataName: "그림자 처형귀의 매복"
 encountType: "Elite"
 battleAppearLevel: 2
 battleLocation: "Temple"
+requiredMonsters:
+  - "ShadowStalker"
 monsterNames:
   - "ShadowStalker"
   - "OblivionMinion"

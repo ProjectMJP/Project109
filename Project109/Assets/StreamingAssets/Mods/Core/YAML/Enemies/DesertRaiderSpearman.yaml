@@ -3,6 +3,7 @@ prefabAddress: "Enemy_SkeletonWarrior"
 className: "Raider"
 monsterType: "Normal"
 appearLevel: 2
+threatCost: 2
 displayName: "사막 약탈자 투창병"
 characterStat:
   maxHealth: 52

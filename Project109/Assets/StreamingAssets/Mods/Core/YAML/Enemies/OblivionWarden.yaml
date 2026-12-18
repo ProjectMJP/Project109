@@ -3,6 +3,7 @@ prefabAddress: "Enemy_SkeletonGuard"
 className: "Oblivion"
 monsterType: "Elite"
 appearLevel: 2
+threatCost: 4
 displayName: "망각의 거한"
 isKnockbackImmune: true
 unitTags:

@@ -3,6 +3,7 @@ prefabAddress: "Enemy_SkeletonWarrior"
 className: "Raider"
 monsterType: "Normal"
 appearLevel: 1
+threatCost: 2
 displayName: "광기의 돌격병"
 characterStat:
   maxHealth: 58

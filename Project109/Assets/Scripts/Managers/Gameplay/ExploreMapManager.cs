@@ -439,7 +439,11 @@ public class ExploreMapManager
 
                 string locationKey = enc.locationType.ToString();
                 bool isEarlyNormal = enc.encountType == EncountType.Battle && node.floor <= 5;
-                string poolKey = $"{locationKey}|{enc.encountType}|{(isEarlyNormal ? "Early" : "Late")}";
+                EncounterProgressionTier tier = EncounterSpawnResolver.GetProgressionTier(node.floor);
+                string tierKey = enc.encountType == EncountType.Battle
+                    ? $"{tier}_{(isEarlyNormal ? "L1" : "L2")}"
+                    : tier.ToString();
+                string poolKey = $"{locationKey}|{enc.encountType}|{tierKey}";
 
                 if (!poolPickers.TryGetValue(poolKey, out RandomItemPicker<BattleData> picker))
                 {
@@ -483,6 +487,22 @@ public class ExploreMapManager
 
         string expectedTypeStr = targetType.ToString();
         bool wantEarly = targetType == EncountType.Battle && floor <= 5;
+        EncounterProgressionTier tier = EncounterSpawnResolver.GetProgressionTier(floor);
+
+        // 0순위 (후반 전용 풀이 존재할 때): 지역 + encountType + Late 구간(8층 이상)에서 level >= 3 우선
+        if (targetType == EncountType.Battle && tier == EncounterProgressionTier.Late)
+        {
+            for (int i = 0; i < allBattles.Count; i++)
+            {
+                BattleData b = allBattles[i];
+                if (b == null) continue;
+                if (!MatchesBattleLocation(b, locationKey)) continue;
+                if (!MatchesBattleEncountType(b, expectedTypeStr)) continue;
+                if (b.battleAppearLevel < 3) continue;
+                result.Add(b);
+            }
+            if (result.Count > 0) return result;
+        }
 
         // 1순위: 지역 + encountType + 층 티어(초반 1~5층: level <= 1, 중후반 6~14층: level >= 2) 모두 일치
         for (int i = 0; i < allBattles.Count; i++)

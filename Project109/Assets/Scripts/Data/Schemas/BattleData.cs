@@ -9,6 +9,10 @@ public class BattleData : IIdentifiable
     public int battleAppearLevel;
     public string battleLocation;
     public string encountType = "Battle";
+    public int threatBudget;
+    public int minEnemyCount;
+    public int maxEnemyCount;
+    public List<string> requiredMonsters;
     public List<string> monsterNames;
     public List<RewardItem> rewards;
 

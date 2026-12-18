@@ -3,6 +3,8 @@ battleDataName: "황금빛 켄타우로스 장군"
 encountType: "Boss"
 battleAppearLevel: 3
 battleLocation: "Temple"
+requiredMonsters:
+  - "GoldenCentaurGeneral"
 monsterNames:
   - "GoldenCentaurGeneral"
   - "OblivionMinion"
