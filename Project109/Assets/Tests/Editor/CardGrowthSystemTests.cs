@@ -4,7 +4,10 @@ using System.IO;
 using System.Reflection;
 using GameItem.Types;
 using NUnit.Framework;
+using TMPro;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.UI;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -753,5 +756,136 @@ public class CardGrowthSystemTests
         Assert.AreEqual(1, player.playerStat.RemainingUpgradeRerolls);
         Assert.IsTrue(panel.TryRerollChoices());
         Assert.AreEqual(0, player.playerStat.RemainingUpgradeRerolls);
+    }
+
+    // 11. [139] 비파괴 미리보기 카드 생성 및 원본 무오염 검증
+    [Test]
+    public void CreateUpgradePreview_AppliesUpgradeNonDestructivelyAndUnbound()
+    {
+        CardData cardData = CreateTestBranchCardData("테스트_미리보기카드");
+        cardData.stamina = 40;
+        cardData.targetMinDistance = 1;
+        cardData.targetMaxDistance = 2;
+        cardData.targetCount = 1;
+        cardData.defaultTags = new List<string> { "Exhaust" };
+        cardData.description = "[cardtag.Exhaust]. 피해를 준다.";
+
+        Card original = new Card(cardData, null, null, runtimeID: 123, bindCharacterEvents: false);
+        _createdCards.Add(original);
+
+        CardUpgradeOptionData option = new CardUpgradeOptionData
+        {
+            upgradeId = "preview_rare_test",
+            displayName = "정밀 개량",
+            tier = CardUpgradeTier.Rare,
+            costDelta = -10,
+            maxDistanceDelta = 1,
+            targetCountDelta = 1,
+            extraDraw = 1,
+            removeTags = new List<string> { "Exhaust" },
+            addTags = new List<string> { "Preserve" },
+            valueDeltas = new Dictionary<string, float> { { "damage", 5f } }
+        };
+
+        float baseDamage = original.GetEffectiveValue("damage");
+        string baseName = original.GetDisplayName();
+        int baseCost = original.currentCost;
+
+        Card preview = original.CreateUpgradePreview(new RolledUpgradeChoice(option));
+        Assert.IsNotNull(preview);
+        _createdCards.Add(preview);
+
+        // 미리보기 카드에는 강화 결과(등급 별표, 코스트, 수치, 사거리/타깃 수, 태그, 설명)가 반영됨
+        Assert.IsFalse(preview.IsEventBoundToCharacter, "미리보기 카드는 캐릭터 이벤트 버스에 바인딩되면 안 됩니다.");
+        Assert.AreNotEqual(original.runtimeID, preview.runtimeID);
+        Assert.Less(preview.runtimeID, 0);
+        Assert.IsTrue(preview.IsUpgraded);
+        Assert.AreEqual("★" + baseName + "+", preview.GetDisplayName());
+        Assert.AreEqual(baseCost - 10, preview.currentCost);
+        Assert.AreEqual(baseDamage + 5f, preview.GetEffectiveValue("damage"), 0.001f);
+        Assert.AreEqual(3, preview.GetEffectiveMaxDistance());
+        Assert.AreEqual(2, preview.GetEffectiveTargetCount());
+        Assert.IsFalse(preview.HasTag("Exhaust"));
+        Assert.IsTrue(preview.HasTag("Preserve"));
+        StringAssert.DoesNotContain("[cardtag.Exhaust]", preview.GetDescription());
+        StringAssert.Contains("[cardtag.Preserve]", preview.GetDescription());
+        StringAssert.Contains("드로우", preview.GetDescription());
+
+        // 원본 카드는 전혀 오염되지 않음
+        Assert.IsFalse(original.IsUpgraded);
+        Assert.IsTrue(original.CanUpgrade);
+        Assert.AreEqual(string.Empty, original.appliedUpgradeId);
+        Assert.AreEqual(baseName, original.GetDisplayName());
+        Assert.AreEqual(baseCost, original.currentCost);
+        Assert.AreEqual(baseDamage, original.GetEffectiveValue("damage"), 0.001f);
+        Assert.AreEqual(2, original.GetEffectiveMaxDistance());
+        Assert.AreEqual(1, original.GetEffectiveTargetCount());
+        Assert.IsTrue(original.HasTag("Exhaust"));
+        Assert.IsFalse(original.HasTag("Preserve"));
+
+        // 미리보기 Dispose 후에도 원본 카드 정상 유지
+        preview.Dispose();
+        Assert.IsTrue(preview.IsDisposed);
+        Assert.IsFalse(original.IsDisposed);
+    }
+
+    // 12. [139] MasteryChoice / MasteryUpgradeCanvas 수직 컬럼 배치 및 1920x1080 비겹침 검증
+    [Test]
+    public void MasteryUpgradePrefabs_HaveVerticalPreviewLayoutWithoutOverlap()
+    {
+        GameObject choicePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/MasteryChoice.prefab");
+        Assert.IsNotNull(choicePrefab);
+        Assert.AreEqual(0, GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(choicePrefab));
+
+        MasteryChoiceItem item = choicePrefab.GetComponent<MasteryChoiceItem>();
+        Assert.IsNotNull(item);
+        Assert.IsNotNull(choicePrefab.GetComponent<CanvasGroup>());
+        Assert.IsNotNull(item.CardPreviewContainer, "CardPreviewContainer 직렬화 참조가 필요합니다.");
+
+        RectTransform choiceRoot = choicePrefab.GetComponent<RectTransform>();
+        RectTransform previewRect = item.CardPreviewContainer;
+        RectTransform optionBoxRect = choicePrefab.transform.Find("OptionBox") as RectTransform;
+        Assert.IsNotNull(optionBoxRect);
+
+        // 상단 미리보기 카드 영역 하단(624 - 424 = 200) > 하단 설명 박스 상단(184)
+        float previewBottom = choiceRoot.rect.height - previewRect.sizeDelta.y;
+        float optionBoxTop = optionBoxRect.sizeDelta.y;
+        Assert.Greater(previewBottom, optionBoxTop, "카드 미리보기 영역과 하단 설명 박스가 겹칩니다.");
+        Assert.IsTrue(UIStyleTokens.IsGridMultiple(previewBottom - optionBoxTop), "카드 미리보기와 설명 박스 간격은 8px 배수여야 합니다.");
+
+        Image rootImg = choicePrefab.GetComponent<Image>();
+        Assert.IsNotNull(rootImg);
+        Assert.IsTrue(rootImg.raycastTarget);
+        Image boxImg = optionBoxRect.GetComponent<Image>();
+        Assert.IsNotNull(boxImg);
+        Assert.IsFalse(boxImg.raycastTarget);
+
+        GameObject canvasPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/MasteryUpgradeCanvas.prefab");
+        Assert.IsNotNull(canvasPrefab);
+        Assert.AreEqual(0, GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(canvasPrefab));
+
+        RectTransform layoutRect = canvasPrefab.transform.Find("CheckSelectCard/Layout") as RectTransform;
+        RectTransform rerollRect = canvasPrefab.transform.Find("RerollButton") as RectTransform;
+        RectTransform descRect = canvasPrefab.transform.Find("Description") as RectTransform;
+        Assert.IsNotNull(layoutRect);
+        Assert.IsNotNull(rerollRect);
+        Assert.IsNotNull(descRect);
+
+        HorizontalLayoutGroup hlg = layoutRect.GetComponent<HorizontalLayoutGroup>();
+        Assert.IsNotNull(hlg);
+        Assert.IsTrue(UIStyleTokens.IsGridMultiple(hlg.spacing), "Layout spacing은 8px 배수여야 합니다.");
+
+        float totalWidth3Choices = choiceRoot.sizeDelta.x * 3f + hlg.spacing * 2f;
+        Assert.Less(totalWidth3Choices, 1920f, "3열 강화 선택지가 1920 너비 안에 배치되어야 합니다.");
+
+        float choiceCenterY = 540f + layoutRect.anchoredPosition.y;
+        float choiceTopY = choiceCenterY + choiceRoot.sizeDelta.y * 0.5f;
+        float choiceBottomY = choiceCenterY - choiceRoot.sizeDelta.y * 0.5f;
+        float rerollTopY = rerollRect.anchoredPosition.y + rerollRect.sizeDelta.y * (1f - rerollRect.pivot.y);
+        float descTopY = descRect.anchoredPosition.y + descRect.sizeDelta.y * (1f - descRect.pivot.y);
+
+        Assert.Greater(choiceBottomY, rerollTopY, "선택지 컬럼이 하단 리롤 버튼과 겹칩니다.");
+        Assert.Greater(rerollRect.anchoredPosition.y - rerollRect.sizeDelta.y * rerollRect.pivot.y, descTopY, "리롤 버튼이 하단 안내 문구와 겹칩니다.");
+        Assert.Less(choiceTopY, 968f, "선택지 컬럼 상단이 TopHUD(유물 바 포함) 영역과 겹칩니다.");
     }
 }

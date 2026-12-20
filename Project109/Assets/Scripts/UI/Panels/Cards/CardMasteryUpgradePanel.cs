@@ -41,12 +41,14 @@ public class CardMasteryUpgradePanel : UIPanelBase
             rerollButton.onClick.RemoveListener(OnRerollButtonClicked);
         }
         CancelStaggerMotions();
+        ClearChoiceItems();
         base.OnDisable();
     }
 
     private void OnDestroy()
     {
         CancelStaggerMotions();
+        ClearChoiceItems();
     }
 
     /// <summary>
@@ -103,28 +105,41 @@ public class CardMasteryUpgradePanel : UIPanelBase
         TryRerollChoices();
     }
 
+    private void ClearChoiceItems()
+    {
+        if (contentTransform == null)
+        {
+            return;
+        }
+
+        for (int i = contentTransform.childCount - 1; i >= 0; i--)
+        {
+            Transform child = contentTransform.GetChild(i);
+            if (child == null) continue;
+
+            if (child.TryGetComponent<MasteryChoiceItem>(out MasteryChoiceItem choiceHandler))
+            {
+                choiceHandler.ClearPreview();
+            }
+
+            if (Application.isPlaying)
+            {
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
+            else
+            {
+                DestroyImmediate(child.gameObject);
+            }
+        }
+    }
+
     private void RebuildChoiceItems()
     {
         CancelStaggerMotions();
 
-        // 선택지를 생성할 위치의 자식들 제거
-        if (contentTransform != null)
-        {
-            for (int i = contentTransform.childCount - 1; i >= 0; i--)
-            {
-                Transform child = contentTransform.GetChild(i);
-                if (child == null) continue;
-                if (Application.isPlaying)
-                {
-                    child.gameObject.SetActive(false);
-                    Destroy(child.gameObject);
-                }
-                else
-                {
-                    DestroyImmediate(child.gameObject);
-                }
-            }
-        }
+        // 기존 선택지 미리보기 카드(풀 반환/Dispose) 정리 후 자식 제거
+        ClearChoiceItems();
 
         if (selectedCardInstance == null || masteryChoicePrefab == null || contentTransform == null)
         {

@@ -1,5 +1,4 @@
 using GameItem.Types;
-using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -10,15 +9,36 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
     private RolledUpgradeChoice selectedChoice;
     private System.Action<Card, RolledUpgradeChoice> _onUpgradeSelected;
 
+    private Card _previewCard;
+    private GameObject _previewCardUIObject;
+    private CardUI _previewCardUI;
+    private bool _previewCardFromPool;
+
+    [Header("Option Box")]
     [SerializeField] private TextMeshProUGUI nameText;
     [SerializeField] private TextMeshProUGUI descriptionText;
     [SerializeField] private GameObject highlightImage;
+
+    [Header("Card Preview")]
+    [SerializeField] private RectTransform cardPreviewContainer;
+    [SerializeField] private float cardPreviewScale = 1.28f;
+
+    public Card PreviewCard => _previewCard;
+    public CardUI PreviewCardUI => _previewCardUI;
+    public RectTransform CardPreviewContainer => cardPreviewContainer;
+
+    private void OnDestroy()
+    {
+        ClearPreview();
+    }
 
     public void SetUpgradeChoice(
         Card newCard,
         RolledUpgradeChoice choice,
         System.Action<Card, RolledUpgradeChoice> onUpgradeSelected = null)
     {
+        ClearPreview();
+
         selectedCard = newCard;
         selectedChoice = choice;
         _onUpgradeSelected = onUpgradeSelected;
@@ -52,6 +72,110 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
         if (nameText != null) nameText.SetText($"{tierPrefix}{rawName}");
         if (descriptionText != null) descriptionText.SetText(displayDesc);
+
+        BindPreviewCard(newCard, choice);
+    }
+
+    private void BindPreviewCard(Card sourceCard, RolledUpgradeChoice choice)
+    {
+        if (sourceCard == null || cardPreviewContainer == null)
+        {
+            return;
+        }
+
+        _previewCard = sourceCard.CreateUpgradePreview(choice);
+        if (_previewCard == null)
+        {
+            return;
+        }
+
+        if (ObjectPoolManager.instance == null)
+        {
+            if (Application.isPlaying)
+            {
+                Debug.LogError("[MasteryChoiceItem] ObjectPoolManager is not initialized. Preview CardUI cannot be spawned.");
+            }
+            return;
+        }
+
+        GameObject cardObj = ObjectPoolManager.instance.GetCardUI(cardPreviewContainer);
+        if (cardObj == null)
+        {
+            return;
+        }
+
+        _previewCardUIObject = cardObj;
+        _previewCardFromPool = true;
+        _previewCardUI = cardObj.GetComponent<CardUI>();
+
+        if (_previewCardUI != null)
+        {
+            _previewCardUI.UpdateCardInstance(_previewCard);
+            _previewCardUI.enableZoom = false;
+            _previewCardUI.usePlayGesture = false;
+            _previewCardUI.bShowEffectAreaUI = false;
+            _previewCardUI.bIsCardHighlight = false;
+            _previewCardUI.OnCardClick.RemoveAllListeners();
+            _previewCardUI.OffSelectHighlight();
+            _previewCardUI.SetInteractable(false);
+
+            RectTransform cardRect = _previewCardUI.CachedRectTransform;
+            if (cardRect != null)
+            {
+                cardRect.anchorMin = new Vector2(0.5f, 0.5f);
+                cardRect.anchorMax = new Vector2(0.5f, 0.5f);
+                cardRect.pivot = new Vector2(0.5f, 0.5f);
+                cardRect.anchoredPosition = Vector2.zero;
+            }
+        }
+
+        float clampedScale = cardPreviewScale > 0.01f ? cardPreviewScale : 1f;
+        cardObj.transform.localScale = Vector3.one * clampedScale;
+        cardObj.transform.localRotation = Quaternion.identity;
+    }
+
+    /// <summary>
+    /// 미리보기용 CardUI를 풀에 반환하고 임시 복제 Card의 Lua 리소스를 해제합니다.
+    /// </summary>
+    public void ClearPreview()
+    {
+        if (_previewCardUI != null)
+        {
+            _previewCardUI.OnCardClick.RemoveAllListeners();
+            _previewCardUI.OffSelectHighlight();
+            _previewCardUI = null;
+        }
+
+        if (_previewCardUIObject != null)
+        {
+            GameObject toRelease = _previewCardUIObject;
+            bool returnToPool = _previewCardFromPool;
+            _previewCardUIObject = null;
+            _previewCardFromPool = false;
+
+            if (returnToPool && ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
+            {
+                ObjectPoolManager.instance.ReturnCardUI(toRelease);
+            }
+            else if (Application.isPlaying)
+            {
+                Destroy(toRelease);
+            }
+            else
+            {
+                DestroyImmediate(toRelease);
+            }
+        }
+
+        if (_previewCard != null)
+        {
+            Card toDispose = _previewCard;
+            _previewCard = null;
+            if (!toDispose.IsDisposed)
+            {
+                toDispose.Dispose();
+            }
+        }
     }
 
     public void ConfirmUpgradeChoice()
@@ -83,11 +207,13 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (highlightImage != null) highlightImage.SetActive(true);
+        if (_previewCardUI != null) _previewCardUI.OnSelectHighlight();
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
         if (highlightImage != null) highlightImage.SetActive(false);
+        if (_previewCardUI != null) _previewCardUI.OffSelectHighlight();
     }
 
     public void OnPointerClick(PointerEventData eventData)

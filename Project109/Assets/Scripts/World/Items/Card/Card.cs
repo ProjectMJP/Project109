@@ -441,6 +441,67 @@ public class Card : IDescribable, ILuaOwnedResource
     }
 
     /// <summary>
+    /// 원본 카드 인스턴스를 변경하지 않고 지정한 분기 강화 선택지가 가상 적용된 미리보기용 Card 복제본을 생성합니다.
+    /// 캐릭터 이벤트 버스에 바인딩하지 않으므로(bindCharacterEvents = false), 사용 종료 시 호출부가 반드시 Dispose()해야 합니다.
+    /// </summary>
+    public Card CreateUpgradePreview(
+        RolledUpgradeChoice choice,
+        IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null)
+    {
+        if (cardData == null || !CanUpgrade || !choice.IsValid)
+        {
+            return null;
+        }
+
+        int previewRuntimeId = System.Threading.Interlocked.Decrement(ref nextTemporaryRuntimeID);
+        Card previewCard = ModObjectFactory.CreateCard(
+            cardData,
+            owner: this.owner,
+            runtimeId: previewRuntimeId,
+            fallbackToPrototypeWithoutLuaManager: true,
+            bindCharacterEvents: false);
+
+        if (previewCard == null)
+        {
+            return null;
+        }
+
+        if (this.tagNames != null)
+        {
+            foreach (string tagName in this.tagNames)
+            {
+                previewCard.AddTag(tagName);
+            }
+        }
+
+        previewCard._customCost = this._customCost;
+        previewCard.isTemporary = this.isTemporary;
+
+        IReadOnlyDictionary<string, CardUpgradeOptionData> lookupPool = genericPoolOverride;
+        if (choice.option != null)
+        {
+            Dictionary<string, CardUpgradeOptionData> mergedPool = new Dictionary<string, CardUpgradeOptionData>(StringComparer.Ordinal);
+            if (genericPoolOverride != null)
+            {
+                foreach (var kvp in genericPoolOverride)
+                {
+                    mergedPool[kvp.Key] = kvp.Value;
+                }
+            }
+            mergedPool[choice.option.upgradeId] = choice.option;
+            lookupPool = mergedPool;
+        }
+
+        if (!previewCard.ApplyBranchUpgrade(choice.UpgradeId, lookupPool, choice.rolledRatio))
+        {
+            previewCard.Dispose();
+            return null;
+        }
+
+        return previewCard;
+    }
+
+    /// <summary>
     /// 마스터 덱에 안전하게 안착시킬 때 runtimeID를 고유 번호로 갱신하기 위한 메서드입니다.
     /// </summary>
     public void UpdateRuntimeID(int newID)
