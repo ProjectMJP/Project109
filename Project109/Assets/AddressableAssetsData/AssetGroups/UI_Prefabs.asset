@@ -123,6 +123,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - UI
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 3b54ae93a5af1444db634a63b1d80569
+    m_Address: CommonPromptFooterBox
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 3d2c6c8547eabb248ad6a601b4f15dc3
     m_Address: MasteryPointInfomationBox
     m_ReadOnly: 0
@@ -329,6 +335,12 @@ MonoBehaviour:
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: fdeb4e2e0eabcf0409dc9b66b12e7459
     m_Address: ConfirmDialog
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - UI
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: fea117a3548a4254da4899e1c9ae4e7f
+    m_Address: CommonBottomActionButton
     m_ReadOnly: 0
     m_SerializedLabels:
     - UI
