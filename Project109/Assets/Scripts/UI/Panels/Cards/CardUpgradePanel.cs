@@ -9,6 +9,7 @@ public class CardUpgradePanel : UIPanelBase
     public CardMasteryUpgradeDetailView upgradeMasteryCardCheckHandler;
 
     public Transform contentTransform;
+    [SerializeField] private Button cancelButton;
 
     private Dictionary<int, GameObject> activeCardUIs = new Dictionary<int, GameObject>();
     private Action _onUpgradeCompleted;
@@ -35,9 +36,15 @@ public class CardUpgradePanel : UIPanelBase
         _upgradeCompletedThisOpen = true;
     }
 
+    private void Awake()
+    {
+        EnsureCancelButtonBound();
+    }
+
     public override void OnOpen()
     {
         base.OnOpen();
+        EnsureCancelButtonBound();
         _upgradeCompletedThisOpen = false;
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
@@ -47,7 +54,20 @@ public class CardUpgradePanel : UIPanelBase
 
     private void OnDestroy()
     {
+        if (cancelButton != null)
+        {
+            cancelButton.onClick.RemoveListener(Close);
+        }
         ClearAllCardUIs();
+    }
+
+    private void EnsureCancelButtonBound()
+    {
+        if (cancelButton != null)
+        {
+            cancelButton.onClick.RemoveListener(Close);
+            cancelButton.onClick.AddListener(Close);
+        }
     }
 
     private void ClearAllCardUIs()
