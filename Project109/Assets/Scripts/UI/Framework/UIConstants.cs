@@ -39,6 +39,10 @@ public static class UIConstants
     public const string PANEL_COMPENDIUM_ARCHIVE = "CompendiumArchivePanel";
     public const string PANEL_PAUSE_MENU = "PauseMenuPanel";
 
+    // Addressable / 공용 하단 슬롯 UI Prefab 키
+    public const string PREFAB_COMMON_BOTTOM_ACTION_BUTTON = "CommonBottomActionButton";
+    public const string PREFAB_COMMON_PROMPT_FOOTER_BOX = "CommonPromptFooterBox";
+
     // 기본 월드 위치 오프셋 (상태바/이펙트 도트는 발아래 배치, 적 행동 예고는 머리 위 단독 배치)
     public static readonly Vector3 DEFAULT_STATUS_BAR_OFFSET = new Vector3(0f, -0.14f, 0f);
     public static readonly Vector3 DEFAULT_EFFECT_LIST_OFFSET = new Vector3(0f, -0.30f, 0f);

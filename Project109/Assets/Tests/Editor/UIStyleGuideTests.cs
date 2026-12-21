@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using TMPro;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -135,6 +136,56 @@ public class UIStyleGuideTests
         styledText.Configure(UITypographyRole.Caption, UISemanticColorRole.Positive);
         Assert.AreEqual(UIStyleTokens.CaptionFontSize, tmp.fontSize, 0.001f);
         Assert.AreEqual(UIStyleTokens.StatePositive, tmp.color);
+    }
+
+    [Test]
+    public void CommonBottomSlotPrefabs_MatchLayoutAndStyleGuideContract()
+    {
+        Assert.AreEqual("CommonBottomActionButton", UIConstants.PREFAB_COMMON_BOTTOM_ACTION_BUTTON);
+        Assert.AreEqual("CommonPromptFooterBox", UIConstants.PREFAB_COMMON_PROMPT_FOOTER_BOX);
+
+        GameObject buttonPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SetupUIStyleBasePrefabs.BottomActionButtonPrefabPath);
+        Assert.IsNotNull(buttonPrefab, "CommonBottomActionButton.prefab이 존재해야 합니다.");
+        Assert.AreEqual(0, GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(buttonPrefab));
+
+        RectTransform buttonRect = buttonPrefab.GetComponent<RectTransform>();
+        Assert.IsNotNull(buttonRect);
+        Assert.AreEqual(new Vector2(1f, 0f), buttonRect.anchorMin);
+        Assert.AreEqual(new Vector2(1f, 0f), buttonRect.anchorMax);
+        Assert.AreEqual(new Vector2(1f, 0f), buttonRect.pivot);
+        Assert.AreEqual(new Vector2(-36f, 28f), buttonRect.anchoredPosition);
+        Assert.AreEqual(new Vector2(220f, 64f), buttonRect.sizeDelta);
+        Assert.IsNotNull(buttonPrefab.GetComponent<Button>());
+        Assert.IsNotNull(buttonPrefab.GetComponent<UIStyledButton>());
+
+        GameObject footerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SetupUIStyleBasePrefabs.PromptFooterBoxPrefabPath);
+        Assert.IsNotNull(footerPrefab, "CommonPromptFooterBox.prefab이 존재해야 합니다.");
+        Assert.AreEqual(0, GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(footerPrefab));
+
+        RectTransform footerRect = footerPrefab.GetComponent<RectTransform>();
+        Assert.IsNotNull(footerRect);
+        Assert.AreEqual(new Vector2(0.5f, 0f), footerRect.anchorMin);
+        Assert.AreEqual(new Vector2(0.5f, 0f), footerRect.anchorMax);
+        Assert.AreEqual(new Vector2(0.5f, 0f), footerRect.pivot);
+        Assert.AreEqual(new Vector2(0f, 28f), footerRect.anchoredPosition);
+        Assert.AreEqual(new Vector2(560f, 64f), footerRect.sizeDelta);
+        Assert.IsNotNull(footerPrefab.GetComponent<UIStyledPanelSurface>());
+
+        Image footerBg = footerPrefab.GetComponent<Image>();
+        Assert.IsNotNull(footerBg);
+        Assert.IsFalse(footerBg.raycastTarget, "CommonPromptFooterBox 배경 Image는 raycastTarget=false여야 합니다.");
+
+        TextMeshProUGUI footerLabel = footerPrefab.GetComponentInChildren<TextMeshProUGUI>(true);
+        Assert.IsNotNull(footerLabel);
+        Assert.IsFalse(footerLabel.raycastTarget, "CommonPromptFooterBox 라벨은 raycastTarget=false여야 합니다.");
+
+        GameObject upgradeDeckPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/UpgradeCardDeckCanvas.prefab");
+        Assert.IsNotNull(upgradeDeckPrefab);
+        Transform upgradeFooter = upgradeDeckPrefab.transform.Find("PromptFooterBox");
+        Assert.IsNotNull(upgradeFooter);
+        Image upgradeFooterImg = upgradeFooter.GetComponent<Image>();
+        Assert.IsNotNull(upgradeFooterImg);
+        Assert.IsFalse(upgradeFooterImg.raycastTarget, "UpgradeCardDeckCanvas의 PromptFooterBox도 raycastTarget=false여야 합니다.");
     }
 
     private GameObject CreateObject(string name, params System.Type[] components)
