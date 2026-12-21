@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 [TestFixture]
-public class MoveModeContinuousTests
+public class ModelessMoveContinuousTests
 {
     private sealed class SyncMoveCanceler : IOnBeforeMove
     {

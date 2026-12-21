@@ -4,7 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 
 [TestFixture]
-public class MoveModeRoutePreviewTests
+public class MoveRoutePreviewTests
 {
     private readonly List<Object> _createdObjects = new List<Object>();
     private readonly List<Character> _createdCharacters = new List<Character>();

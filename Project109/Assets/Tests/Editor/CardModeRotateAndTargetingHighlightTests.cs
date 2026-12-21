@@ -663,7 +663,7 @@ public class CardModeRotateAndTargetingHighlightTests
 
         List<Character> results = new List<Character>(8);
 
-        // 1. AreaGround + CircleFill(r=1): 적 2명 동시 수집, 아군/사망/플레이어 제외
+        // 1. AreaGround + HexFill(r=1): 적 2명 동시 수집, 아군/사망/플레이어 제외
         Card aoeGroundCard = CreateTestCard(
             "Fireball",
             "AreaGround",
@@ -678,7 +678,7 @@ public class CardModeRotateAndTargetingHighlightTests
         controller.TargetingPreviewer.CollectTargetingPreviewTargets(aoeGroundCard, map.GetTile(2, 2), new Vector2Int(2, 2), isInRange: false, directHoveredChar: null, results);
         Assert.AreEqual(0, results.Count);
 
-        // 2. SingleEnemy + AoE(CircleFill r=1) + directHoveredChar 중복 없이 포함
+        // 2. SingleEnemy + AoE(HexFill r=1) + directHoveredChar 중복 없이 포함
         Card aoeSingleEnemyCard = CreateTestCard(
             "Cleave",
             "SingleEnemy",

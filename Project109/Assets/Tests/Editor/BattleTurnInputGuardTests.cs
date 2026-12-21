@@ -289,7 +289,7 @@ public class BattleTurnInputGuardTests
     }
 
     [Test]
-    public void OutOfPlayerTurn_DisablesButtonsAndBlocksMoveModeAndEndTurn()
+    public void OutOfPlayerTurn_DisablesButtonsAndBlocksMovementAndEndTurn()
     {
         GameMap gameMap = CreateTestGameMap(5, 5);
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, gameMap.GetTile(1, 1));

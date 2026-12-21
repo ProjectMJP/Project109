@@ -365,17 +365,36 @@ public class BattleSideHUDAndTooltipTests
             InvokeStaticPrivateMethod(typeof(BattleManager), "LoadSavedBattleSpeedOnStartup");
             Assert.AreEqual(BattleManager.SpeedSteps.Length - 1, BattleManager.CurrentSpeedIndex);
 
-            // ActionQueue 정적 WaitForSeconds 캐시 배열 길이 검증
-            WaitForSeconds[] playDelays = GetStaticPrivateField<WaitForSeconds[]>(typeof(CardPlayAction), "_playDelays");
-            WaitForSeconds[] postPlayDelays = GetStaticPrivateField<WaitForSeconds[]>(typeof(CardPlayAction), "_postPlayDelays");
+            // CardPlayAction 프로시저럴 모션 폴백 타이밍 배속 반비례 스케일링 검증 (1x / 1.5x / 2x)
+            BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
+            CharacterActionMotion.MotionTiming lunge1x = CardPlayAction.ComputeFallbackTiming(CharacterActionMotion.ActionMotionType.MeleeLunge);
+            CharacterActionMotion.MotionTiming cast1x = CardPlayAction.ComputeFallbackTiming(CharacterActionMotion.ActionMotionType.CastHop);
+            CharacterActionMotion.MotionTiming brace1x = CardPlayAction.ComputeFallbackTiming(CharacterActionMotion.ActionMotionType.Brace);
+            Assert.Greater(lunge1x.anticipationSeconds, 0f);
+            Assert.Greater(lunge1x.recoverSeconds, 0f);
+            Assert.Greater(cast1x.anticipationSeconds, 0f);
+            Assert.Greater(brace1x.anticipationSeconds, 0f);
+
+            for (int speedIdx = 1; speedIdx < BattleManager.SpeedSteps.Length; speedIdx++)
+            {
+                BattleManager.SetGlobalBattleSpeedIndex(speedIdx, savePrefs: false);
+                float speed = BattleManager.SpeedSteps[speedIdx];
+                CharacterActionMotion.MotionTiming lunge = CardPlayAction.ComputeFallbackTiming(CharacterActionMotion.ActionMotionType.MeleeLunge);
+                CharacterActionMotion.MotionTiming cast = CardPlayAction.ComputeFallbackTiming(CharacterActionMotion.ActionMotionType.CastHop);
+                CharacterActionMotion.MotionTiming brace = CardPlayAction.ComputeFallbackTiming(CharacterActionMotion.ActionMotionType.Brace);
+                Assert.AreEqual(lunge1x.anticipationSeconds / speed, lunge.anticipationSeconds, 0.0001f);
+                Assert.AreEqual(lunge1x.recoverSeconds / speed, lunge.recoverSeconds, 0.0001f);
+                Assert.AreEqual(cast1x.anticipationSeconds / speed, cast.anticipationSeconds, 0.0001f);
+                Assert.AreEqual(cast1x.recoverSeconds / speed, cast.recoverSeconds, 0.0001f);
+                Assert.AreEqual(brace1x.anticipationSeconds / speed, brace.anticipationSeconds, 0.0001f);
+                Assert.AreEqual(brace1x.recoverSeconds / speed, brace.recoverSeconds, 0.0001f);
+            }
+
+            // EnemyMoveAction 정적 WaitForSeconds 캐시 배열 길이 검증
             WaitForSeconds[] postMoveDelays = GetStaticPrivateField<WaitForSeconds[]>(typeof(EnemyMoveAction), "_postMoveDelays");
-            Assert.AreEqual(BattleManager.SpeedSteps.Length, playDelays.Length);
-            Assert.AreEqual(BattleManager.SpeedSteps.Length, postPlayDelays.Length);
             Assert.AreEqual(BattleManager.SpeedSteps.Length, postMoveDelays.Length);
             for (int i = 0; i < BattleManager.SpeedSteps.Length; i++)
             {
-                Assert.IsNotNull(playDelays[i]);
-                Assert.IsNotNull(postPlayDelays[i]);
                 Assert.IsNotNull(postMoveDelays[i]);
             }
         }

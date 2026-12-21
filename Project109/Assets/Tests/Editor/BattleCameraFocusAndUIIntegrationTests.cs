@@ -583,7 +583,7 @@ public class BattleCameraFocusAndUIIntegrationTests
         AssertViewportCentered(mainCam, enemyA.transform.position);
         singleAction.OnCanceled();
 
-        // 2. 광역 지점 지정(AreaGround + CircleFill) -> AoE 중심 포커싱
+        // 2. 광역 지점 지정(AreaGround + HexFill) -> AoE 중심 포커싱
         Card aoeCard = CreateCard(
             "Meteor",
             "AreaGround",
@@ -657,13 +657,14 @@ public class BattleCameraFocusAndUIIntegrationTests
         playerChar.curStamina = 10f;
         battleManager.RequestTurnStart(playerChar);
 
-        // 1. 월드 유닛 타일 클릭 포커싱 + 플레이어 회전 (Normal 모드 — 순수 타일 기준)
+        // 1. 월드 유닛 타일 클릭 록온 포커싱(플레이어-적 중간 지점) + 플레이어 회전 (Normal 모드 — 순수 타일 기준)
         Vector2 enemyScreenPos = mainCam.WorldToScreenPoint(enemyTile.transform.position);
         InvokePrivateMethod(playerCtrl, "HandleGlobalClick", enemyScreenPos);
         Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
         Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
         camCtrl.StepCamera(1f);
-        AssertViewportCentered(mainCam, enemyChar.transform.position);
+        Vector3 expectedLockOnMidpoint = PlayerBattleController.ComputeLockOnCameraFocusPosition(playerChar.transform.position, enemyChar.transform.position);
+        AssertViewportCentered(mainCam, expectedLockOnMidpoint);
 
         // 2. 타깃팅 모드 중 월드 적 타일 클릭 -> 카드 시전 진행 (일반 모드 클릭과 비충돌)
         Card snipeCard = CreateCard("Snipe", "SingleEnemy", 1, 6);
@@ -768,7 +769,7 @@ public class BattleCameraFocusAndUIIntegrationTests
         Assert.IsFalse(camCtrl.IsZoomOverridden);
         playerCtrl.CancelCurrentState();
 
-        // 2. 장거리 광역(AreaGround, 사거리 5, CircleFill) -> 1.28x 줌아웃 + WorldUICamera 동기화 -> 취소 시 원복
+        // 2. 장거리 광역(AreaGround, 사거리 5, HexFill) -> 1.28x 줌아웃 + WorldUICamera 동기화 -> 취소 시 원복
         Card longAoeCard = CreateCard(
             "Artillery",
             "AreaGround",
