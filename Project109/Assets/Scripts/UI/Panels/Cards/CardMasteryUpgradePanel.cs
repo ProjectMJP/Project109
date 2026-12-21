@@ -34,6 +34,13 @@ public class CardMasteryUpgradePanel : UIPanelBase
         RefreshRerollUI();
     }
 
+    public override void OnClose()
+    {
+        CancelStaggerMotions();
+        ClearChoiceItems();
+        base.OnClose();
+    }
+
     protected override void OnDisable()
     {
         if (rerollButton != null)

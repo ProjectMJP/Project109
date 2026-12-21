@@ -95,12 +95,14 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
             {
                 Debug.LogError("[MasteryChoiceItem] ObjectPoolManager is not initialized. Preview CardUI cannot be spawned.");
             }
+            DisposePreviewCardOnly();
             return;
         }
 
         GameObject cardObj = ObjectPoolManager.instance.GetCardUI(cardPreviewContainer);
         if (cardObj == null)
         {
+            DisposePreviewCardOnly();
             return;
         }
 
@@ -167,6 +169,11 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
             }
         }
 
+        DisposePreviewCardOnly();
+    }
+
+    private void DisposePreviewCardOnly()
+    {
         if (_previewCard != null)
         {
             Card toDispose = _previewCard;
