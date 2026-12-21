@@ -888,4 +888,76 @@ public class CardGrowthSystemTests
         Assert.Greater(rerollRect.anchoredPosition.y - rerollRect.sizeDelta.y * rerollRect.pivot.y, descTopY, "리롤 버튼이 하단 안내 문구와 겹칩니다.");
         Assert.Less(choiceTopY, 968f, "선택지 컬럼 상단이 TopHUD(유물 바 포함) 영역과 겹칩니다.");
     }
+
+    // 13. [142] CardUpgradePreviewFormatter 포매팅 및 LocalizationManager 키 오버라이드 검증
+    [Test]
+    public void CardUpgradePreviewFormatter_FormatsDetailsAndRespectsLocalizationOverrides()
+    {
+        CardData cardData = CreateTestBranchCardData("테스트_포매터카드");
+        cardData.stamina = 40;
+        cardData.targetMinDistance = 1;
+        cardData.targetMaxDistance = 2;
+        cardData.targetCount = 1;
+        cardData.baseValues = new Dictionary<string, float> { { "damage", 10f } };
+
+        CardUpgradeOptionData option = new CardUpgradeOptionData
+        {
+            upgradeId = "fmt_test",
+            displayName = "테스트 강화",
+            description = "피해 +{percent}%",
+            tier = CardUpgradeTier.Common,
+            dynamicPercentMin = 0.2f,
+            dynamicPercentMax = 0.4f,
+            dynamicPercentStep = 0.1f,
+            percentTargetKeys = new List<string> { "damage" },
+            costDelta = -5,
+            maxDistanceDelta = 1,
+            targetCountDelta = 1,
+            valueDeltas = new Dictionary<string, float> { { "bleed", 2f } }
+        };
+
+        Assert.AreEqual(string.Empty, CardUpgradePreviewFormatter.BuildPreviewDescription(null, cardData));
+        Assert.AreEqual("피해 +30%", CardUpgradePreviewFormatter.BuildPreviewDescription(option, null, 0.3f));
+
+        string defaultResult = CardUpgradePreviewFormatter.BuildPreviewDescription(option, cardData, 0.3f);
+        StringAssert.Contains("피해 +30%", defaultResult);
+        StringAssert.Contains("코스트 40 → 35", defaultResult);
+        StringAssert.Contains("피해 10 → 13", defaultResult);
+        StringAssert.Contains("출혈 +2", defaultResult);
+        StringAssert.Contains("사거리 2 → 3", defaultResult);
+        StringAssert.Contains("대상 수 1 → 2", defaultResult);
+        Assert.AreEqual("피해", CardUpgradePreviewFormatter.GetLocalizedStatLabel("damage"));
+
+        string tempModDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "p109_loc_test_" + System.Guid.NewGuid().ToString("N"));
+        string locDir = System.IO.Path.Combine(tempModDir, "YAML", "Localization");
+        string previousLang = LocalizationManager.CurrentLanguage;
+        try
+        {
+            System.IO.Directory.CreateDirectory(locDir);
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(locDir, "en.yaml"),
+                "stat.damage: DMG\nstat.bleed: BLD\nupgrade.preview.cost: Cost\nupgrade.preview.range: Range\nupgrade.preview.targetCount: Targets\n",
+                new System.Text.UTF8Encoding(false));
+
+            LocalizationManager.LoadFromModDirectory(tempModDir);
+            LocalizationManager.CurrentLanguage = "en";
+
+            Assert.AreEqual("DMG", CardUpgradePreviewFormatter.GetLocalizedStatLabel("damage"));
+            string localizedResult = CardUpgradePreviewFormatter.BuildPreviewDescription(option, cardData, 0.3f);
+            StringAssert.Contains("Cost 40 → 35", localizedResult);
+            StringAssert.Contains("DMG 10 → 13", localizedResult);
+            StringAssert.Contains("BLD +2", localizedResult);
+            StringAssert.Contains("Range 2 → 3", localizedResult);
+            StringAssert.Contains("Targets 1 → 2", localizedResult);
+        }
+        finally
+        {
+            LocalizationManager.CurrentLanguage = previousLang;
+            LocalizationManager.Clear();
+            if (System.IO.Directory.Exists(tempModDir))
+            {
+                System.IO.Directory.Delete(tempModDir, recursive: true);
+            }
+        }
+    }
 }

@@ -67,7 +67,7 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
         }
 
         string displayDesc = option != null
-            ? option.BuildPreviewDescription(newCard != null ? newCard.cardData : null, choice.rolledRatio)
+            ? CardUpgradePreviewFormatter.BuildPreviewDescription(option, newCard != null ? newCard.cardData : null, choice.rolledRatio)
             : choice.UpgradeId;
 
         if (nameText != null) nameText.SetText($"{tierPrefix}{rawName}");
