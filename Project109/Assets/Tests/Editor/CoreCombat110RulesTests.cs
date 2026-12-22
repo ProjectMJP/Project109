@@ -183,14 +183,21 @@ public class CoreCombat110RulesTests
         Assert.AreEqual(0, player.DashToTile(map.GetTile(2, 1)), "벽 타일로 돌진 시 0을 반환해야 합니다.");
     }
 
-    // 3. 대형/고정 적 제자리 충돌 피해 + Shatter +25%/스택 + IOnAfterCollision 트리거
+    // 3. Large UnitTag -> Immovable 상시 버프 자동 부여 -> 제자리 충돌 피해 + Shatter +25%/스택 + IOnAfterCollision 트리거
     [Test]
     public void LargeKnockbackImmuneEnemy_TakesInPlaceWallCollisionWithShatter_AndDispatchesAfterCollision()
     {
         GameMap map = CreateFlatHexMap(5, 4);
         Character player = CreateCharacter("Player", CharacterFaction.Player);
         Character giant = CreateCharacter("Giant", CharacterFaction.Enemy, 200f);
-        giant.isKnockbackImmune = true;
+        giant.AddUnitTag("Large");
+        giant.AddUnitTag("Large"); // 중복 부착 방지 검증
+
+        Assert.IsTrue(giant.HasUnitTag("Large"), "Large 유닛 태그가 등록되어야 합니다.");
+        Assert.AreEqual(1, giant.AttachedUnitTags.Count, "동일 UnitTag 중복 부착 시 인스턴스가 1개여야 합니다.");
+        Assert.IsTrue(giant.effectManager.HasEffect("Immovable"), "Large 부착 시 Immovable 상시 버프가 자동 부여되어야 합니다.");
+        Assert.AreEqual(1, giant.effectManager.GetEffect("Immovable").currentStack, "Immovable maxStack=1이어야 합니다.");
+        Assert.IsTrue(giant.IsKnockbackImmune, "Immovable 보유 시 IsKnockbackImmune=true여야 합니다.");
 
         player.characterMove.SetCurrentTile(map.GetTile(1, 1));
         giant.characterMove.SetCurrentTile(map.GetTile(2, 1));
@@ -207,6 +214,11 @@ public class CoreCombat110RulesTests
         Assert.AreEqual(185f, giant.curHealth, 0.001f, "기본 50%(10) * Shatter 2스택(1.5배) = 15 충돌 피해");
         Assert.AreEqual(1, recorder.count, "IOnAfterCollision 이벤트가 1회 발행되어야 합니다.");
         Assert.AreEqual(15f, recorder.lastInfo.finalDamageAmount, 0.001f);
+
+        // ClearUnitTags 해제 검증
+        giant.ClearUnitTags();
+        Assert.IsFalse(giant.HasUnitTag("Large"));
+        Assert.AreEqual(0, giant.AttachedUnitTags.Count);
     }
 
     // 4. 플레이어 미사용 이동력 +5/칸 PostResetBonus (Root/Anchored/적 AI 미적용)

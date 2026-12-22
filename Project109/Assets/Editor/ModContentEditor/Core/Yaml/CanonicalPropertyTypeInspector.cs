@@ -60,7 +60,6 @@ namespace Project109.ModContentEditor.Core.Yaml
                         "phase2HealthRatioThreshold",
                         "hasATBTurn",
                         "isTaunt",
-                        "isKnockbackImmune",
                         "unitTags",
                         "characterStat",
                         "minDropGoldAmount",

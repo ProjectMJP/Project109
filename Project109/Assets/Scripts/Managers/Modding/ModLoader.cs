@@ -236,6 +236,14 @@ public class ModLoader
             LoadCardTagsFromPath(cardTagsPath);
         }
 
+        // [유닛 태그(UnitTag) 로딩]
+        // 모드 폴더 하위의 "Scripts/UnitTags" 폴더 내 모든 루아 스크립트를 사전 컴파일 및 등록합니다.
+        string unitTagsPath = Path.Combine(modDir, "Scripts", "UnitTags");
+        if (Directory.Exists(unitTagsPath))
+        {
+            LoadUnitTagsFromPath(unitTagsPath);
+        }
+
         // [다이얼로그 선택지(Choice) 로딩]
         // 유저 모드 호환용 구형("Scripts/Choice")과 표준("Scripts/Choices") 폴더를 순서대로 사전 컴파일·캐싱합니다.
         string legacyChoicesPath = Path.Combine(modDir, "Scripts", "Choice");
@@ -386,6 +394,19 @@ public class ModLoader
             foreach (string file in luaFiles)
             {
                 LuaManager.Instance.LoadCardTagScript(file);
+            }
+        }
+    }
+
+    private void LoadUnitTagsFromPath(string unitTagsPath)
+    {
+        string[] luaFiles = Directory.GetFiles(unitTagsPath, "*.lua", SearchOption.AllDirectories);
+        Array.Sort(luaFiles, StringComparer.Ordinal);
+        if (LuaManager.Instance != null)
+        {
+            foreach (string file in luaFiles)
+            {
+                LuaManager.Instance.LoadUnitTagScript(file);
             }
         }
     }

@@ -17,7 +17,7 @@ namespace Project109.ModContentEditor.UI.Controllers
         private const string PaneUxmlPath = "Assets/Editor/ModContentEditor/UI/Assets/UnitEditorPane.uxml";
 
         private static readonly string[] MonsterTypeChoices = { "Normal", "Elite", "Boss", "Minion" };
-        private static readonly string[] PresetUnitTags = { "Large", "Immovable" };
+        private static readonly string[] PresetUnitTags = { "Large" };
 
         private readonly VisualElement _root;
         private readonly ModWorkspaceRepository _repo;
@@ -321,11 +321,6 @@ namespace Project109.ModContentEditor.UI.Controllers
             tauntToggle.SetEnabled(!_isReadOnly);
             tauntToggle.RegisterValueChangedCallback(evt => { unit.isTaunt = evt.newValue; NotifyModified(); });
             fold.Add(tauntToggle);
-
-            var kbToggle = new Toggle("isKnockbackImmune") { value = unit.isKnockbackImmune };
-            kbToggle.SetEnabled(!_isReadOnly);
-            kbToggle.RegisterValueChangedCallback(evt => { unit.isKnockbackImmune = evt.newValue; NotifyModified(); });
-            fold.Add(kbToggle);
 
             var tagLabel = new Label("unitTags");
             tagLabel.AddToClassList("mce-muted");

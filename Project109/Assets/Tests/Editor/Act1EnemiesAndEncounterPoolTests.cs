@@ -182,7 +182,8 @@ public class Act1EnemiesAndEncounterPoolTests
 
         Assert.AreEqual(240f, ModLoader.Instance.NPCUnitDatabase["GoldenCentaurGeneral"].characterStat.maxHealth, 0.01f);
         Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase["GoldenCentaurGeneral"].isBoss);
-        Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase["OblivionWarden"].isKnockbackImmune);
+        Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase["OblivionWarden"].unitTags.Contains("Large"), "OblivionWarden은 Large 유닛 태그를 보유해야 합니다.");
+        Assert.IsFalse(ModLoader.Instance.NPCUnitDatabase["OblivionWarden"].unitTags.Contains("Immovable"), "레거시 문자열 Immovable 태그는 제거되어야 합니다.");
 
         string[] expectedBattles =
         {
@@ -241,12 +242,22 @@ public class Act1EnemiesAndEncounterPoolTests
         map.TickTimedZones(6.1f);
         Assert.AreEqual(0, slimeTile.activeZones.Count, "산성 장판은 6초 경과 후 만료 제거되어야 합니다.");
 
-        // 2-3. 망각의 거한: 대형/고정 넉백 면역 시 밀려나지 않고 제자리 벽 충돌 피해 발동
+        // 2-3. 망각의 거한: Large UnitTag -> Immovable 상시 버프 자동 부여 -> 밀려나지 않고 제자리 벽 충돌 피해 발동
         NPCUnitData wardenData = ModLoader.Instance.NPCUnitDatabase["OblivionWarden"];
         Tile wardenTile = map.GetTile(new Vector2Int(5, 3));
         Character warden = CreateUnit("Warden", CharacterFaction.Enemy, wardenTile, wardenData.characterStat);
         NPCUnitController wardenCtrl = new NPCUnitController(warden, wardenData);
         _disposables.Add(wardenCtrl);
+
+        Assert.IsTrue(warden.HasUnitTag("Large"), "망각의 거한은 Large UnitTag가 부착되어야 합니다.");
+        Assert.AreEqual(1, warden.AttachedUnitTags.Count, "망각의 거한의 런타임 UnitTag 인스턴스는 Large 1개여야 합니다.");
+        Assert.IsTrue(warden.effectManager.HasEffect("Immovable"), "Large UnitTag 초기화 시 Immovable 상시 버프가 자동 부여되어야 합니다.");
+        Assert.IsTrue(warden.IsKnockbackImmune, "Immovable 상시 버프 보유 시 IsKnockbackImmune이 true여야 합니다.");
+        Effect immovable = warden.effectManager.GetEffect("Immovable");
+        Assert.IsTrue(immovable.Data.isPermanent, "Immovable 버프는 isPermanent=true여야 합니다.");
+        Assert.AreEqual(EffectClockType.Event, immovable.Data.clockType, "Immovable 버프는 clockType=Event여야 합니다.");
+        Assert.AreEqual(EffectType.Buff, immovable.Data.effectType, "Immovable 버프는 effectType=Buff여야 합니다.");
+        Assert.AreEqual("부동", immovable.Data.LocalizedName);
 
         float wardenHpBefore = warden.curHealth;
         bool collided = warden.KnockbackFrom(player, 2, 20f);

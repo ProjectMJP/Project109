@@ -1057,7 +1057,6 @@ specialUpgrades:
             if (Mathf.Abs(a.phase2HealthRatioThreshold - b.phase2HealthRatioThreshold) > 0.0001f) diffs.Add($"{label}: phase2HealthRatioThreshold");
             if (a.hasATBTurn != b.hasATBTurn) diffs.Add($"{label}: hasATBTurn");
             if (a.isTaunt != b.isTaunt) diffs.Add($"{label}: isTaunt");
-            if (a.isKnockbackImmune != b.isKnockbackImmune) diffs.Add($"{label}: isKnockbackImmune");
             if (a.minDropGoldAmount != b.minDropGoldAmount) diffs.Add($"{label}: minDropGoldAmount");
             if (a.maxDropGoldAmount != b.maxDropGoldAmount) diffs.Add($"{label}: maxDropGoldAmount");
             if (!a.unitTags.SequenceEqual(b.unitTags)) diffs.Add($"{label}: unitTags");

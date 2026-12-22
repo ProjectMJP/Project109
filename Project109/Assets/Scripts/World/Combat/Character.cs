@@ -38,19 +38,88 @@ public class Character : MonoBehaviour, IDamageable
     public bool isTaunt = false;
 
     /// <summary>
-    /// 강제 이동(넉백) 면역 여부입니다. true이거나 Large/Immovable 태그 보유 시 밀려나지 않고 제자리 벽 충돌 피해를 받습니다.
+    /// 이 캐릭터에 부착된 유닛 태그 이름 집합 (대소문자 무시, 중복 부착 방지 및 빠른 조회용)
     /// </summary>
-    public bool isKnockbackImmune = false;
+    private readonly HashSet<string> _unitTagNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// 유닛 태그 집합입니다 (예: "Large", "Immovable").
+    /// 이 캐릭터에 부착된 런타임 UnitTag 인스턴스 목록 (UI 툴팁 연동용 읽기 전용 뷰)
     /// </summary>
-    public readonly HashSet<string> unitTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private readonly List<UnitTag> _attachedUnitTags = new List<UnitTag>();
+    public IReadOnlyList<UnitTag> AttachedUnitTags => _attachedUnitTags;
 
     /// <summary>
-    /// 대형/고정 태그 또는 넉백 면역 플래그 보유 여부를 반환합니다.
+    /// 강제 이동(넉백) 면역 여부를 반환합니다. 상시 버프 "Immovable"(부동) 보유 여부로 단일 판정됩니다.
     /// </summary>
-    public bool IsKnockbackImmune => isKnockbackImmune || unitTags.Contains("Large") || unitTags.Contains("Immovable");
+    public bool IsKnockbackImmune => effectManager != null && effectManager.HasEffect("Immovable");
+
+    /// <summary>
+    /// 지정한 유닛 태그의 보유 여부를 반환합니다.
+    /// </summary>
+    public bool HasUnitTag(string tagName)
+    {
+        if (string.IsNullOrEmpty(tagName)) return false;
+        return _unitTagNames.Contains(tagName);
+    }
+
+    /// <summary>
+    /// 유닛 태그를 부착하고 Scripts/UnitTags/{tagName}.lua 프로토타입이 있으면 런타임 인스턴스를 초기화·바인딩합니다.
+    /// </summary>
+    public void AddUnitTag(string tagName)
+    {
+        if (string.IsNullOrEmpty(tagName)) return;
+        if (_unitTagNames.Contains(tagName)) return;
+
+        _unitTagNames.Add(tagName);
+
+        if (LuaManager.Instance == null || !LuaManager.IsLuaEnvValid) return;
+
+        XLua.LuaTable proto = LuaManager.Instance.GetUnitTagPrototype(tagName);
+        if (proto == null) return;
+
+        XLua.LuaTable luaInstance = LuaManager.Instance.NewInstance(proto);
+        if (luaInstance != null)
+        {
+            UnitTag unitTag = new UnitTag(tagName, luaInstance);
+            _attachedUnitTags.Add(unitTag);
+            unitTag.OnAttached(this);
+        }
+    }
+
+    /// <summary>
+    /// 지정한 이름의 유닛 태그를 제거하고 연결된 Lua 리소스 및 이벤트 구독을 해제합니다.
+    /// </summary>
+    public bool RemoveUnitTag(string tagName)
+    {
+        if (string.IsNullOrEmpty(tagName)) return false;
+
+        bool removed = _unitTagNames.Remove(tagName);
+        for (int i = _attachedUnitTags.Count - 1; i >= 0; i--)
+        {
+            UnitTag ut = _attachedUnitTags[i];
+            if (ut != null && string.Equals(ut.tagName, tagName, StringComparison.OrdinalIgnoreCase))
+            {
+                _attachedUnitTags.RemoveAt(i);
+                ut.OnDetached();
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// 부착된 모든 유닛 태그를 해제하고 Lua 리소스를 정리합니다.
+    /// </summary>
+    public void ClearUnitTags()
+    {
+        _unitTagNames.Clear();
+        for (int i = _attachedUnitTags.Count - 1; i >= 0; i--)
+        {
+            UnitTag ut = _attachedUnitTags[i];
+            _attachedUnitTags.RemoveAt(i);
+            ut?.OnDetached();
+        }
+    }
 
     /// <summary>이번 턴 동안 원래 광분을 소모하는 카드의 광분 소모를 0으로 만드는 플래그 (끝없는 광기).</summary>
     public bool isFreeFrenzyThisTurn = false;
@@ -374,6 +443,7 @@ public class Character : MonoBehaviour, IDamageable
             StopAllCoroutines();
         }
         characterMove?.StopMoving();
+        ClearUnitTags();
         effectManager?.Dispose();
         eventBus?.Clear();
     }

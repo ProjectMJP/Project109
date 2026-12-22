@@ -50,17 +50,16 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             {
                 controlledCharacter.hasATBTurn = _unitData.hasATBTurn;
                 controlledCharacter.isTaunt = _unitData.isTaunt;
-                controlledCharacter.isKnockbackImmune = _unitData.isKnockbackImmune;
                 controlledCharacter.unitMonsterType = _unitData.monsterType ?? string.Empty;
                 controlledCharacter.isBossUnit = _unitData.isBoss;
-                controlledCharacter.unitTags.Clear();
+                controlledCharacter.ClearUnitTags();
                 if (_unitData.unitTags != null)
                 {
                     for (int i = 0; i < _unitData.unitTags.Count; i++)
                     {
                         if (!string.IsNullOrEmpty(_unitData.unitTags[i]))
                         {
-                            controlledCharacter.unitTags.Add(_unitData.unitTags[i]);
+                            controlledCharacter.AddUnitTag(_unitData.unitTags[i]);
                         }
                     }
                 }
@@ -678,6 +677,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         {
             controlledCharacter.OnCharacterDied -= HandleCharacterDied;
             controlledCharacter.OnCharacterHealthChanged -= HandleHealthChangedForBossPhase;
+            controlledCharacter.ClearUnitTags();
             if (controlledCharacter.eventBus != null && _luaEventProxies.Count > 0)
             {
                 LuaEventBinder.UnbindCharacterEvents(controlledCharacter.eventBus, _luaEventProxies);

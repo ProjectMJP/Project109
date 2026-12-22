@@ -34,8 +34,7 @@ public class NPCUnitData : IModAssetResolver, IIdentifiable
     public bool hasATBTurn { get; set; } = true;
     public bool isTaunt { get; set; } = false;
 
-    // 대형/고정 등 넉백 면역 및 유닛 태그 (대형/고정 적은 밀리지 않는 대신 제자리 벽 충돌 피해 발동)
-    public bool isKnockbackImmune { get; set; } = false;
+    // 유닛 태그 목록 (예: "Large" — Scripts/UnitTags/<Tag>.lua 로더로 동작·상시 버프 부여)
     public System.Collections.Generic.List<string> unitTags { get; set; } = new System.Collections.Generic.List<string>();
 
     // 보스 페이즈 전환 설정 (HP 50% 강제 컷 없음 — 생존 시 정산 배리어 직후 전환)

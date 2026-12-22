@@ -454,6 +454,14 @@ public class ModIntegrityEditTests
                     errors.Add($"[LuaInit:{relPath}] CardTag 프로토타입 로드 실패");
                 }
             }
+            else if (string.Equals(topFolder, "UnitTags", StringComparison.OrdinalIgnoreCase))
+            {
+                LuaTable tagProto = luaManager.LoadUnitTagScript(filePath);
+                if (tagProto == null)
+                {
+                    errors.Add($"[LuaInit:{relPath}] UnitTag 프로토타입 로드 실패");
+                }
+            }
             else if (string.Equals(topFolder, "Choices", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(topFolder, "Choice", StringComparison.OrdinalIgnoreCase))
             {

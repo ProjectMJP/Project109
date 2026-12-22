@@ -1,0 +1,8 @@
+effectName: "Immovable"
+displayName: "부동"
+description: "강제 이동(넉백)에 면역입니다. 밀려나지 않는 대신 제자리에서 벽 충돌 피해를 받습니다."
+effectType: "Buff"
+clockType: "Event"
+isPermanent: true
+isIndependent: false
+maxStack: 1

@@ -119,6 +119,7 @@ public class LuaManager : MonoBehaviour
 
     // Key: tagName, Value: 프로토타입 LuaTable
     private Dictionary<string, LuaTable> cardTagPrototypes = new Dictionary<string, LuaTable>();
+    private Dictionary<string, LuaTable> unitTagPrototypes = new Dictionary<string, LuaTable>();
 
     // NewInstance 델리게이트 캐싱 (반복 호출 시 GC Alloc 방지)
     private System.Func<LuaTable, LuaTable> _cachedNewInstance;
@@ -455,6 +456,17 @@ public class LuaManager : MonoBehaviour
                 return cardTag
             end
 
+            -- 유닛 태그 정의 헬퍼 함수
+            function DefineUnitTag(name)
+                local unitTag = {}
+                function unitTag:OnInit(tagBase, character)
+                    self.base = tagBase
+                    self.character = character
+                end
+                _G[name] = unitTag -- return 누락 시 폴백용 전역 등록
+                return unitTag
+            end
+
             -- 화이트리스트 테이블 생성 및 CS 전역 공간 제거
             EventStructs = {
                 DamageInfo = CS.EventStructs.DamageInfo,
@@ -482,6 +494,7 @@ public class LuaManager : MonoBehaviour
                 FacingOriginMode = CS.FacingOriginMode,
                 
                 CardTag = CS.CardTag,
+                UnitTag = CS.UnitTag,
             }
 
             -- 루아 스크립트에서의 연산 및 디버깅을 위해 필수 유니티 유틸리티 클래스 주입
@@ -730,6 +743,121 @@ public class LuaManager : MonoBehaviour
         cardTagPrototypes.Clear();
     }
 
+    /// <summary>
+    /// 유닛 태그 루아 스크립트 파일을 읽어 프로토타입으로 컴파일 및 캐시합니다.
+    /// </summary>
+    public LuaTable LoadUnitTagScript(string filePath)
+    {
+        if (!File.Exists(filePath) || luaEnv == null || _isShuttingDown || _isDisposing || luaEnv.rawL == System.IntPtr.Zero) return null;
+
+        string tagName = Path.GetFileNameWithoutExtension(filePath);
+        try
+        {
+            byte[] scriptBytes = File.ReadAllBytes(filePath);
+            object[] results = luaEnv.DoString(scriptBytes, tagName);
+            LuaTable resultProto = null;
+            if (results != null && results.Length > 0)
+            {
+                resultProto = results[0] as LuaTable;
+            }
+
+            if (resultProto == null)
+            {
+                resultProto = luaEnv.Global.Get<LuaTable>(tagName);
+            }
+
+            if (resultProto != null)
+            {
+                if (unitTagPrototypes.TryGetValue(tagName, out LuaTable previousProto) &&
+                    previousProto != null &&
+                    !ReferenceEquals(previousProto, resultProto))
+                {
+                    previousProto.Dispose();
+                }
+                unitTagPrototypes[tagName] = resultProto;
+            }
+            else
+            {
+                Debug.LogError($"[LuaManager] 유닛 태그 {tagName} 로드 실패: 리턴된 루아 테이블이 없습니다 ({filePath}).");
+            }
+
+            // 글로벌 네임스페이스 오염 방지
+            luaEnv.Global.Set<string, object>(tagName, null);
+            return resultProto;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError($"[LuaManager] 유닛 태그 {tagName} 루아 컴파일 오류 ({filePath}):\n{e.Message}");
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 외부에서 유닛 태그 프로토타입을 직접 등록합니다.
+    /// </summary>
+    public void RegisterUnitTagPrototype(string tagName, LuaTable proto)
+    {
+        if (string.IsNullOrEmpty(tagName) || proto == null) return;
+
+        if (unitTagPrototypes.TryGetValue(tagName, out LuaTable previousProto) &&
+            previousProto != null &&
+            !ReferenceEquals(previousProto, proto) &&
+            luaEnv != null &&
+            luaEnv.rawL != System.IntPtr.Zero)
+        {
+            previousProto.Dispose();
+        }
+
+        unitTagPrototypes[tagName] = proto;
+    }
+
+    /// <summary>
+    /// 모드가 등록한 경로들에서 유닛 태그 스크립트(UnitTags/{tagName}.lua)를 검색하여 캐싱 및 반환합니다.
+    /// 사전 로드된 태그가 있을 경우 딕셔너리에서 O(1)로 즉시 반환합니다.
+    /// </summary>
+    public LuaTable GetUnitTagPrototype(string tagName)
+    {
+        if (string.IsNullOrEmpty(tagName) || _isShuttingDown || _isDisposing || luaEnv == null || luaEnv.rawL == System.IntPtr.Zero) return null;
+
+        if (unitTagPrototypes.TryGetValue(tagName, out var proto))
+        {
+            return proto;
+        }
+
+        // 사전 등록되지 않은 태그에 대한 런타임 온디맨드 검색 (UnitTags 하위 경로 우선, 나중 모드 오버라이드 유지)
+        string scriptFileName = tagName + ".lua";
+        for (int i = searchPaths.Count - 1; i >= 0; i--)
+        {
+            string unitTagsCandidate = Path.Combine(searchPaths[i], "UnitTags", scriptFileName);
+            if (File.Exists(unitTagsCandidate))
+            {
+                return LoadUnitTagScript(unitTagsCandidate);
+            }
+        }
+
+        Debug.LogError($"[LuaManager] 유닛 태그 {tagName}.lua 파일을 찾을 수 없습니다.");
+        return null;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void DisposeUnitTagPrototypes()
+    {
+        bool canDisposeTables = luaEnv != null && luaEnv.rawL != System.IntPtr.Zero;
+        if (canDisposeTables)
+        {
+            foreach (var pair in unitTagPrototypes)
+            {
+                if (pair.Value != null)
+                {
+                    pair.Value.Dispose();
+                }
+            }
+        }
+
+        unitTagPrototypes.Clear();
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void InvokeBeforeDisposeHooks()
     {
@@ -790,9 +918,10 @@ public class LuaManager : MonoBehaviour
         // 2. 약한 참조 안전망에 남아 있는 고아 Card/CardTag/Effect/Relic/NPCUnitController 일괄 회수
         ReleaseAllTrackedResources();
 
-        // 3. LuaManager 자체 캐시(NewInstance 델리게이트, 카드 태그 프로토타입, Choice 스크립트) 해제
+        // 3. LuaManager 자체 캐시(NewInstance 델리게이트, 카드/유닛 태그 프로토타입, Choice 스크립트) 해제
         _cachedNewInstance = null;
         DisposeCardTagPrototypes();
+        DisposeUnitTagPrototypes();
         _scriptPathIndex.Clear();
         DisposeChoiceScripts();
     }
