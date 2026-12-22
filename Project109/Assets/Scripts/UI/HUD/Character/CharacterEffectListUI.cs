@@ -11,6 +11,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     private sealed class DotEntry
     {
         public Effect effect;
+        public UnitTag unitTag;
         public GameObject go;
         public RectTransform rect;
         public Image image;
@@ -36,7 +37,9 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     [SerializeField] private Image effectDotPrefab;
 
     private readonly List<CharacterEffectItemUI> activeEffectItems = new List<CharacterEffectItemUI>();
+    private readonly List<CharacterEffectItemUI> activeUnitTagItems = new List<CharacterEffectItemUI>();
     private readonly List<DotEntry> activeDotEntries = new List<DotEntry>();
+    private readonly List<DotEntry> activeUnitTagDotEntries = new List<DotEntry>();
     private readonly List<DotEntry> pooledDotEntries = new List<DotEntry>();
     private static Sprite _fallbackDotSprite;
     private Camera cachedCamera;
@@ -44,6 +47,8 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     public Transform TargetTransform => targetTransform;
     public bool UseDotMode => useDotMode;
     public int ActiveEffectCount => useDotMode ? activeDotEntries.Count : activeEffectItems.Count;
+    public int ActiveUnitTagCount => useDotMode ? activeUnitTagDotEntries.Count : activeUnitTagItems.Count;
+    public IReadOnlyList<CharacterEffectItemUI> ActiveUnitTagItems => activeUnitTagItems;
 
     public Vector3 WorldOffset
     {
@@ -250,7 +255,170 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     }
 
     /// <summary>
-    /// 모든 이펙트 UI를 즉시 제거하고 비웁니다.
+    /// 캐릭터에 부착된 활성 유닛 태그(UnitTag) 목록을 현재 UI에 동기화합니다.
+    /// 도트 모드에서는 UnitTag 시맨틱 컬러 비차단 도트로, 아이콘 모드에서는 TooltipTrigger가 포함된 항목으로 표시합니다.
+    /// </summary>
+    public void SyncUnitTags(IReadOnlyList<UnitTag> unitTags)
+    {
+        ClearUnitTags();
+        if (unitTags == null) return;
+
+        for (int i = 0; i < unitTags.Count; i++)
+        {
+            if (unitTags[i] != null)
+            {
+                AddUnitTag(unitTags[i]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 유닛 태그(UnitTag) 항목(도트 또는 아이콘)을 컨테이너에 추가합니다.
+    /// </summary>
+    public void AddUnitTag(UnitTag unitTag)
+    {
+        if (unitTag == null) return;
+        if (effectContainer == null)
+        {
+            effectContainer = transform;
+        }
+
+        Color tagColor = UIStyleTokens.GetTooltipCategoryColor(TooltipSemanticCategory.UnitTag);
+
+        if (useDotMode)
+        {
+            for (int i = 0; i < activeUnitTagDotEntries.Count; i++)
+            {
+                DotEntry existing = activeUnitTagDotEntries[i];
+                if (existing != null && existing.unitTag == unitTag)
+                {
+                    if (existing.image != null)
+                    {
+                        existing.image.color = tagColor;
+                    }
+                    return;
+                }
+            }
+
+            DotEntry entry = AcquireDotEntry();
+            if (entry == null) return;
+            entry.unitTag = unitTag;
+            if (entry.image != null)
+            {
+                entry.image.color = tagColor;
+            }
+            activeUnitTagDotEntries.Add(entry);
+            return;
+        }
+
+        for (int i = 0; i < activeUnitTagItems.Count; i++)
+        {
+            CharacterEffectItemUI existingItem = activeUnitTagItems[i];
+            if (existingItem != null && existingItem.TargetUnitTag == unitTag)
+            {
+                existingItem.SetupUnitTag(unitTag);
+                return;
+            }
+        }
+
+        CharacterEffectItemUI itemUI = InstantiateEffectItem();
+        if (itemUI == null) return;
+
+        itemUI.SetupUnitTag(unitTag);
+        activeUnitTagItems.Add(itemUI);
+    }
+
+    /// <summary>
+    /// 제거된 유닛 태그(UnitTag) UI 항목을 제거합니다.
+    /// </summary>
+    public void RemoveUnitTag(UnitTag unitTag)
+    {
+        if (unitTag == null) return;
+
+        if (useDotMode)
+        {
+            for (int i = activeUnitTagDotEntries.Count - 1; i >= 0; i--)
+            {
+                DotEntry entry = activeUnitTagDotEntries[i];
+                if (entry != null && entry.unitTag == unitTag)
+                {
+                    activeUnitTagDotEntries.RemoveAt(i);
+                    ReleaseDotEntry(entry);
+                    return;
+                }
+            }
+            return;
+        }
+
+        for (int i = activeUnitTagItems.Count - 1; i >= 0; i--)
+        {
+            CharacterEffectItemUI item = activeUnitTagItems[i];
+            if (item != null && item.TargetUnitTag == unitTag)
+            {
+                activeUnitTagItems.RemoveAt(i);
+                if (item.gameObject != null)
+                {
+                    if (Application.isPlaying) Destroy(item.gameObject); else DestroyImmediate(item.gameObject);
+                }
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 모든 유닛 태그 UI 항목을 즉시 제거합니다.
+    /// </summary>
+    public void ClearUnitTags()
+    {
+        for (int i = activeUnitTagDotEntries.Count - 1; i >= 0; i--)
+        {
+            ReleaseDotEntry(activeUnitTagDotEntries[i]);
+        }
+        activeUnitTagDotEntries.Clear();
+
+        for (int i = activeUnitTagItems.Count - 1; i >= 0; i--)
+        {
+            if (activeUnitTagItems[i] != null && activeUnitTagItems[i].gameObject != null)
+            {
+                if (Application.isPlaying) Destroy(activeUnitTagItems[i].gameObject); else DestroyImmediate(activeUnitTagItems[i].gameObject);
+            }
+        }
+        activeUnitTagItems.Clear();
+    }
+
+    private CharacterEffectItemUI InstantiateEffectItem()
+    {
+        GameObject prefabToInstantiate = null;
+
+        if (effectItemPrefab != null)
+        {
+            prefabToInstantiate = effectItemPrefab.gameObject;
+        }
+        else if (AssetCacheManager.instance != null && AssetCacheManager.instance.TryGetUI(UIConstants.PREFAB_CHARACTER_EFFECT_ITEM, out GameObject cachedPrefab))
+        {
+            prefabToInstantiate = cachedPrefab;
+        }
+
+        if (prefabToInstantiate == null)
+        {
+            Debug.LogError($"[CharacterEffectListUI] 필수 프리팹({UIConstants.PREFAB_CHARACTER_EFFECT_ITEM})을 찾을 수 없습니다.");
+            return null;
+        }
+
+        GameObject uiGo = Instantiate(prefabToInstantiate, effectContainer);
+        CharacterEffectItemUI itemUI = uiGo.GetComponent<CharacterEffectItemUI>();
+        if (itemUI == null)
+        {
+            Debug.LogError($"[CharacterEffectListUI] 프리팹({prefabToInstantiate.name})에 필수 CharacterEffectItemUI 컴포넌트가 누락되었습니다.", uiGo);
+            if (Application.isPlaying) Destroy(uiGo); else DestroyImmediate(uiGo);
+            return null;
+        }
+
+        return itemUI;
+    }
+
+    /// <summary>
+    /// 모든 이펙트 및 유닛 태그 UI를 즉시 제거하고 비웁니다.
     /// </summary>
     public void ClearAll()
     {
@@ -268,6 +436,8 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             }
         }
         activeEffectItems.Clear();
+
+        ClearUnitTags();
     }
 
     private DotEntry FindDotEntry(Effect effect)
@@ -344,6 +514,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     {
         if (entry == null) return;
         entry.effect = null;
+        entry.unitTag = null;
         if (entry.go != null)
         {
             entry.go.SetActive(false);

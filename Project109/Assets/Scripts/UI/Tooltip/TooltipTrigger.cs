@@ -10,6 +10,11 @@ public class TooltipTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitH
     private string _headerText;
     private string _bodyText;
     private IDescribable _describableSource; // Card, Effect 등 GetDescription()이 구현된 인터페이스 소스
+    private TooltipSemanticCategory _category = TooltipSemanticCategory.Default;
+
+    public TooltipSemanticCategory Category => _category;
+    public string HeaderText => _headerText;
+    public string BodyText => _bodyText;
 
     /// <summary>
     /// 툴팁 위치 기준 RectTransform과 배치 모드를 지정합니다.
@@ -23,20 +28,22 @@ public class TooltipTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitH
     /// <summary>
     /// 단순 텍스트용 세팅
     /// </summary>
-    public void SetStaticContent(string header, string body)
+    public void SetStaticContent(string header, string body, TooltipSemanticCategory category = TooltipSemanticCategory.Default)
     {
         _headerText = header;
         _bodyText = body;
         _describableSource = null;
+        _category = category;
     }
 
     /// <summary>
     /// 동적 토큰 파싱이 필요한 Card, Effect, Relic 인스턴스 전용 세팅
     /// </summary>
-    public void SetDynamicContent(string header, IDescribable source)
+    public void SetDynamicContent(string header, IDescribable source, TooltipSemanticCategory category = TooltipSemanticCategory.Default)
     {
         _headerText = header;
         _describableSource = source;
+        _category = category;
     }
 
     public void OnPointerEnter(PointerEventData eventData)
@@ -53,7 +60,7 @@ public class TooltipTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitH
         if (!string.IsNullOrEmpty(_headerText) || !string.IsNullOrEmpty(finalBody))
         {
             RectTransform rect = anchorRectOverride != null ? anchorRectOverride : (transform as RectTransform);
-            TooltipManager.Instance.ShowTooltip(_headerText, finalBody, rect, placementMode);
+            TooltipManager.Instance.ShowTooltip(_headerText, finalBody, rect, placementMode, _category);
         }
     }
 

@@ -97,9 +97,9 @@ public class TooltipManager : MonoBehaviour
         }
     }
 
-    // 네임스페이스 키워드 정규식: [타입.ID] (예: [effect.Bleeding] 3, [cardtag.Exhaust], [keyword.Charge])
+    // 네임스페이스 키워드 정규식: [타입.ID] (예: [effect.Bleeding] 3, [cardtag.Exhaust], [unittag.Large], [keyword.Charge])
     // 뒤따르는 숫자는 Lookahead로만 캡처하여 ReplaceKeywordsForDisplay 치환 시 본문 숫자가 사라지지 않도록 보존
-    private static readonly Regex KeywordRegex = new Regex(@"\[(effect|card|relic|cardtag|keyword)\.([a-zA-Z0-9_]+)\](?=\s*(\d+))?", RegexOptions.Compiled);
+    private static readonly Regex KeywordRegex = new Regex(@"\[(effect|card|relic|cardtag|unittag|keyword)\.([a-zA-Z0-9_]+)\](?=\s*(\d+))?", RegexOptions.Compiled);
     private static readonly Regex UnresolvedParenPlaceholderRegex = new Regex(@"\s*\([^)]*\{[^}]+\}[^)]*\)", RegexOptions.Compiled);
     private static readonly Regex UnresolvedCurrentStackSentenceRegex = new Regex(@"\s*현재\s*\{stacks?\}스택\s*보유\s*중\.?", RegexOptions.Compiled);
     private static readonly Regex UnresolvedPlaceholderRegex = new Regex(@"\{[a-zA-Z0-9_]+\}", RegexOptions.Compiled);
@@ -267,6 +267,24 @@ public class TooltipManager : MonoBehaviour
                     }
                 }
                 break;
+            case "unittag":
+                {
+                    string fallbackName = id;
+                    if (LuaManager.Instance != null && LuaManager.IsLuaEnvValid)
+                    {
+                        LuaTable proto = LuaManager.Instance.GetUnitTagPrototype(id);
+                        if (proto != null)
+                        {
+                            var getDisplayName = proto.Get<System.Func<LuaTable, string>>("GetDisplayName");
+                            string str = getDisplayName?.Invoke(proto);
+                            if (!string.IsNullOrEmpty(str))
+                            {
+                                fallbackName = str;
+                            }
+                        }
+                    }
+                    return LocalizationManager.GetOrDefault($"unitTag.{id}.name", fallbackName);
+                }
             case "keyword":
                 if (ModLoader.Instance != null && ModLoader.Instance.KeywordDatabase != null)
                 {
@@ -305,6 +323,9 @@ public class TooltipManager : MonoBehaviour
 
             case "cardtag":
                 return TooltipSemanticCategory.CardTag;
+
+            case "unittag":
+                return TooltipSemanticCategory.UnitTag;
 
             case "keyword":
                 if (ModLoader.Instance != null &&
@@ -382,12 +403,74 @@ public class TooltipManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 런타임 UnitTag 인스턴스를 LocalizationManager 기반 TooltipData로 변환합니다.
+    /// </summary>
+    public static TooltipData BuildUnitTagTooltipData(UnitTag unitTag)
+    {
+        if (unitTag == null || string.IsNullOrEmpty(unitTag.tagName))
+        {
+            return default;
+        }
+
+        string fallbackName = unitTag.GetDisplayName();
+        string fallbackDesc = unitTag.GetDescription();
+        return BuildUnitTagTooltipData(unitTag.tagName, fallbackName, fallbackDesc);
+    }
+
+    /// <summary>
+    /// 유닛 태그 식별자와 폴백 문자열을 LocalizationManager 기반 TooltipData로 변환합니다.
+    /// </summary>
+    public static TooltipData BuildUnitTagTooltipData(string tagName, string fallbackName = null, string fallbackDesc = null)
+    {
+        if (string.IsNullOrEmpty(tagName))
+        {
+            return default;
+        }
+
+        string defaultName = !string.IsNullOrEmpty(fallbackName) ? fallbackName : tagName;
+        string displayName = LocalizationManager.GetOrDefault($"unitTag.{tagName}.name", defaultName);
+        string description = LocalizationManager.GetOrDefault($"unitTag.{tagName}.desc", fallbackDesc ?? string.Empty);
+
+        return new TooltipData(
+            ReplaceKeywordsForDisplay(displayName),
+            ReplaceKeywordsForDisplay(description),
+            TooltipSemanticCategory.UnitTag);
+    }
+
+    /// <summary>
+    /// 캐릭터에 부착된 모든 활성 UnitTag의 툴팁 데이터를 지정 리스트에 순서대로 추가합니다.
+    /// </summary>
+    public static void AppendUnitTagTooltips(Character character, List<TooltipData> tooltips)
+    {
+        if (character == null || tooltips == null)
+        {
+            return;
+        }
+
+        IReadOnlyList<UnitTag> tags = character.AttachedUnitTags;
+        if (tags == null || tags.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < tags.Count; i++)
+        {
+            TooltipData data = BuildUnitTagTooltipData(tags[i]);
+            if (!string.IsNullOrEmpty(data.header) || !string.IsNullOrEmpty(data.body))
+            {
+                tooltips.Add(data);
+            }
+        }
+    }
+
     public void ShowTooltip(
         string title,
         string content,
         RectTransform targetRect = null,
         TooltipPlacementMode placementMode = TooltipPlacementMode.AutoQuadrant,
-        TooltipSemanticCategory primaryCategory = TooltipSemanticCategory.Default)
+        TooltipSemanticCategory primaryCategory = TooltipSemanticCategory.Default,
+        IReadOnlyList<TooltipData> extraTooltips = null)
     {
         // 1. 본문의 [type.id] 키워드를 유저용 강조 텍스트로 치환
         string displayTitle = ReplaceKeywordsForDisplay(title);
@@ -397,6 +480,15 @@ public class TooltipManager : MonoBehaviour
         
         // 2. 원본 본문(content) 스캔 후 추가 키워드 검출
         AppendKeywordTooltips(content, tooltips);
+
+        // 3. 유닛 태그 등 호출부가 전달한 추가 툴팁 스택 병합
+        if (extraTooltips != null)
+        {
+            for (int i = 0; i < extraTooltips.Count; i++)
+            {
+                tooltips.Add(extraTooltips[i]);
+            }
+        }
 
         ShowTooltips(tooltips, targetRect, placementMode);
     }
@@ -540,6 +632,37 @@ public class TooltipManager : MonoBehaviour
                             subTitle = !string.IsNullOrEmpty(dispName) ? dispName : id;
                             subDescription = descText ?? string.Empty;
                         }
+                    }
+                    break;
+
+                case "unittag":
+                    {
+                        string fallbackName = id;
+                        string fallbackDesc = string.Empty;
+                        if (LuaManager.Instance != null && LuaManager.IsLuaEnvValid)
+                        {
+                            LuaTable proto = LuaManager.Instance.GetUnitTagPrototype(id);
+                            if (proto != null)
+                            {
+                                var getDisplayName = proto.Get<System.Func<LuaTable, string>>("GetDisplayName");
+                                var getDescription = proto.Get<System.Func<LuaTable, string>>("GetDescription");
+
+                                string dispName = getDisplayName?.Invoke(proto);
+                                string descText = getDescription?.Invoke(proto);
+
+                                if (!string.IsNullOrEmpty(dispName))
+                                {
+                                    fallbackName = dispName;
+                                }
+                                if (!string.IsNullOrEmpty(descText))
+                                {
+                                    fallbackDesc = descText;
+                                }
+                            }
+                        }
+
+                        subTitle = LocalizationManager.GetOrDefault($"unitTag.{id}.name", fallbackName);
+                        subDescription = LocalizationManager.GetOrDefault($"unitTag.{id}.desc", fallbackDesc);
                     }
                     break;
 

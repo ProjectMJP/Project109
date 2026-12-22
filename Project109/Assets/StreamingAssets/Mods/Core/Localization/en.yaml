@@ -1,2 +1,4 @@
 Immovable.name: "Immovable"
 Immovable.desc: "Immune to forced movement (knockback). Takes wall collision damage in place instead of being pushed."
+unitTag.Large.name: "Large"
+unitTag.Large.desc: "Immune to forced movement (knockback/Immovable). Takes wall collision damage in place instead of being pushed."

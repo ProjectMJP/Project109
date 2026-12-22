@@ -16,7 +16,11 @@ public class CharacterEffectItemUI : MonoBehaviour
     [SerializeField] private Color debuffBorderColor = new Color(0.9f, 0.2f, 0.3f, 1.0f);
 
     private Effect targetEffect;
+    private UnitTag targetUnitTag;
     private TooltipTrigger tooltipTrigger;
+    private Color _defaultIconColor = Color.white;
+    private Color _defaultStackColor = Color.white;
+    private bool _hasCachedDefaults;
 
     private void Awake()
     {
@@ -30,17 +34,164 @@ public class CharacterEffectItemUI : MonoBehaviour
         {
             Debug.LogError("[CharacterEffectItemUI] TooltipTrigger가 누락되었습니다! CharacterEffectItemUI 프리팹을 확인하세요.", this);
         }
+
+        CacheDefaultVisuals();
+    }
+
+    private void CacheDefaultVisuals()
+    {
+        if (_hasCachedDefaults) return;
+        if (iconImage != null)
+        {
+            _defaultIconColor = iconImage.color;
+        }
+        if (stackText != null)
+        {
+            _defaultStackColor = stackText.color;
+        }
+        _hasCachedDefaults = true;
     }
 
     public Effect TargetEffect => targetEffect;
+    public UnitTag TargetUnitTag => targetUnitTag;
 
     /// <summary>
     /// 버프/디버프 이펙트 정보와 UI를 바인딩하고 갱신합니다.
     /// </summary>
     public void Setup(Effect effect)
     {
+        bool wasUnitTag = targetUnitTag != null;
+        targetUnitTag = null;
         targetEffect = effect;
+
+        if (wasUnitTag)
+        {
+            CacheDefaultVisuals();
+            if (iconImage != null)
+            {
+                iconImage.color = _defaultIconColor;
+                iconImage.sprite = null;
+                iconImage.enabled = false;
+            }
+            if (stackText != null)
+            {
+                stackText.color = _defaultStackColor;
+            }
+        }
+
         Refresh();
+    }
+
+    /// <summary>
+    /// 유닛 태그(UnitTag) 정보와 시맨틱 컬러/툴팁 UI를 바인딩합니다.
+    /// 풀에서 재사용되는 경우 이전에 설정된 Effect 상태를 덮어써 잔여 표시가 남지 않도록 보장합니다.
+    /// </summary>
+    public void SetupUnitTag(UnitTag unitTag)
+    {
+        CacheDefaultVisuals();
+        targetEffect = null;
+        targetUnitTag = unitTag;
+
+        if (tooltipTrigger == null)
+        {
+            tooltipTrigger = GetComponent<TooltipTrigger>();
+        }
+
+        if (unitTag == null)
+        {
+            if (stackText != null)
+            {
+                stackText.gameObject.SetActive(false);
+            }
+            if (durationFillImage != null)
+            {
+                durationFillImage.gameObject.SetActive(false);
+            }
+            if (tooltipTrigger != null)
+            {
+                tooltipTrigger.SetStaticContent(string.Empty, string.Empty, TooltipSemanticCategory.UnitTag);
+            }
+            return;
+        }
+
+        TooltipData tooltipData = TooltipManager.BuildUnitTagTooltipData(unitTag);
+        Color tagColor = UIStyleTokens.GetTooltipCategoryColor(TooltipSemanticCategory.UnitTag);
+
+        // 1. 전용 아이콘이 없으므로 시맨틱 틴트 배경 + UnitTag 테두리로 구분
+        if (iconImage != null)
+        {
+            iconImage.sprite = null;
+            iconImage.color = UIStyleTokens.GetTooltipBoxBackgroundColor(TooltipSemanticCategory.UnitTag);
+            iconImage.enabled = true;
+        }
+
+        // 2. 태그 표시명을 라벨로 노출 (LocalizationManager 경유)
+        if (stackText != null)
+        {
+            stackText.text = !string.IsNullOrEmpty(tooltipData.header) ? tooltipData.header : unitTag.tagName;
+            stackText.color = tagColor;
+            stackText.gameObject.SetActive(true);
+        }
+
+        // 3. 상시 태그이므로 지속시간 게이지 숨김
+        if (durationFillImage != null)
+        {
+            durationFillImage.gameObject.SetActive(false);
+        }
+
+        // 4. 테두리 색상 적용
+        if (outlineBorderImage != null)
+        {
+            outlineBorderImage.color = tagColor;
+        }
+
+        // 5. UnitTag 시맨틱 카테고리 툴팁 연동
+        if (tooltipTrigger != null)
+        {
+            tooltipTrigger.SetStaticContent(tooltipData.header, tooltipData.body, TooltipSemanticCategory.UnitTag);
+        }
+    }
+
+    /// <summary>
+    /// 풀 반납 전 바인딩 참조와 시맨틱 임시 색상을 초기 상태로 복원합니다.
+    /// </summary>
+    public void ResetForPool()
+    {
+        bool wasUnitTag = targetUnitTag != null;
+        targetEffect = null;
+        targetUnitTag = null;
+
+        if (_hasCachedDefaults)
+        {
+            if (iconImage != null)
+            {
+                iconImage.color = _defaultIconColor;
+                if (wasUnitTag)
+                {
+                    iconImage.sprite = null;
+                    iconImage.enabled = false;
+                }
+            }
+            if (stackText != null)
+            {
+                stackText.color = _defaultStackColor;
+            }
+        }
+
+        if (durationFillImage != null)
+        {
+            durationFillImage.gameObject.SetActive(false);
+        }
+
+        if (stackText != null)
+        {
+            stackText.gameObject.SetActive(false);
+        }
+
+        if (tooltipTrigger != null)
+        {
+            tooltipTrigger.SetStaticContent(string.Empty, string.Empty, TooltipSemanticCategory.Default);
+        }
     }
 
     /// <summary>

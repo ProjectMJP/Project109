@@ -49,7 +49,9 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     [SerializeField] private TMP_Text backAttackTagText;
 
     private readonly List<CharacterEffectItemUI> _activeEffectItems = new List<CharacterEffectItemUI>(8);
+    private readonly List<CharacterEffectItemUI> _activeUnitTagItems = new List<CharacterEffectItemUI>(4);
     private readonly List<CharacterEffectItemUI> _pooledEffectItems = new List<CharacterEffectItemUI>(8);
+    private readonly List<TooltipData> _unitTagTooltipBuffer = new List<TooltipData>(4);
 
     private ICharacterController _boundController;
     private Character _boundCharacter;
@@ -57,6 +59,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private bool _isCurrentTurn;
     private bool _isHighlighted;
     private bool _isPointerHovering;
+    private bool _hasShownUnitTagTooltip;
     private bool _isSubscribed;
 
     public Character BoundCharacter => _boundCharacter;
@@ -65,6 +68,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     public bool IsCurrentTurn => _isCurrentTurn;
     public bool IsHighlighted => _isHighlighted;
     public IReadOnlyList<CharacterEffectItemUI> ActiveEffectItems => _activeEffectItems;
+    public IReadOnlyList<CharacterEffectItemUI> ActiveUnitTagItems => _activeUnitTagItems;
     public bool IsDamagePreviewActive => healthGaugeUI != null && healthGaugeUI.IsDamagePreviewActive;
     public bool IsBackAttackTagVisible => backAttackTagObj != null && backAttackTagObj.activeSelf;
     public string HealthDisplayText => healthGaugeUI != null ? healthGaugeUI.CurrentDisplayText : string.Empty;
@@ -235,6 +239,8 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         {
             BattleSideUnitHUDPanel.Instance.NotifyCardPointerEnter(this);
         }
+
+        ShowUnitTagTooltipsIfAny();
     }
 
     public void OnPointerExit(PointerEventData eventData)
@@ -253,8 +259,33 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         }
     }
 
+    private void ShowUnitTagTooltipsIfAny()
+    {
+        _unitTagTooltipBuffer.Clear();
+        TooltipManager.AppendUnitTagTooltips(_boundCharacter, _unitTagTooltipBuffer);
+        if (_unitTagTooltipBuffer.Count == 0)
+        {
+            return;
+        }
+
+        if (TooltipManager.Instance != null)
+        {
+            TooltipManager.Instance.ShowTooltips(_unitTagTooltipBuffer, transform as RectTransform, TooltipPlacementMode.HorizontalInward);
+            _hasShownUnitTagTooltip = true;
+        }
+    }
+
     private void ClearPointerHover()
     {
+        if (_hasShownUnitTagTooltip)
+        {
+            _hasShownUnitTagTooltip = false;
+            if (TooltipManager.HasInstance && TooltipManager.Instance.gameObject.activeSelf)
+            {
+                TooltipManager.Instance.HideTooltip();
+            }
+        }
+
         if (!_isPointerHovering) return;
         _isPointerHovering = false;
 
@@ -527,7 +558,28 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     {
         ReturnAllEffectItemsToPool();
 
-        if (_boundCharacter == null || _boundCharacter.effectManager == null || effectRowContainer == null)
+        if (_boundCharacter == null || effectRowContainer == null)
+        {
+            return;
+        }
+
+        IReadOnlyList<UnitTag> unitTags = _boundCharacter.AttachedUnitTags;
+        if (unitTags != null)
+        {
+            for (int i = 0; i < unitTags.Count; i++)
+            {
+                UnitTag unitTag = unitTags[i];
+                if (unitTag == null) continue;
+
+                CharacterEffectItemUI tagItem = AcquireEffectItem();
+                if (tagItem == null) break;
+
+                tagItem.SetupUnitTag(unitTag);
+                _activeUnitTagItems.Add(tagItem);
+            }
+        }
+
+        if (_boundCharacter.effectManager == null)
         {
             return;
         }
@@ -629,6 +681,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private void ReturnEffectItemToPool(CharacterEffectItemUI item)
     {
         if (item == null) return;
+        item.ResetForPool();
         if (item.gameObject != null)
         {
             item.gameObject.SetActive(false);
@@ -643,6 +696,12 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
             ReturnEffectItemToPool(_activeEffectItems[i]);
         }
         _activeEffectItems.Clear();
+
+        for (int i = _activeUnitTagItems.Count - 1; i >= 0; i--)
+        {
+            ReturnEffectItemToPool(_activeUnitTagItems[i]);
+        }
+        _activeUnitTagItems.Clear();
     }
 
     private void ApplyTeamVisuals()

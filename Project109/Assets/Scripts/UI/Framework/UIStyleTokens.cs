@@ -98,7 +98,10 @@ public enum TooltipSemanticCategory
     Relic = 6,
 
     /// <summary>카드 사거리·범위 전용 최상단 툴팁 박스 (틸 시안 계열)</summary>
-    RangeArea = 7
+    RangeArea = 7,
+
+    /// <summary>유닛 태그 ([unittag.*]: 대형 등)</summary>
+    UnitTag = 8
 }
 
 /// <summary>
@@ -229,6 +232,9 @@ public static class UIStyleTokens
     /// <summary>사거리·범위 전용 최상단 박스 색상 (#2DD4BF, 슬레이트 틸)</summary>
     public static readonly Color TooltipCategoryRangeArea = new Color(45f / 255f, 212f / 255f, 191f / 255f, 1.0f);
 
+    /// <summary>유닛 태그 카테고리 색상 (#FB923C, 웜 앰버 오렌지)</summary>
+    public static readonly Color TooltipCategoryUnitTag = new Color(251f / 255f, 146f / 255f, 60f / 255f, 1.0f);
+
     /// <summary>FullBox 모드에서 다크 슬레이트 배경에 카테고리 색상을 섞는 틴트 비율</summary>
     public const float TooltipBoxTintStrength = 0.16f;
 
@@ -240,6 +246,7 @@ public static class UIStyleTokens
     public const string HEX_TOOLTIP_CARD = "#32CD32";
     public const string HEX_TOOLTIP_RELIC = "#DA70D6";
     public const string HEX_TOOLTIP_RANGE_AREA = "#2DD4BF";
+    public const string HEX_TOOLTIP_UNIT_TAG = "#FB923C";
 
     // -------------------------------------------------------------------------
     // 3. 형태 & 8px 여백 그리드 (Shape & Spacing Grid)
@@ -597,6 +604,8 @@ public static class UIStyleTokens
                 return TooltipCategoryRelic;
             case TooltipSemanticCategory.RangeArea:
                 return TooltipCategoryRangeArea;
+            case TooltipSemanticCategory.UnitTag:
+                return TooltipCategoryUnitTag;
             case TooltipSemanticCategory.Default:
             default:
                 return AccentGold;
@@ -624,6 +633,8 @@ public static class UIStyleTokens
                 return HEX_TOOLTIP_RELIC;
             case TooltipSemanticCategory.RangeArea:
                 return HEX_TOOLTIP_RANGE_AREA;
+            case TooltipSemanticCategory.UnitTag:
+                return HEX_TOOLTIP_UNIT_TAG;
             case TooltipSemanticCategory.Default:
             default:
                 return HEX_TOOLTIP_DEFAULT;

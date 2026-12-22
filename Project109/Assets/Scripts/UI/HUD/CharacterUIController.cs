@@ -530,17 +530,21 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             }
         }
 
-        if (effectListUI != null && character.effectManager != null)
+        if (effectListUI != null)
         {
             effectListUI.ClearAll();
-            var effects = character.effectManager.GetEffects();
-            if (effects != null)
+            if (character.effectManager != null)
             {
-                foreach (var effect in effects)
+                var effects = character.effectManager.GetEffects();
+                if (effects != null)
                 {
-                    effectListUI.AddEffect(effect);
+                    foreach (var effect in effects)
+                    {
+                        effectListUI.AddEffect(effect);
+                    }
                 }
             }
+            effectListUI.SyncUnitTags(character.AttachedUnitTags);
         }
 
         if (intentUI != null)

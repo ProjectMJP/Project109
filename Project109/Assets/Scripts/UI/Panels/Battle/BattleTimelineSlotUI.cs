@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -55,6 +56,7 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
     // 툴팁 문자열 재사용 버퍼
     private readonly StringBuilder _tooltipBuilder = new StringBuilder(192);
+    private readonly List<TooltipData> _unitTagTooltipBuffer = new List<TooltipData>(4);
 
     // 시간 문자열 불필요 할당 방지 캐시
     private int _cachedTenths = int.MinValue;
@@ -507,7 +509,15 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
             }
         }
 
-        TooltipManager.Instance.ShowTooltip(header, _tooltipBuilder.ToString(), CachedRectTransform);
+        _unitTagTooltipBuffer.Clear();
+        TooltipManager.AppendUnitTagTooltips(unit, _unitTagTooltipBuffer);
+        TooltipManager.Instance.ShowTooltip(
+            header,
+            _tooltipBuilder.ToString(),
+            CachedRectTransform,
+            TooltipPlacementMode.AutoQuadrant,
+            TooltipSemanticCategory.Default,
+            _unitTagTooltipBuffer);
         _hasShownTooltip = true;
     }
 
