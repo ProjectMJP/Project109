@@ -1,0 +1,663 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using CardTypes;
+using GameItem.Types;
+using NUnit.Framework;
+using Project109.ModContentEditor.Core.IO;
+using Project109.ModContentEditor.Core.Preview;
+using Project109.ModContentEditor.Core.Validation;
+using Project109.ModContentEditor.Core.Workspace;
+using Project109.ModContentEditor.Core.Yaml;
+using Project109.ModContentEditor.Unity;
+using UnityEngine;
+
+namespace Project109.Tests.Editor
+{
+    [TestFixture]
+    public sealed class ModContentEditorTests
+    {
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private readonly List<string> _tempDirs = new List<string>();
+        private YamlDotNetDocumentStore _store;
+
+        private static string CoreModRoot => Path.Combine(Application.streamingAssetsPath, "Mods", "Core");
+
+        [SetUp]
+        public void SetUp()
+        {
+            _store = new YamlDotNetDocumentStore();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            for (int i = _tempDirs.Count - 1; i >= 0; i--)
+            {
+                string dir = _tempDirs[i];
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    try
+                    {
+                        Directory.Delete(dir, recursive: true);
+                    }
+                    catch
+                    {
+                        // 테스트 임시 폴더 정리 실패 무시
+                    }
+                }
+            }
+            _tempDirs.Clear();
+        }
+
+        // =====================================================================
+        // 1. Core 전체 YAML 라운드트립 무손실 & public field 보존 테스트
+        // =====================================================================
+        [Test]
+        public void CoreCards_RoundTrip_PreservesAllFieldsAndPublicEffectAreaFields()
+        {
+            string cardsDir = Path.Combine(CoreModRoot, "YAML", "Cards");
+            string[] files = Directory.GetFiles(cardsDir, "*.yaml", SearchOption.AllDirectories);
+            Assert.Greater(files.Length, 0, "Core Cards YAML 파일이 존재해야 합니다.");
+
+            var diffs = new List<string>();
+            foreach (string file in files)
+            {
+                string raw = File.ReadAllText(file, Utf8NoBom);
+                CardData original = _store.Deserialize<CardData>(raw);
+                string serialized = _store.Serialize(original);
+                CardData roundTripped = _store.Deserialize<CardData>(serialized);
+
+                CompareCards(Path.GetFileName(file), original, roundTripped, diffs);
+            }
+
+            Assert.IsEmpty(diffs, "Core Cards 라운드트립 불일치:\n" + string.Join("\n", diffs));
+        }
+
+        [Test]
+        public void CoreEnemies_RoundTrip_PreservesAllFieldsAndPublicCharacterStatFields()
+        {
+            string enemiesDir = Path.Combine(CoreModRoot, "YAML", "Enemies");
+            string[] files = Directory.GetFiles(enemiesDir, "*.yaml", SearchOption.AllDirectories);
+            Assert.Greater(files.Length, 0, "Core Enemies YAML 파일이 존재해야 합니다.");
+
+            var diffs = new List<string>();
+            foreach (string file in files)
+            {
+                string raw = File.ReadAllText(file, Utf8NoBom);
+                NPCUnitData original = _store.Deserialize<NPCUnitData>(raw);
+                string serialized = _store.Serialize(original);
+                NPCUnitData roundTripped = _store.Deserialize<NPCUnitData>(serialized);
+
+                CompareUnits(Path.GetFileName(file), original, roundTripped, diffs);
+            }
+
+            Assert.IsEmpty(diffs, "Core Enemies 라운드트립 불일치:\n" + string.Join("\n", diffs));
+        }
+
+        [Test]
+        public void PostDeserializeNormalize_SpecialUpgradeWithoutTier_SetsUniqueAndSignature()
+        {
+            const string yaml = @"cardName: ""테스트카드""
+cardType: ""Attack""
+targetType: ""SingleEnemy""
+targetMinDistance: 1
+targetMaxDistance: 1
+rarity: ""Common""
+obtainSource: ""Standard""
+stamina: 30
+description: ""피해 {damage}""
+baseValues:
+  damage: 10
+specialUpgrades:
+  - upgradeId: ""sig_test""
+    displayName: ""서명 강화""
+    valueDeltas:
+      damage: 5
+";
+            CardData card = _store.Deserialize<CardData>(yaml);
+            Assert.IsNotNull(card.specialUpgrades);
+            Assert.AreEqual(1, card.specialUpgrades.Count);
+            Assert.AreEqual(CardUpgradeTier.Unique, card.specialUpgrades[0].tier);
+            Assert.IsTrue(card.specialUpgrades[0].IsCardSignature);
+        }
+
+        // =====================================================================
+        // 2. 비-0 초기값 보존, IIdentifiable.ID 미출력 및 Key/Value 쿼팅 테스트
+        // =====================================================================
+        [Test]
+        public void NonZeroDefaults_Preserved_AndGetterOnlyIdOmitted_AndQuotingContextCorrect()
+        {
+            CardData card = CardTabClassifier.CreateNewPlayerCard("테스트_초기값");
+            card.allowDuplicateTarget = false; // 기본 true -> false 보존 확인
+            card.targetCount = 2;              // 기본 1 -> 2 보존 확인
+            card.minTargetCount = 2;           // 기본 1 -> 2 보존 확인
+            card.vfxColor = "#9333EA";
+            card.baseValues["damage"] = 10f;
+            card.baseValues["zeroKey"] = 0f;   // 딕셔너리 0 값 보존 확인
+            card.additionalEffectAreaList.Add(new EffectArea
+            {
+                areaType = "Pattern",
+                pattern = new List<string> { "0, 0", "1, 0" }
+            });
+            card.specialUpgrades.Add(new CardUpgradeOptionData
+            {
+                upgradeId = "sig_maxdist_zero",
+                maxBaseMaxDistance = 0,          // 기본 -1 -> 0 보존 확인
+                costDiscountPercentStep = 0.1f,  // 기본 0.05 -> 0.1 보존 확인
+                costDiscountSnapUnit = 1,        // 기본 5 -> 1 보존 확인
+                tier = CardUpgradeTier.Unique,
+                IsCardSignature = true
+            });
+
+            string yaml = _store.Serialize(card);
+            Assert.IsFalse(Regex.IsMatch(yaml, @"(?m)^id\s*:"), "getter-only IIdentifiable.ID는 출력되면 안 됩니다.");
+            Assert.IsTrue(yaml.Contains("allowDuplicateTarget: false"), "allowDuplicateTarget: false가 보존되어야 합니다.");
+            Assert.IsTrue(yaml.Contains("targetCount: 2"), "targetCount: 2가 보존되어야 합니다.");
+            Assert.IsTrue(yaml.Contains("damage: 10"), "baseValues 키(damage:)는 Plain 스타일이어야 합니다.");
+            Assert.IsTrue(yaml.Contains("zeroKey: 0"), "딕셔너리의 0 엔트리는 보존되어야 합니다.");
+            Assert.IsTrue(yaml.Contains("vfxColor: \"#9333EA\""), "vfxColor는 DoubleQuoted여야 합니다.");
+            Assert.IsTrue(yaml.Contains("- \"0, 0\""), "Pattern 오프셋 문자열은 DoubleQuoted여야 합니다.");
+            Assert.IsTrue(yaml.Contains("maxBaseMaxDistance: 0"), "maxBaseMaxDistance: 0이 보존되어야 합니다.");
+
+            CardData rt = _store.Deserialize<CardData>(yaml);
+            Assert.IsFalse(rt.allowDuplicateTarget);
+            Assert.AreEqual(2, rt.targetCount);
+            Assert.AreEqual(0f, rt.baseValues["zeroKey"]);
+            Assert.AreEqual("#9333EA", rt.vfxColor);
+            Assert.AreEqual(0, rt.specialUpgrades[0].maxBaseMaxDistance);
+
+            NPCUnitData unit = CardTabClassifier.CreateNewUnit("TestUnit_NonZero");
+            unit.hasATBTurn = false;                 // 기본 true -> false 보존
+            unit.threatCost = 0;                     // 기본 1 -> 0 보존
+            unit.phase2HealthRatioThreshold = 0.3f;  // 기본 0.5 -> 0.3 보존
+
+            string unitYaml = _store.Serialize(unit);
+            Assert.IsFalse(Regex.IsMatch(unitYaml, @"(?m)^id\s*:"), "NPCUnitData getter-only ID는 출력되면 안 됩니다.");
+            Assert.IsTrue(unitYaml.Contains("hasATBTurn: false"));
+            Assert.IsTrue(unitYaml.Contains("threatCost: 0"));
+
+            NPCUnitData unitRt = _store.Deserialize<NPCUnitData>(unitYaml);
+            Assert.IsFalse(unitRt.hasATBTurn);
+            Assert.AreEqual(0, unitRt.threatCost);
+            Assert.AreEqual(0.3f, unitRt.phase2HealthRatioThreshold, 0.001f);
+        }
+
+        // =====================================================================
+        // 3. 다중 모드 오버라이드, 다국어 키 감지 및 Dirty 개별 저장 테스트
+        // =====================================================================
+        [Test]
+        public void MultiMod_OverrideMetadata_LocalizationDetection_AndSaveModifiedOnly()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            string modsDir = Path.Combine(root, "mods");
+            string modADir = Path.Combine(modsDir, "ModA");
+            string modBDir = Path.Combine(modsDir, "ModB");
+
+            var fs = new LocalModFileSystem();
+            var repo = new ModWorkspaceRepository(fs, _store);
+
+            // Core 카드 2장 + Localization
+            CardData card1 = CardTabClassifier.CreateNewPlayerCard("Card1");
+            card1.description = "원본1";
+            CardData card2 = CardTabClassifier.CreateNewPlayerCard("Card2");
+            card2.description = "원본2";
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "Card1.yaml"), card1);
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "Card2.yaml"), card2);
+            fs.WriteAllText(Path.Combine(coreDir, "Localization", "ko.yaml"), "Card1.name: \"번역된 카드1\"\nCard1.desc: \"번역 설명\"\n");
+
+            // ModA: Card1 오버라이드 + ModAOnly 생성
+            CardData card1A = CardTabClassifier.CreateNewPlayerCard("Card1");
+            card1A.description = "ModA 오버라이드";
+            CardData modAOnly = CardTabClassifier.CreateNewPlayerCard("ModAOnly");
+            _store.Save(fs, Path.Combine(modADir, "YAML", "Cards", "Card1.yaml"), card1A);
+            _store.Save(fs, Path.Combine(modADir, "YAML", "Cards", "ModAOnly.yaml"), modAOnly);
+
+            // ModB: Card1 재오버라이드 (ModA를 Shadow)
+            CardData card1B = CardTabClassifier.CreateNewPlayerCard("Card1");
+            card1B.description = "ModB 최종";
+            _store.Save(fs, Path.Combine(modBDir, "YAML", "Cards", "Card1.yaml"), card1B);
+
+            repo.LoadAll(coreDir, modsDir, preferredActiveModId: "ModA");
+
+            CollectionAssert.AreEqual(new[] { "Core", "ModA", "ModB" }, repo.Layers.Select(l => l.ModId).ToList());
+
+            var modACards = repo.GetCardsForActiveMod(includeInheritedLowerLayers: true);
+            ModRecord<CardData> recCard1A = modACards.First(r => r.Id == "Card1");
+            ModRecord<CardData> recModAOnly = modACards.First(r => r.Id == "ModAOnly");
+            ModRecord<CardData> recCard2Core = modACards.First(r => r.Id == "Card2");
+
+            Assert.AreEqual(ModOverrideState.Shadowed, recCard1A.OverrideMetadata.State);
+            Assert.AreEqual("ModB", recCard1A.OverrideMetadata.ShadowedByMod);
+            Assert.IsTrue(recCard1A.OverrideMetadata.HasLocalizedNameKey);
+            Assert.IsTrue(recCard1A.OverrideMetadata.HasLocalizedDescKey);
+
+            Assert.AreEqual(ModOverrideState.ModOnly, recModAOnly.OverrideMetadata.State);
+            Assert.AreEqual(ModOverrideState.Core, recCard2Core.OverrideMetadata.State);
+
+            repo.SetActiveMod("ModB");
+            ModRecord<CardData> recCard1B = repo.GetCardsForActiveMod(includeInheritedLowerLayers: false).First(r => r.Id == "Card1");
+            Assert.AreEqual(ModOverrideState.Override, recCard1B.OverrideMetadata.State);
+
+            // SaveModifiedOnly: 무수정 파일(Card2.yaml) 타임스탬프 불변 확인
+            string untouchedPath = Path.Combine(coreDir, "YAML", "Cards", "Card2.yaml");
+            DateTime oldTime = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(untouchedPath, oldTime);
+
+            recCard1B.Data.stamina = 45;
+            recCard1B.RefreshDirtyState(_store);
+            Assert.IsTrue(recCard1B.IsDirty);
+
+            int saved = repo.SaveModifiedOnly();
+            Assert.AreEqual(1, saved);
+            Assert.AreEqual(oldTime, File.GetLastWriteTimeUtc(untouchedPath));
+        }
+
+        // =====================================================================
+        // 4. 경로 정규화, 검증, 참조 스캔 & 대소문자 Rename 테스트
+        // =====================================================================
+        [Test]
+        public void TryToAssetDatabasePath_NormalizesSlashesAndRejectsSiblingBackupFolder()
+        {
+            string dataPath = @"C:\Work\Project109\Assets";
+
+            Assert.IsTrue(UnityModEnvironment.TryToAssetDatabasePath(
+                @"c:/work/project109/assets/StreamingAssets\Mods\Core\YAML\Cards\A.yaml",
+                dataPath,
+                out string assetPath));
+            Assert.AreEqual("Assets/StreamingAssets/Mods/Core/YAML/Cards/A.yaml", assetPath);
+
+            Assert.IsFalse(UnityModEnvironment.TryToAssetDatabasePath(
+                @"C:\Work\Project109\Assets_Backup\A.yaml",
+                dataPath,
+                out _),
+                "Assets_Backup 형제 폴더를 Assets/로 오탐하면 안 됩니다.");
+        }
+
+        [Test]
+        public void Validator_ChecksRarityZero_TagCoreVsUser_Vfx_Pattern_AndFilenameMismatch()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            string modsDir = Path.Combine(root, "mods");
+            string userDir = Path.Combine(modsDir, "UserMod");
+
+            var fs = new LocalModFileSystem();
+            fs.EnsureDirectory(Path.Combine(coreDir, "Scripts", "CardTags"));
+            fs.WriteAllText(Path.Combine(coreDir, "Scripts", "CardTags", "Exhaust.lua"), "return {}");
+
+            CardData coreCard = CardTabClassifier.CreateNewPlayerCard("CoreCard");
+            coreCard.rarity = (CardRarity)0;
+            coreCard.vfxPreset = "InvalidPreset";
+            coreCard.vfxColor = "not-a-color";
+            coreCard.defaultTags.Add("CustomMarkerTag");
+            coreCard.additionalEffectAreaList.Add(new EffectArea
+            {
+                areaType = "Pattern",
+                pattern = new List<string> { "bad_pair" }
+            });
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "DifferentFileName.yaml"), coreCard);
+
+            CardData userCard = CardTabClassifier.CreateNewPlayerCard("UserCard");
+            userCard.defaultTags.Add("CustomMarkerTag");
+            _store.Save(fs, Path.Combine(userDir, "YAML", "Cards", "UserCard.yaml"), userCard);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreDir, modsDir, "Core");
+            var validator = new ModContentValidator(repo);
+
+            ModRecord<CardData> coreRec = repo.GetAllCardRecordsInMod("Core").First();
+            List<ValidationIssue> coreIssues = validator.ValidateCard(coreRec);
+
+            Assert.IsTrue(coreIssues.Any(i => i.Code == "RARITY_INVALID" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(coreIssues.Any(i => i.Code == "VFX_PRESET_INVALID" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(coreIssues.Any(i => i.Code == "VFX_COLOR_INVALID" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(coreIssues.Any(i => i.Code == "PATTERN_SYNTAX_INVALID" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(coreIssues.Any(i => i.Code == "FILENAME_MISMATCH" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(coreIssues.Any(i => i.Code == "TAG_MISSING" && i.Severity == ValidationSeverity.Error));
+
+            ModRecord<CardData> userRec = repo.GetAllCardRecordsInMod("UserMod").First();
+            List<ValidationIssue> userIssues = validator.ValidateCard(userRec);
+            Assert.IsTrue(userIssues.Any(i => i.Code == "TAG_MISSING" && i.Severity == ValidationSeverity.Warning),
+                "유저 모드에서는 미존재 태그가 Warning이어야 합니다.");
+        }
+
+        [Test]
+        public void ReferenceScanner_And_RenameService_CaseOnlyAndDuplicateGuard()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            var fs = new LocalModFileSystem();
+
+            CardData card = CardTabClassifier.CreateNewPlayerCard("foo");
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "foo.yaml"), card);
+            fs.WriteAllText(Path.Combine(coreDir, "Scripts", "Cards", "foo.lua"), "local card = {}\nreturn card\n");
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "StarterKits", "kit.yaml"), "startCards:\n  - \"foo\"\n");
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "CardUpgrades", "upg.yaml"), "excludeCardIds:\n  - \"foo\"\n");
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "Interactables", "chest.yaml"), "rewardData:\n  rewards:\n    - referenceID: \"foo\"\n");
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "Battles", "b1.yaml"), "monsterNames:\n  - \"Goblin\"\nrequiredMonsters:\n  - \"Goblin\"\n");
+
+            CardData other = CardTabClassifier.CreateNewPlayerCard("bar");
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "bar.yaml"), other);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreDir, Path.Combine(root, "mods"), "Core");
+
+            var scanner = new ModReferenceScanner(repo);
+            var cardHits = scanner.ScanCardReferences("foo");
+            Assert.IsTrue(cardHits.Any(h => h.Category == "YAML/StarterKits"));
+            Assert.IsTrue(cardHits.Any(h => h.Category == "YAML/CardUpgrades"));
+            Assert.IsTrue(cardHits.Any(h => h.Category == "YAML/Interactables"));
+
+            var battleRefs = scanner.FindBattlesReferencingUnit("Goblin");
+            Assert.AreEqual(1, battleRefs.Count);
+            Assert.IsTrue(battleRefs[0].InMonsterNames);
+            Assert.IsTrue(battleRefs[0].InRequiredMonsters);
+
+            var renameService = new ModIdRenameService(repo);
+            ModRecord<CardData> fooRec = repo.GetAllCardRecordsInMod("Core").First(r => r.Id == "foo");
+
+            // 중복 ID 차단
+            RenameResult dupRes = renameService.RenameCard(fooRec, new RenameRequest { IsCard = true, ModId = "Core", OldId = "foo", NewId = "BAR" });
+            Assert.IsFalse(dupRes.Success);
+
+            // Windows 대소문자 단독 리네임 (foo -> Foo)
+            RenameResult caseRes = renameService.RenameCard(fooRec, new RenameRequest { IsCard = true, ModId = "Core", OldId = "foo", NewId = "Foo", RenameCompanionLua = true });
+            Assert.IsTrue(caseRes.Success, caseRes.ErrorMessage);
+            Assert.AreEqual("Foo", fooRec.Id);
+            Assert.AreEqual("Foo", Path.GetFileNameWithoutExtension(fooRec.FilePath));
+        }
+
+        // =====================================================================
+        // 5. CardUpgrades 동적 % 구간 진단 & Hex AoE 8종(AoE vs LoS) 테스트
+        // =====================================================================
+        [Test]
+        public void CardUpgradePreviewService_ClassifiesAlways_Partial_AndIneffective()
+        {
+            CardData card = CardTabClassifier.CreateNewPlayerCard("소형타격");
+            card.baseValues["damage"] = 3f; // 3 * 1.25=3.75(floor 3), 3 * 1.35=4.05(floor 4) -> 부분 출현!
+
+            var alwaysOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "always_flat",
+                tier = CardUpgradeTier.Common,
+                valueDeltas = new Dictionary<string, float> { { "damage", 2f } }
+            };
+
+            var partialOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "partial_pct",
+                tier = CardUpgradeTier.Common,
+                percentTargetKeys = new List<string> { "damage" },
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.40f,
+                dynamicPercentStep = 0.05f
+            };
+
+            var ineffectiveOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "ineffective_pct",
+                tier = CardUpgradeTier.Common,
+                percentTargetKeys = new List<string> { "damage" },
+                dynamicPercentMin = 0.10f,
+                dynamicPercentMax = 0.20f,
+                dynamicPercentStep = 0.05f
+            };
+
+            var dAlways = CardUpgradePreviewService.EvaluateOption(card, alwaysOpt, false);
+            var dPartial = CardUpgradePreviewService.EvaluateOption(card, partialOpt, false);
+            var dIneff = CardUpgradePreviewService.EvaluateOption(card, ineffectiveOpt, false);
+
+            Assert.AreEqual(UpgradeEligibilityState.AlwaysEligible, dAlways.State);
+            Assert.AreEqual(UpgradeEligibilityState.PartialRangeEligible, dPartial.State);
+            Assert.AreEqual(2, dPartial.ValidStepCount); // 0.35, 0.40
+            Assert.AreEqual(4, dPartial.TotalStepCount); // 0.25, 0.30, 0.35, 0.40
+            Assert.AreEqual(UpgradeEligibilityState.IneffectiveAfterFloor, dIneff.State);
+        }
+
+        [Test]
+        public void HexAoEPreviewCalculator_SeparatesLoS_AreaSelfFallback_AllShapes_AndNoWarningOnInvalidPattern()
+        {
+            var grid = new Vector2Int(9, 9);
+            var caster = new Vector2Int(4, 4);
+
+            // 단일 원거리 카드: AoETiles={target}, LoSTiles=중간 사선 경로
+            CardData rangedSingle = CardTabClassifier.CreateNewPlayerCard("원거리화살");
+            rangedSingle.targetType = "SingleEnemy";
+            rangedSingle.targetMinDistance = 1;
+            rangedSingle.targetMaxDistance = 4;
+            var target = new Vector2Int(7, 4);
+
+            HexAoEPreviewResult singleRes = HexAoEPreviewCalculator.Calculate(rangedSingle, grid, caster, target, LookDirection.East);
+            Assert.AreEqual(1, singleRes.AoETiles.Count);
+            Assert.IsTrue(singleRes.AoETiles.Contains(target));
+            Assert.GreaterOrEqual(singleRes.LoSTiles.Count, 2);
+            Assert.IsFalse(singleRes.LoSTiles.Contains(target));
+
+            // AreaSelf 빈 리스트 폴백
+            CardData areaSelf = CardTabClassifier.CreateNewPlayerCard("주변파동");
+            areaSelf.targetType = "AreaSelf";
+            areaSelf.targetMinDistance = 1;
+            areaSelf.targetMaxDistance = 1;
+            HexAoEPreviewResult selfRes = HexAoEPreviewCalculator.Calculate(areaSelf, grid, caster, caster, LookDirection.East);
+            Assert.AreEqual(6, selfRes.AoETiles.Count);
+
+            // 표준 8종 + WholeMap 계산 확인
+            string[] shapes = { "Single", "HexFill", "HexRing", "HexCone", "DirectionalLine", "HexCross", "HexTri", "WholeMap", "Pattern" };
+            foreach (string shape in shapes)
+            {
+                CardData c = CardTabClassifier.CreateNewPlayerCard("shape_" + shape);
+                c.targetType = "Directional";
+                c.targetMinDistance = 1;
+                c.targetMaxDistance = 2;
+                c.additionalEffectAreaList.Add(new EffectArea
+                {
+                    areaType = shape,
+                    distance = 2,
+                    width = 1,
+                    pattern = shape == "Pattern" ? new List<string> { "1, 0", "2, 0" } : null
+                });
+                HexAoEPreviewResult r = HexAoEPreviewCalculator.Calculate(c, grid, caster, caster, LookDirection.NorthEast);
+                Assert.Greater(r.AoETiles.Count, 0, $"도형 '{shape}'는 최소 1타일 이상 계산되어야 합니다.");
+            }
+
+            // 잘못된 Pattern은 콘솔 경고 없이 InvalidPatternEntries로 분리
+            CardData badPattern = CardTabClassifier.CreateNewPlayerCard("bad_pat");
+            badPattern.targetType = "Directional";
+            badPattern.additionalEffectAreaList.Add(new EffectArea
+            {
+                areaType = "Pattern",
+                pattern = new List<string> { "1, 0", "invalid_entry" }
+            });
+            HexAoEPreviewResult badRes = HexAoEPreviewCalculator.Calculate(badPattern, grid, caster, caster, LookDirection.East);
+            Assert.AreEqual(1, badRes.InvalidPatternEntries.Count);
+            Assert.AreEqual("invalid_entry", badRes.InvalidPatternEntries[0]);
+            Assert.AreEqual(1, badRes.AoETiles.Count);
+        }
+
+        // =====================================================================
+        // 6. Portable 계층 경계 회귀 테스트
+        // =====================================================================
+        [Test]
+        public void CoreLayer_HasZeroReferencesToUnityEditor_UpperLayers_OrL3Singletons()
+        {
+            string coreSourceDir = Path.Combine(Application.dataPath, "Editor", "ModContentEditor", "Core");
+            Assert.IsTrue(Directory.Exists(coreSourceDir));
+
+            string[] csFiles = Directory.GetFiles(coreSourceDir, "*.cs", SearchOption.AllDirectories);
+            Assert.Greater(csFiles.Length, 0);
+
+            string[] forbiddenPatterns =
+            {
+                @"\busing\s+UnityEditor\b",
+                @"\bUnityEditor\.",
+                @"\bUnityEditorInternal\b",
+                @"\bProject109\.ModContentEditor\.Unity\b",
+                @"\bProject109\.ModContentEditor\.UI\b",
+                @"\bModLoader\.",
+                @"\bLocalizationManager\.",
+                @"\bCardUpgradePreviewFormatter\."
+            };
+
+            var violations = new List<string>();
+            foreach (string file in csFiles)
+            {
+                string[] lines = File.ReadAllLines(file, Utf8NoBom);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string code = lines[i];
+                    int commentIdx = code.IndexOf("//", StringComparison.Ordinal);
+                    if (commentIdx >= 0) code = code.Substring(0, commentIdx);
+
+                    foreach (string pat in forbiddenPatterns)
+                    {
+                        if (Regex.IsMatch(code, pat))
+                        {
+                            violations.Add($"{Path.GetFileName(file)}:{i + 1} matches /{pat}/ -> {lines[i].Trim()}");
+                        }
+                    }
+                }
+            }
+
+            Assert.IsEmpty(violations, "Core 계층 경계 위반:\n" + string.Join("\n", violations));
+        }
+
+        private string CreateTempDir()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "P109ModEditorTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(path);
+            _tempDirs.Add(path);
+            return path;
+        }
+
+        private static void CompareCards(string label, CardData a, CardData b, List<string> diffs)
+        {
+            if (a.cardName != b.cardName) diffs.Add($"{label}: cardName '{a.cardName}' != '{b.cardName}'");
+            if ((a.displayName ?? "") != (b.displayName ?? "")) diffs.Add($"{label}: displayName");
+            if (a.cardType != b.cardType) diffs.Add($"{label}: cardType");
+            if (a.targetType != b.targetType) diffs.Add($"{label}: targetType");
+            if (a.parsedTargetType != b.parsedTargetType) diffs.Add($"{label}: parsedTargetType");
+            if (a.targetMinDistance != b.targetMinDistance) diffs.Add($"{label}: targetMinDistance");
+            if (a.targetMaxDistance != b.targetMaxDistance) diffs.Add($"{label}: targetMaxDistance");
+            if (a.targetCount != b.targetCount) diffs.Add($"{label}: targetCount");
+            if (a.minTargetCount != b.minTargetCount) diffs.Add($"{label}: minTargetCount");
+            if (a.allowDuplicateTarget != b.allowDuplicateTarget) diffs.Add($"{label}: allowDuplicateTarget");
+            if (a.isPiercing != b.isPiercing) diffs.Add($"{label}: isPiercing");
+            if (a.ignoreObstacles != b.ignoreObstacles) diffs.Add($"{label}: ignoreObstacles");
+            if (a.rarity != b.rarity) diffs.Add($"{label}: rarity");
+            if (a.obtainSource != b.obtainSource) diffs.Add($"{label}: obtainSource");
+            if (a.stamina != b.stamina) diffs.Add($"{label}: stamina");
+            if (a.consumesFrenzy != b.consumesFrenzy) diffs.Add($"{label}: consumesFrenzy");
+            if ((a.vfxPreset ?? "") != (b.vfxPreset ?? "")) diffs.Add($"{label}: vfxPreset");
+            if ((a.vfxColor ?? "") != (b.vfxColor ?? "")) diffs.Add($"{label}: vfxColor");
+            if ((a.description ?? "") != (b.description ?? "")) diffs.Add($"{label}: description");
+
+            if (!a.weaponClasses.SequenceEqual(b.weaponClasses)) diffs.Add($"{label}: weaponClasses");
+            if (!a.defaultTags.SequenceEqual(b.defaultTags)) diffs.Add($"{label}: defaultTags");
+
+            CompareDict(label + ".baseValues", a.baseValues, b.baseValues, diffs);
+            CompareAreas(label + ".additionalEffectAreaList", a.additionalEffectAreaList, b.additionalEffectAreaList, diffs);
+
+            if (a.specialUpgrades.Count != b.specialUpgrades.Count)
+            {
+                diffs.Add($"{label}: specialUpgrades.Count {a.specialUpgrades.Count} != {b.specialUpgrades.Count}");
+            }
+            else
+            {
+                for (int i = 0; i < a.specialUpgrades.Count; i++)
+                {
+                    CardUpgradeOptionData ua = a.specialUpgrades[i];
+                    CardUpgradeOptionData ub = b.specialUpgrades[i];
+                    string p = $"{label}.specialUpgrades[{i}]";
+                    if (ua.upgradeId != ub.upgradeId) diffs.Add($"{p}.upgradeId");
+                    if (ua.tier != ub.tier) diffs.Add($"{p}.tier");
+                    if (ua.maxBaseMaxDistance != ub.maxBaseMaxDistance) diffs.Add($"{p}.maxBaseMaxDistance");
+                    if (ua.costDelta != ub.costDelta) diffs.Add($"{p}.costDelta");
+                    if (ua.areaDistanceDelta != ub.areaDistanceDelta) diffs.Add($"{p}.areaDistanceDelta");
+                    CompareDict(p + ".valueDeltas", ua.valueDeltas, ub.valueDeltas, diffs);
+                    CompareDict(p + ".valueOverrides", ua.valueOverrides, ub.valueOverrides, diffs);
+                    CompareAreas(p + ".overrideEffectAreaList", ua.overrideEffectAreaList, ub.overrideEffectAreaList, diffs);
+                }
+            }
+        }
+
+        private static void CompareUnits(string label, NPCUnitData a, NPCUnitData b, List<string> diffs)
+        {
+            if (a.unitId != b.unitId) diffs.Add($"{label}: unitId");
+            if ((a.prefabAddress ?? "") != (b.prefabAddress ?? "")) diffs.Add($"{label}: prefabAddress");
+            if ((a.className ?? "") != (b.className ?? "")) diffs.Add($"{label}: className");
+            if (a.monsterType != b.monsterType) diffs.Add($"{label}: monsterType");
+            if (a.appearLevel != b.appearLevel) diffs.Add($"{label}: appearLevel");
+            if (a.threatCost != b.threatCost) diffs.Add($"{label}: threatCost");
+            if ((a.displayName ?? "") != (b.displayName ?? "")) diffs.Add($"{label}: displayName");
+            if (a.isBoss != b.isBoss) diffs.Add($"{label}: isBoss");
+            if (Mathf.Abs(a.phase2HealthRatioThreshold - b.phase2HealthRatioThreshold) > 0.0001f) diffs.Add($"{label}: phase2HealthRatioThreshold");
+            if (a.hasATBTurn != b.hasATBTurn) diffs.Add($"{label}: hasATBTurn");
+            if (a.isTaunt != b.isTaunt) diffs.Add($"{label}: isTaunt");
+            if (a.isKnockbackImmune != b.isKnockbackImmune) diffs.Add($"{label}: isKnockbackImmune");
+            if (a.minDropGoldAmount != b.minDropGoldAmount) diffs.Add($"{label}: minDropGoldAmount");
+            if (a.maxDropGoldAmount != b.maxDropGoldAmount) diffs.Add($"{label}: maxDropGoldAmount");
+            if (!a.unitTags.SequenceEqual(b.unitTags)) diffs.Add($"{label}: unitTags");
+
+            if ((a.characterStat == null) != (b.characterStat == null))
+            {
+                diffs.Add($"{label}: characterStat null mismatch");
+            }
+            else if (a.characterStat != null)
+            {
+                if (Mathf.Abs(a.characterStat.maxHealth - b.characterStat.maxHealth) > 0.0001f) diffs.Add($"{label}: stat.maxHealth");
+                if (Mathf.Abs(a.characterStat.maxStamina - b.characterStat.maxStamina) > 0.0001f) diffs.Add($"{label}: stat.maxStamina");
+                if (Mathf.Abs(a.characterStat.staminaRegenPerSecond - b.characterStat.staminaRegenPerSecond) > 0.0001f) diffs.Add($"{label}: stat.staminaRegenPerSecond");
+                if (a.characterStat.moveRange != b.characterStat.moveRange) diffs.Add($"{label}: stat.moveRange");
+            }
+        }
+
+        private static void CompareDict(string label, Dictionary<string, float> a, Dictionary<string, float> b, List<string> diffs)
+        {
+            int ca = a != null ? a.Count : 0;
+            int cb = b != null ? b.Count : 0;
+            if (ca != cb)
+            {
+                diffs.Add($"{label}: count {ca} != {cb}");
+                return;
+            }
+            if (a == null) return;
+            foreach (var kvp in a)
+            {
+                if (!b.TryGetValue(kvp.Key, out float bv) || Mathf.Abs(kvp.Value - bv) > 0.0001f)
+                {
+                    diffs.Add($"{label}[{kvp.Key}]: {kvp.Value} != {bv}");
+                }
+            }
+        }
+
+        private static void CompareAreas(string label, List<EffectArea> a, List<EffectArea> b, List<string> diffs)
+        {
+            int ca = a != null ? a.Count : 0;
+            int cb = b != null ? b.Count : 0;
+            if (ca != cb)
+            {
+                diffs.Add($"{label}: count {ca} != {cb}");
+                return;
+            }
+            if (a == null) return;
+            for (int i = 0; i < ca; i++)
+            {
+                EffectArea ea = a[i];
+                EffectArea eb = b[i];
+                if (ea.areaType != eb.areaType) diffs.Add($"{label}[{i}].areaType");
+                if (ea.distance != eb.distance) diffs.Add($"{label}[{i}].distance");
+                if (ea.width != eb.width) diffs.Add($"{label}[{i}].width");
+                if (ea.isPiercing != eb.isPiercing) diffs.Add($"{label}[{i}].isPiercing");
+                if (ea.ignoreObstacles != eb.ignoreObstacles) diffs.Add($"{label}[{i}].ignoreObstacles");
+                var pa = ea.pattern ?? new List<string>();
+                var pb = eb.pattern ?? new List<string>();
+                if (!pa.SequenceEqual(pb)) diffs.Add($"{label}[{i}].pattern");
+            }
+        }
+    }
+}
