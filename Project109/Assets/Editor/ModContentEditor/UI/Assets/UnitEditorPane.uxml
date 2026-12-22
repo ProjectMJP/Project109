@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements">
+    <ui:VisualElement name="unit-pane-root" style="flex-grow: 1;">
+        <ui:VisualElement name="unit-header-section" class="mce-section" />
+        <ui:Foldout name="fold-unit-basic" text="기본 · 외형" value="true" class="mce-section" />
+        <ui:Foldout name="fold-unit-stats" text="전투 스탯 (CharacterStat)" value="true" class="mce-section" />
+        <ui:Foldout name="fold-unit-flags" text="전투 속성 &amp; 보스 페이즈" value="true" class="mce-section" />
+        <ui:Foldout name="fold-unit-gold" text="처치 드롭 골드" value="true" class="mce-section" />
+        <ui:Foldout name="fold-unit-refs" text="연관 참조 요약 (읽기 전용)" value="true" class="mce-section" />
+    </ui:VisualElement>
+</ui:UXML>

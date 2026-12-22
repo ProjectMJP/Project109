@@ -1,0 +1,341 @@
+.mce-root {
+    flex-grow: 1;
+    background-color: #141821;
+    color: #E6EBF5;
+    font-size: 12px;
+}
+
+.mce-toolbar {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 10px;
+    background-color: #1A202D;
+    border-bottom-width: 1px;
+    border-bottom-color: #2E374B;
+    flex-shrink: 0;
+}
+
+.mce-toolbar-title {
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: #E5B85C;
+    margin-right: 12px;
+}
+
+.mce-toolbar-spacer {
+    flex-grow: 1;
+}
+
+.mce-tab-bar {
+    flex-direction: row;
+    padding: 4px 10px 0 10px;
+    background-color: #161C27;
+    border-bottom-width: 1px;
+    border-bottom-color: #2E374B;
+    flex-shrink: 0;
+}
+
+.mce-tab-button {
+    padding: 6px 16px;
+    margin-right: 4px;
+    background-color: #1E2534;
+    border-width: 1px;
+    border-bottom-width: 0;
+    border-color: #2C3548;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    color: #A8B3C7;
+}
+
+.mce-tab-button:hover {
+    background-color: #273044;
+    color: #FFFFFF;
+}
+
+.mce-tab-button--active {
+    background-color: #242C3D;
+    border-color: #E5B85C;
+    color: #E5B85C;
+    -unity-font-style: bold;
+}
+
+.mce-split {
+    flex-grow: 1;
+    min-height: 200px;
+}
+
+.mce-left-pane {
+    background-color: #171D29;
+    padding: 8px;
+    min-width: 240px;
+    border-right-width: 1px;
+    border-right-color: #2A3244;
+}
+
+.mce-search-row {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.mce-filter-row {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.mce-list-actions {
+    flex-direction: row;
+    margin-bottom: 6px;
+}
+
+.mce-list-view {
+    flex-grow: 1;
+    background-color: #121620;
+    border-width: 1px;
+    border-color: #2A3244;
+    border-radius: 4px;
+}
+
+.mce-list-item {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px 8px;
+    height: 26px;
+}
+
+.mce-list-item-name {
+    flex-grow: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mce-right-pane {
+    flex-grow: 1;
+    background-color: #1B212E;
+    padding: 10px 14px;
+}
+
+.mce-section {
+    background-color: #212838;
+    border-width: 1px;
+    border-color: #2F384D;
+    border-radius: 5px;
+    margin-bottom: 10px;
+    padding: 6px 10px;
+}
+
+.mce-section-header {
+    -unity-font-style: bold;
+    color: #E5B85C;
+    margin-bottom: 6px;
+}
+
+.mce-row {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.mce-row-wrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.mce-badge {
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    -unity-font-style: bold;
+    margin-left: 4px;
+}
+
+.mce-badge-core {
+    background-color: #2D3D5A;
+    color: #9EC5FF;
+}
+
+.mce-badge-override {
+    background-color: #4D3B16;
+    color: #F4C86A;
+}
+
+.mce-badge-modonly {
+    background-color: #1F4536;
+    color: #7CE0B0;
+}
+
+.mce-badge-shadowed {
+    background-color: #52232B;
+    color: #FF8C9E;
+}
+
+.mce-badge-dirty {
+    background-color: #6B3F14;
+    color: #FFC06B;
+}
+
+.mce-badge-warn {
+    background-color: #4A3912;
+    color: #FFD166;
+}
+
+.mce-badge-error {
+    background-color: #571F26;
+    color: #FF7B89;
+}
+
+.mce-badge-info {
+    background-color: #1E3A4C;
+    color: #7CD3FC;
+}
+
+.mce-notice-box {
+    background-color: #2A2418;
+    border-width: 1px;
+    border-color: #8A6A28;
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin-bottom: 6px;
+    color: #F5D07E;
+    font-size: 11px;
+    white-space: normal;
+}
+
+.mce-range-preview-box {
+    background-color: #151C28;
+    border-width: 1px;
+    border-color: #3E4D6B;
+    border-radius: 4px;
+    padding: 6px 10px;
+    margin-top: 6px;
+}
+
+.mce-range-preview-header {
+    color: #E5B85C;
+    -unity-font-style: bold;
+    font-size: 11px;
+}
+
+.mce-range-preview-body {
+    color: #DCE6F7;
+    margin-top: 2px;
+    white-space: normal;
+}
+
+.mce-chip {
+    padding: 2px 8px;
+    margin-right: 4px;
+    margin-bottom: 4px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: #3B465F;
+    background-color: #1A202D;
+    color: #B4C0D6;
+    font-size: 11px;
+}
+
+.mce-chip--selected {
+    border-color: #E5B85C;
+    background-color: #3E331B;
+    color: #F8D98B;
+    -unity-font-style: bold;
+}
+
+.mce-icon-preview {
+    width: 72px;
+    height: 72px;
+    border-width: 1px;
+    border-color: #46536E;
+    border-radius: 4px;
+    background-color: #121620;
+    margin-right: 10px;
+    flex-shrink: 0;
+}
+
+.mce-primary-btn {
+    background-color: #B88B35;
+    border-color: #E5B85C;
+    color: #11151E;
+    -unity-font-style: bold;
+    padding: 4px 12px;
+    border-radius: 3px;
+}
+
+.mce-primary-btn:hover {
+    background-color: #D1A143;
+}
+
+.mce-danger-btn {
+    background-color: #5C242B;
+    border-color: #9E3E4B;
+    color: #FFD6DC;
+    padding: 3px 8px;
+    border-radius: 3px;
+}
+
+.mce-validation-bar {
+    background-color: #151923;
+    border-top-width: 1px;
+    border-top-color: #2E374B;
+    padding: 4px 10px;
+    flex-shrink: 0;
+}
+
+.mce-validation-list {
+    max-height: 150px;
+    margin-top: 4px;
+    background-color: #10141C;
+    border-width: 1px;
+    border-color: #2A3244;
+    border-radius: 3px;
+    padding: 4px;
+}
+
+.mce-validation-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 2px 4px;
+    margin-bottom: 2px;
+}
+
+.mce-hex-canvas {
+    min-height: 290px;
+    background-color: #121620;
+    border-width: 1px;
+    border-color: #364159;
+    border-radius: 4px;
+    margin-top: 6px;
+}
+
+.mce-subcard {
+    background-color: #191F2C;
+    border-width: 1px;
+    border-color: #323D54;
+    border-radius: 4px;
+    padding: 6px 8px;
+    margin-bottom: 6px;
+}
+
+.mce-muted {
+    color: #8E9BB2;
+    font-size: 11px;
+}
+
+.mce-readonly-id {
+    background-color: #151A25;
+    color: #E5B85C;
+    -unity-font-style: bold;
+}
+
+.mce-empty-state {
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    color: #8E9BB2;
+}

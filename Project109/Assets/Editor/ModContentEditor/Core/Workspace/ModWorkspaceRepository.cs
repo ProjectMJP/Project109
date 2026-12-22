@@ -1,0 +1,1011 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Project109.ModContentEditor.Core.IO;
+using Project109.ModContentEditor.Core.Yaml;
+
+namespace Project109.ModContentEditor.Core.Workspace
+{
+    /// <summary>
+    /// 다중 모드(Core + 유저 모드)를 독립적으로 적재하고 오버라이드 출처·다국어 키 마스킹·
+    /// Dirty 개별 저장·CRUD를 관리하는 도메인 저장소입니다.
+    /// UnityEditor 및 L3 Managers(ModLoader, LocalizationManager)에 의존하지 않습니다.
+    /// </summary>
+    public sealed class ModWorkspaceRepository
+    {
+        public const string CoreModId = "Core";
+
+        private static readonly Regex QuotedStringRegex =
+            new Regex("\"([^\"\\\\\\r\\n]+)\"|'([^'\\\\\\r\\n]+)'", RegexOptions.Compiled);
+
+        private readonly IModFileSystem _fs;
+        private readonly IYamlDocumentStore _store;
+
+        public string CoreModRoot { get; private set; }
+        public string UserModsRoot { get; private set; }
+        public string ActiveModId { get; private set; } = CoreModId;
+
+        private readonly List<ModLayerInfo> _layers = new List<ModLayerInfo>();
+        private readonly Dictionary<string, ModLayerInfo> _layerMap = new Dictionary<string, ModLayerInfo>(StringComparer.Ordinal);
+
+        // 모드별 레코드 저장소 (ModId -> (Id -> ModRecord))
+        private readonly Dictionary<string, Dictionary<string, ModRecord<CardData>>> _cardsByMod =
+            new Dictionary<string, Dictionary<string, ModRecord<CardData>>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, ModRecord<NPCUnitData>>> _unitsByMod =
+            new Dictionary<string, Dictionary<string, ModRecord<NPCUnitData>>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, ModRecord<CardUpgradeOptionData>>> _upgradesByMod =
+            new Dictionary<string, Dictionary<string, ModRecord<CardUpgradeOptionData>>>(StringComparer.Ordinal);
+
+        // 모드별 보조 메타데이터 (태그, 이펙트, 키워드, 다국어 키 -> 출처 파일명)
+        private readonly Dictionary<string, HashSet<string>> _cardTagsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _effectsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _keywordsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, string>> _locKeysByMod =
+            new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+
+        private readonly HashSet<string> _enemyReferencedCardIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly List<string> _loadErrors = new List<string>();
+
+        public IModFileSystem FileSystem => _fs;
+        public IYamlDocumentStore DocumentStore => _store;
+        public IReadOnlyList<ModLayerInfo> Layers => _layers;
+        public IReadOnlyList<string> LoadErrors => _loadErrors;
+        public ISet<string> EnemyReferencedCardIds => _enemyReferencedCardIds;
+
+        public ModLayerInfo ActiveLayer =>
+            _layerMap.TryGetValue(ActiveModId ?? CoreModId, out ModLayerInfo layer)
+                ? layer
+                : (_layers.Count > 0 ? _layers[0] : null);
+
+        public bool IsActiveModCore => string.Equals(ActiveModId, CoreModId, StringComparison.Ordinal);
+
+        public ModWorkspaceRepository(IModFileSystem fileSystem, IYamlDocumentStore documentStore)
+        {
+            _fs = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+            _store = documentStore ?? throw new ArgumentNullException(nameof(documentStore));
+        }
+
+        public void LoadAll(string coreModRoot, string userModsRoot, string preferredActiveModId = null)
+        {
+            CoreModRoot = coreModRoot;
+            UserModsRoot = userModsRoot;
+
+            _layers.Clear();
+            _layerMap.Clear();
+            _cardsByMod.Clear();
+            _unitsByMod.Clear();
+            _upgradesByMod.Clear();
+            _cardTagsByMod.Clear();
+            _effectsByMod.Clear();
+            _keywordsByMod.Clear();
+            _locKeysByMod.Clear();
+            _enemyReferencedCardIds.Clear();
+            _loadErrors.Clear();
+
+            int order = 0;
+            if (!string.IsNullOrEmpty(coreModRoot) && _fs.DirectoryExists(coreModRoot))
+            {
+                AddLayer(new ModLayerInfo(CoreModId, coreModRoot, true, order++));
+            }
+
+            if (!string.IsNullOrEmpty(userModsRoot) && _fs.DirectoryExists(userModsRoot))
+            {
+                // ModLoader와 동일하게 폴더명 기준 StringComparer.Ordinal 오름차순 정렬
+                string[] dirs = _fs.GetDirectories(userModsRoot)
+                    .OrderBy(d => Path.GetFileName(d), StringComparer.Ordinal)
+                    .ToArray();
+
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    string dir = dirs[i];
+                    string modId = Path.GetFileName(dir);
+                    if (string.IsNullOrEmpty(modId) || string.Equals(modId, CoreModId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (!_layerMap.ContainsKey(modId))
+                    {
+                        AddLayer(new ModLayerInfo(modId, dir, false, order++));
+                    }
+                }
+            }
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                LoadSingleLayer(_layers[i]);
+            }
+
+            if (!string.IsNullOrEmpty(preferredActiveModId) && _layerMap.ContainsKey(preferredActiveModId))
+            {
+                ActiveModId = preferredActiveModId;
+            }
+            else if (_layerMap.ContainsKey(CoreModId))
+            {
+                ActiveModId = CoreModId;
+            }
+            else if (_layers.Count > 0)
+            {
+                ActiveModId = _layers[0].ModId;
+            }
+
+            RefreshEnemyReferencedCardIds();
+            RefreshAllOverrideMetadata();
+        }
+
+        public void SetActiveMod(string modId)
+        {
+            if (string.IsNullOrEmpty(modId) || !_layerMap.ContainsKey(modId))
+            {
+                return;
+            }
+
+            ActiveModId = modId;
+            RefreshAllOverrideMetadata();
+        }
+
+        public ModLayerInfo CreateUserMod(string modName)
+        {
+            string trimmed = (modName ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                throw new ArgumentException("모드 이름이 비어 있습니다.", nameof(modName));
+            }
+
+            if (string.Equals(trimmed, CoreModId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("'Core' 이름은 예약되어 있습니다.", nameof(modName));
+            }
+
+            if (trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                throw new ArgumentException("모드 이름에 사용할 수 없는 문자가 포함되어 있습니다.", nameof(modName));
+            }
+
+            if (string.IsNullOrEmpty(UserModsRoot))
+            {
+                throw new InvalidOperationException("UserModsRoot 경로가 설정되지 않았습니다.");
+            }
+
+            string modRoot = Path.Combine(UserModsRoot, trimmed);
+            _fs.EnsureDirectory(modRoot);
+            _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "Cards"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "Enemies"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "Scripts", "Cards"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "Scripts", "Enemies"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "Icons", "Cards"));
+
+            LoadAll(CoreModRoot, UserModsRoot, trimmed);
+            return _layerMap.TryGetValue(trimmed, out ModLayerInfo info) ? info : null;
+        }
+
+        public ModLayerInfo GetLayer(string modId)
+        {
+            return !string.IsNullOrEmpty(modId) && _layerMap.TryGetValue(modId, out ModLayerInfo layer) ? layer : null;
+        }
+
+        public List<ModRecord<CardData>> GetCardsForActiveMod(bool includeInheritedLowerLayers)
+        {
+            return GetEffectiveRecords(_cardsByMod, includeInheritedLowerLayers);
+        }
+
+        public List<ModRecord<NPCUnitData>> GetUnitsForActiveMod(bool includeInheritedLowerLayers)
+        {
+            return GetEffectiveRecords(_unitsByMod, includeInheritedLowerLayers);
+        }
+
+        public List<ModRecord<CardData>> GetAllCardRecordsInMod(string modId)
+        {
+            if (!_cardsByMod.TryGetValue(modId, out var dict)) return new List<ModRecord<CardData>>();
+            return dict.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
+        }
+
+        public List<ModRecord<NPCUnitData>> GetAllUnitRecordsInMod(string modId)
+        {
+            if (!_unitsByMod.TryGetValue(modId, out var dict)) return new List<ModRecord<NPCUnitData>>();
+            return dict.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>
+        /// 활성 모드까지 병합된 공용 CardUpgradeOptionData 풀(YAML/CardUpgrades/*.yaml)을 반환합니다.
+        /// </summary>
+        public List<CardUpgradeOptionData> GetMergedCardUpgradesUpToActiveMod()
+        {
+            ModLayerInfo active = ActiveLayer;
+            int maxOrder = active != null ? active.OrderIndex : int.MaxValue;
+            var merged = new Dictionary<string, CardUpgradeOptionData>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+
+                if (_upgradesByMod.TryGetValue(layer.ModId, out var dict))
+                {
+                    foreach (var kvp in dict)
+                    {
+                        if (kvp.Value != null && kvp.Value.Data != null)
+                        {
+                            merged[kvp.Key] = kvp.Value.Data;
+                        }
+                    }
+                }
+            }
+
+            return merged.Values.OrderBy(o => o.upgradeId, StringComparer.Ordinal).ToList();
+        }
+
+        public HashSet<string> GetMergedCardTagsUpToMod(string modId)
+        {
+            return GetMergedStringSet(_cardTagsByMod, modId, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public HashSet<string> GetMergedEffectIdsUpToMod(string modId)
+        {
+            return GetMergedStringSet(_effectsByMod, modId, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public HashSet<string> GetMergedKeywordIdsUpToMod(string modId)
+        {
+            return GetMergedStringSet(_keywordsByMod, modId, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public Dictionary<string, string> GetMergedLocalizationSourcesUpToMod(string modId)
+        {
+            ModLayerInfo target = GetLayer(modId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+
+                if (_locKeysByMod.TryGetValue(layer.ModId, out var keys))
+                {
+                    foreach (var kvp in keys)
+                    {
+                        merged[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+
+            return merged;
+        }
+
+        public List<string> CollectKnownUnitClassNames()
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var modDict in _unitsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec?.Data != null && !string.IsNullOrWhiteSpace(rec.Data.className))
+                    {
+                        set.Add(rec.Data.className.Trim());
+                    }
+                }
+            }
+
+            return set.OrderBy(s => s, StringComparer.Ordinal).ToList();
+        }
+
+        public ModRecord<CardData> AddNewCard(CardData cardData)
+        {
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (cardData == null || string.IsNullOrWhiteSpace(cardData.cardName))
+                throw new ArgumentException("cardName이 비어 있습니다.", nameof(cardData));
+
+            var dict = GetOrCreateDict(_cardsByMod, active.ModId);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "Cards", cardData.cardName + ".yaml");
+            var record = new ModRecord<CardData>(
+                cardData.cardName,
+                active.ModId,
+                targetPath,
+                cardData,
+                string.Empty,
+                DateTime.MinValue)
+            {
+                IsNewUnsaved = true
+            };
+
+            dict[record.Id] = record;
+            RefreshAllOverrideMetadata();
+            return record;
+        }
+
+        public ModRecord<NPCUnitData> AddNewUnit(NPCUnitData unitData)
+        {
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (unitData == null || string.IsNullOrWhiteSpace(unitData.unitId))
+                throw new ArgumentException("unitId가 비어 있습니다.", nameof(unitData));
+
+            var dict = GetOrCreateDict(_unitsByMod, active.ModId);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "Enemies", unitData.unitId + ".yaml");
+            var record = new ModRecord<NPCUnitData>(
+                unitData.unitId,
+                active.ModId,
+                targetPath,
+                unitData,
+                string.Empty,
+                DateTime.MinValue)
+            {
+                IsNewUnsaved = true
+            };
+
+            dict[record.Id] = record;
+            RefreshAllOverrideMetadata();
+            return record;
+        }
+
+        public ModRecord<CardData> DuplicateCardInActiveMod(ModRecord<CardData> source, string newCardName)
+        {
+            if (source == null || source.Data == null) throw new ArgumentNullException(nameof(source));
+            string yaml = _store.Serialize(source.Data);
+            CardData cloned = _store.Deserialize<CardData>(yaml);
+            cloned.cardName = newCardName;
+            return AddNewCard(cloned);
+        }
+
+        public ModRecord<NPCUnitData> DuplicateUnitInActiveMod(ModRecord<NPCUnitData> source, string newUnitId)
+        {
+            if (source == null || source.Data == null) throw new ArgumentNullException(nameof(source));
+            string yaml = _store.Serialize(source.Data);
+            NPCUnitData cloned = _store.Deserialize<NPCUnitData>(yaml);
+            cloned.unitId = newUnitId;
+            return AddNewUnit(cloned);
+        }
+
+        public ModRecord<CardData> CreateCardOverrideInActiveMod(ModRecord<CardData> lowerLayerRecord)
+        {
+            if (lowerLayerRecord == null || lowerLayerRecord.Data == null)
+                throw new ArgumentNullException(nameof(lowerLayerRecord));
+
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (string.Equals(lowerLayerRecord.ModId, active.ModId, StringComparison.Ordinal))
+                return lowerLayerRecord;
+
+            string yaml = _store.Serialize(lowerLayerRecord.Data);
+            CardData cloned = _store.Deserialize<CardData>(yaml);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "Cards", cloned.cardName + ".yaml");
+            _store.Save(_fs, targetPath, cloned);
+
+            var dict = GetOrCreateDict(_cardsByMod, active.ModId);
+            var newRecord = new ModRecord<CardData>(
+                cloned.cardName,
+                active.ModId,
+                targetPath,
+                cloned,
+                _store.Serialize(cloned),
+                _fs.GetLastWriteTimeUtc(targetPath));
+
+            dict[newRecord.Id] = newRecord;
+            RefreshAllOverrideMetadata();
+            return newRecord;
+        }
+
+        public ModRecord<NPCUnitData> CreateUnitOverrideInActiveMod(ModRecord<NPCUnitData> lowerLayerRecord)
+        {
+            if (lowerLayerRecord == null || lowerLayerRecord.Data == null)
+                throw new ArgumentNullException(nameof(lowerLayerRecord));
+
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (string.Equals(lowerLayerRecord.ModId, active.ModId, StringComparison.Ordinal))
+                return lowerLayerRecord;
+
+            string yaml = _store.Serialize(lowerLayerRecord.Data);
+            NPCUnitData cloned = _store.Deserialize<NPCUnitData>(yaml);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "Enemies", cloned.unitId + ".yaml");
+            _store.Save(_fs, targetPath, cloned);
+
+            var dict = GetOrCreateDict(_unitsByMod, active.ModId);
+            var newRecord = new ModRecord<NPCUnitData>(
+                cloned.unitId,
+                active.ModId,
+                targetPath,
+                cloned,
+                _store.Serialize(cloned),
+                _fs.GetLastWriteTimeUtc(targetPath));
+
+            dict[newRecord.Id] = newRecord;
+            RefreshAllOverrideMetadata();
+            return newRecord;
+        }
+
+        public void DeleteCard(ModRecord<CardData> record, bool deleteCompanionLua = false, bool deleteCompanionIcon = false)
+        {
+            if (record == null) return;
+            DeleteRecordInternal(_cardsByMod, record);
+
+            ModLayerInfo layer = GetLayer(record.ModId);
+            if (layer != null)
+            {
+                if (deleteCompanionLua)
+                {
+                    string luaPath = Path.Combine(layer.RootPath, "Scripts", "Cards", record.Id + ".lua");
+                    _fs.DeleteFile(luaPath);
+                }
+
+                if (deleteCompanionIcon)
+                {
+                    string iconPath = Path.Combine(layer.RootPath, "Icons", "Cards", record.Id + ".png");
+                    _fs.DeleteFile(iconPath);
+                }
+            }
+
+            RefreshAllOverrideMetadata();
+        }
+
+        public void DeleteUnit(ModRecord<NPCUnitData> record, bool deleteCompanionLua = false)
+        {
+            if (record == null) return;
+            DeleteRecordInternal(_unitsByMod, record);
+
+            ModLayerInfo layer = GetLayer(record.ModId);
+            if (layer != null && deleteCompanionLua)
+            {
+                string npcLua = Path.Combine(layer.RootPath, "Scripts", "NPCs", record.Id + ".lua");
+                string enemyLua = Path.Combine(layer.RootPath, "Scripts", "Enemies", record.Id + ".lua");
+                if (_fs.FileExists(npcLua)) _fs.DeleteFile(npcLua);
+                if (_fs.FileExists(enemyLua)) _fs.DeleteFile(enemyLua);
+            }
+
+            RefreshEnemyReferencedCardIds();
+            RefreshAllOverrideMetadata();
+        }
+
+        public void RevertCardOverride(ModRecord<CardData> overrideRecord)
+        {
+            DeleteCard(overrideRecord, deleteCompanionLua: false, deleteCompanionIcon: false);
+        }
+
+        public void RevertUnitOverride(ModRecord<NPCUnitData> overrideRecord)
+        {
+            DeleteUnit(overrideRecord, deleteCompanionLua: false);
+        }
+
+        public void SaveRecord<T>(ModRecord<T> record) where T : class
+        {
+            if (record == null || record.Data == null) return;
+
+            string yaml = _store.Serialize(record.Data);
+            _fs.WriteAllText(record.FilePath, yaml);
+            record.MarkClean(yaml, _fs.GetLastWriteTimeUtc(record.FilePath));
+        }
+
+        /// <summary>
+        /// IsDirty == true인 레코드만 디스크에 개별 저장합니다 (무수정 파일 일괄 재저장 금지).
+        /// </summary>
+        public int SaveModifiedOnly()
+        {
+            int savedCount = 0;
+
+            foreach (var modDict in _cardsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty)
+                    {
+                        SaveRecord(rec);
+                        savedCount++;
+                    }
+                }
+            }
+
+            foreach (var modDict in _unitsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty)
+                    {
+                        SaveRecord(rec);
+                        savedCount++;
+                    }
+                }
+            }
+
+            return savedCount;
+        }
+
+        public bool HasAnyDirtyRecords()
+        {
+            foreach (var modDict in _cardsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty) return true;
+                }
+            }
+
+            foreach (var modDict in _unitsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty) return true;
+                }
+            }
+
+            return false;
+        }
+
+        public bool HasExternalFileModification<T>(ModRecord<T> record) where T : class
+        {
+            if (record == null || record.IsNewUnsaved || string.IsNullOrEmpty(record.FilePath))
+            {
+                return false;
+            }
+
+            if (!_fs.FileExists(record.FilePath))
+            {
+                return false;
+            }
+
+            DateTime diskWriteTime = _fs.GetLastWriteTimeUtc(record.FilePath);
+            return diskWriteTime > record.LastLoadedWriteTimeUtc.AddSeconds(1);
+        }
+
+        public bool HasDuplicateIdInMod(string modId, bool isCard, string candidateId, string excludeId = null)
+        {
+            if (string.IsNullOrWhiteSpace(modId) || string.IsNullOrWhiteSpace(candidateId))
+            {
+                return false;
+            }
+
+            if (isCard && _cardsByMod.TryGetValue(modId, out var cardDict))
+            {
+                foreach (string existingId in cardDict.Keys)
+                {
+                    if (!string.IsNullOrEmpty(excludeId) && string.Equals(existingId, excludeId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(existingId, candidateId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            else if (!isCard && _unitsByMod.TryGetValue(modId, out var unitDict))
+            {
+                foreach (string existingId in unitDict.Keys)
+                {
+                    if (!string.IsNullOrEmpty(excludeId) && string.Equals(existingId, excludeId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(existingId, candidateId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public void RegisterRenamedCard(string modId, string oldId, ModRecord<CardData> record)
+        {
+            var dict = GetOrCreateDict(_cardsByMod, modId);
+            dict.Remove(oldId);
+            dict[record.Id] = record;
+            RefreshAllOverrideMetadata();
+        }
+
+        public void RegisterRenamedUnit(string modId, string oldId, ModRecord<NPCUnitData> record)
+        {
+            var dict = GetOrCreateDict(_unitsByMod, modId);
+            dict.Remove(oldId);
+            dict[record.Id] = record;
+            RefreshEnemyReferencedCardIds();
+            RefreshAllOverrideMetadata();
+        }
+
+        public string ResolveCardLuaPath(string modId, string cardId, out bool exists)
+        {
+            ModLayerInfo layer = GetLayer(modId);
+            if (layer == null)
+            {
+                exists = false;
+                return string.Empty;
+            }
+
+            string path = Path.Combine(layer.RootPath, "Scripts", "Cards", cardId + ".lua");
+            exists = _fs.FileExists(path);
+            return path;
+        }
+
+        /// <summary>
+        /// 유닛 AI Lua 경로를 런타임 NPCUnitData.ResolveAndValidate와 동일한 순서(Scripts/NPCs -> Scripts/Enemies)로 탐색합니다.
+        /// </summary>
+        public string ResolveUnitLuaPath(string modId, string unitId, out bool exists)
+        {
+            ModLayerInfo layer = GetLayer(modId);
+            if (layer == null)
+            {
+                exists = false;
+                return string.Empty;
+            }
+
+            string npcPath = Path.Combine(layer.RootPath, "Scripts", "NPCs", unitId + ".lua");
+            if (_fs.FileExists(npcPath))
+            {
+                exists = true;
+                return npcPath;
+            }
+
+            string enemyPath = Path.Combine(layer.RootPath, "Scripts", "Enemies", unitId + ".lua");
+            if (_fs.FileExists(enemyPath))
+            {
+                exists = true;
+                return enemyPath;
+            }
+
+            exists = false;
+            return enemyPath;
+        }
+
+        /// <summary>
+        /// 활성 모드부터 하위(Core) 레이어 순으로 카드 아이콘을 탐색합니다. 미존재 시 Default.png 폴백 경로를 반환합니다.
+        /// </summary>
+        public string ResolveCardIconPath(string modId, string cardId, out bool isFallbackDefault)
+        {
+            ModLayerInfo start = GetLayer(modId);
+            int maxOrder = start != null ? start.OrderIndex : int.MaxValue;
+
+            for (int i = _layers.Count - 1; i >= 0; i--)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) continue;
+
+                string candidate = Path.Combine(layer.RootPath, "Icons", "Cards", cardId + ".png");
+                if (_fs.FileExists(candidate))
+                {
+                    isFallbackDefault = false;
+                    return candidate;
+                }
+            }
+
+            for (int i = _layers.Count - 1; i >= 0; i--)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) continue;
+
+                string defaultCandidate = Path.Combine(layer.RootPath, "Icons", "Cards", "Default.png");
+                if (_fs.FileExists(defaultCandidate))
+                {
+                    isFallbackDefault = true;
+                    return defaultCandidate;
+                }
+            }
+
+            isFallbackDefault = true;
+            return string.Empty;
+        }
+
+        private void AddLayer(ModLayerInfo info)
+        {
+            _layers.Add(info);
+            _layerMap[info.ModId] = info;
+        }
+
+        private void LoadSingleLayer(ModLayerInfo layer)
+        {
+            LoadDomainRecords(layer, Path.Combine("YAML", "Cards"), _cardsByMod, d => d.cardName);
+            LoadDomainRecords(layer, Path.Combine("YAML", "Enemies"), _unitsByMod, d => d.unitId);
+            LoadDomainRecords(layer, Path.Combine("YAML", "CardUpgrades"), _upgradesByMod, d => d.upgradeId);
+
+            _cardTagsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "CardTags"), "*.lua");
+            _effectsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Effects"), "*.yaml");
+            _keywordsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Keywords"), "*.yaml");
+            _locKeysByMod[layer.ModId] = LoadLocalizationKeys(layer);
+        }
+
+        private void LoadDomainRecords<T>(
+            ModLayerInfo layer,
+            string relativeDir,
+            Dictionary<string, Dictionary<string, ModRecord<T>>> targetByMod,
+            Func<T, string> idSelector) where T : class
+        {
+            var dict = GetOrCreateDict(targetByMod, layer.ModId);
+            string fullDir = Path.Combine(layer.RootPath, relativeDir);
+            string[] files = _fs.GetFiles(fullDir, "*.yaml", recursive: true);
+
+            for (int i = 0; i < files.Length; i++)
+            {
+                string file = files[i];
+                try
+                {
+                    string rawYaml = _fs.ReadAllText(file);
+                    T data = _store.Deserialize<T>(rawYaml);
+                    if (data == null) continue;
+
+                    string id = idSelector(data);
+                    if (string.IsNullOrWhiteSpace(id))
+                    {
+                        id = Path.GetFileNameWithoutExtension(file);
+                    }
+
+                    string snapshotYaml = _store.Serialize(data);
+                    DateTime writeTime = _fs.GetLastWriteTimeUtc(file);
+                    dict[id] = new ModRecord<T>(id, layer.ModId, file, data, snapshotYaml, writeTime);
+                }
+                catch (Exception ex)
+                {
+                    _loadErrors.Add($"[{layer.ModId}] YAML 로드 실패 ({file}): {ex.Message}");
+                }
+            }
+        }
+
+        private HashSet<string> CollectBaseNames(string dir, string pattern)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] files = _fs.GetFiles(dir, pattern, recursive: true);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string name = Path.GetFileNameWithoutExtension(files[i]);
+                if (!string.IsNullOrEmpty(name))
+                {
+                    set.Add(name);
+                }
+            }
+            return set;
+        }
+
+        private Dictionary<string, string> LoadLocalizationKeys(ModLayerInfo layer)
+        {
+            var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+            string[] locDirs =
+            {
+                Path.Combine(layer.RootPath, "YAML", "Localization"),
+                Path.Combine(layer.RootPath, "Localization")
+            };
+
+            for (int d = 0; d < locDirs.Length; d++)
+            {
+                string[] files = _fs.GetFiles(locDirs[d], "*.yaml", recursive: true);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string file = files[i];
+                    string sourceLabel = $"{layer.ModId}/{Path.GetFileName(file)}";
+                    try
+                    {
+                        string yaml = _fs.ReadAllText(file);
+                        var parsed = _store.Deserialize<Dictionary<string, string>>(yaml);
+                        if (parsed == null) continue;
+
+                        foreach (var kvp in parsed)
+                        {
+                            if (!string.IsNullOrEmpty(kvp.Key) && kvp.Value != null)
+                            {
+                                keys[kvp.Key] = sourceLabel;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _loadErrors.Add($"[{layer.ModId}] 다국어 YAML 로드 실패 ({file}): {ex.Message}");
+                    }
+                }
+            }
+
+            return keys;
+        }
+
+        private void RefreshEnemyReferencedCardIds()
+        {
+            _enemyReferencedCardIds.Clear();
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                string[] dirs =
+                {
+                    Path.Combine(layer.RootPath, "Scripts", "Enemies"),
+                    Path.Combine(layer.RootPath, "Scripts", "NPCs")
+                };
+
+                for (int d = 0; d < dirs.Length; d++)
+                {
+                    string[] luaFiles = _fs.GetFiles(dirs[d], "*.lua", recursive: true);
+                    for (int f = 0; f < luaFiles.Length; f++)
+                    {
+                        string text = _fs.ReadAllText(luaFiles[f]);
+                        MatchCollection matches = QuotedStringRegex.Matches(text);
+                        for (int m = 0; m < matches.Count; m++)
+                        {
+                            string literal = matches[m].Groups[1].Success
+                                ? matches[m].Groups[1].Value
+                                : matches[m].Groups[2].Value;
+                            if (!string.IsNullOrEmpty(literal))
+                            {
+                                _enemyReferencedCardIds.Add(literal);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void RefreshAllOverrideMetadata()
+        {
+            Dictionary<string, string> locSources = GetMergedLocalizationSourcesUpToMod(ActiveModId);
+            RefreshDomainOverrideMetadata(_cardsByMod, locSources);
+            RefreshDomainOverrideMetadata(_unitsByMod, locSources);
+        }
+
+        private void RefreshDomainOverrideMetadata<T>(
+            Dictionary<string, Dictionary<string, ModRecord<T>>> recordsByMod,
+            Dictionary<string, string> locSources) where T : class
+        {
+            var definedMap = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                string modId = _layers[i].ModId;
+                if (!recordsByMod.TryGetValue(modId, out var dict)) continue;
+
+                foreach (string id in dict.Keys)
+                {
+                    if (!definedMap.TryGetValue(id, out List<string> list))
+                    {
+                        list = new List<string>();
+                        definedMap[id] = list;
+                    }
+                    list.Add(modId);
+                }
+            }
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                string modId = _layers[i].ModId;
+                if (!recordsByMod.TryGetValue(modId, out var dict)) continue;
+
+                int myOrder = _layers[i].OrderIndex;
+                foreach (var kvp in dict)
+                {
+                    ModRecord<T> rec = kvp.Value;
+                    List<string> defined = definedMap[kvp.Key];
+                    string latestMod = defined[defined.Count - 1];
+                    int latestOrder = _layerMap[latestMod].OrderIndex;
+
+                    bool hasHigher = !string.Equals(latestMod, modId, StringComparison.Ordinal) && latestOrder > myOrder;
+                    bool hasLower = defined.Any(m => _layerMap[m].OrderIndex < myOrder);
+
+                    ModOverrideMetadata meta = rec.OverrideMetadata ?? new ModOverrideMetadata();
+                    meta.DefinedInMods.Clear();
+                    meta.DefinedInMods.AddRange(defined);
+                    meta.EffectiveMod = latestMod;
+                    meta.ShadowedByMod = hasHigher ? latestMod : string.Empty;
+                    meta.IsOverridden = hasHigher || hasLower;
+
+                    if (hasHigher)
+                    {
+                        meta.State = ModOverrideState.Shadowed;
+                    }
+                    else if (hasLower)
+                    {
+                        meta.State = ModOverrideState.Override;
+                    }
+                    else if (string.Equals(modId, CoreModId, StringComparison.Ordinal))
+                    {
+                        meta.State = ModOverrideState.Core;
+                    }
+                    else
+                    {
+                        meta.State = ModOverrideState.ModOnly;
+                    }
+
+                    string nameKey = $"{rec.Id}.name";
+                    string descKey = $"{rec.Id}.desc";
+                    meta.HasLocalizedNameKey = locSources.TryGetValue(nameKey, out string nameSource);
+                    meta.LocalizedNameSource = meta.HasLocalizedNameKey ? nameSource : string.Empty;
+                    meta.HasLocalizedDescKey = locSources.TryGetValue(descKey, out string descSource);
+                    meta.LocalizedDescSource = meta.HasLocalizedDescKey ? descSource : string.Empty;
+
+                    rec.OverrideMetadata = meta;
+                }
+            }
+        }
+
+        private List<ModRecord<T>> GetEffectiveRecords<T>(
+            Dictionary<string, Dictionary<string, ModRecord<T>>> recordsByMod,
+            bool includeInheritedLowerLayers) where T : class
+        {
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) return new List<ModRecord<T>>();
+
+            var result = new Dictionary<string, ModRecord<T>>(StringComparer.Ordinal);
+            if (includeInheritedLowerLayers)
+            {
+                for (int i = 0; i < _layers.Count; i++)
+                {
+                    ModLayerInfo layer = _layers[i];
+                    if (layer.OrderIndex > active.OrderIndex) break;
+                    if (!recordsByMod.TryGetValue(layer.ModId, out var dict)) continue;
+
+                    foreach (var kvp in dict)
+                    {
+                        kvp.Value.IsReadOnlyFromLowerLayer = layer.OrderIndex < active.OrderIndex;
+                        result[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+            else
+            {
+                if (recordsByMod.TryGetValue(active.ModId, out var dict))
+                {
+                    foreach (var kvp in dict)
+                    {
+                        kvp.Value.IsReadOnlyFromLowerLayer = false;
+                        result[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+
+            return result.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
+        }
+
+        private HashSet<string> GetMergedStringSet(
+            Dictionary<string, HashSet<string>> byMod,
+            string upToModId,
+            StringComparer comparer)
+        {
+            ModLayerInfo target = GetLayer(upToModId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var merged = new HashSet<string>(comparer);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+
+                if (byMod.TryGetValue(layer.ModId, out var set))
+                {
+                    foreach (string item in set)
+                    {
+                        merged.Add(item);
+                    }
+                }
+            }
+
+            return merged;
+        }
+
+        private void DeleteRecordInternal<T>(
+            Dictionary<string, Dictionary<string, ModRecord<T>>> recordsByMod,
+            ModRecord<T> record) where T : class
+        {
+            if (recordsByMod.TryGetValue(record.ModId, out var dict))
+            {
+                dict.Remove(record.Id);
+            }
+
+            if (!record.IsNewUnsaved && !string.IsNullOrEmpty(record.FilePath))
+            {
+                _fs.DeleteFile(record.FilePath);
+            }
+        }
+
+        private static Dictionary<string, ModRecord<T>> GetOrCreateDict<T>(
+            Dictionary<string, Dictionary<string, ModRecord<T>>> map,
+            string modId) where T : class
+        {
+            if (!map.TryGetValue(modId, out var dict))
+            {
+                dict = new Dictionary<string, ModRecord<T>>(StringComparer.Ordinal);
+                map[modId] = dict;
+            }
+            return dict;
+        }
+    }
+}

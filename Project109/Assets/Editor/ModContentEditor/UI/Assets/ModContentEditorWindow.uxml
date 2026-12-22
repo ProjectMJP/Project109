@@ -1,0 +1,45 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements">
+    <ui:VisualElement name="root" class="mce-root">
+        <ui:VisualElement name="toolbar" class="mce-toolbar">
+            <ui:Label text="Project109 모드 에디터" class="mce-toolbar-title" />
+            <ui:DropdownField name="mod-selector" label="편집 모드" style="min-width: 220px; margin-right: 6px;" />
+            <ui:Button name="btn-new-mod" text="+ 새 모드" />
+            <ui:Toggle name="toggle-show-inherited" label="하위 레이어 합산" value="true" style="margin-left: 10px;" />
+            <ui:VisualElement class="mce-toolbar-spacer" />
+            <ui:Toggle name="toggle-create-lua-on-save" label="저장 시 누락 Lua 생성" value="true" style="margin-right: 10px;" />
+            <ui:Button name="btn-reload" text="새로고침" style="margin-right: 6px;" />
+            <ui:Button name="btn-save-modified" text="변경사항 저장 (Ctrl+S)" class="mce-primary-btn" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="tab-bar" class="mce-tab-bar">
+            <ui:Button name="tab-player-cards" text="플레이어 카드" class="mce-tab-button mce-tab-button--active" />
+            <ui:Button name="tab-enemy-cards" text="적 카드" class="mce-tab-button" />
+            <ui:Button name="tab-units" text="유닛" class="mce-tab-button" />
+        </ui:VisualElement>
+
+        <ui:TwoPaneSplitView name="split-view" fixed-pane-index="0" fixed-pane-initial-dimension="290" orientation="Horizontal" class="mce-split">
+            <ui:VisualElement name="left-pane" class="mce-left-pane">
+                <ui:VisualElement class="mce-search-row">
+                    <ui:TextField name="search-field" placeholder-text="ID / 표시명 검색..." style="flex-grow: 1;" />
+                </ui:VisualElement>
+                <ui:VisualElement class="mce-filter-row">
+                    <ui:Toggle name="toggle-show-testonly" label="TestOnly 표시" value="false" style="margin-right: 8px;" />
+                    <ui:Toggle name="toggle-dirty-only" label="수정됨만" value="false" />
+                </ui:VisualElement>
+                <ui:VisualElement class="mce-list-actions">
+                    <ui:Button name="btn-new-item" text="+ 신규" style="flex-grow: 1; margin-right: 4px;" />
+                    <ui:Button name="btn-duplicate-item" text="복제" style="flex-grow: 1; margin-right: 4px;" />
+                    <ui:Button name="btn-delete-item" text="삭제" class="mce-danger-btn" />
+                </ui:VisualElement>
+                <ui:Label name="list-count-label" text="0개" class="mce-muted" style="margin-bottom: 4px;" />
+                <ui:ListView name="item-list-view" class="mce-list-view" fixed-item-height="26" />
+            </ui:VisualElement>
+
+            <ui:ScrollView name="inspector-scroll" class="mce-right-pane">
+                <ui:VisualElement name="inspector-container" />
+            </ui:ScrollView>
+        </ui:TwoPaneSplitView>
+
+        <ui:VisualElement name="validation-bar-container" class="mce-validation-bar" />
+    </ui:VisualElement>
+</ui:UXML>

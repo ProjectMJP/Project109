@@ -1,0 +1,910 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using GameItem.Types;
+using Project109.ModContentEditor.Core.Preview;
+using Project109.ModContentEditor.Core.Validation;
+using Project109.ModContentEditor.Core.Workspace;
+using Project109.ModContentEditor.Core.Yaml;
+using Project109.ModContentEditor.UI.Controllers;
+using Project109.ModContentEditor.UI.Controls;
+using Project109.ModContentEditor.Unity;
+using UnityEditor;
+using UnityEditorInternal;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Project109.ModContentEditor.UI
+{
+    /// <summary>
+    /// Project109 플레이어 카드 / 적 카드 / 유닛 통합 모드 콘텐츠 편집기 EditorWindow입니다.
+    /// 메뉴 진입점: Tools/Project109/Mod Content Editor
+    /// </summary>
+    public sealed class ModContentEditorWindow : EditorWindow
+    {
+        private enum EditorTab
+        {
+            PlayerCards,
+            EnemyCards,
+            Units
+        }
+
+        private const string WindowUxmlPath = "Assets/Editor/ModContentEditor/UI/Assets/ModContentEditorWindow.uxml";
+        private const string WindowUssPath = "Assets/Editor/ModContentEditor/UI/Assets/ModContentEditor.uss";
+
+        private ModWorkspaceRepository _repo;
+        private ModContentValidator _validator;
+        private AddressablePrefabValidator _prefabValidator;
+        private EditorIconPreviewLoader _iconLoader;
+        private UnityEditorModFileSystem _fs;
+
+        private EditorTab _activeTab = EditorTab.PlayerCards;
+        private readonly List<object> _filteredItems = new List<object>();
+        private ModRecord<CardData> _selectedCard;
+        private ModRecord<NPCUnitData> _selectedUnit;
+
+        private DropdownField _modSelector;
+        private Toggle _showInheritedToggle;
+        private Toggle _createLuaOnSaveToggle;
+        private Toggle _showTestOnlyToggle;
+        private Toggle _dirtyOnlyToggle;
+        private TextField _searchField;
+        private Label _listCountLabel;
+        private ListView _listView;
+        private VisualElement _inspectorContainer;
+        private Button _tabPlayerBtn;
+        private Button _tabEnemyBtn;
+        private Button _tabUnitBtn;
+
+        private ValidationBarController _validationBar;
+        private CardEditorPaneController _cardPane;
+        private UnitEditorPaneController _unitPane;
+
+        private bool _isPromptingExternalChange;
+
+        [MenuItem("Tools/Project109/Mod Content Editor")]
+        public static void OpenWindow()
+        {
+            ModContentEditorWindow win = GetWindow<ModContentEditorWindow>();
+            win.titleContent = new GUIContent("Mod Content Editor");
+            win.minSize = new Vector2(980, 620);
+            win.Show();
+        }
+
+        public void CreateGUI()
+        {
+            InitializeServices();
+
+            VisualElement root = rootVisualElement;
+            root.Clear();
+
+            VisualTreeAsset uxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(WindowUxmlPath);
+            if (uxml != null)
+            {
+                uxml.CloneTree(root);
+            }
+
+            StyleSheet uss = AssetDatabase.LoadAssetAtPath<StyleSheet>(WindowUssPath);
+            if (uss != null)
+            {
+                root.styleSheets.Add(uss);
+            }
+
+            BindElements(root);
+            RegisterShortcuts(root);
+            ReloadWorkspace(preserveSelection: false);
+        }
+
+        private void OnFocus()
+        {
+            if (_repo == null || _isPromptingExternalChange) return;
+
+            bool externalChanged = false;
+            if (_selectedCard != null && _repo.HasExternalFileModification(_selectedCard))
+            {
+                externalChanged = true;
+            }
+            else if (_selectedUnit != null && _repo.HasExternalFileModification(_selectedUnit))
+            {
+                externalChanged = true;
+            }
+
+            if (externalChanged)
+            {
+                _isPromptingExternalChange = true;
+                try
+                {
+                    if (EditorUtility.DisplayDialog(
+                        "외부 파일 수정 감지",
+                        "현재 편집 중인 YAML 파일이 외부에서 수정되었습니다. 디스크의 최신 내용을 다시 불러오시겠습니까?",
+                        "다시 불러오기",
+                        "현재 상태 유지"))
+                    {
+                        ReloadWorkspace(preserveSelection: true);
+                    }
+                }
+                finally
+                {
+                    _isPromptingExternalChange = false;
+                }
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_iconLoader != null)
+            {
+                _iconLoader.Dispose();
+                _iconLoader = null;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_iconLoader != null)
+            {
+                _iconLoader.Dispose();
+                _iconLoader = null;
+            }
+        }
+
+        public override void SaveChanges()
+        {
+            if (TrySaveModifiedRecords())
+            {
+                base.SaveChanges();
+            }
+        }
+
+        public override void DiscardChanges()
+        {
+            ReloadWorkspace(preserveSelection: true);
+            base.DiscardChanges();
+        }
+
+        private void InitializeServices()
+        {
+            if (_fs == null) _fs = new UnityEditorModFileSystem();
+            if (_iconLoader == null) _iconLoader = new EditorIconPreviewLoader();
+            if (_prefabValidator == null) _prefabValidator = new AddressablePrefabValidator();
+            if (_repo == null) _repo = new ModWorkspaceRepository(_fs, new YamlDotNetDocumentStore());
+            if (_validator == null) _validator = new ModContentValidator(_repo, _prefabValidator);
+        }
+
+        private void BindElements(VisualElement root)
+        {
+            _modSelector = root.Q<DropdownField>("mod-selector");
+            _showInheritedToggle = root.Q<Toggle>("toggle-show-inherited");
+            _createLuaOnSaveToggle = root.Q<Toggle>("toggle-create-lua-on-save");
+            _showTestOnlyToggle = root.Q<Toggle>("toggle-show-testonly");
+            _dirtyOnlyToggle = root.Q<Toggle>("toggle-dirty-only");
+            _searchField = root.Q<TextField>("search-field");
+            _listCountLabel = root.Q<Label>("list-count-label");
+            _listView = root.Q<ListView>("item-list-view");
+            _inspectorContainer = root.Q("inspector-container");
+
+            _tabPlayerBtn = root.Q<Button>("tab-player-cards");
+            _tabEnemyBtn = root.Q<Button>("tab-enemy-cards");
+            _tabUnitBtn = root.Q<Button>("tab-units");
+
+            VisualElement valContainer = root.Q("validation-bar-container");
+            if (valContainer != null)
+            {
+                _validationBar = new ValidationBarController(valContainer);
+                _validationBar.OnFieldFocusRequested += HandleValidationFieldFocus;
+            }
+
+            _cardPane = new CardEditorPaneController(_repo, _iconLoader);
+            _cardPane.OnDataModified += HandleActiveRecordModified;
+            _cardPane.OnRequestRename += OpenRenameModal;
+            _cardPane.OnRequestCreateOverride += CreateOverrideForSelected;
+            _cardPane.OnRequestRevertOverride += RevertOverrideForSelected;
+            _cardPane.OnRequestCreateOrOpenLua += CreateOrOpenLuaForSelectedCard;
+
+            _unitPane = new UnitEditorPaneController(_repo, _prefabValidator);
+            _unitPane.OnDataModified += HandleActiveRecordModified;
+            _unitPane.OnRequestRename += OpenRenameModal;
+            _unitPane.OnRequestCreateOverride += CreateOverrideForSelected;
+            _unitPane.OnRequestRevertOverride += RevertOverrideForSelected;
+            _unitPane.OnRequestCreateOrOpenLua += CreateOrOpenLuaForSelectedUnit;
+            _unitPane.OnJumpToCardRequested += JumpToCardById;
+
+            if (_modSelector != null)
+            {
+                _modSelector.RegisterValueChangedCallback(evt =>
+                {
+                    if (string.IsNullOrEmpty(evt.newValue)) return;
+                    if (string.Equals(_repo.ActiveModId, evt.newValue, StringComparison.Ordinal)) return;
+                    _repo.SetActiveMod(evt.newValue);
+                    RefreshListAndInspector(preserveSelection: false);
+                });
+            }
+
+            Button newModBtn = root.Q<Button>("btn-new-mod");
+            if (newModBtn != null) newModBtn.clicked += CreateNewUserModPrompt;
+
+            Button reloadBtn = root.Q<Button>("btn-reload");
+            if (reloadBtn != null) reloadBtn.clicked += () => ReloadWorkspace(preserveSelection: true);
+
+            Button saveBtn = root.Q<Button>("btn-save-modified");
+            if (saveBtn != null) saveBtn.clicked += () => TrySaveModifiedRecords();
+
+            if (_showInheritedToggle != null) _showInheritedToggle.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
+            if (_showTestOnlyToggle != null) _showTestOnlyToggle.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
+            if (_dirtyOnlyToggle != null) _dirtyOnlyToggle.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
+            if (_searchField != null) _searchField.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
+
+            if (_tabPlayerBtn != null) _tabPlayerBtn.clicked += () => SwitchTab(EditorTab.PlayerCards);
+            if (_tabEnemyBtn != null) _tabEnemyBtn.clicked += () => SwitchTab(EditorTab.EnemyCards);
+            if (_tabUnitBtn != null) _tabUnitBtn.clicked += () => SwitchTab(EditorTab.Units);
+
+            Button newItemBtn = root.Q<Button>("btn-new-item");
+            if (newItemBtn != null) newItemBtn.clicked += CreateNewItemPrompt;
+
+            Button dupItemBtn = root.Q<Button>("btn-duplicate-item");
+            if (dupItemBtn != null) dupItemBtn.clicked += DuplicateSelectedItemPrompt;
+
+            Button delItemBtn = root.Q<Button>("btn-delete-item");
+            if (delItemBtn != null) delItemBtn.clicked += DeleteSelectedItemPrompt;
+
+            if (_listView != null)
+            {
+                _listView.makeItem = MakeListItem;
+                _listView.bindItem = BindListItem;
+                _listView.selectionType = SelectionType.Single;
+                _listView.selectionChanged += HandleListSelectionChanged;
+            }
+        }
+
+        private void RegisterShortcuts(VisualElement root)
+        {
+            root.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if ((evt.ctrlKey || evt.commandKey) && evt.keyCode == KeyCode.S)
+                {
+                    TrySaveModifiedRecords();
+                    evt.StopPropagation();
+                }
+            });
+        }
+
+        private void ReloadWorkspace(bool preserveSelection)
+        {
+            string prevMod = _repo.ActiveModId;
+            _prefabValidator.Refresh();
+            _iconLoader.Clear();
+            _repo.LoadAll(UnityModEnvironment.CoreModRoot, UnityModEnvironment.UserModsRoot, prevMod);
+
+            RefreshModSelector();
+            RefreshListAndInspector(preserveSelection);
+            UpdateUnsavedState();
+        }
+
+        private void RefreshModSelector()
+        {
+            if (_modSelector == null) return;
+            var modChoices = _repo.Layers.Select(l => l.ModId).ToList();
+            if (modChoices.Count == 0) modChoices.Add(ModWorkspaceRepository.CoreModId);
+            _modSelector.choices = modChoices;
+            _modSelector.SetValueWithoutNotify(_repo.ActiveModId);
+        }
+
+        private void SwitchTab(EditorTab tab)
+        {
+            _activeTab = tab;
+            UpdateTabVisuals();
+            // 저장 시 누락 Lua 자동 생성 기본값: 카드 ON / 유닛 OFF
+            if (_createLuaOnSaveToggle != null)
+            {
+                _createLuaOnSaveToggle.SetValueWithoutNotify(tab != EditorTab.Units);
+            }
+            RefreshListAndInspector(preserveSelection: false);
+        }
+
+        private void UpdateTabVisuals()
+        {
+            _tabPlayerBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.PlayerCards);
+            _tabEnemyBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.EnemyCards);
+            _tabUnitBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.Units);
+        }
+
+        private void RefreshListAndInspector(bool preserveSelection)
+        {
+            string prevId = _activeTab == EditorTab.Units ? _selectedUnit?.Id : _selectedCard?.Id;
+
+            _filteredItems.Clear();
+            bool includeInherited = _showInheritedToggle == null || _showInheritedToggle.value;
+            bool showTestOnly = _showTestOnlyToggle != null && _showTestOnlyToggle.value;
+            bool dirtyOnly = _dirtyOnlyToggle != null && _dirtyOnlyToggle.value;
+            string query = (_searchField != null ? _searchField.value : string.Empty)?.Trim() ?? string.Empty;
+
+            if (_activeTab == EditorTab.Units)
+            {
+                foreach (ModRecord<NPCUnitData> rec in _repo.GetUnitsForActiveMod(includeInherited))
+                {
+                    if (dirtyOnly && !rec.IsDirty) continue;
+                    if (!MatchesSearch(rec.Id, rec.Data?.displayName, query)) continue;
+                    _filteredItems.Add(rec);
+                }
+            }
+            else
+            {
+                CardEditorTabKind targetKind = _activeTab == EditorTab.EnemyCards
+                    ? CardEditorTabKind.EnemyCard
+                    : CardEditorTabKind.PlayerCard;
+
+                foreach (ModRecord<CardData> rec in _repo.GetCardsForActiveMod(includeInherited))
+                {
+                    if (dirtyOnly && !rec.IsDirty) continue;
+                    CardEditorTabKind kind = CardTabClassifier.Classify(rec.Data, _repo.EnemyReferencedCardIds);
+                    if (kind != targetKind) continue;
+
+                    if (targetKind == CardEditorTabKind.PlayerCard &&
+                        !showTestOnly &&
+                        rec.Data != null &&
+                        rec.Data.obtainSource == ItemObtainSource.TestOnly)
+                    {
+                        continue;
+                    }
+
+                    if (!MatchesSearch(rec.Id, rec.Data?.displayName, query)) continue;
+                    _filteredItems.Add(rec);
+                }
+            }
+
+            if (_listCountLabel != null)
+            {
+                _listCountLabel.text = $"{_filteredItems.Count}개";
+            }
+
+            if (_listView != null)
+            {
+                _listView.itemsSource = _filteredItems;
+                _listView.Rebuild();
+
+                int targetIndex = -1;
+                if (preserveSelection && !string.IsNullOrEmpty(prevId))
+                {
+                    targetIndex = _filteredItems.FindIndex(item => GetItemId(item) == prevId);
+                }
+
+                if (targetIndex < 0 && _filteredItems.Count > 0)
+                {
+                    targetIndex = 0;
+                }
+
+                if (targetIndex >= 0)
+                {
+                    _listView.SetSelection(targetIndex);
+                    BindInspectorItem(_filteredItems[targetIndex]);
+                }
+                else
+                {
+                    _listView.ClearSelection();
+                    BindInspectorItem(null);
+                }
+            }
+        }
+
+        private VisualElement MakeListItem()
+        {
+            var row = new VisualElement();
+            row.AddToClassList("mce-list-item");
+
+            var nameLabel = new Label { name = "name" };
+            nameLabel.AddToClassList("mce-list-item-name");
+
+            var dirtyBadge = new Label("*") { name = "dirty" };
+            dirtyBadge.AddToClassList("mce-badge");
+            dirtyBadge.AddToClassList("mce-badge-dirty");
+
+            var sourceBadge = new Label { name = "source" };
+            sourceBadge.AddToClassList("mce-badge");
+
+            row.Add(nameLabel);
+            row.Add(dirtyBadge);
+            row.Add(sourceBadge);
+            return row;
+        }
+
+        private void BindListItem(VisualElement element, int index)
+        {
+            if (index < 0 || index >= _filteredItems.Count) return;
+
+            object item = _filteredItems[index];
+            var nameLabel = element.Q<Label>("name");
+            var dirtyBadge = element.Q<Label>("dirty");
+            var sourceBadge = element.Q<Label>("source");
+
+            sourceBadge.RemoveFromClassList("mce-badge-core");
+            sourceBadge.RemoveFromClassList("mce-badge-override");
+            sourceBadge.RemoveFromClassList("mce-badge-modonly");
+            sourceBadge.RemoveFromClassList("mce-badge-shadowed");
+
+            if (item is ModRecord<CardData> cardRec)
+            {
+                nameLabel.text = cardRec.Id;
+                dirtyBadge.style.display = cardRec.IsDirty ? DisplayStyle.Flex : DisplayStyle.None;
+                sourceBadge.text = GetShortBadge(cardRec.OverrideMetadata.State);
+                sourceBadge.AddToClassList(GetBadgeClass(cardRec.OverrideMetadata.State));
+            }
+            else if (item is ModRecord<NPCUnitData> unitRec)
+            {
+                nameLabel.text = unitRec.Id;
+                dirtyBadge.style.display = unitRec.IsDirty ? DisplayStyle.Flex : DisplayStyle.None;
+                sourceBadge.text = GetShortBadge(unitRec.OverrideMetadata.State);
+                sourceBadge.AddToClassList(GetBadgeClass(unitRec.OverrideMetadata.State));
+            }
+        }
+
+        private void HandleListSelectionChanged(IEnumerable<object> selected)
+        {
+            object first = selected?.FirstOrDefault();
+            BindInspectorItem(first);
+        }
+
+        private void BindInspectorItem(object item)
+        {
+            if (_inspectorContainer == null) return;
+            _inspectorContainer.Clear();
+
+            _selectedCard = item as ModRecord<CardData>;
+            _selectedUnit = item as ModRecord<NPCUnitData>;
+
+            if (_selectedCard != null)
+            {
+                _cardPane.Bind(_selectedCard);
+                _inspectorContainer.Add(_cardPane.Root);
+                RunValidationOnSelected();
+            }
+            else if (_selectedUnit != null)
+            {
+                _unitPane.Bind(_selectedUnit);
+                _inspectorContainer.Add(_unitPane.Root);
+                RunValidationOnSelected();
+            }
+            else
+            {
+                var empty = new Label("표시할 항목이 없습니다.");
+                empty.AddToClassList("mce-empty-state");
+                _inspectorContainer.Add(empty);
+                _validationBar?.SetIssues(Array.Empty<ValidationIssue>());
+            }
+        }
+
+        private void HandleActiveRecordModified()
+        {
+            if (_selectedCard != null) _selectedCard.RefreshDirtyState(_repo.DocumentStore);
+            if (_selectedUnit != null) _selectedUnit.RefreshDirtyState(_repo.DocumentStore);
+
+            _listView?.RefreshItems();
+            RunValidationOnSelected();
+            UpdateUnsavedState();
+        }
+
+        private void RunValidationOnSelected()
+        {
+            if (_validationBar == null) return;
+
+            if (_selectedCard != null)
+            {
+                _validationBar.SetIssues(_validator.ValidateCard(_selectedCard));
+            }
+            else if (_selectedUnit != null)
+            {
+                _validationBar.SetIssues(_validator.ValidateUnit(_selectedUnit));
+            }
+            else
+            {
+                _validationBar.SetIssues(Array.Empty<ValidationIssue>());
+            }
+        }
+
+        private void HandleValidationFieldFocus(string fieldKey)
+        {
+            if (_selectedCard != null) _cardPane.FocusField(fieldKey);
+            else if (_selectedUnit != null) _unitPane.FocusField(fieldKey);
+        }
+
+        private bool TrySaveModifiedRecords()
+        {
+            var dirtyCards = _repo.Layers
+                .SelectMany(l => _repo.GetAllCardRecordsInMod(l.ModId))
+                .Where(r => r.IsDirty)
+                .ToList();
+            var dirtyUnits = _repo.Layers
+                .SelectMany(l => _repo.GetAllUnitRecordsInMod(l.ModId))
+                .Where(r => r.IsDirty)
+                .ToList();
+
+            if (dirtyCards.Count == 0 && dirtyUnits.Count == 0)
+            {
+                ShowNotification(new GUIContent("저장할 변경사항이 없습니다."));
+                return true;
+            }
+
+            // 저장 전 검증: Error가 1건이라도 있으면 저장 차단
+            var blockingErrors = new List<string>();
+            foreach (var rec in dirtyCards)
+            {
+                var issues = _validator.ValidateCard(rec);
+                foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                {
+                    blockingErrors.Add($"[Card:{rec.Id}] {issue.Message}");
+                }
+            }
+            foreach (var rec in dirtyUnits)
+            {
+                var issues = _validator.ValidateUnit(rec);
+                foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                {
+                    blockingErrors.Add($"[Unit:{rec.Id}] {issue.Message}");
+                }
+            }
+
+            if (blockingErrors.Count > 0)
+            {
+                EditorUtility.DisplayDialog(
+                    "저장 차단 (검증 오류)",
+                    "다음 오류를 수정해야 저장할 수 있습니다:\n\n" + string.Join("\n", blockingErrors.Take(10)),
+                    "확인");
+                RunValidationOnSelected();
+                return false;
+            }
+
+            bool createLuaIfMissing = _createLuaOnSaveToggle != null && _createLuaOnSaveToggle.value;
+            if (createLuaIfMissing)
+            {
+                foreach (var rec in dirtyCards)
+                {
+                    string luaPath = _repo.ResolveCardLuaPath(rec.ModId, rec.Id, out bool exists);
+                    if (!exists && !string.IsNullOrEmpty(luaPath))
+                    {
+                        _fs.WriteAllText(luaPath, ModLuaScaffoldTemplates.BuildCardLuaTemplate(rec.Data));
+                    }
+                }
+                foreach (var rec in dirtyUnits)
+                {
+                    string luaPath = _repo.ResolveUnitLuaPath(rec.ModId, rec.Id, out bool exists);
+                    if (!exists && !string.IsNullOrEmpty(luaPath))
+                    {
+                        _fs.WriteAllText(luaPath, ModLuaScaffoldTemplates.BuildUnitLuaTemplate(rec.Data));
+                    }
+                }
+            }
+
+            int savedCount = _repo.SaveModifiedOnly();
+            _listView?.RefreshItems();
+            if (_selectedCard != null) _cardPane.Bind(_selectedCard);
+            if (_selectedUnit != null) _unitPane.Bind(_selectedUnit);
+            RunValidationOnSelected();
+            UpdateUnsavedState();
+            ShowNotification(new GUIContent($"저장 완료: {savedCount}개 파일"));
+            return true;
+        }
+
+        private void UpdateUnsavedState()
+        {
+            bool dirty = _repo != null && _repo.HasAnyDirtyRecords();
+            hasUnsavedChanges = dirty;
+            saveChangesMessage = "저장되지 않은 모드 콘텐츠 변경사항이 있습니다. 저장하고 닫으시겠습니까?";
+        }
+
+        private void OpenRenameModal()
+        {
+            if (_selectedCard != null && !_selectedCard.IsReadOnlyFromLowerLayer)
+            {
+                RenameIdModalWindow.OpenForCard(_repo, _selectedCard, result =>
+                {
+                    RefreshListAndInspector(preserveSelection: true);
+                    UpdateUnsavedState();
+                    ShowNotification(new GUIContent($"ID 변경 완료: {_selectedCard?.Id}"));
+                });
+            }
+            else if (_selectedUnit != null && !_selectedUnit.IsReadOnlyFromLowerLayer)
+            {
+                RenameIdModalWindow.OpenForUnit(_repo, _selectedUnit, result =>
+                {
+                    RefreshListAndInspector(preserveSelection: true);
+                    UpdateUnsavedState();
+                    ShowNotification(new GUIContent($"ID 변경 완료: {_selectedUnit?.Id}"));
+                });
+            }
+        }
+
+        private void CreateOverrideForSelected()
+        {
+            if (_selectedCard != null && _selectedCard.IsReadOnlyFromLowerLayer)
+            {
+                ModRecord<CardData> created = _repo.CreateCardOverrideInActiveMod(_selectedCard);
+                _selectedCard = created;
+                RefreshListAndInspector(preserveSelection: true);
+                ShowNotification(new GUIContent($"오버라이드 생성 완료: {created.Id}"));
+            }
+            else if (_selectedUnit != null && _selectedUnit.IsReadOnlyFromLowerLayer)
+            {
+                ModRecord<NPCUnitData> created = _repo.CreateUnitOverrideInActiveMod(_selectedUnit);
+                _selectedUnit = created;
+                RefreshListAndInspector(preserveSelection: true);
+                ShowNotification(new GUIContent($"오버라이드 생성 완료: {created.Id}"));
+            }
+        }
+
+        private void RevertOverrideForSelected()
+        {
+            if (!EditorUtility.DisplayDialog("오버라이드 원복", "현재 모드의 오버라이드 YAML을 삭제하고 하위 레이어 값으로 복구하시겠습니까?", "원복", "취소"))
+            {
+                return;
+            }
+
+            if (_selectedCard != null)
+            {
+                _repo.RevertCardOverride(_selectedCard);
+            }
+            else if (_selectedUnit != null)
+            {
+                _repo.RevertUnitOverride(_selectedUnit);
+            }
+            RefreshListAndInspector(preserveSelection: true);
+            UpdateUnsavedState();
+        }
+
+        private void CreateOrOpenLuaForSelectedCard()
+        {
+            if (_selectedCard == null) return;
+            string luaPath = _repo.ResolveCardLuaPath(_selectedCard.ModId, _selectedCard.Id, out bool exists);
+            if (!exists)
+            {
+                _fs.WriteAllText(luaPath, ModLuaScaffoldTemplates.BuildCardLuaTemplate(_selectedCard.Data));
+                _cardPane.Bind(_selectedCard);
+                RunValidationOnSelected();
+                ShowNotification(new GUIContent("카드 최소 Lua 템플릿 생성 완료"));
+            }
+            InternalEditorUtility.OpenFileAtLineExternal(luaPath, 1);
+        }
+
+        private void CreateOrOpenLuaForSelectedUnit()
+        {
+            if (_selectedUnit == null) return;
+            string luaPath = _repo.ResolveUnitLuaPath(_selectedUnit.ModId, _selectedUnit.Id, out bool exists);
+            if (!exists)
+            {
+                _fs.WriteAllText(luaPath, ModLuaScaffoldTemplates.BuildUnitLuaTemplate(_selectedUnit.Data));
+                _unitPane.Bind(_selectedUnit);
+                RunValidationOnSelected();
+                ShowNotification(new GUIContent("유닛 AI 최소 Lua 템플릿 생성 완료"));
+            }
+            InternalEditorUtility.OpenFileAtLineExternal(luaPath, 1);
+        }
+
+        private void JumpToCardById(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return;
+
+            var cardRec = _repo.GetCardsForActiveMod(includeInheritedLowerLayers: true).Find(r => r.Id == cardId);
+            if (cardRec == null) return;
+
+            CardEditorTabKind kind = CardTabClassifier.Classify(cardRec.Data, _repo.EnemyReferencedCardIds);
+            _activeTab = kind == CardEditorTabKind.EnemyCard ? EditorTab.EnemyCards : EditorTab.PlayerCards;
+            UpdateTabVisuals();
+            _selectedCard = cardRec;
+            RefreshListAndInspector(preserveSelection: true);
+        }
+
+        private void CreateNewUserModPrompt()
+        {
+            PromptTextWindow.Open("새 유저 모드 생성", "모드 폴더명 (영문/숫자 권장):", "MyNewMod", modName =>
+            {
+                try
+                {
+                    _repo.CreateUserMod(modName);
+                    RefreshModSelector();
+                    RefreshListAndInspector(preserveSelection: false);
+                }
+                catch (Exception ex)
+                {
+                    EditorUtility.DisplayDialog("모드 생성 실패", ex.Message, "확인");
+                }
+            });
+        }
+
+        private void CreateNewItemPrompt()
+        {
+            string defaultId = _activeTab == EditorTab.EnemyCards
+                ? "적_신규카드"
+                : _activeTab == EditorTab.Units
+                    ? "NewEnemyUnit"
+                    : "신규카드";
+
+            PromptTextWindow.Open("신규 항목 생성", "고유 ID:", defaultId, newId =>
+            {
+                if (!ModContentValidator.IsValidIdSyntax(newId, out string err))
+                {
+                    EditorUtility.DisplayDialog("유효하지 않은 ID", err, "확인");
+                    return;
+                }
+
+                bool isCard = _activeTab != EditorTab.Units;
+                if (_repo.HasDuplicateIdInMod(_repo.ActiveModId, isCard, newId))
+                {
+                    EditorUtility.DisplayDialog("중복 ID", $"동일 모드에 이미 존재하는 ID입니다: '{newId}'", "확인");
+                    return;
+                }
+
+                if (_activeTab == EditorTab.PlayerCards)
+                {
+                    _selectedCard = _repo.AddNewCard(CardTabClassifier.CreateNewPlayerCard(newId));
+                }
+                else if (_activeTab == EditorTab.EnemyCards)
+                {
+                    _selectedCard = _repo.AddNewCard(CardTabClassifier.CreateNewEnemyCard(newId));
+                }
+                else
+                {
+                    _selectedUnit = _repo.AddNewUnit(CardTabClassifier.CreateNewUnit(newId));
+                }
+
+                RefreshListAndInspector(preserveSelection: true);
+                UpdateUnsavedState();
+            });
+        }
+
+        private void DuplicateSelectedItemPrompt()
+        {
+            if (_selectedCard != null)
+            {
+                PromptTextWindow.Open("카드 복제", "새 카드 ID:", _selectedCard.Id + "_Copy", newId =>
+                {
+                    if (!ModContentValidator.IsValidIdSyntax(newId, out string err) ||
+                        _repo.HasDuplicateIdInMod(_repo.ActiveModId, isCard: true, newId))
+                    {
+                        EditorUtility.DisplayDialog("복제 실패", err ?? $"중복 ID: '{newId}'", "확인");
+                        return;
+                    }
+                    _selectedCard = _repo.DuplicateCardInActiveMod(_selectedCard, newId);
+                    RefreshListAndInspector(preserveSelection: true);
+                    UpdateUnsavedState();
+                });
+            }
+            else if (_selectedUnit != null)
+            {
+                PromptTextWindow.Open("유닛 복제", "새 유닛 ID:", _selectedUnit.Id + "_Copy", newId =>
+                {
+                    if (!ModContentValidator.IsValidIdSyntax(newId, out string err) ||
+                        _repo.HasDuplicateIdInMod(_repo.ActiveModId, isCard: false, newId))
+                    {
+                        EditorUtility.DisplayDialog("복제 실패", err ?? $"중복 ID: '{newId}'", "확인");
+                        return;
+                    }
+                    _selectedUnit = _repo.DuplicateUnitInActiveMod(_selectedUnit, newId);
+                    RefreshListAndInspector(preserveSelection: true);
+                    UpdateUnsavedState();
+                });
+            }
+        }
+
+        private void DeleteSelectedItemPrompt()
+        {
+            if (_selectedCard == null && _selectedUnit == null) return;
+            if ((_selectedCard != null && _selectedCard.IsReadOnlyFromLowerLayer) ||
+                (_selectedUnit != null && _selectedUnit.IsReadOnlyFromLowerLayer))
+            {
+                EditorUtility.DisplayDialog("삭제 불가", "하위 레이어(읽기 전용) 항목은 삭제할 수 없습니다.", "확인");
+                return;
+            }
+
+            var scanner = new ModReferenceScanner(_repo);
+            if (_selectedCard != null)
+            {
+                var hits = scanner.ScanCardReferences(_selectedCard.Id);
+                string msg = hits.Count > 0
+                    ? $"'{_selectedCard.Id}'을(를) 참조하는 파일이 {hits.Count}건 있습니다.\n정말 삭제하시겠습니까?"
+                    : $"카드 '{_selectedCard.Id}'을(를) 삭제하시겠습니까?";
+                if (!EditorUtility.DisplayDialog("카드 삭제 확인", msg, "삭제", "취소")) return;
+
+                _repo.DeleteCard(_selectedCard, deleteCompanionLua: false, deleteCompanionIcon: false);
+                _selectedCard = null;
+            }
+            else if (_selectedUnit != null)
+            {
+                var hits = scanner.ScanUnitReferences(_selectedUnit.Id);
+                string msg = hits.Count > 0
+                    ? $"'{_selectedUnit.Id}'을(를) 참조하는 파일이 {hits.Count}건 있습니다.\n정말 삭제하시겠습니까?"
+                    : $"유닛 '{_selectedUnit.Id}'을(를) 삭제하시겠습니까?";
+                if (!EditorUtility.DisplayDialog("유닛 삭제 확인", msg, "삭제", "취소")) return;
+
+                _repo.DeleteUnit(_selectedUnit, deleteCompanionLua: false);
+                _selectedUnit = null;
+            }
+
+            RefreshListAndInspector(preserveSelection: false);
+            UpdateUnsavedState();
+        }
+
+        private static bool MatchesSearch(string id, string displayName, string query)
+        {
+            if (string.IsNullOrEmpty(query)) return true;
+            if (!string.IsNullOrEmpty(id) && id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(displayName) && displayName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        private static string GetItemId(object item)
+        {
+            if (item is ModRecord<CardData> c) return c.Id;
+            if (item is ModRecord<NPCUnitData> u) return u.Id;
+            return string.Empty;
+        }
+
+        private static string GetShortBadge(ModOverrideState state)
+        {
+            switch (state)
+            {
+                case ModOverrideState.Override: return "OVR";
+                case ModOverrideState.ModOnly: return "MOD";
+                case ModOverrideState.Shadowed: return "SHD";
+                default: return "CORE";
+            }
+        }
+
+        private static string GetBadgeClass(ModOverrideState state)
+        {
+            switch (state)
+            {
+                case ModOverrideState.Override: return "mce-badge-override";
+                case ModOverrideState.ModOnly: return "mce-badge-modonly";
+                case ModOverrideState.Shadowed: return "mce-badge-shadowed";
+                default: return "mce-badge-core";
+            }
+        }
+
+        private sealed class PromptTextWindow : EditorWindow
+        {
+            private string _label;
+            private string _value;
+            private Action<string> _onConfirm;
+
+            public static void Open(string title, string label, string defaultValue, Action<string> onConfirm)
+            {
+                var win = CreateInstance<PromptTextWindow>();
+                win.titleContent = new GUIContent(title);
+                win.minSize = new Vector2(360, 110);
+                win.maxSize = new Vector2(460, 120);
+                win._label = label;
+                win._value = defaultValue;
+                win._onConfirm = onConfirm;
+                win.ShowUtility();
+            }
+
+            private void CreateGUI()
+            {
+                VisualElement root = rootVisualElement;
+                root.style.paddingLeft = 10;
+                root.style.paddingRight = 10;
+                root.style.paddingTop = 10;
+
+                var field = new TextField(_label) { value = _value ?? string.Empty };
+                root.Add(field);
+
+                var btnRow = new VisualElement();
+                btnRow.style.flexDirection = FlexDirection.Row;
+                btnRow.style.justifyContent = Justify.FlexEnd;
+                btnRow.style.marginTop = 10;
+
+                var cancelBtn = new Button(Close) { text = "취소" };
+                var okBtn = new Button(() =>
+                {
+                    string v = (field.value ?? string.Empty).Trim();
+                    Close();
+                    _onConfirm?.Invoke(v);
+                })
+                { text = "확인" };
+                okBtn.style.marginLeft = 6;
+                btnRow.Add(cancelBtn);
+                btnRow.Add(okBtn);
+                root.Add(btnRow);
+            }
+        }
+    }
+}

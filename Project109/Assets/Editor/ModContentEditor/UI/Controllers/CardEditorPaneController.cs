@@ -1,0 +1,791 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using CardTypes;
+using GameItem.Types;
+using Project109.ModContentEditor.Core.Preview;
+using Project109.ModContentEditor.Core.Workspace;
+using Project109.ModContentEditor.UI.Controls;
+using Project109.ModContentEditor.Unity;
+using UnityEditor;
+using UnityEditor.UIElements;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Project109.ModContentEditor.UI.Controllers
+{
+    /// <summary>
+    /// 플레이어/적 카드 공용 편집 폼 컨트롤러입니다.
+    /// </summary>
+    public sealed class CardEditorPaneController
+    {
+        private const string PaneUxmlPath = "Assets/Editor/ModContentEditor/UI/Assets/CardEditorPane.uxml";
+        private const string AutoVfxChoice = "(자동 추론 - 미지정)";
+
+        private static readonly string[] CardTypeChoices = { "Attack", "Skill", "Power", "Curse", "Status" };
+        private static readonly string[] IntentTypeChoices = { "(자동)", "Attack", "Defend", "Buff", "Debuff", "Special" };
+        private static readonly string[] AreaTypeChoices = { "Single", "HexFill", "HexRing", "HexCone", "DirectionalLine", "HexCross", "HexTri", "Pattern", "WholeMap" };
+        private static readonly string[] CommonStatPresets =
+        {
+            "damage", "shield", "bleed", "vulnerable", "weak", "slow", "shatter", "burn",
+            "thorns", "frenzy", "vigor", "strength", "fortress", "heal", "knockback", "duration", "hits"
+        };
+
+        private readonly VisualElement _root;
+        private readonly ModWorkspaceRepository _repo;
+        private readonly EditorIconPreviewLoader _iconLoader;
+
+        private ModRecord<CardData> _record;
+        private bool _isReadOnly;
+
+        private Label _rangeSummaryHeader;
+        private Label _rangeSummaryBody;
+        private HexAoEPreviewElement _hexPreview;
+        private SpecialUpgradesSectionController _specialUpgradesCtrl;
+        private UpgradeMatchPreviewController _upgradePreviewCtrl;
+        private VisualElement _areaListContainer;
+
+        public event Action OnDataModified;
+        public event Action OnRequestRename;
+        public event Action OnRequestCreateOverride;
+        public event Action OnRequestRevertOverride;
+        public event Action OnRequestCreateOrOpenLua;
+
+        public CardEditorPaneController(ModWorkspaceRepository repo, EditorIconPreviewLoader iconLoader)
+        {
+            _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+            _iconLoader = iconLoader;
+
+            VisualTreeAsset uxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(PaneUxmlPath);
+            if (uxml != null)
+            {
+                _root = uxml.CloneTree();
+            }
+            else
+            {
+                _root = new VisualElement();
+            }
+        }
+
+        public VisualElement Root => _root;
+
+        public void Bind(ModRecord<CardData> record)
+        {
+            _record = record;
+            _isReadOnly = record == null || record.IsReadOnlyFromLowerLayer;
+
+            if (record == null || record.Data == null)
+            {
+                _root.Clear();
+                _root.Add(new Label("편집할 카드를 선택하세요."));
+                return;
+            }
+
+            BuildHeader();
+            BuildBasicSection();
+            BuildVfxSection();
+            BuildTargetingSection();
+            BuildValuesAndTagsSection();
+            BuildAoESection();
+            BuildSpecialUpgradesSection();
+            BuildUpgradePreviewSection();
+        }
+
+        public void RefreshDerivedPreviews()
+        {
+            UpdateRangeSummary();
+            _hexPreview?.RefreshPreview();
+            _upgradePreviewCtrl?.Refresh();
+        }
+
+        public void FocusField(string fieldKey)
+        {
+            if (string.IsNullOrEmpty(fieldKey)) return;
+
+            string foldName = null;
+            if (fieldKey.StartsWith("vfx", StringComparison.OrdinalIgnoreCase)) foldName = "fold-vfx";
+            else if (fieldKey.StartsWith("target", StringComparison.OrdinalIgnoreCase)) foldName = "fold-targeting";
+            else if (fieldKey.StartsWith("defaultTags", StringComparison.OrdinalIgnoreCase) || fieldKey.StartsWith("baseValues", StringComparison.OrdinalIgnoreCase)) foldName = "fold-values-tags";
+            else if (fieldKey.StartsWith("additionalEffectArea", StringComparison.OrdinalIgnoreCase)) foldName = "fold-aoe";
+            else if (fieldKey.StartsWith("specialUpgrades", StringComparison.OrdinalIgnoreCase)) foldName = "fold-special-upgrades";
+            else foldName = "fold-basic";
+
+            Foldout fold = _root.Q<Foldout>(foldName);
+            if (fold != null)
+            {
+                fold.value = true;
+            }
+        }
+
+        private void NotifyModified()
+        {
+            UpdateRangeSummary();
+            _hexPreview?.RefreshPreview();
+            _upgradePreviewCtrl?.Refresh();
+            OnDataModified?.Invoke();
+        }
+
+        private void BuildHeader()
+        {
+            VisualElement host = _root.Q("card-header-section");
+            if (host == null) return;
+            host.Clear();
+
+            CardData card = _record.Data;
+            var row = new VisualElement();
+            row.AddToClassList("mce-row");
+
+            // 아이콘 썸네일
+            var iconImg = new Image();
+            iconImg.AddToClassList("mce-icon-preview");
+            string iconPath = _repo.ResolveCardIconPath(_record.ModId, card.cardName, out bool isFallback);
+            if (_iconLoader != null && !string.IsNullOrEmpty(iconPath))
+            {
+                Texture2D tex = _iconLoader.LoadTexture(iconPath);
+                if (tex != null)
+                {
+                    iconImg.image = tex;
+                }
+            }
+            iconImg.tooltip = isFallback ? "Default.png 폴백" : iconPath;
+            row.Add(iconImg);
+
+            // ID & 메타 정보
+            var metaCol = new VisualElement { style = { flexGrow = 1 } };
+            var idRow = new VisualElement();
+            idRow.AddToClassList("mce-row");
+
+            var idField = new TextField("cardName") { value = card.cardName ?? string.Empty, isReadOnly = true };
+            idField.AddToClassList("mce-readonly-id");
+            idField.style.flexGrow = 1;
+            idRow.Add(idField);
+
+            var renameBtn = new Button(() => OnRequestRename?.Invoke()) { text = "Rename ID" };
+            renameBtn.SetEnabled(!_isReadOnly);
+            renameBtn.style.marginLeft = 6;
+            idRow.Add(renameBtn);
+            metaCol.Add(idRow);
+
+            var badgeRow = new VisualElement();
+            badgeRow.AddToClassList("mce-row-wrap");
+
+            var sourceBadge = new Label(_record.OverrideMetadata.GetBadgeText());
+            sourceBadge.AddToClassList("mce-badge");
+            sourceBadge.AddToClassList(GetSourceBadgeClass(_record.OverrideMetadata.State));
+            badgeRow.Add(sourceBadge);
+
+            if (_record.IsReadOnlyFromLowerLayer)
+            {
+                var roBadge = new Label("읽기 전용 (하위 레이어)");
+                roBadge.AddToClassList("mce-badge");
+                roBadge.AddToClassList("mce-badge-info");
+                badgeRow.Add(roBadge);
+
+                var overrideBtn = new Button(() => OnRequestCreateOverride?.Invoke()) { text = "이 모드에서 오버라이드 생성" };
+                overrideBtn.AddToClassList("mce-primary-btn");
+                overrideBtn.style.marginLeft = 6;
+                badgeRow.Add(overrideBtn);
+            }
+            else if (_record.OverrideMetadata.State == ModOverrideState.Override)
+            {
+                var revertBtn = new Button(() => OnRequestRevertOverride?.Invoke()) { text = "오버라이드 삭제(원복)" };
+                revertBtn.AddToClassList("mce-danger-btn");
+                revertBtn.style.marginLeft = 6;
+                badgeRow.Add(revertBtn);
+            }
+
+            // 짝 Lua 상태 배지 및 열기/생성
+            _repo.ResolveCardLuaPath(_record.ModId, card.cardName, out bool luaExists);
+            var luaBadge = new Label(luaExists ? "Lua 존재" : "Lua 없음");
+            luaBadge.AddToClassList("mce-badge");
+            luaBadge.AddToClassList(luaExists ? "mce-badge-modonly" : "mce-badge-warn");
+            badgeRow.Add(luaBadge);
+
+            var luaBtn = new Button(() => OnRequestCreateOrOpenLua?.Invoke())
+            {
+                text = luaExists ? "Lua 열기" : "최소 템플릿 Lua 생성"
+            };
+            luaBtn.style.marginLeft = 6;
+            badgeRow.Add(luaBtn);
+
+            metaCol.Add(badgeRow);
+            row.Add(metaCol);
+            host.Add(row);
+        }
+
+        private void BuildBasicSection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-basic");
+            if (fold == null) return;
+            fold.Clear();
+
+            CardData card = _record.Data;
+
+            if (_record.OverrideMetadata.HasLocalizedNameKey)
+            {
+                var notice = new Label($"다국어 파일({_record.OverrideMetadata.LocalizedNameSource})에 '{card.cardName}.name' 키가 존재하여 인게임 표시 시 우선 적용됩니다.");
+                notice.AddToClassList("mce-notice-box");
+                fold.Add(notice);
+            }
+
+            var displayNameField = new TextField("displayName") { value = card.displayName ?? string.Empty };
+            displayNameField.SetEnabled(!_isReadOnly);
+            displayNameField.RegisterValueChangedCallback(evt => { card.displayName = string.IsNullOrEmpty(evt.newValue) ? null : evt.newValue; NotifyModified(); });
+            fold.Add(displayNameField);
+
+            string curType = CardTypeChoices.FirstOrDefault(t => string.Equals(t, card.cardType, StringComparison.OrdinalIgnoreCase)) ?? CardTypeChoices[0];
+            var typeDrop = new DropdownField("cardType", CardTypeChoices.ToList(), curType);
+            typeDrop.SetEnabled(!_isReadOnly);
+            typeDrop.RegisterValueChangedCallback(evt => { card.cardType = evt.newValue; NotifyModified(); });
+            fold.Add(typeDrop);
+
+            var rarityEnum = Enum.IsDefined(typeof(CardRarity), card.rarity) ? card.rarity : CardRarity.Common;
+            var rarityField = new EnumField("rarity", rarityEnum);
+            rarityField.SetEnabled(!_isReadOnly);
+            rarityField.RegisterValueChangedCallback(evt => { card.rarity = (CardRarity)evt.newValue; NotifyModified(); });
+            fold.Add(rarityField);
+
+            var obtainField = new EnumField("obtainSource", card.obtainSource);
+            obtainField.SetEnabled(!_isReadOnly);
+            obtainField.RegisterValueChangedCallback(evt => { card.obtainSource = (ItemObtainSource)evt.newValue; NotifyModified(); });
+            fold.Add(obtainField);
+
+            var staminaField = new IntegerField("stamina") { value = card.stamina };
+            staminaField.SetEnabled(!_isReadOnly);
+            staminaField.RegisterValueChangedCallback(evt => { card.stamina = evt.newValue; NotifyModified(); });
+            fold.Add(staminaField);
+
+            // 무기군 다중 토글 칩
+            var weaponLabel = new Label("weaponClasses (다중 선택)");
+            weaponLabel.AddToClassList("mce-muted");
+            fold.Add(weaponLabel);
+
+            var weaponRow = new VisualElement();
+            weaponRow.AddToClassList("mce-row-wrap");
+            if (card.weaponClasses == null) card.weaponClasses = new List<WeaponClass>();
+
+            foreach (WeaponClass wc in Enum.GetValues(typeof(WeaponClass)))
+            {
+                bool selected = card.weaponClasses.Contains(wc);
+                var chip = new Button { text = $"{wc} ({WeaponClassUtility.GetDisplayName(wc)})" };
+                chip.AddToClassList("mce-chip");
+                if (selected) chip.AddToClassList("mce-chip--selected");
+                chip.SetEnabled(!_isReadOnly);
+                chip.clicked += () =>
+                {
+                    if (_isReadOnly) return;
+                    if (card.weaponClasses.Contains(wc))
+                    {
+                        card.weaponClasses.Remove(wc);
+                        chip.RemoveFromClassList("mce-chip--selected");
+                    }
+                    else
+                    {
+                        card.weaponClasses.Add(wc);
+                        chip.AddToClassList("mce-chip--selected");
+                    }
+                    NotifyModified();
+                };
+                weaponRow.Add(chip);
+            }
+            fold.Add(weaponRow);
+
+            string curIntent = string.IsNullOrWhiteSpace(card.intentType) ? IntentTypeChoices[0] : card.intentType;
+            if (!IntentTypeChoices.Contains(curIntent)) curIntent = IntentTypeChoices[0];
+            var intentDrop = new DropdownField("intentType", IntentTypeChoices.ToList(), curIntent);
+            intentDrop.SetEnabled(!_isReadOnly);
+            intentDrop.RegisterValueChangedCallback(evt =>
+            {
+                card.intentType = evt.newValue == IntentTypeChoices[0] ? null : evt.newValue;
+                NotifyModified();
+            });
+            fold.Add(intentDrop);
+
+            var frenzyToggle = new Toggle("consumesFrenzy") { value = card.consumesFrenzy };
+            frenzyToggle.SetEnabled(!_isReadOnly);
+            frenzyToggle.RegisterValueChangedCallback(evt => { card.consumesFrenzy = evt.newValue; NotifyModified(); });
+            fold.Add(frenzyToggle);
+
+            if (_record.OverrideMetadata.HasLocalizedDescKey)
+            {
+                var descNotice = new Label($"다국어 파일({_record.OverrideMetadata.LocalizedDescSource})에 '{card.cardName}.desc' 키가 존재하여 인게임 표시 시 우선 적용됩니다.");
+                descNotice.AddToClassList("mce-notice-box");
+                fold.Add(descNotice);
+            }
+
+            var descField = new TextField("description") { value = card.description ?? string.Empty, multiline = true };
+            descField.style.minHeight = 56;
+            descField.SetEnabled(!_isReadOnly);
+            descField.RegisterValueChangedCallback(evt => { card.description = evt.newValue; NotifyModified(); });
+            fold.Add(descField);
+
+            var tokenHint = new Label("토큰 힌트: {baseValues키}  |  [effect.<id>]  |  [keyword.<id>]  |  [cardtag.<id>]");
+            tokenHint.AddToClassList("mce-muted");
+            fold.Add(tokenHint);
+        }
+
+        private void BuildVfxSection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-vfx");
+            if (fold == null) return;
+            fold.Clear();
+
+            CardData card = _record.Data;
+
+            var presetChoices = new List<string> { AutoVfxChoice };
+            presetChoices.AddRange(Enum.GetNames(typeof(CombatVFXPreset))); // None 포함 16종 -> 총 17항목
+
+            int initialIndex = 0;
+            if (!string.IsNullOrWhiteSpace(card.vfxPreset) &&
+                CombatVFXPresetUtility.TryParsePreset(card.vfxPreset, out CombatVFXPreset parsedPreset))
+            {
+                initialIndex = presetChoices.IndexOf(parsedPreset.ToString());
+                if (initialIndex < 0) initialIndex = 0;
+            }
+
+            var inferredLabel = new Label();
+            inferredLabel.AddToClassList("mce-muted");
+
+            CombatVFXPreset ComputeAutoInferredPreset()
+            {
+                string saved = card.vfxPreset;
+                card.vfxPreset = null;
+                CombatVFXPreset inferred = card.ResolveEffectiveVfxPreset();
+                card.vfxPreset = saved;
+                return inferred;
+            }
+
+            void UpdateInferredHint()
+            {
+                CombatVFXPreset autoPreset = ComputeAutoInferredPreset();
+                inferredLabel.text = $"미지정 시 자동 추론 결과: {autoPreset}";
+            }
+
+            var presetDrop = new DropdownField("vfxPreset (17항목)", presetChoices, initialIndex);
+            presetDrop.SetEnabled(!_isReadOnly);
+            presetDrop.RegisterValueChangedCallback(evt =>
+            {
+                card.vfxPreset = evt.newValue == AutoVfxChoice ? null : evt.newValue;
+                UpdateInferredHint();
+                NotifyModified();
+            });
+            fold.Add(presetDrop);
+            fold.Add(inferredLabel);
+            UpdateInferredHint();
+
+            // vfxColor 텍스트 + ColorField 양방향 동기화 + 기본색 리셋
+            var colorRow = new VisualElement();
+            colorRow.AddToClassList("mce-row");
+            var colorTextField = new TextField("vfxColor (#RRGGBB)") { value = card.vfxColor ?? string.Empty };
+            colorTextField.style.flexGrow = 1;
+            colorTextField.SetEnabled(!_isReadOnly);
+
+            Color initColor = CombatVFXPresetUtility.TryParseColor(card.vfxColor, out Color parsedCol)
+                ? parsedCol
+                : CombatVFXPresetUtility.GetDefaultColor(card.ResolveEffectiveVfxPreset());
+
+            var colorField = new ColorField { value = initColor, style = { width = 90, marginLeft = 6 } };
+            colorField.SetEnabled(!_isReadOnly);
+
+            bool syncingColor = false;
+            colorTextField.RegisterValueChangedCallback(evt =>
+            {
+                if (syncingColor) return;
+                syncingColor = true;
+                card.vfxColor = string.IsNullOrWhiteSpace(evt.newValue) ? null : evt.newValue.Trim();
+                if (CombatVFXPresetUtility.TryParseColor(card.vfxColor, out Color c))
+                {
+                    colorField.SetValueWithoutNotify(c);
+                }
+                syncingColor = false;
+                NotifyModified();
+            });
+
+            colorField.RegisterValueChangedCallback(evt =>
+            {
+                if (syncingColor) return;
+                syncingColor = true;
+                string hex = "#" + ColorUtility.ToHtmlStringRGB(evt.newValue);
+                card.vfxColor = hex;
+                colorTextField.SetValueWithoutNotify(hex);
+                syncingColor = false;
+                NotifyModified();
+            });
+
+            var resetColorBtn = new Button(() =>
+            {
+                if (_isReadOnly) return;
+                Color defaultCol = CombatVFXPresetUtility.GetDefaultColor(card.ResolveEffectiveVfxPreset());
+                syncingColor = true;
+                card.vfxColor = null;
+                colorTextField.SetValueWithoutNotify(string.Empty);
+                colorField.SetValueWithoutNotify(defaultCol);
+                syncingColor = false;
+                NotifyModified();
+            })
+            { text = "기본색 리셋" };
+            resetColorBtn.SetEnabled(!_isReadOnly);
+            resetColorBtn.style.marginLeft = 6;
+
+            colorRow.Add(colorTextField);
+            colorRow.Add(colorField);
+            colorRow.Add(resetColorBtn);
+            fold.Add(colorRow);
+        }
+
+        private void BuildTargetingSection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-targeting");
+            if (fold == null) return;
+            fold.Clear();
+
+            CardData card = _record.Data;
+
+            string canonicalName = card.parsedTargetType.ToString();
+            if (!string.IsNullOrWhiteSpace(card.targetType) &&
+                !string.Equals(card.targetType, canonicalName, StringComparison.Ordinal))
+            {
+                var legacyRow = new VisualElement();
+                legacyRow.AddToClassList("mce-notice-box");
+                legacyRow.style.flexDirection = FlexDirection.Row;
+                legacyRow.style.alignItems = Align.Center;
+                legacyRow.Add(new Label($"레거시 targetType '{card.targetType}' 감지됨 → 표준명 '{canonicalName}' 권장") { style = { flexGrow = 1 } });
+                var normalizeBtn = new Button(() =>
+                {
+                    if (_isReadOnly) return;
+                    card.targetType = canonicalName;
+                    legacyRow.style.display = DisplayStyle.None;
+                    NotifyModified();
+                })
+                { text = "표준명 정규화" };
+                normalizeBtn.SetEnabled(!_isReadOnly);
+                legacyRow.Add(normalizeBtn);
+                fold.Add(legacyRow);
+            }
+
+            var targetEnumField = new EnumField("targetType", card.parsedTargetType);
+            targetEnumField.SetEnabled(!_isReadOnly);
+            targetEnumField.RegisterValueChangedCallback(evt =>
+            {
+                card.targetType = evt.newValue.ToString();
+                NotifyModified();
+            });
+            fold.Add(targetEnumField);
+
+            AddIntField(fold, "targetMinDistance", card.targetMinDistance, v => card.targetMinDistance = v);
+            AddIntField(fold, "targetMaxDistance", card.targetMaxDistance, v => card.targetMaxDistance = v);
+            AddIntField(fold, "targetCount", card.targetCount, v => card.targetCount = v);
+            AddIntField(fold, "minTargetCount", card.minTargetCount, v => card.minTargetCount = v);
+            AddToggle(fold, "allowDuplicateTarget", card.allowDuplicateTarget, v => card.allowDuplicateTarget = v);
+            AddToggle(fold, "isPiercing", card.isPiercing, v => card.isPiercing = v);
+            AddToggle(fold, "ignoreObstacles", card.ignoreObstacles, v => card.ignoreObstacles = v);
+
+            var previewBox = new VisualElement();
+            previewBox.AddToClassList("mce-range-preview-box");
+            _rangeSummaryHeader = new Label();
+            _rangeSummaryHeader.AddToClassList("mce-range-preview-header");
+            _rangeSummaryBody = new Label();
+            _rangeSummaryBody.AddToClassList("mce-range-preview-body");
+            previewBox.Add(_rangeSummaryHeader);
+            previewBox.Add(_rangeSummaryBody);
+            fold.Add(previewBox);
+
+            UpdateRangeSummary();
+        }
+
+        private void UpdateRangeSummary()
+        {
+            if (_rangeSummaryHeader == null || _rangeSummaryBody == null || _record == null || _record.Data == null) return;
+
+            if (CardRangeSummaryFormatter.HasUnplayableDefaultTag(_record.Data))
+            {
+                _rangeSummaryHeader.text = "사거리 · 범위 (숨김)";
+                _rangeSummaryBody.text = "Unplayable 태그 보유로 인게임 툴팁에서 사거리 요약이 표시되지 않습니다.";
+                return;
+            }
+
+            if (CardRangeSummaryFormatter.TryFormat(_record.Data, out string header, out string body))
+            {
+                _rangeSummaryHeader.text = header;
+                _rangeSummaryBody.text = body;
+            }
+            else
+            {
+                _rangeSummaryHeader.text = "사거리 · 범위";
+                _rangeSummaryBody.text = "(표시할 요약 없음)";
+            }
+        }
+
+        private void BuildValuesAndTagsSection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-values-tags");
+            if (fold == null) return;
+            fold.Clear();
+
+            CardData card = _record.Data;
+            if (card.baseValues == null) card.baseValues = new Dictionary<string, float>();
+            if (card.defaultTags == null) card.defaultTags = new List<string>();
+
+            var baseValuesElement = new KeyValueFloatListElement("baseValues", CommonStatPresets);
+            baseValuesElement.Bind(card.baseValues, _isReadOnly);
+            baseValuesElement.OnChanged += NotifyModified;
+            fold.Add(baseValuesElement);
+
+            var tagHeader = new Label("defaultTags");
+            tagHeader.AddToClassList("mce-section-header");
+            tagHeader.style.marginTop = 8;
+            fold.Add(tagHeader);
+
+            if (string.Equals(_record.ModId, ModWorkspaceRepository.CoreModId, StringComparison.Ordinal))
+            {
+                var coreNote = new Label("Core 모드에서는 Scripts/CardTags/*.lua에 실존하는 태그만 허용됩니다(저장 시 Error 차단).");
+                coreNote.AddToClassList("mce-muted");
+                fold.Add(coreNote);
+            }
+
+            var tagChipsRow = new VisualElement();
+            tagChipsRow.AddToClassList("mce-row-wrap");
+
+            HashSet<string> knownTags = _repo.GetMergedCardTagsUpToMod(_record.ModId);
+            var displayTags = new HashSet<string>(knownTags, StringComparer.OrdinalIgnoreCase);
+            foreach (string t in card.defaultTags)
+            {
+                if (!string.IsNullOrEmpty(t)) displayTags.Add(t);
+            }
+
+            void RebuildTagChips()
+            {
+                tagChipsRow.Clear();
+                foreach (string tag in displayTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
+                {
+                    bool hasTag = card.defaultTags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase));
+                    bool existsInLua = knownTags.Contains(tag);
+                    var chip = new Button { text = existsInLua ? tag : $"{tag} (!)" };
+                    chip.AddToClassList("mce-chip");
+                    if (hasTag) chip.AddToClassList("mce-chip--selected");
+                    chip.SetEnabled(!_isReadOnly);
+                    chip.clicked += () =>
+                    {
+                        if (_isReadOnly) return;
+                        int idx = card.defaultTags.FindIndex(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase));
+                        if (idx >= 0) card.defaultTags.RemoveAt(idx);
+                        else card.defaultTags.Add(tag);
+                        RebuildTagChips();
+                        NotifyModified();
+                    };
+                    tagChipsRow.Add(chip);
+                }
+            }
+            RebuildTagChips();
+            fold.Add(tagChipsRow);
+
+            var customTagRow = new VisualElement();
+            customTagRow.AddToClassList("mce-row");
+            var customTagField = new TextField("커스텀 태그") { style = { flexGrow = 1 } };
+            customTagField.SetEnabled(!_isReadOnly);
+            var addTagBtn = new Button(() =>
+            {
+                if (_isReadOnly) return;
+                string tag = (customTagField.value ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(tag)) return;
+                if (!card.defaultTags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))
+                {
+                    card.defaultTags.Add(tag);
+                }
+                displayTags.Add(tag);
+                customTagField.value = string.Empty;
+                RebuildTagChips();
+                NotifyModified();
+            })
+            { text = "추가" };
+            addTagBtn.SetEnabled(!_isReadOnly);
+            customTagRow.Add(customTagField);
+            customTagRow.Add(addTagBtn);
+            fold.Add(customTagRow);
+        }
+
+        private void BuildAoESection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-aoe");
+            if (fold == null) return;
+            fold.Clear();
+
+            CardData card = _record.Data;
+            if (card.additionalEffectAreaList == null) card.additionalEffectAreaList = new List<EffectArea>();
+
+            var addBtn = new Button(() =>
+            {
+                if (_isReadOnly) return;
+                card.additionalEffectAreaList.Add(new EffectArea { areaType = "HexFill", distance = 1 });
+                RebuildAreaList();
+                NotifyModified();
+            })
+            { text = "+ EffectArea 추가" };
+            addBtn.SetEnabled(!_isReadOnly);
+            fold.Add(addBtn);
+
+            _areaListContainer = new VisualElement();
+            _areaListContainer.style.marginTop = 4;
+            fold.Add(_areaListContainer);
+
+            _hexPreview = new HexAoEPreviewElement();
+            _hexPreview.OnPatternEdited += () =>
+            {
+                RebuildAreaList();
+                NotifyModified();
+            };
+            fold.Add(_hexPreview);
+
+            RebuildAreaList();
+            _hexPreview.Bind(card);
+        }
+
+        private void RebuildAreaList()
+        {
+            if (_areaListContainer == null || _record == null || _record.Data == null) return;
+            _areaListContainer.Clear();
+
+            List<EffectArea> areas = _record.Data.additionalEffectAreaList;
+            if (areas == null || areas.Count == 0)
+            {
+                var empty = new Label("(추가 범위 없음 — 기본 타깃팅 규칙 적용)");
+                empty.AddToClassList("mce-muted");
+                _areaListContainer.Add(empty);
+                return;
+            }
+
+            for (int i = 0; i < areas.Count; i++)
+            {
+                int idx = i;
+                EffectArea area = areas[i];
+                if (area == null) continue;
+
+                var box = new VisualElement();
+                box.AddToClassList("mce-subcard");
+
+                var row = new VisualElement();
+                row.AddToClassList("mce-row-wrap");
+
+                string curType = AreaTypeChoices.Contains(area.areaType) ? area.areaType : AreaTypeChoices[0];
+                var typeDrop = new DropdownField("areaType", AreaTypeChoices.ToList(), curType) { style = { minWidth = 190, marginRight = 6 } };
+                typeDrop.SetEnabled(!_isReadOnly);
+                typeDrop.RegisterValueChangedCallback(evt =>
+                {
+                    area.areaType = evt.newValue;
+                    if (string.Equals(evt.newValue, "Pattern", StringComparison.Ordinal) && area.pattern == null)
+                    {
+                        area.pattern = new List<string>();
+                    }
+                    RebuildAreaList();
+                    NotifyModified();
+                });
+
+                var distField = new IntegerField("distance") { value = area.distance, style = { width = 100, marginRight = 6 } };
+                distField.SetEnabled(!_isReadOnly);
+                distField.RegisterValueChangedCallback(evt => { area.distance = evt.newValue; NotifyModified(); });
+
+                var widthField = new IntegerField("width") { value = area.width, style = { width = 90, marginRight = 6 } };
+                widthField.SetEnabled(!_isReadOnly);
+                widthField.RegisterValueChangedCallback(evt => { area.width = evt.newValue; NotifyModified(); });
+
+                var pierceToggle = new Toggle("piercing") { value = area.isPiercing, style = { marginRight = 6 } };
+                pierceToggle.SetEnabled(!_isReadOnly);
+                pierceToggle.RegisterValueChangedCallback(evt => { area.isPiercing = evt.newValue; NotifyModified(); });
+
+                var ignoreObsToggle = new Toggle("ignoreObs") { value = area.ignoreObstacles, style = { marginRight = 6 } };
+                ignoreObsToggle.SetEnabled(!_isReadOnly);
+                ignoreObsToggle.RegisterValueChangedCallback(evt => { area.ignoreObstacles = evt.newValue; NotifyModified(); });
+
+                var delBtn = new Button(() =>
+                {
+                    if (_isReadOnly) return;
+                    areas.RemoveAt(idx);
+                    RebuildAreaList();
+                    NotifyModified();
+                })
+                { text = "삭제" };
+                delBtn.AddToClassList("mce-danger-btn");
+                delBtn.SetEnabled(!_isReadOnly);
+
+                row.Add(typeDrop);
+                row.Add(distField);
+                row.Add(widthField);
+                row.Add(pierceToggle);
+                row.Add(ignoreObsToggle);
+                row.Add(delBtn);
+                box.Add(row);
+
+                if (string.Equals(area.areaType, "Pattern", StringComparison.Ordinal))
+                {
+                    if (area.pattern == null) area.pattern = new List<string>();
+                    var patternField = new TextField("pattern (\"dq, dr\" 세미콜론 구분)")
+                    {
+                        value = string.Join("; ", area.pattern)
+                    };
+                    patternField.SetEnabled(!_isReadOnly);
+                    patternField.RegisterValueChangedCallback(evt =>
+                    {
+                        area.pattern.Clear();
+                        string[] entries = (evt.newValue ?? string.Empty).Split(';');
+                        for (int e = 0; e < entries.Length; e++)
+                        {
+                            string trimmed = entries[e].Trim();
+                            if (!string.IsNullOrEmpty(trimmed)) area.pattern.Add(trimmed);
+                        }
+                        NotifyModified();
+                    });
+                    box.Add(patternField);
+                }
+
+                _areaListContainer.Add(box);
+            }
+        }
+
+        private void BuildSpecialUpgradesSection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-special-upgrades");
+            if (fold == null) return;
+
+            _specialUpgradesCtrl = new SpecialUpgradesSectionController(fold.contentContainer);
+            _specialUpgradesCtrl.OnChanged += NotifyModified;
+            _specialUpgradesCtrl.Bind(_record.Data, _isReadOnly);
+        }
+
+        private void BuildUpgradePreviewSection()
+        {
+            Foldout fold = _root.Q<Foldout>("fold-upgrade-preview");
+            if (fold == null) return;
+
+            _upgradePreviewCtrl = new UpgradeMatchPreviewController(fold.contentContainer);
+            _upgradePreviewCtrl.Bind(_record.Data, _repo.GetMergedCardUpgradesUpToActiveMod());
+        }
+
+        private void AddIntField(VisualElement parent, string label, int value, Action<int> setter)
+        {
+            var f = new IntegerField(label) { value = value };
+            f.SetEnabled(!_isReadOnly);
+            f.RegisterValueChangedCallback(evt => { setter(evt.newValue); NotifyModified(); });
+            parent.Add(f);
+        }
+
+        private void AddToggle(VisualElement parent, string label, bool value, Action<bool> setter)
+        {
+            var t = new Toggle(label) { value = value };
+            t.SetEnabled(!_isReadOnly);
+            t.RegisterValueChangedCallback(evt => { setter(evt.newValue); NotifyModified(); });
+            parent.Add(t);
+        }
+
+        private static string GetSourceBadgeClass(ModOverrideState state)
+        {
+            switch (state)
+            {
+                case ModOverrideState.Override: return "mce-badge-override";
+                case ModOverrideState.ModOnly: return "mce-badge-modonly";
+                case ModOverrideState.Shadowed: return "mce-badge-shadowed";
+                default: return "mce-badge-core";
+            }
+        }
+    }
+}
