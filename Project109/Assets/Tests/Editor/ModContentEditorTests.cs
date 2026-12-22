@@ -424,6 +424,59 @@ specialUpgrades:
         }
 
         [Test]
+        public void CardUpgradePreviewService_SharesDeduplicationRuleWithRuntime_ReportsDistinctOutcomeCount()
+        {
+            CardData card = CardTabClassifier.CreateNewPlayerCard("피해9타격");
+            card.baseValues["damage"] = 9f;
+
+            var multiOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "dmg_pct_wide",
+                tier = CardUpgradeTier.Common,
+                percentTargetKeys = new List<string> { "damage" },
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.45f,
+                dynamicPercentStep = 0.05f
+            };
+
+            var sameFloorOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "dmg_pct_same",
+                tier = CardUpgradeTier.Common,
+                percentTargetKeys = new List<string> { "damage" },
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.30f,
+                dynamicPercentStep = 0.05f
+            };
+
+            UpgradeMatchDiagnosis dMulti = CardUpgradePreviewService.EvaluateOption(card, multiOpt, false);
+            UpgradeMatchDiagnosis dSame = CardUpgradePreviewService.EvaluateOption(card, sameFloorOpt, false);
+
+            Assert.AreEqual(5, dMulti.TotalStepCount);
+            Assert.AreEqual(5, dMulti.ValidStepCount);
+            Assert.AreEqual(3, dMulti.DistinctOutcomeCount); // 11, 12, 13
+            CollectionAssert.AreEqual(multiOpt.CollectDistinctValidRatios(card), dMulti.DistinctOutcomeRatios);
+            CollectionAssert.AreEqual(new[] { 0.25f, 0.35f, 0.45f }, dMulti.DistinctOutcomeRatios);
+            StringAssert.Contains("고유 3종", dMulti.GetStateBadgeText());
+
+            Assert.AreEqual(2, dSame.TotalStepCount);
+            Assert.AreEqual(2, dSame.ValidStepCount);
+            Assert.AreEqual(1, dSame.DistinctOutcomeCount); // 11
+            CollectionAssert.AreEqual(sameFloorOpt.CollectDistinctValidRatios(card), dSame.DistinctOutcomeRatios);
+            CollectionAssert.AreEqual(new[] { 0.25f }, dSame.DistinctOutcomeRatios);
+            StringAssert.Contains("고유 1종", dSame.GetStateBadgeText());
+
+            // damage = 3 (0.25->3, 0.30->3, 0.35->4, 0.40->4) -> Valid 2, Distinct 1
+            CardData smallCard = CardTabClassifier.CreateNewPlayerCard("피해3타격");
+            smallCard.baseValues["damage"] = 3f;
+            UpgradeMatchDiagnosis dSmall = CardUpgradePreviewService.EvaluateOption(smallCard, multiOpt, false);
+            Assert.AreEqual(UpgradeEligibilityState.PartialRangeEligible, dSmall.State);
+            Assert.AreEqual(3, dSmall.ValidStepCount); // 0.35, 0.40, 0.45 -> all floor 4
+            Assert.AreEqual(1, dSmall.DistinctOutcomeCount);
+            StringAssert.Contains("고유 1종", dSmall.GetStateBadgeText());
+        }
+
+        [Test]
         public void HexAoEPreviewCalculator_SeparatesLoS_AreaSelfFallback_AllShapes_AndNoWarningOnInvalidPattern()
         {
             var grid = new Vector2Int(9, 9);

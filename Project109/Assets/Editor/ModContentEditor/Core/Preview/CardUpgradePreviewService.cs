@@ -22,6 +22,8 @@ namespace Project109.ModContentEditor.Core.Preview
 
         public int ValidStepCount { get; set; }
         public int TotalStepCount { get; set; }
+        public int DistinctOutcomeCount { get; set; }
+        public List<float> DistinctOutcomeRatios { get; } = new List<float>();
         public float MinValidRatio { get; set; }
         public float MaxValidRatio { get; set; }
 
@@ -36,9 +38,11 @@ namespace Project109.ModContentEditor.Core.Preview
             switch (State)
             {
                 case UpgradeEligibilityState.AlwaysEligible:
-                    return "전 구간 출현";
+                    return TotalStepCount > 1
+                        ? $"전 구간 출현 (고유 {DistinctOutcomeCount}종)"
+                        : "전 구간 출현";
                 case UpgradeEligibilityState.PartialRangeEligible:
-                    return $"부분 출현 ({Mathf.RoundToInt(MinValidRatio * 100f)}%~{Mathf.RoundToInt(MaxValidRatio * 100f)}%, {ValidStepCount}/{TotalStepCount})";
+                    return $"부분 출현 ({Mathf.RoundToInt(MinValidRatio * 100f)}%~{Mathf.RoundToInt(MaxValidRatio * 100f)}%, {ValidStepCount}/{TotalStepCount} · 고유 {DistinctOutcomeCount}종)";
                 case UpgradeEligibilityState.IneffectiveAfterFloor:
                     return "버림 후 무변화 (탈락)";
                 default:
@@ -124,37 +128,22 @@ namespace Project109.ModContentEditor.Core.Preview
                 if (option.HasEffectiveChange(cardData, 0f))
                 {
                     diagnosis.ValidStepCount = 1;
+                    diagnosis.DistinctOutcomeCount = 1;
+                    diagnosis.DistinctOutcomeRatios.Add(0f);
                     diagnosis.State = UpgradeEligibilityState.AlwaysEligible;
                 }
                 else
                 {
                     diagnosis.ValidStepCount = 0;
+                    diagnosis.DistinctOutcomeCount = 0;
                     diagnosis.State = UpgradeEligibilityState.IneffectiveAfterFloor;
                 }
                 return diagnosis;
             }
 
-            // 동적 % 전 구간 스텝 순회 (CardUpgradeOptionData.RollDynamicRatio 동일 공식)
-            float min = option.UsesDynamicValuePercent ? option.dynamicPercentMin : option.costDiscountPercentMin;
-            float max = option.UsesDynamicValuePercent ? option.dynamicPercentMax : option.costDiscountPercentMax;
-            float step = option.UsesDynamicValuePercent ? option.dynamicPercentStep : option.costDiscountPercentStep;
-
-            if (min <= 0f) min = max;
-
-            var ratios = new List<float>();
-            if (max <= min || step <= 0.0001f)
-            {
-                ratios.Add(Mathf.Round(Mathf.Max(min, max) * 1000f) / 1000f);
-            }
-            else
-            {
-                int stepCount = Mathf.Max(0, Mathf.RoundToInt((max - min) / step));
-                for (int s = 0; s <= stepCount; s++)
-                {
-                    float raw = Mathf.Min(max, min + (s * step));
-                    ratios.Add(Mathf.Round(raw * 1000f) / 1000f);
-                }
-            }
+            // 동적 % 전 구간 스텝 순회 및 고유 결과 집계 (CardUpgradeOptionData 공통 공식 공유)
+            List<float> ratios = option.EnumerateDynamicRatios();
+            HashSet<string> seenOutcomeKeys = new HashSet<string>(StringComparer.Ordinal);
 
             diagnosis.TotalStepCount = ratios.Count;
             int validCount = 0;
@@ -171,10 +160,17 @@ namespace Project109.ModContentEditor.Core.Preview
                     if (i == 0) firstStepValid = true;
                     if (ratio < minValid) minValid = ratio;
                     if (ratio > maxValid) maxValid = ratio;
+
+                    string dedupKey = option.BuildDeduplicationKey(cardData, ratio);
+                    if (seenOutcomeKeys.Add(dedupKey))
+                    {
+                        diagnosis.DistinctOutcomeRatios.Add(ratio);
+                    }
                 }
             }
 
             diagnosis.ValidStepCount = validCount;
+            diagnosis.DistinctOutcomeCount = diagnosis.DistinctOutcomeRatios.Count;
             if (validCount == 0)
             {
                 diagnosis.State = UpgradeEligibilityState.IneffectiveAfterFloor;

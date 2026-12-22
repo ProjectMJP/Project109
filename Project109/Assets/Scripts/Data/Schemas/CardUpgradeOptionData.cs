@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using GameItem.Types;
 using UnityEngine;
 using YamlDotNet.Serialization;
@@ -136,11 +138,19 @@ public class CardUpgradeOptionData : IIdentifiable
     }
 
     /// <summary>
-    /// 동적 % 범위(min ~ max, step 간격)에서 시드 난수 기반으로 배율 1개를 결정론적으로 추첨합니다.
+    /// 동적 % 범위(min ~ max, step 간격)의 모든 후보 배율을 오름차순으로 열거합니다.
+    /// 런타임 추첨(Card.RollBranchUpgradeChoices)과 모드 에디터 미리보기(CardUpgradePreviewService)가 동일한 공식을 공유합니다.
     /// </summary>
-    public float RollDynamicRatio(System.Random rng)
+    public List<float> EnumerateDynamicRatios(List<float> buffer = null)
     {
-        if (!UsesAnyDynamicPercent) return 0f;
+        List<float> ratios = buffer ?? new List<float>();
+        ratios.Clear();
+
+        if (!UsesAnyDynamicPercent)
+        {
+            ratios.Add(0f);
+            return ratios;
+        }
 
         float min = UsesDynamicValuePercent ? dynamicPercentMin : costDiscountPercentMin;
         float max = UsesDynamicValuePercent ? dynamicPercentMax : costDiscountPercentMax;
@@ -149,13 +159,145 @@ public class CardUpgradeOptionData : IIdentifiable
         if (min <= 0f) min = max;
         if (max <= min || step <= 0.0001f)
         {
-            return Mathf.Round(Mathf.Max(min, max) * 1000f) / 1000f;
+            ratios.Add(Mathf.Round(Mathf.Max(min, max) * 1000f) / 1000f);
+            return ratios;
         }
 
         int stepCount = Mathf.Max(0, Mathf.RoundToInt((max - min) / step));
-        int chosenStep = rng != null ? rng.Next(stepCount + 1) : 0;
-        float raw = Mathf.Min(max, min + (chosenStep * step));
-        return Mathf.Round(raw * 1000f) / 1000f;
+        for (int s = 0; s <= stepCount; s++)
+        {
+            float raw = Mathf.Min(max, min + (s * step));
+            ratios.Add(Mathf.Round(raw * 1000f) / 1000f);
+        }
+
+        return ratios;
+    }
+
+    /// <summary>
+    /// 동적 % 범위(min ~ max, step 간격)에서 시드 난수 기반으로 배율 1개를 결정론적으로 추첨합니다.
+    /// </summary>
+    public float RollDynamicRatio(System.Random rng)
+    {
+        if (!UsesAnyDynamicPercent) return 0f;
+
+        List<float> ratios = EnumerateDynamicRatios();
+        if (ratios.Count == 0) return 0f;
+        int chosenIndex = rng != null ? rng.Next(ratios.Count) : 0;
+        return ratios[chosenIndex];
+    }
+
+    /// <summary>
+    /// 동일 upgradeId라도 버림(floor) 적용 후 최종 표시 수치가 다르면 함께 등장할 수 있고,
+    /// 최종 표시 수치가 완전히 동일하면 중복 차단하기 위한 정규화 중복 판정 키를 생성합니다.
+    /// 런타임 강화 추첨과 모드 에디터 미리보기가 동일한 키를 공유합니다.
+    /// </summary>
+    public string BuildDeduplicationKey(CardData cardData, float appliedRatio = 0f)
+    {
+        string id = upgradeId ?? string.Empty;
+        if (cardData == null) return id;
+
+        StringBuilder sb = new StringBuilder(64);
+        sb.Append(id);
+        sb.Append("|c=");
+        sb.Append(ComputeEffectiveBaseCost(cardData, appliedRatio).ToString(CultureInfo.InvariantCulture));
+
+        List<string> keys = new List<string>();
+        if (cardData.baseValues != null)
+        {
+            foreach (string key in cardData.baseValues.Keys)
+            {
+                if (!string.IsNullOrEmpty(key) && !keys.Contains(key))
+                {
+                    keys.Add(key);
+                }
+            }
+        }
+
+        if (valueDeltas != null)
+        {
+            foreach (string key in valueDeltas.Keys)
+            {
+                if (!string.IsNullOrEmpty(key) && !keys.Contains(key))
+                {
+                    keys.Add(key);
+                }
+            }
+        }
+
+        if (valueOverrides != null)
+        {
+            foreach (string key in valueOverrides.Keys)
+            {
+                if (!string.IsNullOrEmpty(key) && !keys.Contains(key))
+                {
+                    keys.Add(key);
+                }
+            }
+        }
+
+        if (keys.Count > 0)
+        {
+            keys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string key = keys[i];
+                float baseVal = 0f;
+                if (cardData.baseValues != null && cardData.baseValues.TryGetValue(key, out float bv))
+                {
+                    baseVal = bv;
+                }
+
+                float effVal = ComputeEffectiveValue(cardData, key, baseVal, appliedRatio);
+                double rounded = Math.Round((double)effVal, 4);
+                sb.Append('|');
+                sb.Append(key);
+                sb.Append('=');
+                sb.Append(rounded.ToString("0.####", CultureInfo.InvariantCulture));
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// 카드에 유효 변화(HasEffectiveChange)를 만드는 배율 중,
+    /// 버림(floor) 적용 후 최종 수치 결과(BuildDeduplicationKey)가 서로 다른 대표 배율 목록을 오름차순으로 반환합니다.
+    /// 동일 최종 수치로 수렴하는 복수 배율(예: 9×1.25=11, 9×1.30=11)은 가장 낮은 대표 배율 1개만 유지합니다.
+    /// </summary>
+    public List<float> CollectDistinctValidRatios(CardData cardData, List<float> buffer = null)
+    {
+        List<float> result = buffer ?? new List<float>();
+        result.Clear();
+
+        if (cardData == null) return result;
+
+        if (!UsesAnyDynamicPercent)
+        {
+            if (HasEffectiveChange(cardData, 0f))
+            {
+                result.Add(0f);
+            }
+            return result;
+        }
+
+        List<float> candidates = EnumerateDynamicRatios();
+        HashSet<string> seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            float ratio = candidates[i];
+            if (!HasEffectiveChange(cardData, ratio))
+            {
+                continue;
+            }
+
+            string dedupKey = BuildDeduplicationKey(cardData, ratio);
+            if (seenKeys.Add(dedupKey))
+            {
+                result.Add(ratio);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

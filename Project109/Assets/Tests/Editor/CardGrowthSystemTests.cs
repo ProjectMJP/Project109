@@ -960,4 +960,141 @@ public class CardGrowthSystemTests
             }
         }
     }
+
+    // 14. [146] 동일 upgradeId라도 버림(floor) 후 최종 표시 수치가 다르면 상시 중복 허용, 동일하면 차단 및 결정론 일관성 검증
+    [Test]
+    public void Card_RollBranchUpgradeChoices_AllowsSameModuleWithDistinctFlooredValues_AndBlocksSameFlooredValues()
+    {
+        CardData dmg9Data = new CardData
+        {
+            cardName = "테스트_피해9",
+            displayName = "테스트_피해9",
+            cardType = "Attack",
+            targetType = "Directional",
+            stamina = 40,
+            description = "피해 {damage}",
+            baseValues = new Dictionary<string, float> { { "damage", 9f } }
+        };
+        Card dmg9Card = new Card(dmg9Data, null, null, 601);
+        _createdCards.Add(dmg9Card);
+
+        // Case 1: 9 * {1.25, 1.30, 1.35, 1.40, 1.45} -> 버림 후 {11, 11, 12, 12, 13} -> 고유 3종(11, 12, 13) 동시 출현 허용
+        var multiOutcomePool = new Dictionary<string, CardUpgradeOptionData>
+        {
+            ["generic_damage_boost"] = new CardUpgradeOptionData
+            {
+                upgradeId = "generic_damage_boost",
+                displayName = "위력 연마",
+                tier = CardUpgradeTier.Common,
+                allowedCardTypes = new List<string> { "Attack" },
+                requiredValueKeys = new List<string> { "damage" },
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.45f,
+                dynamicPercentStep = 0.05f,
+                percentTargetKeys = new List<string> { "damage" }
+            }
+        };
+
+        List<RolledUpgradeChoice> rollA = Card.RollBranchUpgradeChoices(
+            dmg9Card, stageSeed: 2026, choiceCount: 3, rerollSalt: 1, genericPoolOverride: multiOutcomePool);
+        List<RolledUpgradeChoice> rollB = Card.RollBranchUpgradeChoices(
+            dmg9Card, stageSeed: 2026, choiceCount: 3, rerollSalt: 1, genericPoolOverride: multiOutcomePool);
+
+        Assert.AreEqual(3, rollA.Count, "동일 upgradeId라도 최종 표시 정수가 다르면 3택에 함께 등장해야 합니다.");
+        Assert.AreEqual(3, rollB.Count);
+
+        HashSet<int> finalDamages = new HashSet<int>();
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.AreEqual("generic_damage_boost", rollA[i].UpgradeId);
+            Assert.AreEqual(rollA[i].UpgradeId, rollB[i].UpgradeId, "동일 stageSeed·rerollSalt에서 선택지 ID 순서가 동일해야 합니다.");
+            Assert.AreEqual(rollA[i].rolledRatio, rollB[i].rolledRatio, 0.0001f, "동일 stageSeed·rerollSalt에서 배율 순서가 동일해야 합니다.");
+            int effDmg = Mathf.RoundToInt(rollA[i].option.ComputeEffectiveValue(dmg9Data, "damage", 9f, rollA[i].rolledRatio));
+            finalDamages.Add(effDmg);
+        }
+        CollectionAssert.AreEquivalent(new[] { 11, 12, 13 }, finalDamages);
+
+        // 대표 배율은 동일 정수 그룹의 최저 배율(0.25, 0.35, 0.45)로 정규화됨
+        List<float> ratios = rollA.ConvertAll(c => c.rolledRatio);
+        ratios.Sort();
+        Assert.AreEqual(0.25f, ratios[0], 0.0001f);
+        Assert.AreEqual(0.35f, ratios[1], 0.0001f);
+        Assert.AreEqual(0.45f, ratios[2], 0.0001f);
+
+        // Case 2: 9 * 1.25 = 11, 9 * 1.30 = 11 -> 버림 후 동일 정수 11이므로 중복 차단(1개만 출현)
+        var sameFloorPool = new Dictionary<string, CardUpgradeOptionData>
+        {
+            ["generic_damage_boost"] = new CardUpgradeOptionData
+            {
+                upgradeId = "generic_damage_boost",
+                displayName = "위력 연마",
+                tier = CardUpgradeTier.Common,
+                allowedCardTypes = new List<string> { "Attack" },
+                requiredValueKeys = new List<string> { "damage" },
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.30f,
+                dynamicPercentStep = 0.05f,
+                percentTargetKeys = new List<string> { "damage" }
+            }
+        };
+
+        List<RolledUpgradeChoice> sameFloorRoll = Card.RollBranchUpgradeChoices(
+            dmg9Card, stageSeed: 2026, choiceCount: 3, rerollSalt: 0, genericPoolOverride: sameFloorPool);
+        Assert.AreEqual(1, sameFloorRoll.Count, "버림 후 최종 표시 정수가 동일하면 중복 등장하면 안 됩니다.");
+        Assert.AreEqual(0.25f, sameFloorRoll[0].rolledRatio, 0.0001f);
+
+        // Case 3: 동적 코스트 할인(40코스트, 15/20/25%, 5단위 버림 -> 35/35/30) -> 고유 2종(35, 30)만 출현
+        var costDiscountPool = new Dictionary<string, CardUpgradeOptionData>
+        {
+            ["generic_cost_minus_10"] = new CardUpgradeOptionData
+            {
+                upgradeId = "generic_cost_minus_10",
+                displayName = "경량화",
+                tier = CardUpgradeTier.Common,
+                allowedCardTypes = new List<string> { "Attack" },
+                costDiscountPercentMin = 0.15f,
+                costDiscountPercentMax = 0.25f,
+                costDiscountSnapUnit = 5,
+                costDiscountPercentStep = 0.05f
+            }
+        };
+
+        List<RolledUpgradeChoice> costRoll = Card.RollBranchUpgradeChoices(
+            dmg9Card, stageSeed: 2026, choiceCount: 3, rerollSalt: 0, genericPoolOverride: costDiscountPool);
+        Assert.AreEqual(2, costRoll.Count, "코스트 5단위 버림 후 35(15%/20%)는 1개로 병합되고 30(25%)과 함께 2개 출현해야 합니다.");
+        HashSet<int> finalCosts = new HashSet<int>();
+        for (int i = 0; i < costRoll.Count; i++)
+        {
+            finalCosts.Add(costRoll[i].option.ComputeEffectiveBaseCost(dmg9Data, costRoll[i].rolledRatio));
+        }
+        CollectionAssert.AreEquivalent(new[] { 30, 35 }, finalCosts);
+
+        // Case 4: 원래 소수(float) 수치(stunDuration = 1.5 -> 25%: 1.8, 30%: 1.9)는 0.1 버림 후 서로 다른 값으로 공존 허용
+        CardData stunData = new CardData
+        {
+            cardName = "테스트_기절15",
+            displayName = "테스트_기절15",
+            cardType = "Attack",
+            stamina = 40,
+            baseValues = new Dictionary<string, float> { { "stunDuration", 1.5f } }
+        };
+        Card stunCard = new Card(stunData, null, null, 602);
+        _createdCards.Add(stunCard);
+        var floatPool = new Dictionary<string, CardUpgradeOptionData>
+        {
+            ["generic_debuff_boost"] = new CardUpgradeOptionData
+            {
+                upgradeId = "generic_debuff_boost",
+                tier = CardUpgradeTier.Common,
+                requiredValueKeys = new List<string> { "stunDuration" },
+                dynamicPercentMin = 0.25f,
+                dynamicPercentMax = 0.30f,
+                dynamicPercentStep = 0.05f,
+                percentTargetKeys = new List<string> { "stunDuration" }
+            }
+        };
+        List<RolledUpgradeChoice> floatRoll = Card.RollBranchUpgradeChoices(
+            stunCard, stageSeed: 2026, choiceCount: 3, rerollSalt: 0, genericPoolOverride: floatPool);
+        Assert.AreEqual(2, floatRoll.Count, "원래 float 수치의 0.1 버림 결과가 다르면 함께 등장할 수 있어야 합니다.");
+    }
 }

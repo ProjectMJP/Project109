@@ -991,10 +991,25 @@ public class Card : IDescribable, ILuaOwnedResource
     public const float DefaultAltarRareChance = 0.50f;
     public const float DefaultAltarUniqueChance = 0.30f;
 
+    private readonly struct UpgradeCandidate
+    {
+        public readonly RolledUpgradeChoice choice;
+        public readonly string deduplicationKey;
+        public readonly double weight;
+
+        public UpgradeCandidate(RolledUpgradeChoice choice, string deduplicationKey, double weight)
+        {
+            this.choice = choice;
+            this.deduplicationKey = deduplicationKey;
+            this.weight = weight;
+        }
+    }
+
     /// <summary>
     /// stageSeed 및 rerollSalt 기반으로 이 카드 인스턴스에 대한 1회 분기 강화 선택지(기본 3개)를 결정론적으로 추첨합니다.
     /// 모든 슬롯이 개별 등급 확률(Common / Rare / Unique)을 독립적으로 굴리며,
     /// 동적 퍼센트 배율 확정 및 버림 후 무변화(0 변화) 옵션은 자동으로 후보에서 제외됩니다.
+    /// 동일 upgradeId라도 버림(floor) 적용 후 최종 표시 수치가 다르면 함께 등장할 수 있으며, 최종 수치가 동일하면 중복 차단됩니다.
     /// </summary>
     public static List<RolledUpgradeChoice> RollBranchUpgradeChoices(
         Card card,
@@ -1045,19 +1060,19 @@ public class Card : IDescribable, ILuaOwnedResource
             }
         }
 
-        // 프로세스·플랫폼 간 완벽한 결정론 보장을 위해 항상 upgradeId 사전순 정렬 후 배율 롤링 및 버킷 분배
+        // 프로세스·플랫폼 간 완벽한 결정론 보장을 위해 항상 upgradeId 사전순 정렬 후 고유 수치 후보 전개 및 버킷 분배
         rawPoolOptions.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
         rawSpecialOptions.Sort((a, b) => StringComparer.Ordinal.Compare(a.upgradeId, b.upgradeId));
 
         int deterministicSeed = ComputeDeterministicUpgradeSeed(stageSeed, card.cardName, card.runtimeID, rerollSalt);
         System.Random rng = new System.Random(deterministicSeed);
 
-        List<RolledUpgradeChoice> commonCandidates = new List<RolledUpgradeChoice>();
-        List<RolledUpgradeChoice> rareCandidates = new List<RolledUpgradeChoice>();
-        List<RolledUpgradeChoice> uniqueCandidates = new List<RolledUpgradeChoice>();
+        List<UpgradeCandidate> commonCandidates = new List<UpgradeCandidate>();
+        List<UpgradeCandidate> rareCandidates = new List<UpgradeCandidate>();
+        List<UpgradeCandidate> uniqueCandidates = new List<UpgradeCandidate>();
 
-        CollectEligibleCandidates(card.cardData, rawPoolOptions, rng, commonCandidates, rareCandidates, uniqueCandidates);
-        CollectEligibleCandidates(card.cardData, rawSpecialOptions, rng, commonCandidates, rareCandidates, uniqueCandidates);
+        CollectEligibleCandidates(card.cardData, rawPoolOptions, commonCandidates, rareCandidates, uniqueCandidates);
+        CollectEligibleCandidates(card.cardData, rawSpecialOptions, commonCandidates, rareCandidates, uniqueCandidates);
 
         OrderByWeightedDeterministic(commonCandidates, rng);
         OrderByWeightedDeterministic(rareCandidates, rng);
@@ -1065,7 +1080,7 @@ public class Card : IDescribable, ILuaOwnedResource
 
         ResolveSlotTierProbabilities(isHighTierAltar, customRareChance, customUniqueChance, out float pRare, out float pUnique);
 
-        HashSet<string> usedIds = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> usedKeys = new HashSet<string>(StringComparer.Ordinal);
         for (int slot = 0; slot < choiceCount; slot++)
         {
             double roll = rng.NextDouble();
@@ -1083,7 +1098,7 @@ public class Card : IDescribable, ILuaOwnedResource
                 targetTier = CardUpgradeTier.Common;
             }
 
-            if (!TryPickFromTierWithFallback(targetTier, result, usedIds, commonCandidates, rareCandidates, uniqueCandidates))
+            if (!TryPickFromTierWithFallback(targetTier, result, usedKeys, commonCandidates, rareCandidates, uniqueCandidates))
             {
                 break;
             }
@@ -1095,11 +1110,12 @@ public class Card : IDescribable, ILuaOwnedResource
     private static void CollectEligibleCandidates(
         CardData cardData,
         List<CardUpgradeOptionData> sourceOptions,
-        System.Random rng,
-        List<RolledUpgradeChoice> commonBucket,
-        List<RolledUpgradeChoice> rareBucket,
-        List<RolledUpgradeChoice> uniqueBucket)
+        List<UpgradeCandidate> commonBucket,
+        List<UpgradeCandidate> rareBucket,
+        List<UpgradeCandidate> uniqueBucket)
     {
+        List<float> distinctRatios = new List<float>();
+
         for (int i = 0; i < sourceOptions.Count; i++)
         {
             CardUpgradeOptionData opt = sourceOptions[i];
@@ -1108,24 +1124,28 @@ public class Card : IDescribable, ILuaOwnedResource
                 continue;
             }
 
-            float rolledRatio = opt.UsesAnyDynamicPercent ? opt.RollDynamicRatio(rng) : 0f;
-            if (!opt.HasEffectiveChange(cardData, rolledRatio))
+            opt.CollectDistinctValidRatios(cardData, distinctRatios);
+            if (distinctRatios.Count == 0)
             {
                 continue;
             }
 
-            RolledUpgradeChoice choice = new RolledUpgradeChoice(opt, rolledRatio);
-            switch (opt.tier)
+            // 동일 upgradeId에서 파생된 고유 수치 후보 수만큼 가중치를 균등 분할하여
+            // Efraimidis-Spirakis 순서상 원래 모듈의 1순위 선정 확률을 보존하면서 상이 수치 중복 등장을 상시 허용
+            double baseWeight = Math.Max(0.05, opt.weight);
+            double splitWeight = baseWeight / distinctRatios.Count;
+            List<UpgradeCandidate> targetBucket = opt.tier switch
             {
-                case CardUpgradeTier.Unique:
-                    uniqueBucket.Add(choice);
-                    break;
-                case CardUpgradeTier.Rare:
-                    rareBucket.Add(choice);
-                    break;
-                default:
-                    commonBucket.Add(choice);
-                    break;
+                CardUpgradeTier.Unique => uniqueBucket,
+                CardUpgradeTier.Rare => rareBucket,
+                _ => commonBucket
+            };
+
+            for (int r = 0; r < distinctRatios.Count; r++)
+            {
+                float ratio = distinctRatios[r];
+                string dedupKey = opt.BuildDeduplicationKey(cardData, ratio);
+                targetBucket.Add(new UpgradeCandidate(new RolledUpgradeChoice(opt, ratio), dedupKey, splitWeight));
             }
         }
     }
@@ -1154,56 +1174,56 @@ public class Card : IDescribable, ILuaOwnedResource
     private static bool TryPickFromTierWithFallback(
         CardUpgradeTier targetTier,
         List<RolledUpgradeChoice> result,
-        HashSet<string> usedIds,
-        List<RolledUpgradeChoice> commonCandidates,
-        List<RolledUpgradeChoice> rareCandidates,
-        List<RolledUpgradeChoice> uniqueCandidates)
+        HashSet<string> usedKeys,
+        List<UpgradeCandidate> commonCandidates,
+        List<UpgradeCandidate> rareCandidates,
+        List<UpgradeCandidate> uniqueCandidates)
     {
         switch (targetTier)
         {
             case CardUpgradeTier.Unique:
-                return TryAddFirstUnused(result, usedIds, uniqueCandidates)
-                    || TryAddFirstUnused(result, usedIds, rareCandidates)
-                    || TryAddFirstUnused(result, usedIds, commonCandidates);
+                return TryAddFirstUnused(result, usedKeys, uniqueCandidates)
+                    || TryAddFirstUnused(result, usedKeys, rareCandidates)
+                    || TryAddFirstUnused(result, usedKeys, commonCandidates);
 
             case CardUpgradeTier.Rare:
-                return TryAddFirstUnused(result, usedIds, rareCandidates)
-                    || TryAddFirstUnused(result, usedIds, commonCandidates)
-                    || TryAddFirstUnused(result, usedIds, uniqueCandidates);
+                return TryAddFirstUnused(result, usedKeys, rareCandidates)
+                    || TryAddFirstUnused(result, usedKeys, commonCandidates)
+                    || TryAddFirstUnused(result, usedKeys, uniqueCandidates);
 
             default:
-                return TryAddFirstUnused(result, usedIds, commonCandidates)
-                    || TryAddFirstUnused(result, usedIds, rareCandidates)
-                    || TryAddFirstUnused(result, usedIds, uniqueCandidates);
+                return TryAddFirstUnused(result, usedKeys, commonCandidates)
+                    || TryAddFirstUnused(result, usedKeys, rareCandidates)
+                    || TryAddFirstUnused(result, usedKeys, uniqueCandidates);
         }
     }
 
     private static bool TryAddFirstUnused(
         List<RolledUpgradeChoice> target,
-        HashSet<string> usedIds,
-        List<RolledUpgradeChoice> source)
+        HashSet<string> usedKeys,
+        List<UpgradeCandidate> source)
     {
         for (int i = 0; i < source.Count; i++)
         {
-            RolledUpgradeChoice choice = source[i];
-            if (choice.IsValid && usedIds.Add(choice.UpgradeId))
+            UpgradeCandidate candidate = source[i];
+            if (candidate.choice.IsValid && usedKeys.Add(candidate.deduplicationKey))
             {
-                target.Add(choice);
+                target.Add(candidate.choice);
                 return true;
             }
         }
         return false;
     }
 
-    private static void OrderByWeightedDeterministic(List<RolledUpgradeChoice> list, System.Random rng)
+    private static void OrderByWeightedDeterministic(List<UpgradeCandidate> list, System.Random rng)
     {
         if (list == null || list.Count <= 1) return;
 
-        List<(RolledUpgradeChoice choice, double score)> scored = new List<(RolledUpgradeChoice, double)>(list.Count);
+        List<(UpgradeCandidate candidate, double score)> scored = new List<(UpgradeCandidate, double)>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
-            RolledUpgradeChoice item = list[i];
-            double weight = item.option != null ? Math.Max(0.05, item.option.weight) : 1.0;
+            UpgradeCandidate item = list[i];
+            double weight = Math.Max(1e-6, item.weight);
             double u = Math.Max(1e-9, rng.NextDouble());
             double key = Math.Pow(u, 1.0 / weight);
             scored.Add((item, key));
@@ -1212,7 +1232,7 @@ public class Card : IDescribable, ILuaOwnedResource
         scored.Sort((a, b) => b.score.CompareTo(a.score));
         for (int i = 0; i < scored.Count; i++)
         {
-            list[i] = scored[i].choice;
+            list[i] = scored[i].candidate;
         }
     }
 
