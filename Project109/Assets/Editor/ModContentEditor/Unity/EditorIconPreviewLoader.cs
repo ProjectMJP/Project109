@@ -15,6 +15,7 @@ namespace Project109.ModContentEditor.Unity
         {
             public Texture2D Texture;
             public DateTime WriteTimeUtc;
+            public long FileLength;
         }
 
         private readonly Dictionary<string, CacheEntry> _cache =
@@ -24,13 +25,18 @@ namespace Project109.ModContentEditor.Unity
         {
             if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
             {
+                Invalidate(fullPath);
                 return null;
             }
 
-            DateTime writeTime = File.GetLastWriteTimeUtc(fullPath);
+            var fileInfo = new FileInfo(fullPath);
+            DateTime writeTime = fileInfo.LastWriteTimeUtc;
+            long fileLength = fileInfo.Length;
             if (_cache.TryGetValue(fullPath, out CacheEntry existing))
             {
-                if (existing.Texture != null && existing.WriteTimeUtc == writeTime)
+                if (existing.Texture != null &&
+                    existing.WriteTimeUtc == writeTime &&
+                    existing.FileLength == fileLength)
                 {
                     return existing.Texture;
                 }
@@ -56,7 +62,8 @@ namespace Project109.ModContentEditor.Unity
                     _cache[fullPath] = new CacheEntry
                     {
                         Texture = tex,
-                        WriteTimeUtc = writeTime
+                        WriteTimeUtc = writeTime,
+                        FileLength = fileLength
                     };
                     return tex;
                 }
@@ -67,6 +74,47 @@ namespace Project109.ModContentEditor.Unity
             catch
             {
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// 지정 경로의 캐시된 미리보기 텍스처를 즉시 해제·제거합니다.
+        /// 동일 경로 덮어쓰기 또는 삭제 후 다음 LoadTexture 호출 시 최신 디스크 상태로 갱신됩니다.
+        /// </summary>
+        public void Invalidate(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath))
+            {
+                return;
+            }
+
+            if (_cache.TryGetValue(fullPath, out CacheEntry entry))
+            {
+                if (entry.Texture != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(entry.Texture);
+                }
+                _cache.Remove(fullPath);
+            }
+
+            string normalized;
+            try
+            {
+                normalized = Path.GetFullPath(fullPath);
+            }
+            catch
+            {
+                return;
+            }
+
+            if (!string.Equals(normalized, fullPath, StringComparison.OrdinalIgnoreCase) &&
+                _cache.TryGetValue(normalized, out CacheEntry normEntry))
+            {
+                if (normEntry.Texture != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(normEntry.Texture);
+                }
+                _cache.Remove(normalized);
             }
         }
 

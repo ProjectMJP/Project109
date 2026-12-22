@@ -385,3 +385,240 @@
     padding: 32px;
     color: #8E9BB2;
 }
+
+/* 아이콘 드래그&드롭 입력 컨트롤 */
+.mce-icon-dropzone {
+    width: 78px;
+    height: 78px;
+    border-width: 1px;
+    border-color: #46536E;
+    border-radius: 5px;
+    background-color: #121620;
+    margin-right: 10px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.mce-icon-dropzone:hover {
+    border-color: #E5B85C;
+}
+
+.mce-icon-dropzone--dragover {
+    border-width: 2px;
+    border-color: #F4C86A;
+    background-color: #2A2618;
+}
+
+.mce-icon-dropzone--disabled {
+    opacity: 0.65;
+}
+
+.mce-icon-dropzone-img {
+    width: 100%;
+    height: 100%;
+}
+
+.mce-icon-dropzone-hint {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background-color: rgba(12, 16, 24, 0.78);
+    color: #CBD5E1;
+    font-size: 9px;
+    -unity-text-align: middle-center;
+    padding: 1px 2px;
+}
+
+.mce-icon-controls-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 3px;
+}
+
+/* 기본 속성(fold-basic) 2컬럼 레이아웃 */
+.mce-basic-columns {
+    flex-direction: row;
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.mce-basic-left-col {
+    flex-grow: 1;
+    flex-basis: 340px;
+    min-width: 260px;
+    margin-right: 12px;
+}
+
+.mce-basic-right-col {
+    width: 236px;
+    flex-shrink: 0;
+    align-items: center;
+}
+
+/* 경량 모의 카드 프리뷰 (CardPreviewElement) */
+.mce-card-preview-root {
+    width: 224px;
+    margin-top: 4px;
+}
+
+.mce-card-preview {
+    background-color: #141A26;
+    border-width: 2px;
+    border-color: #8E9BB2;
+    border-radius: 8px;
+    padding: 8px;
+    min-height: 292px;
+}
+
+.mce-card-preview-header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.mce-card-preview-cost {
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background-color: #2B364F;
+    border-width: 2px;
+    border-color: #E5B85C;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-right: 6px;
+}
+
+.mce-card-preview-cost-text {
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: #FDE6A8;
+    -unity-text-align: middle-center;
+    margin: 0;
+    padding: 0;
+}
+
+.mce-card-preview-title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: #F1F5F9;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mce-card-preview-type {
+    font-size: 10px;
+    -unity-font-style: bold;
+    padding: 2px 6px;
+    border-radius: 3px;
+    margin-left: 4px;
+    flex-shrink: 0;
+}
+
+.mce-card-preview-art {
+    height: 112px;
+    background-color: #0D1119;
+    border-width: 1px;
+    border-color: #303A50;
+    border-radius: 4px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    margin-bottom: 6px;
+}
+
+.mce-card-preview-art-img {
+    width: 100%;
+    height: 100%;
+}
+
+.mce-card-preview-art-placeholder {
+    position: absolute;
+    bottom: 4px;
+    font-size: 10px;
+    color: #8E9BB2;
+    background-color: rgba(13, 17, 25, 0.8);
+    padding: 1px 6px;
+    border-radius: 3px;
+}
+
+.mce-card-preview-meta {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 5px;
+}
+
+.mce-card-preview-rarity {
+    font-size: 10px;
+    -unity-font-style: bold;
+    padding: 1px 6px;
+    border-width: 1px;
+    border-radius: 3px;
+    background-color: #1A2130;
+}
+
+.mce-card-preview-weapon {
+    font-size: 10px;
+    color: #B4C0D6;
+    margin-left: 6px;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mce-card-preview-range {
+    font-size: 10px;
+    color: #E5C77E;
+    background-color: #1F2430;
+    border-width: 1px;
+    border-color: #544726;
+    border-radius: 3px;
+    padding: 2px 6px;
+    margin-bottom: 5px;
+    white-space: normal;
+}
+
+.mce-card-preview-desc-box {
+    flex-grow: 1;
+    background-color: #101520;
+    border-width: 1px;
+    border-color: #2A3448;
+    border-radius: 4px;
+    padding: 6px;
+    min-height: 62px;
+    margin-bottom: 5px;
+}
+
+.mce-card-preview-desc {
+    font-size: 11px;
+    color: #E2E8F0;
+    white-space: normal;
+}
+
+.mce-card-preview-tags {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 2px;
+}
+
+.mce-card-preview-tag-chip {
+    font-size: 9px;
+    -unity-font-style: bold;
+    color: #93C5FD;
+    background-color: #1E3048;
+    border-width: 1px;
+    border-color: #365278;
+    border-radius: 8px;
+    padding: 1px 6px;
+    margin-right: 4px;
+    margin-bottom: 3px;
+}

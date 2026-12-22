@@ -42,6 +42,10 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         private Label _rangeSummaryHeader;
         private Label _rangeSummaryBody;
+        private Image _headerIconImage;
+        private Label _headerIconStatusLabel;
+        private Button _clearIconBtn;
+        private CardPreviewElement _cardPreview;
         private HexAoEPreviewElement _hexPreview;
         private SpecialUpgradesSectionController _specialUpgradesCtrl;
         private UpgradeMatchPreviewController _upgradePreviewCtrl;
@@ -101,6 +105,8 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         public void RefreshDerivedPreviews()
         {
+            UpdateIconVisuals();
+            UpdateCardPreview();
             UpdateRangeSummary();
             _hexPreview?.RefreshPreview();
             _upgradePreviewCtrl?.Refresh();
@@ -127,6 +133,7 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         private void NotifyModified()
         {
+            UpdateCardPreview();
             UpdateRangeSummary();
             _hexPreview?.RefreshPreview();
             _upgradePreviewCtrl?.Refresh();
@@ -143,20 +150,22 @@ namespace Project109.ModContentEditor.UI.Controllers
             var row = new VisualElement();
             row.AddToClassList("mce-row");
 
-            // 아이콘 썸네일
-            var iconImg = new Image();
-            iconImg.AddToClassList("mce-icon-preview");
-            string iconPath = _repo.ResolveCardIconPath(_record.ModId, card.cardName, out bool isFallback);
-            if (_iconLoader != null && !string.IsNullOrEmpty(iconPath))
-            {
-                Texture2D tex = _iconLoader.LoadTexture(iconPath);
-                if (tex != null)
-                {
-                    iconImg.image = tex;
-                }
-            }
-            iconImg.tooltip = isFallback ? "Default.png 폴백" : iconPath;
-            row.Add(iconImg);
+            // 아이콘 드래그&드롭 존 + 썸네일 미리보기
+            var dropZone = new VisualElement { name = "icon-dropzone" };
+            dropZone.AddToClassList("mce-icon-dropzone");
+            if (_isReadOnly) dropZone.AddToClassList("mce-icon-dropzone--disabled");
+
+            _headerIconImage = new Image { name = "header-icon-image" };
+            _headerIconImage.scaleMode = ScaleMode.ScaleToFit;
+            _headerIconImage.AddToClassList("mce-icon-dropzone-img");
+            dropZone.Add(_headerIconImage);
+
+            var dropHint = new Label(_isReadOnly ? "읽기 전용" : "이미지 드롭") { name = "header-icon-drop-hint" };
+            dropHint.AddToClassList("mce-icon-dropzone-hint");
+            dropZone.Add(dropHint);
+
+            RegisterIconDropHandlers(dropZone);
+            row.Add(dropZone);
 
             // ID & 메타 정보
             var metaCol = new VisualElement { style = { flexGrow = 1 } };
@@ -174,8 +183,28 @@ namespace Project109.ModContentEditor.UI.Controllers
             idRow.Add(renameBtn);
             metaCol.Add(idRow);
 
+            // 아이콘 선택/해제 컨트롤 + 규약 경로 표시
+            var iconRow = new VisualElement();
+            iconRow.AddToClassList("mce-icon-controls-row");
+
+            var pickIconBtn = new Button(HandlePickIconClicked) { name = "btn-pick-icon", text = "아이콘 선택..." };
+            pickIconBtn.SetEnabled(!_isReadOnly && CanEditCurrentCardIcon());
+            iconRow.Add(pickIconBtn);
+
+            _clearIconBtn = new Button(HandleClearIconClicked) { name = "btn-clear-icon", text = "아이콘 해제" };
+            _clearIconBtn.AddToClassList("mce-danger-btn");
+            _clearIconBtn.style.marginLeft = 4;
+            iconRow.Add(_clearIconBtn);
+
+            _headerIconStatusLabel = new Label { name = "label-icon-path-status" };
+            _headerIconStatusLabel.AddToClassList("mce-muted");
+            _headerIconStatusLabel.style.marginLeft = 8;
+            iconRow.Add(_headerIconStatusLabel);
+            metaCol.Add(iconRow);
+
             var badgeRow = new VisualElement();
             badgeRow.AddToClassList("mce-row-wrap");
+            badgeRow.style.marginTop = 4;
 
             var sourceBadge = new Label(_record.OverrideMetadata.GetBadgeText());
             sourceBadge.AddToClassList("mce-badge");
@@ -219,6 +248,187 @@ namespace Project109.ModContentEditor.UI.Controllers
             metaCol.Add(badgeRow);
             row.Add(metaCol);
             host.Add(row);
+
+            UpdateIconVisuals();
+        }
+
+        private void RegisterIconDropHandlers(VisualElement dropZone)
+        {
+            dropZone.RegisterCallback<DragUpdatedEvent>(evt =>
+            {
+                if (_isReadOnly || !CanEditCurrentCardIcon())
+                {
+                    dropZone.RemoveFromClassList("mce-icon-dropzone--dragover");
+                    return;
+                }
+
+                if (CardIconAssetService.TryExtractSupportedImagePath(DragAndDrop.paths, out _))
+                {
+                    DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
+                    dropZone.AddToClassList("mce-icon-dropzone--dragover");
+                    evt.StopPropagation();
+                }
+            });
+
+            dropZone.RegisterCallback<DragLeaveEvent>(_ =>
+            {
+                dropZone.RemoveFromClassList("mce-icon-dropzone--dragover");
+            });
+
+            dropZone.RegisterCallback<DragExitedEvent>(_ =>
+            {
+                dropZone.RemoveFromClassList("mce-icon-dropzone--dragover");
+            });
+
+            dropZone.RegisterCallback<DragPerformEvent>(evt =>
+            {
+                dropZone.RemoveFromClassList("mce-icon-dropzone--dragover");
+                if (_isReadOnly || !CanEditCurrentCardIcon()) return;
+
+                if (CardIconAssetService.TryExtractSupportedImagePath(DragAndDrop.paths, out string droppedPath))
+                {
+                    DragAndDrop.AcceptDrag();
+                    ApplyIconFromSourcePath(droppedPath);
+                    evt.StopPropagation();
+                }
+            });
+        }
+
+        private bool CanEditCurrentCardIcon()
+        {
+            return _record != null &&
+                   _record.Data != null &&
+                   _repo.GetLayer(_record.ModId) != null &&
+                   CardIconPathHelper.IsValidCardIdForIcon(_record.Data.cardName, out _);
+        }
+
+        private void HandlePickIconClicked()
+        {
+            if (_isReadOnly || !CanEditCurrentCardIcon()) return;
+
+            ModLayerInfo layer = _repo.GetLayer(_record.ModId);
+            string initialDir = layer != null ? Path.Combine(layer.RootPath, "Icons", "Cards") : string.Empty;
+            string selectedPath = CardIconAssetService.PickImageFile(initialDir);
+            if (!string.IsNullOrEmpty(selectedPath))
+            {
+                ApplyIconFromSourcePath(selectedPath);
+            }
+        }
+
+        private void ApplyIconFromSourcePath(string sourcePath)
+        {
+            if (_record == null || _record.Data == null) return;
+            ModLayerInfo layer = _repo.GetLayer(_record.ModId);
+            if (layer == null) return;
+
+            if (!CardIconAssetService.ImportCardIcon(
+                _repo.FileSystem,
+                layer.RootPath,
+                _record.Data.cardName,
+                sourcePath,
+                _iconLoader,
+                out _,
+                out string error))
+            {
+                EditorUtility.DisplayDialog("아이콘 지정 실패", error ?? "아이콘을 저장할 수 없습니다.", "확인");
+                return;
+            }
+
+            UpdateIconVisuals();
+            UpdateCardPreview();
+            OnDataModified?.Invoke();
+        }
+
+        private void HandleClearIconClicked()
+        {
+            if (_isReadOnly || !CanEditCurrentCardIcon()) return;
+            ModLayerInfo layer = _repo.GetLayer(_record.ModId);
+            if (layer == null) return;
+
+            if (!CardIconAssetService.RemoveCardIcon(
+                _repo.FileSystem,
+                layer.RootPath,
+                _record.Data.cardName,
+                _iconLoader,
+                out _,
+                out string error))
+            {
+                if (!string.IsNullOrEmpty(error))
+                {
+                    EditorUtility.DisplayDialog("아이콘 해제 실패", error, "확인");
+                }
+                return;
+            }
+
+            UpdateIconVisuals();
+            UpdateCardPreview();
+            OnDataModified?.Invoke();
+        }
+
+        private void UpdateIconVisuals()
+        {
+            if (_record == null || _record.Data == null) return;
+
+            string cardId = _record.Data.cardName;
+            string resolvedPath = _repo.ResolveCardIconPath(_record.ModId, cardId, out bool isFallback);
+            Texture2D tex = (_iconLoader != null && !string.IsNullOrEmpty(resolvedPath))
+                ? _iconLoader.LoadTexture(resolvedPath)
+                : null;
+
+            if (_headerIconImage != null)
+            {
+                _headerIconImage.image = tex;
+                _headerIconImage.tooltip = isFallback
+                    ? (string.IsNullOrEmpty(resolvedPath) ? "전용 아이콘 없음" : $"Default.png 폴백 ({resolvedPath})")
+                    : resolvedPath;
+            }
+
+            ModLayerInfo layer = _repo.GetLayer(_record.ModId);
+            bool hasOwnIcon = false;
+            if (layer != null && CardIconPathHelper.TryBuildTargetCardIconPath(layer.RootPath, cardId, out string ownPath, out _))
+            {
+                hasOwnIcon = _repo.FileSystem.FileExists(ownPath);
+            }
+
+            if (_clearIconBtn != null)
+            {
+                _clearIconBtn.SetEnabled(!_isReadOnly && hasOwnIcon);
+            }
+
+            if (_headerIconStatusLabel != null)
+            {
+                string relPath = CardIconPathHelper.BuildRelativeCardIconPath(cardId);
+                if (hasOwnIcon)
+                {
+                    _headerIconStatusLabel.text = $"{_record.ModId}/{relPath}";
+                }
+                else if (!isFallback && !string.IsNullOrEmpty(resolvedPath))
+                {
+                    _headerIconStatusLabel.text = $"하위 레이어 아이콘 사용 중 (저장 시 {_record.ModId}/{relPath})";
+                }
+                else
+                {
+                    _headerIconStatusLabel.text = $"미지정 (저장 위치: {_record.ModId}/{relPath})";
+                }
+            }
+        }
+
+        private void UpdateCardPreview()
+        {
+            if (_cardPreview == null || _record == null || _record.Data == null) return;
+
+            string iconPath = _repo.ResolveCardIconPath(_record.ModId, _record.Data.cardName, out bool isFallback);
+            Texture2D tex = (_iconLoader != null && !string.IsNullOrEmpty(iconPath))
+                ? _iconLoader.LoadTexture(iconPath)
+                : null;
+
+            CardPreviewViewModel vm = CardPreviewBuilder.Build(
+                _record.Data,
+                ShouldShowPlayerOnlyFields(_tabKind),
+                iconPath,
+                isFallback);
+
+            _cardPreview.Apply(vm, tex);
         }
 
         private void BuildBasicSection()
@@ -229,23 +439,36 @@ namespace Project109.ModContentEditor.UI.Controllers
 
             CardData card = _record.Data;
 
+            var columns = new VisualElement { name = "basic-two-column-layout" };
+            columns.AddToClassList("mce-basic-columns");
+
+            var leftCol = new VisualElement { name = "basic-left-column" };
+            leftCol.AddToClassList("mce-basic-left-col");
+
+            var rightCol = new VisualElement { name = "basic-right-column" };
+            rightCol.AddToClassList("mce-basic-right-col");
+
+            columns.Add(leftCol);
+            columns.Add(rightCol);
+            fold.Add(columns);
+
             if (_record.OverrideMetadata.HasLocalizedNameKey)
             {
                 var notice = new Label($"다국어 파일({_record.OverrideMetadata.LocalizedNameSource})에 '{card.cardName}.name' 키가 존재하여 인게임 표시 시 우선 적용됩니다.");
                 notice.AddToClassList("mce-notice-box");
-                fold.Add(notice);
+                leftCol.Add(notice);
             }
 
             var displayNameField = new TextField("displayName") { value = card.displayName ?? string.Empty };
             displayNameField.SetEnabled(!_isReadOnly);
             displayNameField.RegisterValueChangedCallback(evt => { card.displayName = string.IsNullOrEmpty(evt.newValue) ? null : evt.newValue; NotifyModified(); });
-            fold.Add(displayNameField);
+            leftCol.Add(displayNameField);
 
             string curType = CardTypeChoices.FirstOrDefault(t => string.Equals(t, card.cardType, StringComparison.OrdinalIgnoreCase)) ?? CardTypeChoices[0];
             var typeDrop = new DropdownField("cardType", CardTypeChoices.ToList(), curType);
             typeDrop.SetEnabled(!_isReadOnly);
             typeDrop.RegisterValueChangedCallback(evt => { card.cardType = evt.newValue; NotifyModified(); });
-            fold.Add(typeDrop);
+            leftCol.Add(typeDrop);
 
             bool showPlayerOnlyFields = ShouldShowPlayerOnlyFields(_tabKind);
             DisplayStyle playerOnlyDisplay = showPlayerOnlyFields ? DisplayStyle.Flex : DisplayStyle.None;
@@ -255,23 +478,23 @@ namespace Project109.ModContentEditor.UI.Controllers
             rarityField.style.display = playerOnlyDisplay;
             rarityField.SetEnabled(!_isReadOnly);
             rarityField.RegisterValueChangedCallback(evt => { card.rarity = (CardRarity)evt.newValue; NotifyModified(); });
-            fold.Add(rarityField);
+            leftCol.Add(rarityField);
 
             var obtainField = new EnumField("obtainSource", card.obtainSource);
             obtainField.SetEnabled(!_isReadOnly);
             obtainField.RegisterValueChangedCallback(evt => { card.obtainSource = (ItemObtainSource)evt.newValue; NotifyModified(); });
-            fold.Add(obtainField);
+            leftCol.Add(obtainField);
 
             var staminaField = new IntegerField("stamina") { value = card.stamina };
             staminaField.SetEnabled(!_isReadOnly);
             staminaField.RegisterValueChangedCallback(evt => { card.stamina = evt.newValue; NotifyModified(); });
-            fold.Add(staminaField);
+            leftCol.Add(staminaField);
 
             // 무기군 다중 토글 칩 (적 카드 탭에서는 UI만 숨김, CardData 스키마 값은 보존)
             var weaponLabel = new Label("weaponClasses (다중 선택)") { name = "label-weapon-classes" };
             weaponLabel.AddToClassList("mce-muted");
             weaponLabel.style.display = playerOnlyDisplay;
-            fold.Add(weaponLabel);
+            leftCol.Add(weaponLabel);
 
             var weaponRow = new VisualElement { name = "field-weapon-classes" };
             weaponRow.AddToClassList("mce-row-wrap");
@@ -302,7 +525,7 @@ namespace Project109.ModContentEditor.UI.Controllers
                 };
                 weaponRow.Add(chip);
             }
-            fold.Add(weaponRow);
+            leftCol.Add(weaponRow);
 
             string curIntent = string.IsNullOrWhiteSpace(card.intentType) ? IntentTypeChoices[0] : card.intentType;
             if (!IntentTypeChoices.Contains(curIntent)) curIntent = IntentTypeChoices[0];
@@ -313,29 +536,40 @@ namespace Project109.ModContentEditor.UI.Controllers
                 card.intentType = evt.newValue == IntentTypeChoices[0] ? null : evt.newValue;
                 NotifyModified();
             });
-            fold.Add(intentDrop);
+            leftCol.Add(intentDrop);
 
             var frenzyToggle = new Toggle("consumesFrenzy") { value = card.consumesFrenzy };
             frenzyToggle.SetEnabled(!_isReadOnly);
             frenzyToggle.RegisterValueChangedCallback(evt => { card.consumesFrenzy = evt.newValue; NotifyModified(); });
-            fold.Add(frenzyToggle);
+            leftCol.Add(frenzyToggle);
 
             if (_record.OverrideMetadata.HasLocalizedDescKey)
             {
                 var descNotice = new Label($"다국어 파일({_record.OverrideMetadata.LocalizedDescSource})에 '{card.cardName}.desc' 키가 존재하여 인게임 표시 시 우선 적용됩니다.");
                 descNotice.AddToClassList("mce-notice-box");
-                fold.Add(descNotice);
+                leftCol.Add(descNotice);
             }
 
             var descField = new TextField("description") { value = card.description ?? string.Empty, multiline = true };
             descField.style.minHeight = 56;
             descField.SetEnabled(!_isReadOnly);
             descField.RegisterValueChangedCallback(evt => { card.description = evt.newValue; NotifyModified(); });
-            fold.Add(descField);
+            leftCol.Add(descField);
 
             var tokenHint = new Label("토큰 힌트: {baseValues키}  |  [effect.<id>]  |  [keyword.<id>]  |  [cardtag.<id>]");
             tokenHint.AddToClassList("mce-muted");
-            fold.Add(tokenHint);
+            leftCol.Add(tokenHint);
+
+            // 우측 2컬럼: 실시간 경량 모의 카드 프리뷰
+            var previewHeader = new Label("카드 미리보기");
+            previewHeader.AddToClassList("mce-section-header");
+            previewHeader.style.marginBottom = 2;
+            rightCol.Add(previewHeader);
+
+            _cardPreview = new CardPreviewElement();
+            rightCol.Add(_cardPreview);
+
+            UpdateCardPreview();
         }
 
         private void BuildVfxSection()
