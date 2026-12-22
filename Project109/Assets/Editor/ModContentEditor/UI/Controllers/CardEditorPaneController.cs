@@ -23,7 +23,7 @@ namespace Project109.ModContentEditor.UI.Controllers
         private const string PaneUxmlPath = "Assets/Editor/ModContentEditor/UI/Assets/CardEditorPane.uxml";
         private const string AutoVfxChoice = "(자동 추론 - 미지정)";
 
-        private static readonly string[] CardTypeChoices = { "Attack", "Skill", "Power", "Curse", "Status" };
+        private static readonly string[] CardTypeChoices = CardListFilter.CardTypeChoices;
         private static readonly string[] IntentTypeChoices = { "(자동)", "Attack", "Defend", "Buff", "Debuff", "Special" };
         private static readonly string[] AreaTypeChoices = { "Single", "HexFill", "HexRing", "HexCone", "DirectionalLine", "HexCross", "HexTri", "Pattern", "WholeMap" };
         private static readonly string[] CommonStatPresets =
@@ -37,6 +37,7 @@ namespace Project109.ModContentEditor.UI.Controllers
         private readonly EditorIconPreviewLoader _iconLoader;
 
         private ModRecord<CardData> _record;
+        private CardEditorTabKind _tabKind = CardEditorTabKind.PlayerCard;
         private bool _isReadOnly;
 
         private Label _rangeSummaryHeader;
@@ -70,9 +71,15 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         public VisualElement Root => _root;
 
-        public void Bind(ModRecord<CardData> record)
+        public static bool ShouldShowPlayerOnlyFields(CardEditorTabKind tabKind)
+        {
+            return tabKind == CardEditorTabKind.PlayerCard;
+        }
+
+        public void Bind(ModRecord<CardData> record, CardEditorTabKind tabKind)
         {
             _record = record;
+            _tabKind = tabKind;
             _isReadOnly = record == null || record.IsReadOnlyFromLowerLayer;
 
             if (record == null || record.Data == null)
@@ -84,12 +91,12 @@ namespace Project109.ModContentEditor.UI.Controllers
 
             BuildHeader();
             BuildBasicSection();
-            BuildVfxSection();
-            BuildTargetingSection();
             BuildValuesAndTagsSection();
+            BuildTargetingSection();
             BuildAoESection();
             BuildSpecialUpgradesSection();
             BuildUpgradePreviewSection();
+            BuildVfxSection();
         }
 
         public void RefreshDerivedPreviews()
@@ -240,8 +247,12 @@ namespace Project109.ModContentEditor.UI.Controllers
             typeDrop.RegisterValueChangedCallback(evt => { card.cardType = evt.newValue; NotifyModified(); });
             fold.Add(typeDrop);
 
+            bool showPlayerOnlyFields = ShouldShowPlayerOnlyFields(_tabKind);
+            DisplayStyle playerOnlyDisplay = showPlayerOnlyFields ? DisplayStyle.Flex : DisplayStyle.None;
+
             var rarityEnum = Enum.IsDefined(typeof(CardRarity), card.rarity) ? card.rarity : CardRarity.Common;
-            var rarityField = new EnumField("rarity", rarityEnum);
+            var rarityField = new EnumField("rarity", rarityEnum) { name = "field-rarity" };
+            rarityField.style.display = playerOnlyDisplay;
             rarityField.SetEnabled(!_isReadOnly);
             rarityField.RegisterValueChangedCallback(evt => { card.rarity = (CardRarity)evt.newValue; NotifyModified(); });
             fold.Add(rarityField);
@@ -256,13 +267,15 @@ namespace Project109.ModContentEditor.UI.Controllers
             staminaField.RegisterValueChangedCallback(evt => { card.stamina = evt.newValue; NotifyModified(); });
             fold.Add(staminaField);
 
-            // 무기군 다중 토글 칩
-            var weaponLabel = new Label("weaponClasses (다중 선택)");
+            // 무기군 다중 토글 칩 (적 카드 탭에서는 UI만 숨김, CardData 스키마 값은 보존)
+            var weaponLabel = new Label("weaponClasses (다중 선택)") { name = "label-weapon-classes" };
             weaponLabel.AddToClassList("mce-muted");
+            weaponLabel.style.display = playerOnlyDisplay;
             fold.Add(weaponLabel);
 
-            var weaponRow = new VisualElement();
+            var weaponRow = new VisualElement { name = "field-weapon-classes" };
             weaponRow.AddToClassList("mce-row-wrap");
+            weaponRow.style.display = playerOnlyDisplay;
             if (card.weaponClasses == null) card.weaponClasses = new List<WeaponClass>();
 
             foreach (WeaponClass wc in Enum.GetValues(typeof(WeaponClass)))

@@ -12,8 +12,11 @@ using Project109.ModContentEditor.Core.Preview;
 using Project109.ModContentEditor.Core.Validation;
 using Project109.ModContentEditor.Core.Workspace;
 using Project109.ModContentEditor.Core.Yaml;
+using Project109.ModContentEditor.UI.Controllers;
 using Project109.ModContentEditor.Unity;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Project109.Tests.Editor
 {
@@ -524,6 +527,170 @@ specialUpgrades:
             }
 
             Assert.IsEmpty(violations, "Core 계층 경계 위반:\n" + string.Join("\n", violations));
+        }
+
+        // =====================================================================
+        // 7. 카드 목록 다중 필터/리셋, 섹션 순서 및 적 카드 탭 UI 숨김 테스트
+        // =====================================================================
+        [Test]
+        public void CardListFilter_CombinesAllCriteria_AndReset_AndIgnoresPlayerFiltersForEnemyTab()
+        {
+            CardData swordRareAttack = CardTabClassifier.CreateNewPlayerCard("검술_섬광");
+            swordRareAttack.displayName = "섬광 베기";
+            swordRareAttack.weaponClasses = new List<WeaponClass> { WeaponClass.Sword };
+            swordRareAttack.rarity = CardRarity.Rare;
+            swordRareAttack.cardType = "Attack";
+            swordRareAttack.obtainSource = ItemObtainSource.TestOnly;
+
+            CardData commonSkillEmpty = CardTabClassifier.CreateNewPlayerCard("공용_방어");
+            commonSkillEmpty.weaponClasses = new List<WeaponClass>(); // 빈 리스트 = Common
+            commonSkillEmpty.rarity = CardRarity.Common;
+            commonSkillEmpty.cardType = "Skill";
+            commonSkillEmpty.obtainSource = ItemObtainSource.Standard;
+
+            CardData commonAttackExplicit = CardTabClassifier.CreateNewPlayerCard("공용_타격");
+            commonAttackExplicit.weaponClasses = new List<WeaponClass> { WeaponClass.Common };
+            commonAttackExplicit.rarity = CardRarity.Rare;
+            commonAttackExplicit.cardType = "Attack";
+            commonAttackExplicit.obtainSource = ItemObtainSource.Standard;
+
+            CardData enemyCard = CardTabClassifier.CreateNewEnemyCard("돌진");
+            enemyCard.displayName = "고블린 돌진";
+            enemyCard.weaponClasses = new List<WeaponClass> { WeaponClass.Bow };
+            enemyCard.rarity = CardRarity.Unique;
+            enemyCard.cardType = "Skill";
+
+            var recSword = new ModRecord<CardData>(swordRareAttack.cardName, "Core", "", swordRareAttack, "", DateTime.UtcNow);
+            recSword.MarkDirty();
+            var recCommonEmpty = new ModRecord<CardData>(commonSkillEmpty.cardName, "Core", "", commonSkillEmpty, "", DateTime.UtcNow);
+            var recCommonExplicit = new ModRecord<CardData>(commonAttackExplicit.cardName, "Core", "", commonAttackExplicit, "", DateTime.UtcNow);
+            var recEnemy = new ModRecord<CardData>(enemyCard.cardName, "Core", "", enemyCard, "", DateTime.UtcNow);
+
+            var enemyRefs = new HashSet<string>();
+            var state = new CardListFilterState();
+
+            // 기본 상태: TestOnly 플레이어 카드는 제외, 일반 플레이어 카드만 통과
+            Assert.IsFalse(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsTrue(CardListFilter.MatchesCard(recCommonEmpty, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsTrue(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsFalse(state.HasAnyFilter(includePlayerCardFilters: true));
+
+            // AND 조합: 검색어 + TestOnly + DirtyOnly + WeaponClass + Rarity + CardType
+            state.SearchQuery = "섬광";
+            state.ShowTestOnly = true;
+            state.DirtyOnly = true;
+            state.WeaponClassFilter = WeaponClass.Sword;
+            state.RarityFilter = CardRarity.Rare;
+            state.CardTypeFilter = "Attack";
+            Assert.IsTrue(state.HasAnyFilter(includePlayerCardFilters: true));
+            Assert.IsTrue(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsFalse(CardListFilter.MatchesCard(recCommonEmpty, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsFalse(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
+
+            // 하나라도 불일치하면 제외 (Rarity 불일치)
+            state.RarityFilter = CardRarity.Common;
+            Assert.IsFalse(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
+
+            // WeaponClass.Common 필터: 빈 리스트 & 명시적 Common만 매칭, Sword는 제외
+            state.Reset();
+            Assert.IsFalse(state.HasAnyFilter(includePlayerCardFilters: true));
+            state.WeaponClassFilter = WeaponClass.Common;
+            Assert.IsTrue(CardListFilter.MatchesCard(recCommonEmpty, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsTrue(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsFalse(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
+
+            // WeaponClass.Sword 필터: Sword 명시 카드만 매칭, Common 제외
+            state.ShowTestOnly = true;
+            state.WeaponClassFilter = WeaponClass.Sword;
+            Assert.IsTrue(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsFalse(CardListFilter.MatchesCard(recCommonEmpty, CardEditorTabKind.PlayerCard, enemyRefs, state));
+            Assert.IsFalse(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
+
+            // EnemyCard 탭에서는 플레이어 전용 필터(ShowTestOnly/WeaponClass/Rarity/CardType)가 무시됨
+            state.WeaponClassFilter = WeaponClass.Sword;
+            state.RarityFilter = CardRarity.Common;
+            state.CardTypeFilter = "Attack";
+            Assert.IsFalse(state.HasAnyFilter(includePlayerCardFilters: false));
+            Assert.IsTrue(CardListFilter.MatchesCard(recEnemy, CardEditorTabKind.EnemyCard, enemyRefs, state));
+
+            // EnemyCard 탭에서도 SearchQuery와 DirtyOnly는 적용됨
+            state.SearchQuery = "고블린";
+            Assert.IsTrue(state.HasAnyFilter(includePlayerCardFilters: false));
+            Assert.IsTrue(CardListFilter.MatchesCard(recEnemy, CardEditorTabKind.EnemyCard, enemyRefs, state));
+            state.DirtyOnly = true;
+            Assert.IsFalse(CardListFilter.MatchesCard(recEnemy, CardEditorTabKind.EnemyCard, enemyRefs, state));
+        }
+
+        [Test]
+        public void CardEditorPane_SectionOrder_AndEnemyTabHidesRarityAndWeaponClasses()
+        {
+            VisualTreeAsset paneUxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
+                "Assets/Editor/ModContentEditor/UI/Assets/CardEditorPane.uxml");
+            Assert.IsNotNull(paneUxml, "CardEditorPane.uxml을 로드할 수 있어야 합니다.");
+
+            VisualElement tree = paneUxml.CloneTree();
+            VisualElement paneRoot = tree.Q("card-pane-root");
+            Assert.IsNotNull(paneRoot);
+
+            var expectedOrder = new[]
+            {
+                "card-header-section",
+                "fold-basic",
+                "fold-values-tags",
+                "fold-targeting",
+                "fold-aoe",
+                "fold-special-upgrades",
+                "fold-upgrade-preview",
+                "fold-vfx"
+            };
+            CollectionAssert.AreEqual(expectedOrder, paneRoot.Children().Select(c => c.name).ToList());
+
+            Assert.IsTrue(CardEditorPaneController.ShouldShowPlayerOnlyFields(CardEditorTabKind.PlayerCard));
+            Assert.IsFalse(CardEditorPaneController.ShouldShowPlayerOnlyFields(CardEditorTabKind.EnemyCard));
+
+            string root = CreateTempDir();
+            var fs = new LocalModFileSystem();
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(Path.Combine(root, "Core"), Path.Combine(root, "mods"), "Core");
+
+            CardData enemyCard = CardTabClassifier.CreateNewEnemyCard("테스트공격");
+            enemyCard.rarity = CardRarity.Rare;
+            enemyCard.weaponClasses = new List<WeaponClass> { WeaponClass.Sword };
+            var enemyRec = new ModRecord<CardData>(enemyCard.cardName, "Core", "", enemyCard, "", DateTime.UtcNow);
+
+            var controller = new CardEditorPaneController(repo, null);
+
+            // 플레이어 카드 탭 바인딩 시 표시
+            controller.Bind(enemyRec, CardEditorTabKind.PlayerCard);
+            Assert.AreEqual(DisplayStyle.Flex, controller.Root.Q("field-rarity").style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, controller.Root.Q("label-weapon-classes").style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, controller.Root.Q("field-weapon-classes").style.display.value);
+
+            // 적 카드 탭 바인딩 시 숨김 + CardData 원본 값은 보존
+            controller.Bind(enemyRec, CardEditorTabKind.EnemyCard);
+            Assert.AreEqual(DisplayStyle.None, controller.Root.Q("field-rarity").style.display.value);
+            Assert.AreEqual(DisplayStyle.None, controller.Root.Q("label-weapon-classes").style.display.value);
+            Assert.AreEqual(DisplayStyle.None, controller.Root.Q("field-weapon-classes").style.display.value);
+            Assert.AreEqual(CardRarity.Rare, enemyCard.rarity);
+            CollectionAssert.AreEqual(new[] { WeaponClass.Sword }, enemyCard.weaponClasses);
+        }
+
+        [Test]
+        public void ModContentEditorWindow_ContainsCompactFilterControlsInUxml()
+        {
+            VisualTreeAsset windowUxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
+                "Assets/Editor/ModContentEditor/UI/Assets/ModContentEditorWindow.uxml");
+            Assert.IsNotNull(windowUxml, "ModContentEditorWindow.uxml을 로드할 수 있어야 합니다.");
+
+            VisualElement root = windowUxml.CloneTree();
+            Assert.IsNotNull(root.Q<TextField>("search-field"));
+            Assert.IsNotNull(root.Q<Button>("btn-reset-filters"));
+            Assert.IsNotNull(root.Q<Toggle>("toggle-show-testonly"));
+            Assert.IsNotNull(root.Q<Toggle>("toggle-dirty-only"));
+            Assert.IsNotNull(root.Q("player-card-filters"));
+            Assert.IsNotNull(root.Q<DropdownField>("filter-weapon-class"));
+            Assert.IsNotNull(root.Q<DropdownField>("filter-rarity"));
+            Assert.IsNotNull(root.Q<DropdownField>("filter-card-type"));
         }
 
         private string CreateTempDir()

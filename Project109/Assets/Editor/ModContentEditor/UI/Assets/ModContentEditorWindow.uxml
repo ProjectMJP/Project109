@@ -20,11 +20,26 @@
         <ui:TwoPaneSplitView name="split-view" fixed-pane-index="0" fixed-pane-initial-dimension="290" orientation="Horizontal" class="mce-split">
             <ui:VisualElement name="left-pane" class="mce-left-pane">
                 <ui:VisualElement class="mce-search-row">
-                    <ui:TextField name="search-field" placeholder-text="ID / 표시명 검색..." style="flex-grow: 1;" />
+                    <ui:TextField name="search-field" placeholder-text="ID / 표시명 검색..." style="flex-grow: 1; min-width: 0;" />
+                    <ui:Button name="btn-reset-filters" text="초기화" tooltip="검색어 및 모든 필터 초기화" class="mce-compact-btn" style="margin-left: 4px; flex-shrink: 0;" />
                 </ui:VisualElement>
                 <ui:VisualElement class="mce-filter-row">
                     <ui:Toggle name="toggle-show-testonly" label="TestOnly 표시" value="false" style="margin-right: 8px;" />
                     <ui:Toggle name="toggle-dirty-only" label="수정됨만" value="false" />
+                </ui:VisualElement>
+                <ui:VisualElement name="player-card-filters" class="mce-card-filter-grid">
+                    <ui:VisualElement class="mce-card-filter-cell">
+                        <ui:Label text="무기군" class="mce-filter-label" />
+                        <ui:DropdownField name="filter-weapon-class" class="mce-filter-dropdown" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="mce-card-filter-cell">
+                        <ui:Label text="등급" class="mce-filter-label" />
+                        <ui:DropdownField name="filter-rarity" class="mce-filter-dropdown" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="mce-card-filter-cell mce-card-filter-cell--last">
+                        <ui:Label text="유형" class="mce-filter-label" />
+                        <ui:DropdownField name="filter-card-type" class="mce-filter-dropdown" />
+                    </ui:VisualElement>
                 </ui:VisualElement>
                 <ui:VisualElement class="mce-list-actions">
                     <ui:Button name="btn-new-item" text="+ 신규" style="flex-grow: 1; margin-right: 4px;" />

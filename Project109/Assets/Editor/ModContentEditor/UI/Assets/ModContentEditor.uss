@@ -82,7 +82,53 @@
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
+    margin-bottom: 4px;
+}
+
+.mce-compact-btn {
+    padding: 2px 6px;
+    font-size: 11px;
+    height: 20px;
+}
+
+.mce-card-filter-grid {
+    flex-direction: row;
+    flex-wrap: wrap;
     margin-bottom: 6px;
+}
+
+.mce-card-filter-cell {
+    flex-grow: 1;
+    flex-basis: 76px;
+    min-width: 72px;
+    margin-right: 4px;
+    margin-bottom: 2px;
+}
+
+.mce-card-filter-cell--last {
+    margin-right: 0;
+}
+
+.mce-filter-label {
+    font-size: 10px;
+    color: #8E9BB2;
+    margin-bottom: 1px;
+    margin-left: 2px;
+}
+
+.mce-filter-dropdown {
+    margin-left: 0;
+    margin-right: 0;
+    min-width: 0;
+}
+
+.mce-filter-dropdown > .unity-base-field__input {
+    margin-left: 0;
+    padding-left: 4px;
+    padding-right: 2px;
+    font-size: 11px;
+    min-height: 20px;
+    height: 20px;
 }
 
 .mce-list-actions {

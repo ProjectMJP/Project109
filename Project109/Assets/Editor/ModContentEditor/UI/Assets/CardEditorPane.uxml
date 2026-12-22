@@ -2,11 +2,11 @@
     <ui:VisualElement name="card-pane-root" style="flex-grow: 1;">
         <ui:VisualElement name="card-header-section" class="mce-section" />
         <ui:Foldout name="fold-basic" text="기본 속성" value="true" class="mce-section" />
-        <ui:Foldout name="fold-vfx" text="VFX 설정" value="true" class="mce-section" />
-        <ui:Foldout name="fold-targeting" text="타깃팅 &amp; 사거리" value="true" class="mce-section" />
         <ui:Foldout name="fold-values-tags" text="수치(baseValues) &amp; 태그(defaultTags)" value="true" class="mce-section" />
+        <ui:Foldout name="fold-targeting" text="타깃팅 &amp; 사거리" value="true" class="mce-section" />
         <ui:Foldout name="fold-aoe" text="광역 범위(additionalEffectAreaList) &amp; Hex AoE 미리보기" value="true" class="mce-section" />
         <ui:Foldout name="fold-special-upgrades" text="카드별 고유 강화 (specialUpgrades)" value="false" class="mce-section" />
         <ui:Foldout name="fold-upgrade-preview" text="CardUpgrades 공용 강화 매칭 미리보기" value="true" class="mce-section" />
+        <ui:Foldout name="fold-vfx" text="VFX 설정" value="true" class="mce-section" />
     </ui:VisualElement>
 </ui:UXML>

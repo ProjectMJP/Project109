@@ -40,9 +40,14 @@ namespace Project109.ModContentEditor.UI
         private UnityEditorModFileSystem _fs;
 
         private EditorTab _activeTab = EditorTab.PlayerCards;
+        private readonly CardListFilterState _filterState = new CardListFilterState();
         private readonly List<object> _filteredItems = new List<object>();
         private ModRecord<CardData> _selectedCard;
         private ModRecord<NPCUnitData> _selectedUnit;
+
+        private readonly List<WeaponClass?> _weaponClassFilterValues = new List<WeaponClass?>();
+        private readonly List<CardRarity?> _rarityFilterValues = new List<CardRarity?>();
+        private readonly List<string> _cardTypeFilterValues = new List<string>();
 
         private DropdownField _modSelector;
         private Toggle _showInheritedToggle;
@@ -50,6 +55,11 @@ namespace Project109.ModContentEditor.UI
         private Toggle _showTestOnlyToggle;
         private Toggle _dirtyOnlyToggle;
         private TextField _searchField;
+        private Button _resetFiltersBtn;
+        private VisualElement _playerCardFiltersContainer;
+        private DropdownField _weaponClassFilterDropdown;
+        private DropdownField _rarityFilterDropdown;
+        private DropdownField _cardTypeFilterDropdown;
         private Label _listCountLabel;
         private ListView _listView;
         private VisualElement _inspectorContainer;
@@ -180,6 +190,11 @@ namespace Project109.ModContentEditor.UI
             _showTestOnlyToggle = root.Q<Toggle>("toggle-show-testonly");
             _dirtyOnlyToggle = root.Q<Toggle>("toggle-dirty-only");
             _searchField = root.Q<TextField>("search-field");
+            _resetFiltersBtn = root.Q<Button>("btn-reset-filters");
+            _playerCardFiltersContainer = root.Q("player-card-filters");
+            _weaponClassFilterDropdown = root.Q<DropdownField>("filter-weapon-class");
+            _rarityFilterDropdown = root.Q<DropdownField>("filter-rarity");
+            _cardTypeFilterDropdown = root.Q<DropdownField>("filter-card-type");
             _listCountLabel = root.Q<Label>("list-count-label");
             _listView = root.Q<ListView>("item-list-view");
             _inspectorContainer = root.Q("inspector-container");
@@ -230,10 +245,28 @@ namespace Project109.ModContentEditor.UI
             Button saveBtn = root.Q<Button>("btn-save-modified");
             if (saveBtn != null) saveBtn.clicked += () => TrySaveModifiedRecords();
 
+            InitializeFilterDropdowns();
+
             if (_showInheritedToggle != null) _showInheritedToggle.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
-            if (_showTestOnlyToggle != null) _showTestOnlyToggle.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
-            if (_dirtyOnlyToggle != null) _dirtyOnlyToggle.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
-            if (_searchField != null) _searchField.RegisterValueChangedCallback(_ => RefreshListAndInspector(preserveSelection: true));
+            if (_showTestOnlyToggle != null) _showTestOnlyToggle.RegisterValueChangedCallback(evt =>
+            {
+                _filterState.ShowTestOnly = evt.newValue;
+                RefreshListAndInspector(preserveSelection: true);
+            });
+            if (_dirtyOnlyToggle != null) _dirtyOnlyToggle.RegisterValueChangedCallback(evt =>
+            {
+                _filterState.DirtyOnly = evt.newValue;
+                RefreshListAndInspector(preserveSelection: true);
+            });
+            if (_searchField != null) _searchField.RegisterValueChangedCallback(evt =>
+            {
+                _filterState.SearchQuery = evt.newValue ?? string.Empty;
+                RefreshListAndInspector(preserveSelection: true);
+            });
+            if (_resetFiltersBtn != null) _resetFiltersBtn.clicked += ResetFilters;
+
+            UpdateFilterVisibility();
+            UpdateResetFilterButtonState();
 
             if (_tabPlayerBtn != null) _tabPlayerBtn.clicked += () => SwitchTab(EditorTab.PlayerCards);
             if (_tabEnemyBtn != null) _tabEnemyBtn.clicked += () => SwitchTab(EditorTab.EnemyCards);
@@ -294,6 +327,7 @@ namespace Project109.ModContentEditor.UI
         {
             _activeTab = tab;
             UpdateTabVisuals();
+            UpdateFilterVisibility();
             // 저장 시 누락 Lua 자동 생성 기본값: 카드 ON / 유닛 OFF
             if (_createLuaOnSaveToggle != null)
             {
@@ -309,49 +343,149 @@ namespace Project109.ModContentEditor.UI
             _tabUnitBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.Units);
         }
 
+        private void InitializeFilterDropdowns()
+        {
+            _weaponClassFilterValues.Clear();
+            var weaponChoices = new List<string> { "전체" };
+            _weaponClassFilterValues.Add(null);
+            foreach (WeaponClass wc in Enum.GetValues(typeof(WeaponClass)))
+            {
+                _weaponClassFilterValues.Add(wc);
+                weaponChoices.Add(WeaponClassUtility.GetDisplayName(wc));
+            }
+            if (_weaponClassFilterDropdown != null)
+            {
+                _weaponClassFilterDropdown.choices = weaponChoices;
+                _weaponClassFilterDropdown.SetValueWithoutNotify(weaponChoices[0]);
+                _weaponClassFilterDropdown.RegisterValueChangedCallback(_ =>
+                {
+                    int idx = _weaponClassFilterDropdown.index;
+                    _filterState.WeaponClassFilter = (idx >= 0 && idx < _weaponClassFilterValues.Count)
+                        ? _weaponClassFilterValues[idx]
+                        : null;
+                    RefreshListAndInspector(preserveSelection: true);
+                });
+            }
+
+            _rarityFilterValues.Clear();
+            var rarityChoices = new List<string> { "전체" };
+            _rarityFilterValues.Add(null);
+            foreach (CardRarity rarity in Enum.GetValues(typeof(CardRarity)))
+            {
+                _rarityFilterValues.Add(rarity);
+                rarityChoices.Add(rarity.ToString());
+            }
+            if (_rarityFilterDropdown != null)
+            {
+                _rarityFilterDropdown.choices = rarityChoices;
+                _rarityFilterDropdown.SetValueWithoutNotify(rarityChoices[0]);
+                _rarityFilterDropdown.RegisterValueChangedCallback(_ =>
+                {
+                    int idx = _rarityFilterDropdown.index;
+                    _filterState.RarityFilter = (idx >= 0 && idx < _rarityFilterValues.Count)
+                        ? _rarityFilterValues[idx]
+                        : null;
+                    RefreshListAndInspector(preserveSelection: true);
+                });
+            }
+
+            _cardTypeFilterValues.Clear();
+            var cardTypeChoices = new List<string> { "전체" };
+            _cardTypeFilterValues.Add(null);
+            foreach (string cardType in CardListFilter.CardTypeChoices)
+            {
+                _cardTypeFilterValues.Add(cardType);
+                cardTypeChoices.Add(cardType);
+            }
+            if (_cardTypeFilterDropdown != null)
+            {
+                _cardTypeFilterDropdown.choices = cardTypeChoices;
+                _cardTypeFilterDropdown.SetValueWithoutNotify(cardTypeChoices[0]);
+                _cardTypeFilterDropdown.RegisterValueChangedCallback(_ =>
+                {
+                    int idx = _cardTypeFilterDropdown.index;
+                    _filterState.CardTypeFilter = (idx >= 0 && idx < _cardTypeFilterValues.Count)
+                        ? _cardTypeFilterValues[idx]
+                        : null;
+                    RefreshListAndInspector(preserveSelection: true);
+                });
+            }
+        }
+
+        private void UpdateFilterVisibility()
+        {
+            DisplayStyle display = _activeTab == EditorTab.PlayerCards ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_showTestOnlyToggle != null)
+            {
+                _showTestOnlyToggle.style.display = display;
+            }
+            if (_playerCardFiltersContainer != null)
+            {
+                _playerCardFiltersContainer.style.display = display;
+            }
+        }
+
+        private void UpdateResetFilterButtonState()
+        {
+            if (_resetFiltersBtn == null) return;
+            bool includePlayerFilters = _activeTab == EditorTab.PlayerCards;
+            _resetFiltersBtn.SetEnabled(_filterState.HasAnyFilter(includePlayerFilters));
+        }
+
+        private void ResetFilters()
+        {
+            _filterState.Reset();
+            if (_searchField != null) _searchField.SetValueWithoutNotify(string.Empty);
+            if (_showTestOnlyToggle != null) _showTestOnlyToggle.SetValueWithoutNotify(false);
+            if (_dirtyOnlyToggle != null) _dirtyOnlyToggle.SetValueWithoutNotify(false);
+            if (_weaponClassFilterDropdown != null && _weaponClassFilterDropdown.choices.Count > 0)
+            {
+                _weaponClassFilterDropdown.SetValueWithoutNotify(_weaponClassFilterDropdown.choices[0]);
+            }
+            if (_rarityFilterDropdown != null && _rarityFilterDropdown.choices.Count > 0)
+            {
+                _rarityFilterDropdown.SetValueWithoutNotify(_rarityFilterDropdown.choices[0]);
+            }
+            if (_cardTypeFilterDropdown != null && _cardTypeFilterDropdown.choices.Count > 0)
+            {
+                _cardTypeFilterDropdown.SetValueWithoutNotify(_cardTypeFilterDropdown.choices[0]);
+            }
+            RefreshListAndInspector(preserveSelection: true);
+        }
+
+        private CardEditorTabKind GetActiveCardTabKind()
+        {
+            return _activeTab == EditorTab.EnemyCards
+                ? CardEditorTabKind.EnemyCard
+                : CardEditorTabKind.PlayerCard;
+        }
+
         private void RefreshListAndInspector(bool preserveSelection)
         {
             string prevId = _activeTab == EditorTab.Units ? _selectedUnit?.Id : _selectedCard?.Id;
 
             _filteredItems.Clear();
             bool includeInherited = _showInheritedToggle == null || _showInheritedToggle.value;
-            bool showTestOnly = _showTestOnlyToggle != null && _showTestOnlyToggle.value;
-            bool dirtyOnly = _dirtyOnlyToggle != null && _dirtyOnlyToggle.value;
-            string query = (_searchField != null ? _searchField.value : string.Empty)?.Trim() ?? string.Empty;
 
             if (_activeTab == EditorTab.Units)
             {
                 foreach (ModRecord<NPCUnitData> rec in _repo.GetUnitsForActiveMod(includeInherited))
                 {
-                    if (dirtyOnly && !rec.IsDirty) continue;
-                    if (!MatchesSearch(rec.Id, rec.Data?.displayName, query)) continue;
+                    if (!CardListFilter.MatchesUnit(rec, _filterState)) continue;
                     _filteredItems.Add(rec);
                 }
             }
             else
             {
-                CardEditorTabKind targetKind = _activeTab == EditorTab.EnemyCards
-                    ? CardEditorTabKind.EnemyCard
-                    : CardEditorTabKind.PlayerCard;
-
+                CardEditorTabKind targetKind = GetActiveCardTabKind();
                 foreach (ModRecord<CardData> rec in _repo.GetCardsForActiveMod(includeInherited))
                 {
-                    if (dirtyOnly && !rec.IsDirty) continue;
-                    CardEditorTabKind kind = CardTabClassifier.Classify(rec.Data, _repo.EnemyReferencedCardIds);
-                    if (kind != targetKind) continue;
-
-                    if (targetKind == CardEditorTabKind.PlayerCard &&
-                        !showTestOnly &&
-                        rec.Data != null &&
-                        rec.Data.obtainSource == ItemObtainSource.TestOnly)
-                    {
-                        continue;
-                    }
-
-                    if (!MatchesSearch(rec.Id, rec.Data?.displayName, query)) continue;
+                    if (!CardListFilter.MatchesCard(rec, targetKind, _repo.EnemyReferencedCardIds, _filterState)) continue;
                     _filteredItems.Add(rec);
                 }
             }
+
+            UpdateResetFilterButtonState();
 
             if (_listCountLabel != null)
             {
@@ -454,7 +588,7 @@ namespace Project109.ModContentEditor.UI
 
             if (_selectedCard != null)
             {
-                _cardPane.Bind(_selectedCard);
+                _cardPane.Bind(_selectedCard, GetActiveCardTabKind());
                 _inspectorContainer.Add(_cardPane.Root);
                 RunValidationOnSelected();
             }
@@ -576,7 +710,7 @@ namespace Project109.ModContentEditor.UI
 
             int savedCount = _repo.SaveModifiedOnly();
             _listView?.RefreshItems();
-            if (_selectedCard != null) _cardPane.Bind(_selectedCard);
+            if (_selectedCard != null) _cardPane.Bind(_selectedCard, GetActiveCardTabKind());
             if (_selectedUnit != null) _unitPane.Bind(_selectedUnit);
             RunValidationOnSelected();
             UpdateUnsavedState();
@@ -657,7 +791,7 @@ namespace Project109.ModContentEditor.UI
             if (!exists)
             {
                 _fs.WriteAllText(luaPath, ModLuaScaffoldTemplates.BuildCardLuaTemplate(_selectedCard.Data));
-                _cardPane.Bind(_selectedCard);
+                _cardPane.Bind(_selectedCard, GetActiveCardTabKind());
                 RunValidationOnSelected();
                 ShowNotification(new GUIContent("카드 최소 Lua 템플릿 생성 완료"));
             }
@@ -688,6 +822,7 @@ namespace Project109.ModContentEditor.UI
             CardEditorTabKind kind = CardTabClassifier.Classify(cardRec.Data, _repo.EnemyReferencedCardIds);
             _activeTab = kind == CardEditorTabKind.EnemyCard ? EditorTab.EnemyCards : EditorTab.PlayerCards;
             UpdateTabVisuals();
+            UpdateFilterVisibility();
             _selectedCard = cardRec;
             RefreshListAndInspector(preserveSelection: true);
         }
@@ -820,14 +955,6 @@ namespace Project109.ModContentEditor.UI
 
             RefreshListAndInspector(preserveSelection: false);
             UpdateUnsavedState();
-        }
-
-        private static bool MatchesSearch(string id, string displayName, string query)
-        {
-            if (string.IsNullOrEmpty(query)) return true;
-            if (!string.IsNullOrEmpty(id) && id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (!string.IsNullOrEmpty(displayName) && displayName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return false;
         }
 
         private static string GetItemId(object item)
