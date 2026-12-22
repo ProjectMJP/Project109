@@ -932,9 +932,9 @@ specialUpgrades:
             Assert.AreEqual(DisplayStyle.Flex, previewEl.Q("preview-meta-row").style.display.value);
 
             // 편집 값 변경 후 RefreshDerivedPreviews 호출 -> 즉시 반영
-            card.displayName = "변경된 이름";
-            card.stamina = 60;
-            card.baseValues["damage"] = 18f;
+            rec.Data.displayName = "변경된 이름";
+            rec.Data.stamina = 60;
+            rec.Data.baseValues["damage"] = 18f;
             controller.RefreshDerivedPreviews();
             Assert.AreEqual("변경된 이름", previewEl.Q<Label>("preview-title-label").text);
             Assert.AreEqual("60", previewEl.Q<Label>("preview-cost-text").text);
