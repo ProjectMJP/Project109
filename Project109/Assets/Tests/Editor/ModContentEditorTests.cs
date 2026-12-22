@@ -13,6 +13,7 @@ using Project109.ModContentEditor.Core.Validation;
 using Project109.ModContentEditor.Core.Workspace;
 using Project109.ModContentEditor.Core.Yaml;
 using Project109.ModContentEditor.UI.Controllers;
+using Project109.ModContentEditor.UI.Controls;
 using Project109.ModContentEditor.Unity;
 using UnityEditor;
 using UnityEngine;
@@ -691,6 +692,244 @@ specialUpgrades:
             Assert.IsNotNull(root.Q<DropdownField>("filter-weapon-class"));
             Assert.IsNotNull(root.Q<DropdownField>("filter-rarity"));
             Assert.IsNotNull(root.Q<DropdownField>("filter-card-type"));
+        }
+
+        // =====================================================================
+        // 8. 카드 아이콘 경로 매핑/복사/해제 & CardPreview 뷰모델/UI 테스트
+        // =====================================================================
+        [Test]
+        public void CardIconPathHelper_ValidatesCardId_Extensions_AndBuildsCanonicalPath()
+        {
+            string modRoot = CreateTempDir();
+            var fs = new LocalModFileSystem();
+
+            Assert.IsTrue(CardIconPathHelper.IsValidCardIdForIcon("강타_테스트", out _));
+            Assert.IsFalse(CardIconPathHelper.IsValidCardIdForIcon("", out _));
+            Assert.IsFalse(CardIconPathHelper.IsValidCardIdForIcon("../escape", out _));
+            Assert.IsFalse(CardIconPathHelper.IsValidCardIdForIcon("a/b", out _));
+            Assert.IsFalse(CardIconPathHelper.IsValidCardIdForIcon("a..b", out _));
+
+            Assert.IsTrue(CardIconPathHelper.IsSupportedImageExtension("icon.png"));
+            Assert.IsTrue(CardIconPathHelper.IsSupportedImageExtension("icon.JPG"));
+            Assert.IsTrue(CardIconPathHelper.IsSupportedImageExtension("icon.jpeg"));
+            Assert.IsFalse(CardIconPathHelper.IsSupportedImageExtension("icon.gif"));
+            Assert.IsFalse(CardIconPathHelper.IsSupportedImageExtension("icon.txt"));
+            Assert.IsTrue(CardIconPathHelper.IsPngExtension("a.PNG"));
+            Assert.IsFalse(CardIconPathHelper.IsPngExtension("a.jpg"));
+
+            Assert.AreEqual("Icons/Cards/강타.png", CardIconPathHelper.BuildRelativeCardIconPath("강타"));
+            Assert.IsTrue(CardIconPathHelper.TryBuildTargetCardIconPath(modRoot, "강타", out string targetPath, out string pathErr), pathErr);
+            Assert.AreEqual(
+                Path.GetFullPath(Path.Combine(modRoot, "Icons", "Cards", "강타.png")),
+                targetPath);
+
+            // 원본 검증: 미존재/미지원 거부
+            Assert.IsFalse(CardIconPathHelper.ValidateSourceImagePath(fs, Path.Combine(modRoot, "missing.png"), out _));
+            string badExt = Path.Combine(modRoot, "note.txt");
+            File.WriteAllText(badExt, "hello", Utf8NoBom);
+            Assert.IsFalse(CardIconPathHelper.ValidateSourceImagePath(fs, badExt, out _));
+        }
+
+        [Test]
+        public void CardIconAssetService_ImportsPng_ConvertsJpg_OverwritesWithCacheInvalidation_AndRemovesOnlyActiveMod()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            string userModDir = Path.Combine(root, "mods", "MyMod");
+            string externalDir = Path.Combine(root, "External");
+            Directory.CreateDirectory(externalDir);
+
+            var fs = new LocalModFileSystem();
+            using var loader = new EditorIconPreviewLoader();
+
+            // 1. Core 기본 아이콘과 외부 PNG/JPG 샘플 생성
+            byte[] redPng = CreateSolidColorPngBytes(4, 4, Color.red);
+            byte[] bluePng = CreateSolidColorPngBytes(8, 8, Color.blue);
+            byte[] greenJpg = CreateSolidColorJpgBytes(6, 6, Color.green);
+
+            string coreIconPath = Path.Combine(coreDir, "Icons", "Cards", "Slash.png");
+            fs.WriteAllBytes(coreIconPath, redPng);
+
+            string extPng1 = Path.Combine(externalDir, "ext1.png");
+            string extPng2 = Path.Combine(externalDir, "ext2.png");
+            string extJpg = Path.Combine(externalDir, "ext3.jpg");
+            File.WriteAllBytes(extPng1, redPng);
+            File.WriteAllBytes(extPng2, bluePng);
+            File.WriteAllBytes(extJpg, greenJpg);
+
+            // 2. 유저 모드에 PNG 복사 저장
+            Assert.IsTrue(CardIconAssetService.ImportCardIcon(fs, userModDir, "Slash", extPng1, loader, out string savedPath, out string err), err);
+            Assert.AreEqual(Path.GetFullPath(Path.Combine(userModDir, "Icons", "Cards", "Slash.png")), savedPath);
+            Assert.IsTrue(File.Exists(savedPath));
+            Texture2D tex1 = loader.LoadTexture(savedPath);
+            Assert.IsNotNull(tex1);
+            Assert.AreEqual(4, tex1.width);
+
+            // 3. 동일 경로 덮어쓰기(교체) 시 캐시 무효화로 즉시 새 텍스처(8x8) 반영
+            Assert.IsTrue(CardIconAssetService.ImportCardIcon(fs, userModDir, "Slash", extPng2, loader, out string overwrittenPath, out err), err);
+            Assert.AreEqual(savedPath, overwrittenPath);
+            Texture2D tex2 = loader.LoadTexture(overwrittenPath);
+            Assert.IsNotNull(tex2);
+            Assert.AreEqual(8, tex2.width);
+
+            // 4. JPG 입력 시 PNG로 변환 저장되어 확장자 규약 준수
+            Assert.IsTrue(CardIconAssetService.ImportCardIcon(fs, userModDir, "JpgCard", extJpg, loader, out string jpgSavedPath, out err), err);
+            Assert.AreEqual(".png", Path.GetExtension(jpgSavedPath));
+            byte[] convertedBytes = File.ReadAllBytes(jpgSavedPath);
+            Assert.AreEqual(0x89, convertedBytes[0]);
+            Assert.AreEqual((byte)'P', convertedBytes[1]);
+            Texture2D texJpg = loader.LoadTexture(jpgSavedPath);
+            Assert.IsNotNull(texJpg);
+            Assert.AreEqual(6, texJpg.width);
+
+            // 5. 해제 시 활성 모드(MyMod) 아이콘만 삭제되고 Core 아이콘은 보존됨
+            Assert.IsTrue(CardIconAssetService.RemoveCardIcon(fs, userModDir, "Slash", loader, out string removedPath, out err), err);
+            Assert.AreEqual(savedPath, removedPath);
+            Assert.IsFalse(File.Exists(savedPath));
+            Assert.IsTrue(File.Exists(coreIconPath), "하위 레이어(Core)의 아이콘은 삭제되면 안 됩니다.");
+            Assert.IsNull(loader.LoadTexture(savedPath));
+            Assert.IsFalse(CardIconAssetService.RemoveCardIcon(fs, userModDir, "Slash", loader, out _, out err), "이미 없는 아이콘 해제는 false 반환");
+            Assert.IsNull(err);
+        }
+
+        [Test]
+        public void CardPreviewBuilder_FormatsTokens_WeaponClasses_Tags_AndHidesPlayerMetaForEnemyTab()
+        {
+            CardData card = CardTabClassifier.CreateNewPlayerCard("가시 폭발");
+            card.displayName = "만개 가시 폭발";
+            card.cardType = "Attack";
+            card.rarity = CardRarity.Rare;
+            card.stamina = 70;
+            card.weaponClasses = new List<WeaponClass> { WeaponClass.Sword, WeaponClass.Spear };
+            card.targetType = "SingleEnemy";
+            card.targetMinDistance = 1;
+            card.targetMaxDistance = 2;
+            card.description = "피해 {damage}. 배율 {mult}. 미정 {unknown}. [effect.Thorns] 부여. [cardtag.Exhaust].";
+            card.baseValues = new Dictionary<string, float>
+            {
+                { "damage", 12f },
+                { "mult", 1.5f }
+            };
+            card.defaultTags = new List<string> { "Exhaust", "Preserve" };
+
+            // 플레이어 카드 탭 뷰모델
+            CardPreviewViewModel playerVm = CardPreviewBuilder.Build(card, isPlayerCardTab: true, iconPath: "C:/dummy/Slash.png", isFallbackIcon: false);
+            Assert.AreEqual("만개 가시 폭발", playerVm.Title);
+            Assert.AreEqual("70", playerVm.CostText);
+            Assert.AreEqual("공격", playerVm.CardTypeLabel);
+            Assert.IsTrue(playerVm.ShowPlayerOnlyMetadata);
+            Assert.AreEqual("희귀", playerVm.RarityLabel);
+            Assert.IsTrue(playerVm.WeaponClassSummary.Contains(WeaponClassUtility.GetDisplayName(WeaponClass.Sword)));
+            Assert.IsTrue(playerVm.WeaponClassSummary.Contains(WeaponClassUtility.GetDisplayName(WeaponClass.Spear)));
+            Assert.AreEqual("피해 12. 배율 1.5. 미정 {unknown}. Thorns 부여. 소멸.", playerVm.DescriptionPreview);
+            Assert.IsTrue(playerVm.HasCustomIcon);
+            CollectionAssert.AreEqual(new[] { "Exhaust", "Preserve" }, playerVm.Tags);
+            Assert.IsNotEmpty(playerVm.RangeSummary);
+
+            // displayName이 비어 있으면 cardName으로 폴백
+            card.displayName = null;
+            CardPreviewViewModel fallbackNameVm = CardPreviewBuilder.Build(card, isPlayerCardTab: true, iconPath: string.Empty, isFallbackIcon: true);
+            Assert.AreEqual("가시 폭발", fallbackNameVm.Title);
+            Assert.IsFalse(fallbackNameVm.HasCustomIcon);
+
+            // 적 카드 탭에서는 weaponClass / rarity 숨김
+            CardPreviewViewModel enemyVm = CardPreviewBuilder.Build(card, isPlayerCardTab: false, iconPath: string.Empty, isFallbackIcon: true);
+            Assert.IsFalse(enemyVm.ShowPlayerOnlyMetadata);
+            Assert.IsEmpty(enemyVm.RarityLabel);
+            Assert.IsEmpty(enemyVm.WeaponClassSummary);
+        }
+
+        [Test]
+        public void CardEditorPane_HostsCardPreviewInFoldBasicRightColumn_AndUpdatesLiveAndRespectsEnemyTab()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            var fs = new LocalModFileSystem();
+            var repo = new ModWorkspaceRepository(fs, _store);
+
+            CardData card = CardTabClassifier.CreateNewPlayerCard("LivePreviewCard");
+            card.displayName = "초기 이름";
+            card.cardType = "Attack";
+            card.rarity = CardRarity.Rare;
+            card.stamina = 45;
+            card.weaponClasses = new List<WeaponClass> { WeaponClass.Bow };
+            card.description = "피해 {damage}";
+            card.baseValues["damage"] = 9f;
+            card.defaultTags = new List<string> { "Exhaust" };
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "LivePreviewCard.yaml"), card);
+
+            repo.LoadAll(coreDir, Path.Combine(root, "mods"), "Core");
+            ModRecord<CardData> rec = repo.GetAllCardRecordsInMod("Core").First();
+
+            using var loader = new EditorIconPreviewLoader();
+            var controller = new CardEditorPaneController(repo, loader);
+            controller.Bind(rec, CardEditorTabKind.PlayerCard);
+
+            // fold-basic 내부 우측 2컬럼에 CardPreviewElement 배치 확인
+            Foldout foldBasic = controller.Root.Q<Foldout>("fold-basic");
+            VisualElement rightCol = foldBasic.Q("basic-right-column");
+            Assert.IsNotNull(rightCol, "fold-basic 내부에 basic-right-column이 있어야 합니다.");
+            CardPreviewElement previewEl = rightCol.Q<CardPreviewElement>("card-preview-element");
+            Assert.IsNotNull(previewEl, "우측 2컬럼에 CardPreviewElement가 배치되어야 합니다.");
+
+            // 초기 프리뷰 값 검증
+            Assert.AreEqual("초기 이름", previewEl.Q<Label>("preview-title-label").text);
+            Assert.AreEqual("45", previewEl.Q<Label>("preview-cost-text").text);
+            Assert.AreEqual("피해 9", previewEl.Q<Label>("preview-description-label").text);
+            Assert.AreEqual(DisplayStyle.Flex, previewEl.Q("preview-meta-row").style.display.value);
+
+            // 편집 값 변경 후 RefreshDerivedPreviews 호출 -> 즉시 반영
+            card.displayName = "변경된 이름";
+            card.stamina = 60;
+            card.baseValues["damage"] = 18f;
+            controller.RefreshDerivedPreviews();
+            Assert.AreEqual("변경된 이름", previewEl.Q<Label>("preview-title-label").text);
+            Assert.AreEqual("60", previewEl.Q<Label>("preview-cost-text").text);
+            Assert.AreEqual("피해 18", previewEl.Q<Label>("preview-description-label").text);
+
+            // 아이콘 컨트롤 존재 확인 (미지정 상태 -> 해제 버튼 비활성화)
+            Assert.IsNotNull(controller.Root.Q("icon-dropzone"));
+            Assert.IsNotNull(controller.Root.Q<Button>("btn-pick-icon"));
+            Assert.IsFalse(controller.Root.Q<Button>("btn-clear-icon").enabledSelf);
+
+            // 적 카드 탭 바인딩 시 CardPreview 내부 rarity/weaponClass 메타 행도 숨김
+            controller.Bind(rec, CardEditorTabKind.EnemyCard);
+            CardPreviewElement enemyPreviewEl = controller.Root.Q<CardPreviewElement>("card-preview-element");
+            Assert.AreEqual(DisplayStyle.None, enemyPreviewEl.Q("preview-meta-row").style.display.value);
+        }
+
+        private static byte[] CreateSolidColorPngBytes(int width, int height, Color color)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            try
+            {
+                var pixels = new Color[width * height];
+                for (int i = 0; i < pixels.Length; i++) pixels[i] = color;
+                tex.SetPixels(pixels);
+                tex.Apply();
+                return tex.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        private static byte[] CreateSolidColorJpgBytes(int width, int height, Color color)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            try
+            {
+                var pixels = new Color[width * height];
+                for (int i = 0; i < pixels.Length; i++) pixels[i] = color;
+                tex.SetPixels(pixels);
+                tex.Apply();
+                return tex.EncodeToJPG(90);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
         }
 
         private string CreateTempDir()
