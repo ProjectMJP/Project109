@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Xml.Linq;
 using GameItem.Types;
 using NUnit.Framework;
 using UnityEditor;
@@ -658,6 +659,109 @@ public class ModIntegrityEditTests
         MethodInfo method = targetType.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         Assert.IsNotNull(method, $"{targetType.Name}.{methodName} 정적 메서드를 찾을 수 없습니다.");
         method.Invoke(null, null);
+    }
+
+    // =========================================================================
+    // 5. IL2CPP link.xml 및 GenConfig Lua 화이트리스트 보존 동기화 검증 ([154])
+    // =========================================================================
+    [Test]
+    public void LinkXml_And_GenConfig_PreserveAllRequiredYamlAndLuaTypes()
+    {
+        string linkXmlPath = Path.Combine(Application.dataPath, "link.xml");
+        Assert.IsTrue(File.Exists(linkXmlPath), $"Assets/link.xml 파일이 존재해야 합니다: {linkXmlPath}");
+
+        XDocument doc = XDocument.Load(linkXmlPath);
+        Assert.IsNotNull(doc.Root, "link.xml 루트 <linker> 요소가 필요합니다.");
+        Assert.AreEqual("linker", doc.Root.Name.LocalName);
+
+        var assemblies = new Dictionary<string, XElement>(StringComparer.Ordinal);
+        foreach (XElement elem in doc.Root.Elements("assembly"))
+        {
+            string fullName = (string)elem.Attribute("fullname");
+            if (!string.IsNullOrEmpty(fullName))
+            {
+                assemblies[fullName] = elem;
+            }
+        }
+
+        // 1. YamlDotNet 전체 보존 확인
+        Assert.IsTrue(assemblies.TryGetValue("YamlDotNet", out XElement yamlAssembly), "YamlDotNet 어셈블리 보존 항목이 필요합니다.");
+        Assert.AreEqual("all", (string)yamlAssembly.Attribute("preserve"));
+
+        // 2. Assembly-CSharp 필수 네임스페이스 및 YAML/세이브 DTO 보존 확인
+        Assert.IsTrue(assemblies.TryGetValue("Assembly-CSharp", out XElement gameAssembly), "Assembly-CSharp 어셈블리 항목이 필요합니다.");
+        var preservedNamespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement ns in gameAssembly.Elements("namespace"))
+        {
+            if ((string)ns.Attribute("preserve") == "all")
+            {
+                preservedNamespaces.Add((string)ns.Attribute("fullname"));
+            }
+        }
+        CollectionAssert.Contains(preservedNamespaces, "EventStructs");
+        CollectionAssert.Contains(preservedNamespaces, "GameItem.Types");
+        CollectionAssert.Contains(preservedNamespaces, "CardTypes");
+
+        var preservedGameTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement t in gameAssembly.Elements("type"))
+        {
+            if ((string)t.Attribute("preserve") == "all")
+            {
+                preservedGameTypes.Add((string)t.Attribute("fullname"));
+            }
+        }
+
+        string[] requiredGameTypes =
+        {
+            "AssetData", "BattleData", "CardData", "CardUpgradeTier", "RolledUpgradeChoice", "CardUpgradeOptionData",
+            "CharacterStat", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",
+            "EffectArea", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
+            "KeywordData", "ModData", "NPCUnitData", "RelicData", "RewardItemConfig", "RewardData",
+            "PendingRewardEntry", "PendingRewardSession", "RewardItem", "StartEffectInfo", "WeaponLoreEntry", "StarterKitData",
+            "HazardTargetFaction", "NPCUnitController", "RunSaveData", "CardSaveEntry", "RelicSaveEntry"
+        };
+        foreach (string typeName in requiredGameTypes)
+        {
+            Assert.IsTrue(preservedGameTypes.Contains(typeName), $"link.xml Assembly-CSharp에 '{typeName}' preserve=\"all\" 누락");
+        }
+
+        // 3. UnityEngine.CoreModule Lua 화이트리스트 보존 확인
+        Assert.IsTrue(assemblies.TryGetValue("UnityEngine.CoreModule", out XElement coreAssembly), "UnityEngine.CoreModule 어셈블리 항목이 필요합니다.");
+        var preservedCoreTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement t in coreAssembly.Elements("type"))
+        {
+            if ((string)t.Attribute("preserve") == "all")
+            {
+                preservedCoreTypes.Add((string)t.Attribute("fullname"));
+            }
+        }
+
+        string[] requiredCoreTypes =
+        {
+            "UnityEngine.Debug", "UnityEngine.Mathf", "UnityEngine.Random",
+            "UnityEngine.Vector3", "UnityEngine.Vector2", "UnityEngine.Vector2Int"
+        };
+        foreach (string coreType in requiredCoreTypes)
+        {
+            Assert.IsTrue(preservedCoreTypes.Contains(coreType), $"link.xml UnityEngine.CoreModule에 '{coreType}' preserve=\"all\" 누락");
+        }
+
+        // 4. GenConfig.LuaCallCSharp에 LuaManager.InitLuaEnv() 노출 타입 동기화 확인
+        Type[] requiredLuaCallTypes =
+        {
+            typeof(UnityEngine.Debug),
+            typeof(UnityEngine.Mathf),
+            typeof(UnityEngine.Random),
+            typeof(UnityEngine.Vector3),
+            typeof(UnityEngine.Vector2),
+            typeof(UnityEngine.Vector2Int),
+            typeof(HazardTargetFaction),
+            typeof(NPCUnitController),
+        };
+        foreach (Type t in requiredLuaCallTypes)
+        {
+            Assert.IsTrue(GenConfig.LuaCallCSharp.Contains(t), $"GenConfig.LuaCallCSharp에 '{t.FullName}' 누락");
+        }
     }
 
     private static void SetStaticField<T>(string fieldName, object value)

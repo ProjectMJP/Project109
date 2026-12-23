@@ -1,0 +1,108 @@
+<!-- IL2CPP Managed Code Stripping 방어 설정 (YamlDotNet 리플렉션, YAML/Save DTO, XLua 화이트리스트 보존) -->
+<linker>
+  <!-- YamlDotNet 리플렉션 기반 역직렬화기 및 컨버터 전수 보존 -->
+  <assembly fullname="YamlDotNet" preserve="all"/>
+
+  <assembly fullname="Assembly-CSharp">
+    <!-- YAML/게임 도메인 공용 열거형 및 이벤트 페이로드 네임스페이스 -->
+    <namespace fullname="GameItem.Types" preserve="all"/>
+    <namespace fullname="CardTypes" preserve="all"/>
+    <namespace fullname="EventStructs" preserve="all"/>
+
+    <!-- Data/Schemas YAML 리플렉션 DTO 전수 -->
+    <type fullname="AssetData" preserve="all"/>
+    <type fullname="BattleData" preserve="all"/>
+    <type fullname="CardData" preserve="all"/>
+    <type fullname="CardUpgradeTier" preserve="all"/>
+    <type fullname="RolledUpgradeChoice" preserve="all"/>
+    <type fullname="CardUpgradeOptionData" preserve="all"/>
+    <type fullname="CharacterStat" preserve="all"/>
+    <type fullname="DialogueData" preserve="all"/>
+    <type fullname="DialogueNode" preserve="all"/>
+    <type fullname="ChoiceData" preserve="all"/>
+    <type fullname="DropTableData" preserve="all"/>
+    <type fullname="EffectArea" preserve="all"/>
+    <type fullname="EffectClockType" preserve="all"/>
+    <type fullname="EffectExpirationType" preserve="all"/>
+    <type fullname="EffectData" preserve="all"/>
+    <type fullname="InteractableData" preserve="all"/>
+    <type fullname="KeywordData" preserve="all"/>
+    <type fullname="ModData" preserve="all"/>
+    <type fullname="NPCUnitData" preserve="all"/>
+    <type fullname="RelicData" preserve="all"/>
+    <type fullname="RewardItemConfig" preserve="all"/>
+    <type fullname="RewardData" preserve="all"/>
+    <type fullname="PendingRewardEntry" preserve="all"/>
+    <type fullname="PendingRewardSession" preserve="all"/>
+    <type fullname="RewardItem" preserve="all"/>
+    <type fullname="StartEffectInfo" preserve="all"/>
+    <type fullname="WeaponLoreEntry" preserve="all"/>
+    <type fullname="StarterKitData" preserve="all"/>
+
+    <!-- YAML 및 Lua에서 참조하는 전역 열거형/구조체 -->
+    <type fullname="LookDirection" preserve="all"/>
+    <type fullname="FacingZone" preserve="all"/>
+    <type fullname="FacingHitRelation" preserve="all"/>
+    <type fullname="FacingOriginMode" preserve="all"/>
+    <type fullname="LocationType" preserve="all"/>
+    <type fullname="EncountType" preserve="all"/>
+    <type fullname="HazardTargetFaction" preserve="all"/>
+    <type fullname="CharacterFaction" preserve="all"/>
+    <type fullname="EnemyIntentType" preserve="all"/>
+    <type fullname="EnemyIntentInfo" preserve="all"/>
+    <type fullname="StatModifierTarget" preserve="all"/>
+    <type fullname="StatModifierOp" preserve="all"/>
+    <type fullname="StatModifierLifetime" preserve="all"/>
+    <type fullname="StatModifier" preserve="all"/>
+
+    <!-- XLua LuaManager.InitLuaEnv() 및 LuaCallCSharp 런타임 노출 타입 -->
+    <type fullname="RunManager" preserve="all"/>
+    <type fullname="BattleManager" preserve="all"/>
+    <type fullname="GameMap" preserve="all"/>
+    <type fullname="Tile" preserve="all"/>
+    <type fullname="DestructibleObject" preserve="all"/>
+    <type fullname="HexMath" preserve="all"/>
+    <type fullname="CombatFacing" preserve="all"/>
+    <type fullname="NPCUnitController" preserve="all"/>
+    <type fullname="Player" preserve="all"/>
+    <type fullname="PlayerStat" preserve="all"/>
+    <type fullname="PlayerBattleController" preserve="all"/>
+    <type fullname="Character" preserve="all"/>
+    <type fullname="CharacterMove" preserve="all"/>
+    <type fullname="Card" preserve="all"/>
+    <type fullname="BattleDeck" preserve="all"/>
+    <type fullname="CardTag" preserve="all"/>
+    <type fullname="UnitTag" preserve="all"/>
+    <type fullname="Relic" preserve="all"/>
+    <type fullname="RelicManager" preserve="all"/>
+    <type fullname="Effect" preserve="all"/>
+    <type fullname="EffectManager" preserve="all"/>
+    <type fullname="DialogueManager" preserve="all"/>
+    <type fullname="InteractableObject" preserve="all"/>
+    <type fullname="ShopNPC" preserve="all"/>
+    <type fullname="RestoreBonfire" preserve="all"/>
+    <type fullname="RewardChest" preserve="all"/>
+    <type fullname="ExploreNode" preserve="all"/>
+    <type fullname="EncounterData" preserve="all"/>
+
+    <!-- 세이브 JSON DTO -->
+    <type fullname="RunSaveData" preserve="all"/>
+    <type fullname="CardSaveEntry" preserve="all"/>
+    <type fullname="RelicSaveEntry" preserve="all"/>
+    <type fullname="ActiveShopItemSaveEntry" preserve="all"/>
+    <type fullname="ActiveShopSaveData" preserve="all"/>
+    <type fullname="ExploreMapData" preserve="all"/>
+    <type fullname="ExploreFloorData" preserve="all"/>
+  </assembly>
+
+  <!-- XLua LuaManager.InitLuaEnv() UnityEngine 화이트리스트 타입 -->
+  <assembly fullname="UnityEngine.CoreModule">
+    <type fullname="UnityEngine.Debug" preserve="all"/>
+    <type fullname="UnityEngine.Mathf" preserve="all"/>
+    <type fullname="UnityEngine.Random" preserve="all"/>
+    <type fullname="UnityEngine.Vector3" preserve="all"/>
+    <type fullname="UnityEngine.Vector2" preserve="all"/>
+    <type fullname="UnityEngine.Vector2Int" preserve="all"/>
+    <type fullname="UnityEngine.Vector3Int" preserve="all"/>
+  </assembly>
+</linker>

@@ -57,7 +57,15 @@ public static class GenConfig
         typeof(ExploreNode),
         typeof(EncounterData),
         typeof(EncountType),
+        typeof(NPCUnitController),
         typeof(Vector2Int),
+
+        // UnityEngine Whitelist (LuaManager.InitLuaEnv 노출 동기화)
+        typeof(UnityEngine.Debug),
+        typeof(UnityEngine.Mathf),
+        typeof(UnityEngine.Random),
+        typeof(UnityEngine.Vector3),
+        typeof(UnityEngine.Vector2),
 
         // Event Payloads & Flags
         typeof(EventStructs.DamageInfo),
@@ -83,6 +91,7 @@ public static class GenConfig
         typeof(EventStructs.MoveFlag),
         typeof(EventStructs.EffectFlag),
         typeof(CharacterFaction),
+        typeof(HazardTargetFaction),
         typeof(EventStructs.DefaultDamageTypeID),
 
         // Collections
@@ -121,6 +130,7 @@ public static class GenConfig
         typeof(EventStructs.MoveFlag),
         typeof(EventStructs.EffectFlag),
         typeof(CharacterFaction),
+        typeof(HazardTargetFaction),
         typeof(EventStructs.DefaultDamageTypeID),
         typeof(EncountType),
         typeof(CardUpgradeTier),
