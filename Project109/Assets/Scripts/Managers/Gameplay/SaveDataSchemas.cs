@@ -1,6 +1,18 @@
 using System;
 using System.Collections.Generic;
 
+/// <summary>
+/// 세이브 파일 로드 결과 상태입니다.
+/// </summary>
+public enum SaveLoadStatus
+{
+    Success,
+    RecoveredFromBackup,
+    NotFound,
+    Corrupted,
+    NewerVersion
+}
+
 [Serializable]
 public class CardSaveEntry
 {

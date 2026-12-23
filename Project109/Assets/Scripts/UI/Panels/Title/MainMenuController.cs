@@ -125,21 +125,28 @@ public class MainMenuController : MonoBehaviour
         for (int i = 0; i < slotButtons.Length; i++)
         {
             int slotIndex = i + 1;
-            bool hasSave = SaveSystem.HasSaveData(slotIndex);
 
-            if (slotTexts[i] != null)
+            if (slotTexts != null && i < slotTexts.Length && slotTexts[i] != null)
             {
-                if (hasSave)
+                bool loaded = SaveSystem.TryLoadGameData(slotIndex, out RunSaveData saveData, out SaveLoadStatus loadStatus);
+                if (loaded && saveData != null)
                 {
-                    RunSaveData saveData = SaveSystem.LoadGameData(slotIndex);
-                    if (saveData != null)
+                    if (loadStatus == SaveLoadStatus.RecoveredFromBackup)
                     {
-                        slotTexts[i].text = $"슬롯 {slotIndex}\n[이어서 하기]\n스테이지: {saveData.currentStageLevel} / 골드: {saveData.playerGold}";
+                        slotTexts[i].text = $"슬롯 {slotIndex}\n[백업에서 복구 가능]\n스테이지: {saveData.currentStageLevel} / 골드: {saveData.playerGold}";
                     }
                     else
                     {
-                        slotTexts[i].text = $"슬롯 {slotIndex}\n[이어서 하기] (데이터 있음)";
+                        slotTexts[i].text = $"슬롯 {slotIndex}\n[이어서 하기]\n스테이지: {saveData.currentStageLevel} / 골드: {saveData.playerGold}";
                     }
+                }
+                else if (loadStatus == SaveLoadStatus.Corrupted)
+                {
+                    slotTexts[i].text = $"슬롯 {slotIndex}\n[세이브 손상됨]\n(클릭 시 복구/초기화 선택)";
+                }
+                else if (loadStatus == SaveLoadStatus.NewerVersion)
+                {
+                    slotTexts[i].text = $"슬롯 {slotIndex}\n[상위 버전 세이브]\n(게임 업데이트 필요)";
                 }
                 else
                 {
@@ -153,10 +160,16 @@ public class MainMenuController : MonoBehaviour
     private void OnSlotClicked(int slotIndex)
     {
         AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_UI_CLICK);
-        bool hasSave = SaveSystem.HasSaveData(slotIndex);
-        Debug.Log($"[MainMenuController] 슬롯 {slotIndex} 클릭됨. 세이브 데이터 존재 여부: {hasSave}");
+        SaveSystem.TryLoadGameData(slotIndex, out _, out SaveLoadStatus loadStatus);
+        Debug.Log($"[MainMenuController] 슬롯 {slotIndex} 클릭됨. 세이브 상태: {loadStatus}");
 
-        // 선택한 세이브 슬롯을 GameSceneManager에 전달
+        if (loadStatus == SaveLoadStatus.NewerVersion)
+        {
+            Debug.LogWarning($"[MainMenuController] 슬롯 {slotIndex}은 상위 버전 세이브여서 덮어쓰기 방지를 위해 진입을 차단했습니다.");
+            return;
+        }
+
+        // 선택한 세이브 슬롯을 GameSceneManager에 전달 (Corrupted인 경우 GameScene에서 경고 복구 팝업 표시)
         GameSceneManager.selectedSaveSlot = slotIndex;
 
         // 인게임 메인 Persistent 씬(GameScene) 로딩

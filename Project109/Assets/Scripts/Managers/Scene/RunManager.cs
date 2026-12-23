@@ -381,8 +381,18 @@ public class RunManager : MonoBehaviour
 
     public void SaveGame()
     {
+        TrySaveGame(out _);
+    }
+
+    public bool TrySaveGame()
+    {
+        return TrySaveGame(out _);
+    }
+
+    public bool TrySaveGame(out string errorMessage)
+    {
         int slot = GameSceneManager.instance != null ? GameSceneManager.instance.currentSaveSlot : 1;
-        SaveSystem.SaveGame(this, slot);
+        return SaveSystem.TrySaveGame(this, slot, out errorMessage);
     }
 
     /// <summary>

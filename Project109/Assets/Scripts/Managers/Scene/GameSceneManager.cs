@@ -218,6 +218,9 @@ public class GameSceneManager : MonoBehaviour
     // 고아 ID(삭제·비활성화 모드) 감지 시 경고 선택 팝업 대기 상태
     private RunSaveData _pendingOrphanSaveData;
     private SaveOrphanValidationResult _pendingOrphanReport;
+    // 손상/상위 버전 세이브 감지 시 무음 초기화 차단 및 경고 복구 팝업 대기 상태
+    private SaveLoadStatus _pendingSaveLoadFailureStatus = SaveLoadStatus.Success;
+    public SaveLoadStatus PendingSaveLoadFailureStatus => _pendingSaveLoadFailureStatus;
 
     private void Start()
     {
@@ -246,6 +249,18 @@ public class GameSceneManager : MonoBehaviour
                 return;
             }
 
+            // 손상/상위 버전 세이브가 감지된 경우 무음 초기화하지 않고 경고 복구 팝업을 표시한 뒤 사용자 선택 대기
+            if (_pendingSaveLoadFailureStatus == SaveLoadStatus.Corrupted)
+            {
+                ShowCorruptedSaveRecoveryPopup();
+                return;
+            }
+            if (_pendingSaveLoadFailureStatus == SaveLoadStatus.NewerVersion)
+            {
+                ShowNewerVersionSavePopup();
+                return;
+            }
+
             // 고아 ID가 감지된 경우 세이브를 자동 파기하지 않고 경고 선택 팝업을 표시한 뒤 사용자 선택 대기
             if (_pendingOrphanReport != null && _pendingOrphanReport.HasOrphans)
             {
@@ -263,6 +278,132 @@ public class GameSceneManager : MonoBehaviour
         {
             // 씬 전환·오브젝트 파괴에 의한 정상 취소는 무시
         }
+    }
+
+    private void ShowCorruptedSaveRecoveryPopup()
+    {
+        string title = "세이브 파일 손상 감지";
+        string message =
+            $"슬롯 {currentSaveSlot}의 세이브 파일과 백업(.bak)이 손상되어 불러올 수 없습니다.\n" +
+            "자동 초기화를 중단했으며 파일은 현재 보존된 상태입니다.\n\n" +
+            "• [타이틀로 돌아가기]: 손상된 세이브 파일을 보존한 채 타이틀로 복귀합니다.\n" +
+            "• [세이브 초기화 후 시작]: 해당 슬롯을 삭제하고 새 게임으로 시작합니다.";
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.ShowConfirmDialog(
+                title,
+                message,
+                onConfirm: HandleCorruptedSaveResetAndStart,
+                onCancel: HandleCorruptedSaveReturnToTitle,
+                confirmLabel: "세이브 초기화 후 시작",
+                cancelLabel: "타이틀로 돌아가기");
+        }
+        else
+        {
+            Debug.LogWarning("[GameSceneManager] UIManager가 없어 손상 세이브 경고 팝업을 표시할 수 없습니다. 파일을 보존한 채 타이틀로 복귀합니다.");
+            HandleCorruptedSaveReturnToTitle();
+        }
+    }
+
+    private void ShowNewerVersionSavePopup()
+    {
+        string title = "상위 버전 세이브 감지";
+        string message =
+            $"슬롯 {currentSaveSlot}의 세이브 파일은 현재 게임보다 최신 버전에서 저장되었습니다.\n" +
+            "데이터 유실을 방지하기 위해 불러오기 및 덮어쓰기를 차단했습니다.\n\n" +
+            "게임을 최신 버전으로 업데이트한 뒤 다시 시도해주세요.";
+
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.ShowConfirmDialog(
+                title,
+                message,
+                onConfirm: HandleCorruptedSaveReturnToTitle,
+                onCancel: HandleCorruptedSaveReturnToTitle,
+                confirmLabel: "타이틀로 돌아가기",
+                cancelLabel: "닫기");
+        }
+        else
+        {
+            Debug.LogWarning("[GameSceneManager] UIManager가 없어 상위 버전 세이브 경고 팝업을 표시할 수 없습니다. 파일을 보존한 채 타이틀로 복귀합니다.");
+            HandleCorruptedSaveReturnToTitle();
+        }
+    }
+
+    /// <summary>
+    /// 손상/상위 버전 경고 팝업 선택지: 디스크 세이브를 건드리지 않고 타이틀 씬으로 복귀합니다.
+    /// </summary>
+    public void HandleCorruptedSaveReturnToTitle()
+    {
+        _pendingSaveLoadFailureStatus = SaveLoadStatus.Success;
+        _pendingOrphanSaveData = null;
+        _pendingOrphanReport = null;
+        _pendingSessionSaveData = null;
+        LoadMainMenuScene();
+    }
+
+    /// <summary>
+    /// 손상 세이브 경고 팝업 선택지: 손상 슬롯을 명시적으로 삭제하고 기본 플레이어로 새 게임을 시작합니다.
+    /// </summary>
+    public void HandleCorruptedSaveResetAndStart()
+    {
+        _pendingSaveLoadFailureStatus = SaveLoadStatus.Success;
+        _pendingOrphanSaveData = null;
+        _pendingOrphanReport = null;
+        _pendingSessionSaveData = null;
+
+        SaveSystem.DeleteSaveFile(currentSaveSlot);
+        SaveSystem.InitializeDefaultPlayer(player);
+
+        InitializeTopHUD();
+        InitializeSubSceneAsync(this.GetCancellationTokenOnDestroy()).Forget();
+    }
+
+    /// <summary>
+    /// 지정 슬롯 세이브를 로드해 플레이어에 적용합니다.
+    /// 손상(Corrupted) 또는 상위 버전(NewerVersion)인 경우 무음 초기화를 차단하고 상태를 보류합니다.
+    /// </summary>
+    public SaveLoadStatus ApplyLoadedSlotStateToPlayer(int slotIndex)
+    {
+        _pendingOrphanSaveData = null;
+        _pendingOrphanReport = null;
+        _pendingSessionSaveData = null;
+        _pendingSaveLoadFailureStatus = SaveLoadStatus.Success;
+
+        if (SaveSystem.TryLoadGameData(slotIndex, out RunSaveData loadedData, out SaveLoadStatus loadStatus))
+        {
+            if (loadStatus == SaveLoadStatus.RecoveredFromBackup)
+            {
+                Debug.LogWarning($"[GameSceneManager] 슬롯 {slotIndex} 주 세이브 손상으로 백업(.bak)에서 복구되었습니다.");
+            }
+
+            SaveOrphanValidationResult orphanReport = SaveSystem.ValidateSaveOrphans(loadedData);
+            if (orphanReport.HasOrphans)
+            {
+                _pendingOrphanSaveData = loadedData;
+                _pendingOrphanReport = orphanReport;
+                Debug.LogWarning($"[GameSceneManager] 슬롯 {slotIndex}에서 고아 ID가 감지되어 세이브 복원을 보류합니다.");
+            }
+            else
+            {
+                _pendingSessionSaveData = loadedData;
+                SaveSystem.RestoreSession(loadedData);
+            }
+
+            return loadStatus;
+        }
+
+        if (loadStatus == SaveLoadStatus.NotFound)
+        {
+            SaveSystem.InitializeDefaultPlayer(player);
+            return loadStatus;
+        }
+
+        // Corrupted 또는 NewerVersion: 무음 InitializeDefaultPlayer 호출 및 덮어쓰기 원천 차단
+        _pendingSaveLoadFailureStatus = loadStatus;
+        Debug.LogWarning($"[GameSceneManager] 슬롯 {slotIndex} 세이브 로드 실패({loadStatus})로 자동 초기화를 차단하고 경고 복구 대기로 전환합니다.");
+        return loadStatus;
     }
 
     private void ShowOrphanSaveRecoveryPopup()
@@ -402,30 +543,8 @@ public class GameSceneManager : MonoBehaviour
         player = new Player(character);
         Debug.Log("[GameSceneManager] Player Character AssetReference 인스턴스화 및 Player 바인딩 완료.");
 
-        // 세이브 데이터가 있으면 1회만 디스크에서 읽어 고아 ID 검증 후 플레이어 복원 및 서브씬 초기화에 재사용합니다.
-        _pendingOrphanSaveData = null;
-        _pendingOrphanReport = null;
-        if (SaveSystem.TryLoadGameData(currentSaveSlot, out RunSaveData loadedData))
-        {
-            SaveOrphanValidationResult orphanReport = SaveSystem.ValidateSaveOrphans(loadedData);
-            if (orphanReport.HasOrphans)
-            {
-                _pendingOrphanSaveData = loadedData;
-                _pendingOrphanReport = orphanReport;
-                _pendingSessionSaveData = null;
-                Debug.LogWarning($"[GameSceneManager] 슬롯 {currentSaveSlot}에서 고아 ID가 감지되어 세이브 복원을 보류합니다.");
-            }
-            else
-            {
-                _pendingSessionSaveData = loadedData;
-                SaveSystem.RestoreSession(loadedData);
-            }
-        }
-        else
-        {
-            _pendingSessionSaveData = null;
-            SaveSystem.InitializeDefaultPlayer(player);
-        }
+        // 세이브 데이터가 있으면 1회만 디스크에서 읽어 무결성/고아 ID 검증 후 플레이어 복원 및 서브씬 초기화에 재사용합니다.
+        ApplyLoadedSlotStateToPlayer(currentSaveSlot);
     }
 
     /// <summary>
@@ -598,7 +717,10 @@ public class GameSceneManager : MonoBehaviour
             }
 
             // 던전 진입 세이브 저장 (0층 mapDataId/stageSeed 확정 이후 원자 저장)
-            SaveSystem.SaveGame(currentDungeonManager, currentSaveSlot);
+            if (!SaveSystem.TrySaveGame(currentDungeonManager, currentSaveSlot, out string saveError))
+            {
+                Debug.LogWarning($"[GameSceneManager] 던전 진입 자동 저장 실패(슬롯 {currentSaveSlot}): {saveError}");
+            }
             SyncTopHUDMode(TopHUDDisplayMode.Dungeon);
             OnSceneLocationChanged?.Invoke();
 
@@ -805,7 +927,10 @@ public class GameSceneManager : MonoBehaviour
 
         if (saveImmediately)
         {
-            SaveSystem.SaveGame(null, currentSaveSlot);
+            if (!SaveSystem.TrySaveGame(null, currentSaveSlot, out string saveError))
+            {
+                Debug.LogWarning($"[GameSceneManager] 런 종료 은신처 저장 실패(슬롯 {currentSaveSlot}): {saveError}");
+            }
         }
 
         SyncTopHUDMode(TopHUDDisplayMode.Hideout);
@@ -900,7 +1025,10 @@ public class GameSceneManager : MonoBehaviour
         if (!isPlayerDead)
         {
             RunManager activeRun = isInDungeon ? RunManager.instance : null;
-            SaveSystem.SaveGame(activeRun, currentSaveSlot);
+            if (!SaveSystem.TrySaveGame(activeRun, currentSaveSlot, out string saveError))
+            {
+                Debug.LogWarning($"[GameSceneManager] 타이틀 복귀 전 저장 실패(슬롯 {currentSaveSlot}): {saveError}");
+            }
         }
 
         LoadMainMenuScene();

@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using GameItem.Types;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 /// <summary>
 /// 카드 [101]([P1-08]) 세이브 노드 경계 원자 저장, ModLoader 알파벳 오름차순(StringComparer.Ordinal) 로드,
@@ -338,5 +340,149 @@ public class SaveAtomicityAndModOrphanTests
         var entry = settings.FindAssetEntry(guid);
         Assert.IsNotNull(entry, "ConfirmDialog.prefab은 Addressables UI_Prefabs 그룹에 등록되어야 합니다.");
         Assert.AreEqual(UIConstants.PANEL_CONFIRM_DIALOG, entry.address);
+    }
+
+    // =========================================================================
+    // [155] 세이브 크래시 안전성(.bak + Flush) · 손상 무음 초기화 차단 · 실패 전파
+    // =========================================================================
+    [Test]
+    public void AtomicSave_RotatesBackupFileAcrossConsecutiveSaves()
+    {
+        Player player = CreateTestPlayer(out _);
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+        string backupPath = savePath + ".bak";
+
+        player.playerStat.InGameCurrencyGold = 100;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot, out string err1), err1);
+        Assert.IsTrue(File.Exists(savePath));
+        Assert.IsFalse(File.Exists(backupPath), "첫 저장 직후에는 이전 파일이 없으므로 .bak이 생성되지 않아야 합니다.");
+
+        player.playerStat.InGameCurrencyGold = 200;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot, out string err2), err2);
+        Assert.IsTrue(File.Exists(backupPath), "두 번째 저장 시 이전 저장본이 .bak으로 회전되어야 합니다.");
+        Assert.AreEqual(100, JsonUtility.FromJson<RunSaveData>(File.ReadAllText(backupPath, System.Text.Encoding.UTF8)).playerGold);
+
+        player.playerStat.InGameCurrencyGold = 300;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot, out string err3), err3);
+        Assert.AreEqual(300, JsonUtility.FromJson<RunSaveData>(File.ReadAllText(savePath, System.Text.Encoding.UTF8)).playerGold);
+        Assert.AreEqual(200, JsonUtility.FromJson<RunSaveData>(File.ReadAllText(backupPath, System.Text.Encoding.UTF8)).playerGold);
+        Assert.IsFalse(File.Exists(savePath + ".tmp"), "원자 교체 완료 후 .tmp 잔여 파일이 남아서는 안 됩니다.");
+    }
+
+    [Test]
+    public void LoadGameData_TruncatedOrEmptyJsonPrimary_RecoversFromBackup()
+    {
+        Player player = CreateTestPlayer(out _);
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+
+        player.playerStat.InGameCurrencyGold = 111;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+        player.playerStat.InGameCurrencyGold = 222;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+
+        // 1. 트렁케이티드(쓰기 중단) 주 파일 -> .bak(111G)으로 복구
+        File.WriteAllText(savePath, "{\"isInDungeon\": false, \"playerGo", System.Text.Encoding.UTF8);
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData recovered1, out SaveLoadStatus status1, forceReload: true));
+        Assert.AreEqual(SaveLoadStatus.RecoveredFromBackup, status1);
+        Assert.AreEqual(111, recovered1.playerGold);
+
+        // 2. 빈 '{}' 주 파일 -> .bak(111G)으로 복구
+        File.WriteAllText(savePath, "{}", System.Text.Encoding.UTF8);
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData recovered2, out SaveLoadStatus status2, forceReload: true));
+        Assert.AreEqual(SaveLoadStatus.RecoveredFromBackup, status2);
+        Assert.AreEqual(111, recovered2.playerGold);
+    }
+
+    [Test]
+    public void CorruptedSave_BlocksSilentInitializationAndPreservesFileOnDisk()
+    {
+        Player player = CreateTestPlayer(out GameSceneManager gsm);
+        player.playerStat.InGameCurrencyGold = 777;
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+        const string corruptedPayload = "{corrupted_payload_truncated";
+        File.WriteAllText(savePath, corruptedPayload, System.Text.Encoding.UTF8);
+
+        LogAssert.Expect(LogType.Error, new Regex(@"\[SaveSystem\] 슬롯 \d+ 세이브 파일 및 백업이 모두 손상되었습니다\."));
+        SaveLoadStatus status = gsm.ApplyLoadedSlotStateToPlayer(TestSaveSlot);
+
+        Assert.AreEqual(SaveLoadStatus.Corrupted, status);
+        Assert.AreEqual(SaveLoadStatus.Corrupted, gsm.PendingSaveLoadFailureStatus);
+        Assert.AreEqual(777, player.playerStat.InGameCurrencyGold, "손상 세이브 시 InitializeDefaultPlayer 무음 초기화가 차단되어야 합니다.");
+        Assert.IsTrue(File.Exists(savePath), "손상 세이브 파일은 사용자 확인 전 디스크에 그대로 보존되어야 합니다.");
+        Assert.AreEqual(corruptedPayload, File.ReadAllText(savePath, System.Text.Encoding.UTF8));
+    }
+
+    [Test]
+    public void TrySaveGame_PropagatesFailureAndPreservesOriginalFileOnWriteError()
+    {
+        Player player = CreateTestPlayer(out GameSceneManager gsm);
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+        string tempPath = savePath + ".tmp";
+
+        player.playerStat.InGameCurrencyGold = 450;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+        string originalJson = File.ReadAllText(savePath, System.Text.Encoding.UTF8);
+
+        int failedSlot = -1;
+        string failedReason = null;
+        Action<int, string> handler = (slot, reason) =>
+        {
+            failedSlot = slot;
+            failedReason = reason;
+        };
+
+        SaveSystem.OnSaveFailed += handler;
+        try
+        {
+            // 1. player == null 실패 전파
+            gsm.player = null;
+            LogAssert.Expect(LogType.Error, new Regex(@"\[SaveSystem\] GameSceneManager에 플레이어 정보가 없어 저장할 수 없습니다\."));
+            Assert.IsFalse(SaveSystem.TrySaveGame(null, TestSaveSlot, out string nullErr));
+            Assert.IsFalse(string.IsNullOrEmpty(nullErr));
+            Assert.AreEqual(TestSaveSlot, failedSlot);
+            Assert.IsFalse(string.IsNullOrEmpty(failedReason));
+
+            // 2. .tmp 파일 배타적 잠금으로 쓰기 예외 유도 -> 원본 savePath 보존 & 실패 반환
+            gsm.player = player;
+            failedSlot = -1;
+            failedReason = null;
+            player.playerStat.InGameCurrencyGold = 999;
+
+            using (var lockStream = new FileStream(tempPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                LogAssert.Expect(LogType.Error, new Regex(@"\[SaveSystem\] 저장 중 예외 발생:"));
+                Assert.IsFalse(SaveSystem.TrySaveGame(null, TestSaveSlot, out string ioErr));
+                Assert.IsFalse(string.IsNullOrEmpty(ioErr));
+                Assert.AreEqual(TestSaveSlot, failedSlot);
+            }
+
+            Assert.IsTrue(File.Exists(savePath), "저장 실패 시 원본 savePath는 절대 삭제되면 안 됩니다.");
+            Assert.AreEqual(originalJson, File.ReadAllText(savePath, System.Text.Encoding.UTF8));
+        }
+        finally
+        {
+            SaveSystem.OnSaveFailed -= handler;
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
+    [Test]
+    public void DeleteSaveFile_RemovesPrimaryBackupAndTempResiduals()
+    {
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+        string backupPath = savePath + ".bak";
+        string tempPath = savePath + ".tmp";
+
+        File.WriteAllText(savePath, "{}", System.Text.Encoding.UTF8);
+        File.WriteAllText(backupPath, "{}", System.Text.Encoding.UTF8);
+        File.WriteAllText(tempPath, "{}", System.Text.Encoding.UTF8);
+
+        Assert.IsTrue(SaveSystem.HasSaveData(TestSaveSlot));
+        SaveSystem.DeleteSaveFile(TestSaveSlot);
+
+        Assert.IsFalse(File.Exists(savePath));
+        Assert.IsFalse(File.Exists(backupPath));
+        Assert.IsFalse(File.Exists(tempPath));
+        Assert.IsFalse(SaveSystem.HasSaveData(TestSaveSlot));
     }
 }
