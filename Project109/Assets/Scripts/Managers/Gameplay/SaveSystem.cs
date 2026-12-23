@@ -1439,5 +1439,92 @@ public static class SaveSystem
     {
         UnityEditor.EditorUtility.RevealInFinder(Application.persistentDataPath);
     }
+
+    [UnityEditor.MenuItem("Tools/Save Data/Test/Inject Corrupted Save (Slot 1)", priority = 140)]
+    public static void EditorInjectCorruptedSaveSlot1()
+    {
+        if (!UnityEditor.EditorUtility.DisplayDialog(
+                "테스트용 손상 세이브 주입 (슬롯 1)",
+                "슬롯 1의 기존 세이브·백업(.bak)·임시(.tmp) 파일을 덮어쓰고 손상된 JSON을 기록합니다. 계속하시겠습니까?",
+                "주입",
+                "취소"))
+        {
+            return;
+        }
+
+        const int slot = 1;
+        string savePath = GetSavePath(slot);
+        EnsureDirectoryForSavePath(savePath);
+        TryDeleteFile(GetBackupPath(slot), $"슬롯 {slot} 백업(.bak)");
+        TryDeleteFile(GetTempPath(slot), $"슬롯 {slot} 임시(.tmp)");
+        File.WriteAllText(savePath, "{corrupted_test_payload", Utf8NoBom);
+        InvalidateCache(slot);
+        Debug.Log($"[SaveSystem] [TEST] 슬롯 {slot}에 완전 손상 세이브를 주입했습니다: {savePath}");
+    }
+
+    [UnityEditor.MenuItem("Tools/Save Data/Test/Inject Primary Corrupt + Valid Backup (Slot 1)", priority = 141)]
+    public static void EditorInjectPrimaryCorruptWithValidBackupSlot1()
+    {
+        if (!UnityEditor.EditorUtility.DisplayDialog(
+                "테스트용 백업 복구 시나리오 주입 (슬롯 1)",
+                "슬롯 1에 유효한 백업(.bak)과 빈 '{}' 주 세이브 파일을 생성합니다. 기존 슬롯 1 데이터가 덮어써집니다. 계속하시겠습니까?",
+                "주입",
+                "취소"))
+        {
+            return;
+        }
+
+        const int slot = 1;
+        string savePath = GetSavePath(slot);
+        string backupPath = GetBackupPath(slot);
+        EnsureDirectoryForSavePath(savePath);
+        TryDeleteFile(GetTempPath(slot), $"슬롯 {slot} 임시(.tmp)");
+
+        var validBackup = new RunSaveData
+        {
+            version = RunSaveData.CurrentVersion,
+            isInDungeon = false,
+            currentMapName = "Temple",
+            currentStageLevel = 1,
+            playerGold = 123,
+            playerCurHealth = 100f,
+            activeModIds = new List<string> { "Core" }
+        };
+        File.WriteAllText(backupPath, JsonUtility.ToJson(validBackup, true), Utf8NoBom);
+        File.WriteAllText(savePath, "{}", Utf8NoBom);
+        InvalidateCache(slot);
+        Debug.Log($"[SaveSystem] [TEST] 슬롯 {slot}에 손상 주 파일('{{}}') + 유효 백업(.bak, Gold=123)을 주입했습니다.");
+    }
+
+    [UnityEditor.MenuItem("Tools/Save Data/Test/Inject Newer Version Save (Slot 1)", priority = 142)]
+    public static void EditorInjectNewerVersionSaveSlot1()
+    {
+        if (!UnityEditor.EditorUtility.DisplayDialog(
+                "테스트용 상위 버전 세이브 주입 (슬롯 1)",
+                "슬롯 1의 기존 세이브·백업(.bak)·임시(.tmp) 파일을 덮어쓰고 version=99 JSON을 기록합니다. 계속하시겠습니까?",
+                "주입",
+                "취소"))
+        {
+            return;
+        }
+
+        const int slot = 1;
+        string savePath = GetSavePath(slot);
+        EnsureDirectoryForSavePath(savePath);
+        TryDeleteFile(GetBackupPath(slot), $"슬롯 {slot} 백업(.bak)");
+        TryDeleteFile(GetTempPath(slot), $"슬롯 {slot} 임시(.tmp)");
+        File.WriteAllText(savePath, "{\"version\": 99, \"isInDungeon\": false, \"currentStageLevel\": 1, \"playerGold\": 0}", Utf8NoBom);
+        InvalidateCache(slot);
+        Debug.Log($"[SaveSystem] [TEST] 슬롯 {slot}에 상위 버전(version=99) 세이브를 주입했습니다: {savePath}");
+    }
+
+    private static void EnsureDirectoryForSavePath(string savePath)
+    {
+        string directory = Path.GetDirectoryName(savePath);
+        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+    }
 #endif
 }
