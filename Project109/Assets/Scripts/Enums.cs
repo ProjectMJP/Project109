@@ -261,8 +261,9 @@ namespace CardTypes
 
 public enum EffectType
 {
-    Buff,
-    Debuff
+    Buff = 0,
+    Debuff = 1,
+    Neutral = 2
 }
 
 

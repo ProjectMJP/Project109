@@ -590,6 +590,78 @@ public class BattleSideHUDAndTooltipTests
     }
 
     [Test]
+    public void CharacterEffectListUI_BoxedSymbols_MapBuffDebuffNeutralAndUnitTag_AndUpdateOnPoolReuse()
+    {
+        GameObject effectListPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterEffectListUI.prefab");
+        Assert.IsNotNull(effectListPrefab, "CharacterEffectListUI.prefab을 찾을 수 없습니다.");
+
+        Canvas canvas = CreateTestCanvas("WorldEffectBoxSymbolTestCanvas");
+        GameObject go = Track(UnityEngine.Object.Instantiate(effectListPrefab, canvas.transform, false));
+        CharacterEffectListUI effectList = go.GetComponent<CharacterEffectListUI>();
+        Assert.IsNotNull(effectList);
+        InvokePrivateMethod(effectList, "Awake");
+
+        Effect buff = CreateTestEffect("BuffSymTest", "강화", EffectType.Buff);
+        Effect debuff = CreateTestEffect("DebuffSymTest", "약화", EffectType.Debuff);
+        Effect neutral = CreateTestEffect("NeutralSymTest", "중립", EffectType.Neutral);
+        UnitTag tag = new UnitTag("Large", null);
+
+        effectList.AddEffect(buff);
+        effectList.AddEffect(debuff);
+        effectList.AddEffect(neutral);
+        effectList.AddUnitTag(tag);
+
+        Image[] images = go.GetComponentsInChildren<Image>(false);
+        Assert.AreEqual(4, images.Length);
+
+        Sprite buffSprite = CharacterEffectListUI.GetOrCreateBoxedSymbolSprite(CharacterEffectListUI.EffectSummarySymbolKind.Buff);
+        Sprite debuffSprite = CharacterEffectListUI.GetOrCreateBoxedSymbolSprite(CharacterEffectListUI.EffectSummarySymbolKind.Debuff);
+        Sprite neutralSprite = CharacterEffectListUI.GetOrCreateBoxedSymbolSprite(CharacterEffectListUI.EffectSummarySymbolKind.Neutral);
+
+        Assert.IsNotNull(buffSprite);
+        Assert.IsNotNull(debuffSprite);
+        Assert.IsNotNull(neutralSprite);
+        Assert.AreNotSame(buffSprite, debuffSprite);
+        Assert.AreNotSame(buffSprite, neutralSprite);
+        Assert.AreNotSame(debuffSprite, neutralSprite);
+
+        Assert.AreSame(buffSprite, images[0].sprite, "Buff는 상향 삼각형 박스 스프라이트를 사용해야 합니다.");
+        Assert.AreSame(debuffSprite, images[1].sprite, "Debuff는 하향 삼각형 박스 스프라이트를 사용해야 합니다.");
+        Assert.AreSame(neutralSprite, images[2].sprite, "Neutral은 가로선 박스 스프라이트를 사용해야 합니다.");
+        Assert.AreSame(neutralSprite, images[3].sprite, "UnitTag는 중립 가로선 박스 스프라이트를 사용해야 합니다.");
+
+        Color expectedNeutralColor = GetPrivateField<Color>(effectList, "neutralDotColor");
+        Assert.AreEqual(expectedNeutralColor, images[2].color);
+        Assert.AreEqual(UIStyleTokens.GetTooltipCategoryColor(TooltipSemanticCategory.UnitTag), images[3].color);
+
+        // 픽셀 패턴 확인: 외곽 테두리는 흰색(틴트 가능), 내부 기호는 상향/하향/가로선으로 구분되어야 함
+        Texture2D buffTex = buffSprite.texture;
+        Texture2D debuffTex = debuffSprite.texture;
+        Texture2D neutralTex = neutralSprite.texture;
+        Assert.Greater(buffTex.GetPixel(0, 0).r, 0.9f, "사각 박스 테두리는 흰색이어야 합니다.");
+        Assert.Greater(buffTex.GetPixel(10, 9).r, 0.9f, "Buff(▲) 하단 좌측은 채워진 기호여야 합니다.");
+        Assert.Less(buffTex.GetPixel(10, 22).r, 0.3f, "Buff(▲) 상단 좌측은 어두운 배경이어야 합니다.");
+        Assert.Greater(debuffTex.GetPixel(10, 22).r, 0.9f, "Debuff(▼) 상단 좌측은 채워진 기호여야 합니다.");
+        Assert.Less(debuffTex.GetPixel(10, 9).r, 0.3f, "Debuff(▼) 하단 좌측은 어두운 배경이어야 합니다.");
+        Assert.Greater(neutralTex.GetPixel(16, 16).r, 0.9f, "Neutral(-) 중앙 가로선은 채워진 기호여야 합니다.");
+        Assert.Less(neutralTex.GetPixel(16, 9).r, 0.3f, "Neutral(-) 하단은 어두운 배경이어야 합니다.");
+        Assert.Less(neutralTex.GetPixel(16, 22).r, 0.3f, "Neutral(-) 상단은 어두운 배경이어야 합니다.");
+
+        // 풀 재사용 검증: Buff 제거 후 Debuff 추가 시 스프라이트와 색상이 모두 Debuff로 갱신되어야 함
+        effectList.ClearAll();
+        effectList.AddEffect(buff);
+        effectList.RemoveEffect(buff);
+        effectList.AddEffect(debuff);
+
+        Image[] reusedImages = go.GetComponentsInChildren<Image>(false);
+        Assert.AreEqual(1, reusedImages.Length);
+        Assert.AreSame(debuffSprite, reusedImages[0].sprite, "풀 재사용 시 이전 Buff 스프라이트가 남아 있으면 안 됩니다.");
+        Assert.AreEqual(GetPrivateField<Color>(effectList, "debuffDotColor"), reusedImages[0].color);
+
+        effectList.ClearAll();
+    }
+
+    [Test]
     public void BattleSideUnitHUDPanel_RosterBinding_PlacesPlayerLeftAndLivingEnemiesRight_RemovesOnDeath()
     {
         GameObject sideHudPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitHUDPanel.prefab");

@@ -14,6 +14,7 @@ public class CharacterEffectItemUI : MonoBehaviour
     [Header("Color Settings")]
     [SerializeField] private Color buffBorderColor = new Color(0.2f, 0.8f, 1.0f, 1.0f);
     [SerializeField] private Color debuffBorderColor = new Color(0.9f, 0.2f, 0.3f, 1.0f);
+    [SerializeField] private Color neutralBorderColor = new Color(0.80f, 0.84f, 0.88f, 1.0f);
 
     private Effect targetEffect;
     private UnitTag targetUnitTag;
@@ -246,10 +247,15 @@ public class CharacterEffectItemUI : MonoBehaviour
                 durationFillImage.gameObject.SetActive(false);
             }
         }
-        // 4. 버프/디버프 테두리 색상 설정
+        // 4. 버프/디버프/중립 테두리 색상 설정
         if (outlineBorderImage != null)
         {
-            outlineBorderImage.color = (targetEffect.Data.effectType == EffectType.Buff) ? buffBorderColor : debuffBorderColor;
+            outlineBorderImage.color = targetEffect.Data.effectType switch
+            {
+                EffectType.Buff => buffBorderColor,
+                EffectType.Debuff => debuffBorderColor,
+                _ => neutralBorderColor
+            };
         }
         // 5. 툴팁 연동 갱신
         if (tooltipTrigger != null)

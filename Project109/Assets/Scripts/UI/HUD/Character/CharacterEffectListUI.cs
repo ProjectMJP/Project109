@@ -3,11 +3,18 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 캐릭터의 버프/디버프(이펙트) 목록을 월드 공간에 렌더링하고 위치를 추적하는 독립 View 컴포넌트입니다.
-/// 컴팩트 2-B안(useDotMode = true)에서는 툴팁 없는 소형 버프/디버프 점(Dot)만 풀링하여 표시합니다.
+/// 캐릭터의 버프/디버프/중립(이펙트) 및 유닛 태그 요약을 월드 공간에 렌더링하고 위치를 추적하는 독립 View 컴포넌트입니다.
+/// 컴팩트 모드(useDotMode = true)에서는 툴팁 없는 소형 사각 테두리 방향 기호(▲/▼/-) 아이콘만 풀링하여 표시합니다.
 /// </summary>
 public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
 {
+    public enum EffectSummarySymbolKind
+    {
+        Buff = 0,
+        Debuff = 1,
+        Neutral = 2
+    }
+
     private sealed class DotEntry
     {
         public Effect effect;
@@ -17,7 +24,10 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
         public Image image;
     }
 
-    private const int FallbackDotTextureSize = 16;
+    private const int SymbolTextureSize = 32;
+    private const float SymbolBorderThickness = 3f;
+    private const int SymbolSupersampleCount = 4;
+    private static readonly Color SymbolInteriorColor = new Color(0.14f, 0.14f, 0.16f, 0.94f);
 
     [Header("Target & Position Settings")]
     [SerializeField] private Transform targetTransform;
@@ -28,11 +38,15 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     [SerializeField] private Transform effectContainer;
     [SerializeField] private CharacterEffectItemUI effectItemPrefab;
 
-    [Header("Compact Dot Mode (2-B안)")]
+    [Header("Compact Symbol Mode (사각 테두리 방향 기호)")]
     [SerializeField] private bool useDotMode = true;
     [SerializeField] private float dotSize = 7f;
     [SerializeField] private Color buffDotColor = new Color(0.24f, 0.78f, 1f, 1f);
     [SerializeField] private Color debuffDotColor = new Color(0.95f, 0.28f, 0.30f, 1f);
+    [SerializeField] private Color neutralDotColor = new Color(0.80f, 0.84f, 0.88f, 1f);
+    [SerializeField] private Sprite buffSymbolSprite;
+    [SerializeField] private Sprite debuffSymbolSprite;
+    [SerializeField] private Sprite neutralSymbolSprite;
     [SerializeField] private Sprite dotSprite;
     [SerializeField] private Image effectDotPrefab;
 
@@ -41,7 +55,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     private readonly List<DotEntry> activeDotEntries = new List<DotEntry>();
     private readonly List<DotEntry> activeUnitTagDotEntries = new List<DotEntry>();
     private readonly List<DotEntry> pooledDotEntries = new List<DotEntry>();
-    private static Sprite _fallbackDotSprite;
+    private static readonly Sprite[] _fallbackSymbolSprites = new Sprite[3];
     private Camera cachedCamera;
 
     public Transform TargetTransform => targetTransform;
@@ -104,23 +118,20 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
 
         if (useDotMode)
         {
+            EffectSummarySymbolKind kind = ResolveSymbolKind(effect);
+            Color color = ResolveDotColor(kind);
+
             DotEntry existingDot = FindDotEntry(effect);
             if (existingDot != null)
             {
-                if (existingDot.image != null)
-                {
-                    existingDot.image.color = ResolveDotColor(effect);
-                }
+                ApplyDotVisual(existingDot, kind, color);
                 return;
             }
 
             DotEntry entry = AcquireDotEntry();
             if (entry == null) return;
             entry.effect = effect;
-            if (entry.image != null)
-            {
-                entry.image.color = ResolveDotColor(effect);
-            }
+            ApplyDotVisual(entry, kind, color);
             activeDotEntries.Add(entry);
             return;
         }
@@ -178,10 +189,8 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             DotEntry dot = FindDotEntry(effect);
             if (dot != null)
             {
-                if (dot.image != null)
-                {
-                    dot.image.color = ResolveDotColor(effect);
-                }
+                EffectSummarySymbolKind kind = ResolveSymbolKind(effect);
+                ApplyDotVisual(dot, kind, ResolveDotColor(kind));
             }
             else
             {
@@ -292,10 +301,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
                 DotEntry existing = activeUnitTagDotEntries[i];
                 if (existing != null && existing.unitTag == unitTag)
                 {
-                    if (existing.image != null)
-                    {
-                        existing.image.color = tagColor;
-                    }
+                    ApplyDotVisual(existing, EffectSummarySymbolKind.Neutral, tagColor);
                     return;
                 }
             }
@@ -303,10 +309,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             DotEntry entry = AcquireDotEntry();
             if (entry == null) return;
             entry.unitTag = unitTag;
-            if (entry.image != null)
-            {
-                entry.image.color = tagColor;
-            }
+            ApplyDotVisual(entry, EffectSummarySymbolKind.Neutral, tagColor);
             activeUnitTagDotEntries.Add(entry);
             return;
         }
@@ -498,7 +501,6 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
         RectTransform rect = img.rectTransform;
         rect.sizeDelta = new Vector2(dotSize, dotSize);
 
-        img.sprite = dotSprite != null ? dotSprite : GetOrCreateFallbackDotSprite();
         img.preserveAspect = true;
         img.raycastTarget = false;
 
@@ -522,56 +524,176 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
         }
     }
 
-    private Color ResolveDotColor(Effect effect)
+    private void ApplyDotVisual(DotEntry entry, EffectSummarySymbolKind kind, Color color)
     {
-        if (effect != null && effect.Data != null && effect.Data.effectType == EffectType.Buff)
+        if (entry == null || entry.image == null)
         {
-            return buffDotColor;
+            return;
         }
-        return debuffDotColor;
+
+        entry.image.sprite = ResolveSymbolSprite(kind);
+        entry.image.color = color;
     }
 
-    private static Sprite GetOrCreateFallbackDotSprite()
+    private static EffectSummarySymbolKind ResolveSymbolKind(Effect effect)
     {
-        if (_fallbackDotSprite != null)
+        if (effect == null || effect.Data == null)
         {
-            return _fallbackDotSprite;
+            return EffectSummarySymbolKind.Neutral;
         }
 
-        Color[] pixels = new Color[FallbackDotTextureSize * FallbackDotTextureSize];
-        float center = (FallbackDotTextureSize - 1) * 0.5f;
-        float radius = (FallbackDotTextureSize * 0.5f) - 1.5f;
-
-        for (int y = 0; y < FallbackDotTextureSize; y++)
+        switch (effect.Data.effectType)
         {
-            for (int x = 0; x < FallbackDotTextureSize; x++)
+            case EffectType.Buff:
+                return EffectSummarySymbolKind.Buff;
+            case EffectType.Debuff:
+                return EffectSummarySymbolKind.Debuff;
+            case EffectType.Neutral:
+            default:
+                return EffectSummarySymbolKind.Neutral;
+        }
+    }
+
+    private Color ResolveDotColor(EffectSummarySymbolKind kind)
+    {
+        switch (kind)
+        {
+            case EffectSummarySymbolKind.Buff:
+                return buffDotColor;
+            case EffectSummarySymbolKind.Debuff:
+                return debuffDotColor;
+            case EffectSummarySymbolKind.Neutral:
+            default:
+                return neutralDotColor;
+        }
+    }
+
+    /// <summary>
+    /// 우선순위: 유형별 인스펙터 오버라이드 스프라이트 → 공용 dotSprite → 정적 캐싱된 사각 테두리 기호 스프라이트(▲/▼/-).
+    /// </summary>
+    private Sprite ResolveSymbolSprite(EffectSummarySymbolKind kind)
+    {
+        Sprite overrideSprite = kind switch
+        {
+            EffectSummarySymbolKind.Buff => buffSymbolSprite,
+            EffectSummarySymbolKind.Debuff => debuffSymbolSprite,
+            _ => neutralSymbolSprite
+        };
+
+        if (overrideSprite != null)
+        {
+            return overrideSprite;
+        }
+
+        if (dotSprite != null)
+        {
+            return dotSprite;
+        }
+
+        return GetOrCreateBoxedSymbolSprite(kind);
+    }
+
+    /// <summary>
+    /// 사각 테두리 박스 내부에 버프(▲) / 디버프(▼) / 중립(-) 기호를 그린 32x32 정적 캐시 스프라이트를 반환합니다.
+    /// 내부는 어두운 무채색으로 채워 Image.color 틴트 적용 시 배경은 짙게, 테두리·기호는 선명하게 유지됩니다.
+    /// </summary>
+    public static Sprite GetOrCreateBoxedSymbolSprite(EffectSummarySymbolKind kind)
+    {
+        int index = (int)kind;
+        if (index < 0 || index >= _fallbackSymbolSprites.Length)
+        {
+            index = (int)EffectSummarySymbolKind.Neutral;
+            kind = EffectSummarySymbolKind.Neutral;
+        }
+
+        if (_fallbackSymbolSprites[index] != null)
+        {
+            return _fallbackSymbolSprites[index];
+        }
+
+        Color[] pixels = new Color[SymbolTextureSize * SymbolTextureSize];
+        float invSub = 1f / SymbolSupersampleCount;
+        float invSampleCount = 1f / (SymbolSupersampleCount * SymbolSupersampleCount);
+        float maxEdge = SymbolTextureSize - SymbolBorderThickness;
+
+        for (int y = 0; y < SymbolTextureSize; y++)
+        {
+            for (int x = 0; x < SymbolTextureSize; x++)
             {
-                float dx = x - center;
-                float dy = y - center;
-                float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                float alpha = Mathf.Clamp01(radius + 0.5f - dist);
-                pixels[y * FallbackDotTextureSize + x] = new Color(1f, 1f, 1f, alpha);
+                int fgHits = 0;
+                for (int syIdx = 0; syIdx < SymbolSupersampleCount; syIdx++)
+                {
+                    float sy = y + (syIdx + 0.5f) * invSub;
+                    for (int sxIdx = 0; sxIdx < SymbolSupersampleCount; sxIdx++)
+                    {
+                        float sx = x + (sxIdx + 0.5f) * invSub;
+                        bool isBorder = sx < SymbolBorderThickness || sx > maxEdge ||
+                                        sy < SymbolBorderThickness || sy > maxEdge;
+                        if (isBorder || IsInsideSummarySymbol(sx, sy, kind))
+                        {
+                            fgHits++;
+                        }
+                    }
+                }
+
+                float fgCoverage = fgHits * invSampleCount;
+                pixels[y * SymbolTextureSize + x] = Color.Lerp(SymbolInteriorColor, Color.white, fgCoverage);
             }
         }
 
-        Texture2D tex = new Texture2D(FallbackDotTextureSize, FallbackDotTextureSize, TextureFormat.RGBA32, false)
+        string spriteName = kind switch
+        {
+            EffectSummarySymbolKind.Buff => "EffectBoxSymbol_Buff",
+            EffectSummarySymbolKind.Debuff => "EffectBoxSymbol_Debuff",
+            _ => "EffectBoxSymbol_Neutral"
+        };
+
+        Texture2D tex = new Texture2D(SymbolTextureSize, SymbolTextureSize, TextureFormat.RGBA32, false)
         {
             filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp,
             hideFlags = HideFlags.HideAndDontSave,
-            name = "EffectDotFallbackCircle"
+            name = spriteName
         };
         tex.SetPixels(pixels);
-        tex.Apply(false, true);
+        tex.Apply(false, false);
 
-        _fallbackDotSprite = Sprite.Create(
+        Sprite sprite = Sprite.Create(
             tex,
-            new Rect(0f, 0f, FallbackDotTextureSize, FallbackDotTextureSize),
+            new Rect(0f, 0f, SymbolTextureSize, SymbolTextureSize),
             new Vector2(0.5f, 0.5f),
             100f);
-        _fallbackDotSprite.hideFlags = HideFlags.HideAndDontSave;
-        _fallbackDotSprite.name = tex.name;
-        return _fallbackDotSprite;
+        sprite.hideFlags = HideFlags.HideAndDontSave;
+        sprite.name = spriteName;
+        _fallbackSymbolSprites[index] = sprite;
+        return sprite;
+    }
+
+    private static bool IsInsideSummarySymbol(float sx, float sy, EffectSummarySymbolKind kind)
+    {
+        switch (kind)
+        {
+            case EffectSummarySymbolKind.Buff:
+            {
+                // 상향 삼각형 (▲): 하단 밑변 y=7, 상단 꼭짓점 y=25
+                if (sy < 7f || sy > 25f) return false;
+                float t = (sy - 7f) / 18f;
+                float halfWidth = (1f - t) * 9f;
+                return Mathf.Abs(sx - 16f) <= halfWidth;
+            }
+            case EffectSummarySymbolKind.Debuff:
+            {
+                // 하향 삼각형 (▼): 상단 밑변 y=25, 하단 꼭짓점 y=7
+                if (sy < 7f || sy > 25f) return false;
+                float t = (25f - sy) / 18f;
+                float halfWidth = (1f - t) * 9f;
+                return Mathf.Abs(sx - 16f) <= halfWidth;
+            }
+            case EffectSummarySymbolKind.Neutral:
+            default:
+                // 가로선 (-): 삼각형 밑변과 동일한 가로 폭 [7, 25], 중앙 두께 4.5px
+                return sx >= 7f && sx <= 25f && sy >= 13.75f && sy <= 18.25f;
+        }
     }
 
     private void LateUpdate()
