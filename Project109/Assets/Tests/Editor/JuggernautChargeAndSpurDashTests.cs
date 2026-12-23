@@ -26,9 +26,8 @@ public class JuggernautChargeAndSpurDashTests
     [SetUp]
     public void SetUp()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameObject luaGo = Track(new GameObject("TestLuaManager_Card134"));
         _createdLuaManager = luaGo.AddComponent<LuaManager>();
@@ -63,9 +62,10 @@ public class JuggernautChargeAndSpurDashTests
         SetStaticAutoProperty<RunManager>("instance", null);
         SetStaticAutoProperty<GameMap>("current", null);
 
+        GameObject luaGo = _createdLuaManager != null ? _createdLuaManager.gameObject : null;
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {
-            if (_createdObjects[i] != null)
+            if (_createdObjects[i] != null && _createdObjects[i] != luaGo)
             {
                 UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
             }
@@ -77,10 +77,13 @@ public class JuggernautChargeAndSpurDashTests
             _createdLuaManager.Dispose();
             _createdLuaManager = null;
         }
+        if (luaGo != null)
+        {
+            UnityEngine.Object.DestroyImmediate(luaGo);
+        }
 
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private GameMap CreateTestGameMap(int width = 8, int height = 3)

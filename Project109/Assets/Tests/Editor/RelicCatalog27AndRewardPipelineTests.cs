@@ -44,9 +44,10 @@ public class RelicCatalog27AndRewardPipelineTests
         SetStaticAutoProperty<RunManager>("instance", null);
         SetStaticAutoProperty<GameMap>("current", null);
 
+        GameObject luaGo = _createdLuaManager != null ? _createdLuaManager.gameObject : null;
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {
-            if (_createdObjects[i] != null)
+            if (_createdObjects[i] != null && _createdObjects[i] != luaGo)
             {
                 UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
             }
@@ -58,17 +59,19 @@ public class RelicCatalog27AndRewardPipelineTests
             _createdLuaManager.Dispose();
             _createdLuaManager = null;
         }
+        if (luaGo != null)
+        {
+            UnityEngine.Object.DestroyImmediate(luaGo);
+        }
 
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private void EnsureLuaAndCoreModLoaded()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameObject luaGo = Track(new GameObject("TestLuaManager_Relic27"));
         _createdLuaManager = luaGo.AddComponent<LuaManager>();

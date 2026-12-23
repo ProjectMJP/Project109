@@ -26,9 +26,8 @@ public class Act1EnemiesAndEncounterPoolTests
     [SetUp]
     public void SetUp()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameObject luaGo = Track(new GameObject("TestLuaManager_Act1"));
         _createdLuaManager = luaGo.AddComponent<LuaManager>();
@@ -51,9 +50,10 @@ public class Act1EnemiesAndEncounterPoolTests
         SetStaticAutoProperty<RunManager>("instance", null);
         SetStaticAutoProperty<GameSceneManager>("instance", null);
 
+        GameObject luaGo = _createdLuaManager != null ? _createdLuaManager.gameObject : null;
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {
-            if (_createdObjects[i] != null)
+            if (_createdObjects[i] != null && _createdObjects[i] != luaGo)
             {
                 UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
             }
@@ -65,10 +65,13 @@ public class Act1EnemiesAndEncounterPoolTests
             _createdLuaManager.Dispose();
             _createdLuaManager = null;
         }
+        if (luaGo != null)
+        {
+            UnityEngine.Object.DestroyImmediate(luaGo);
+        }
 
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private GameMap CreateGridMap(int cols, int rows)

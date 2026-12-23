@@ -35,9 +35,10 @@ public class CardDescriptionFormattingTests
         {
             ModObjectFactory.DisposeCachedDescriptions();
 
+            GameObject luaGo = _createdLuaManager != null ? _createdLuaManager.gameObject : null;
             for (int i = _createdObjects.Count - 1; i >= 0; i--)
             {
-                if (_createdObjects[i] != null)
+                if (_createdObjects[i] != null && _createdObjects[i] != luaGo)
                 {
                     UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
                 }
@@ -49,13 +50,16 @@ public class CardDescriptionFormattingTests
                 _createdLuaManager.Dispose();
                 _createdLuaManager = null;
             }
+            if (luaGo != null)
+            {
+                UnityEngine.Object.DestroyImmediate(luaGo);
+            }
         }
         finally
         {
             SetStaticField<TooltipManager>("instance", null);
-            InvokeStaticMethod<LuaManager>("ResetStaticState");
-            InvokeStaticMethod<ModLoader>("ResetStaticState");
-            InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            EditorTestResetUtility.ResetTransientSingletons();
         }
     }
 

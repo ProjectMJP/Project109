@@ -29,12 +29,8 @@ public class LuaEnvShutdownLifecycleTests
         }
         finally
         {
-            InvokeStaticMethod<LuaManager>("ResetStaticState");
-            InvokeStaticMethod<ModLoader>("ResetStaticState");
-            InvokeStaticMethod<ActionQueueManager>("ResetStaticState");
-            SetStaticAutoProperty<GameSceneManager>("instance", null);
-            SetStaticAutoProperty<RunManager>("instance", null);
-            SetStaticAutoProperty<DialogueManager>("Instance", null);
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            EditorTestResetUtility.ResetTransientSingletons();
 
             for (int i = _createdObjects.Count - 1; i >= 0; i--)
             {
@@ -58,9 +54,8 @@ public class LuaEnvShutdownLifecycleTests
 
     private LuaManager CreateIsolatedLuaManager()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod<ActionQueueManager>("ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameObject luaGo = Track(new GameObject("TestLuaManager"));
         LuaManager luaManager = luaGo.AddComponent<LuaManager>();
@@ -74,7 +69,7 @@ public class LuaEnvShutdownLifecycleTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ScrubStack()
     {
-        Span<byte> scrub = stackalloc byte[512];
+        Span<byte> scrub = stackalloc byte[4096];
         scrub.Clear();
     }
 
@@ -469,6 +464,56 @@ public class LuaEnvShutdownLifecycleTests
         LuaTable effectInst = luaManager.NewInstance(effectProto);
         Effect orphanEffect = new Effect(effectData, effectInst);
         holders.Add(orphanEffect);
+    }
+
+    // =========================================================================
+    // 시나리오 6: LuaManager.ResetStaticState() 단독 호출 이후 정적 캐시 종료 훅 자동 재등록 검증
+    // =========================================================================
+    [Test]
+    public void Scenario6_AfterLuaManagerResetOnly_StaticServicesRehookAndDisposeCachedResources()
+    {
+        // 1회차 LuaEnv에서 ModObjectFactory / CompendiumCatalogService 종료 훅 등록 및 캐시 생성
+        LuaManager firstLua = CreateIsolatedLuaManager();
+        RunScenario6PopulateCaches();
+        ScrubStack();
+
+        // ModObjectFactory / CompendiumCatalogService를 수동 초기화하지 않고 LuaManager.ResetStaticState()만 호출하여 선행 테스트 오염 재현
+        EditorTestResetUtility.InvokeStaticMethod<LuaManager>("ResetStaticState");
+        UnityEngine.Object.DestroyImmediate(firstLua.gameObject);
+        _createdLuaManager = null;
+        Assert.AreEqual(0, CompendiumCatalogService.CachedCards.Count, "LuaManager.ResetStaticState()는 잔여 LuaEnv 정리 시 도감 카드 캐시를 해제해야 합니다.");
+
+        // 2회차 LuaEnv에서 정적 서비스들이 세대 번호 변경을 감지해 OnBeforeLuaEnvDispose에 자동 재등록되는지 검증
+        GameObject secondLuaGo = Track(new GameObject("TestLuaManager_Second"));
+        LuaManager secondLua = secondLuaGo.AddComponent<LuaManager>();
+        SetStaticField<LuaManager>("_instance", secondLua);
+        SetStaticField<LuaManager>("_isShuttingDown", false);
+        InvokePrivateMethod(secondLua, "InitLuaEnv");
+        _createdLuaManager = secondLua;
+
+        RunScenario6PopulateCaches();
+        ScrubStack();
+
+        Assert.DoesNotThrow(() =>
+        {
+            InvokePrivateMethod(secondLua, "OnApplicationQuit");
+            InvokePrivateMethod(secondLua, "OnDestroy");
+        });
+        _createdLuaManager = null;
+
+        Assert.AreEqual(0, CompendiumCatalogService.CachedCards.Count, "2회차 LuaEnv 종료 시 재등록된 훅으로 도감 카드 캐시가 비워져야 합니다.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunScenario6PopulateCaches()
+    {
+        ModLoader.Instance.LoadAllMods();
+        foreach (CardData cardData in ModLoader.Instance.CardDatabase.Values)
+        {
+            _ = ModObjectFactory.GetCardDescription(cardData);
+            break;
+        }
+        Assert.Greater(CompendiumCatalogService.GetCards().Count, 0);
     }
 
     private static void InvokePrivateMethod(object target, string methodName, params object[] args)

@@ -61,8 +61,7 @@ public class CoreCombat110RulesTests
         finally
         {
             _createdObjects.Clear();
-            typeof(LuaManager).GetMethod("ResetStaticState", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)?.Invoke(null, null);
-            typeof(ModLoader).GetMethod("ResetStaticState", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)?.Invoke(null, null);
+            EditorTestResetUtility.ResetLuaAndModStaticState();
             EditorTestResetUtility.ResetTransientSingletons();
         }
     }

@@ -787,11 +787,11 @@ public class CompendiumAndObtainSourceTests
             Assert.IsNotNull(barRect);
             Assert.IsNotNull(contentRect);
 
-            Assert.GreaterOrEqual(GetMinX(closeRect), 0f);
-            Assert.LessOrEqual(GetMaxX(closeRect), res.x);
-            Assert.GreaterOrEqual(GetMinY(closeRect), 0f);
-            Assert.LessOrEqual(GetMaxY(closeRect), GetMinY(barRect), $"{res.x}x{res.y}에서 나가기 버튼이 FilterSortBar와 겹치면 안 됩니다.");
-            Assert.GreaterOrEqual(GetMinX(closeRect), GetMaxX(contentRect), $"{res.x}x{res.y}에서 나가기 버튼이 카드 그리드 영역과 겹치면 안 됩니다.");
+            Assert.GreaterOrEqual(GetMinX(closeRect, canvasRect), 0f);
+            Assert.LessOrEqual(GetMaxX(closeRect, canvasRect), res.x);
+            Assert.GreaterOrEqual(GetMinY(closeRect, canvasRect), 0f);
+            Assert.LessOrEqual(GetMaxY(closeRect, canvasRect), GetMinY(barRect, canvasRect), $"{res.x}x{res.y}에서 나가기 버튼이 FilterSortBar와 겹치면 안 됩니다.");
+            Assert.GreaterOrEqual(GetMinX(closeRect, canvasRect), GetMaxX(contentRect, canvasRect), $"{res.x}x{res.y}에서 나가기 버튼이 카드 그리드 영역과 겹치면 안 됩니다.");
         }
     }
 
@@ -982,31 +982,67 @@ public class CompendiumAndObtainSourceTests
         }
     }
 
-    private static float GetMinX(RectTransform rect)
+    private static float GetMinX(RectTransform rect, RectTransform referenceCanvasRect = null)
     {
         Vector3[] corners = new Vector3[4];
         rect.GetWorldCorners(corners);
+        if (referenceCanvasRect != null)
+        {
+            float offset = -referenceCanvasRect.rect.xMin;
+            return Mathf.Min(
+                referenceCanvasRect.InverseTransformPoint(corners[0]).x + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[1]).x + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[2]).x + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[3]).x + offset);
+        }
         return Mathf.Min(corners[0].x, corners[1].x, corners[2].x, corners[3].x);
     }
 
-    private static float GetMaxX(RectTransform rect)
+    private static float GetMaxX(RectTransform rect, RectTransform referenceCanvasRect = null)
     {
         Vector3[] corners = new Vector3[4];
         rect.GetWorldCorners(corners);
+        if (referenceCanvasRect != null)
+        {
+            float offset = -referenceCanvasRect.rect.xMin;
+            return Mathf.Max(
+                referenceCanvasRect.InverseTransformPoint(corners[0]).x + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[1]).x + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[2]).x + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[3]).x + offset);
+        }
         return Mathf.Max(corners[0].x, corners[1].x, corners[2].x, corners[3].x);
     }
 
-    private static float GetMinY(RectTransform rect)
+    private static float GetMinY(RectTransform rect, RectTransform referenceCanvasRect = null)
     {
         Vector3[] corners = new Vector3[4];
         rect.GetWorldCorners(corners);
+        if (referenceCanvasRect != null)
+        {
+            float offset = -referenceCanvasRect.rect.yMin;
+            return Mathf.Min(
+                referenceCanvasRect.InverseTransformPoint(corners[0]).y + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[1]).y + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[2]).y + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[3]).y + offset);
+        }
         return Mathf.Min(corners[0].y, corners[1].y, corners[2].y, corners[3].y);
     }
 
-    private static float GetMaxY(RectTransform rect)
+    private static float GetMaxY(RectTransform rect, RectTransform referenceCanvasRect = null)
     {
         Vector3[] corners = new Vector3[4];
         rect.GetWorldCorners(corners);
+        if (referenceCanvasRect != null)
+        {
+            float offset = -referenceCanvasRect.rect.yMin;
+            return Mathf.Max(
+                referenceCanvasRect.InverseTransformPoint(corners[0]).y + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[1]).y + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[2]).y + offset,
+                referenceCanvasRect.InverseTransformPoint(corners[3]).y + offset);
+        }
         return Mathf.Max(corners[0].y, corners[1].y, corners[2].y, corners[3].y);
     }
 }

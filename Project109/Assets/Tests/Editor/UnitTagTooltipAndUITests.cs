@@ -62,9 +62,10 @@ public class UnitTagTooltipAndUITests
             }
             _createdCharacters.Clear();
 
+            GameObject luaGo = _createdLuaManager != null ? _createdLuaManager.gameObject : null;
             for (int i = _createdObjects.Count - 1; i >= 0; i--)
             {
-                if (_createdObjects[i] != null)
+                if (_createdObjects[i] != null && _createdObjects[i] != luaGo)
                 {
                     UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
                 }
@@ -76,15 +77,17 @@ public class UnitTagTooltipAndUITests
                 _createdLuaManager.Dispose();
                 _createdLuaManager = null;
             }
+            if (luaGo != null)
+            {
+                UnityEngine.Object.DestroyImmediate(luaGo);
+            }
         }
         finally
         {
             SetStaticField<TooltipManager>("instance", null);
-            SetStaticField<BattleSideUnitHUDPanel>("Instance", null);
-            SetStaticField<BattleTimelinePanel>("Instance", null);
-            InvokeStaticMethod<LuaManager>("ResetStaticState");
-            InvokeStaticMethod<ModLoader>("ResetStaticState");
-            LocalizationManager.Clear();
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            EditorTestResetUtility.ResetTransientSingletons();
+            LocalizationManager.CurrentLanguage = _originalLanguage ?? LocalizationManager.DEFAULT_LANGUAGE;
         }
     }
 

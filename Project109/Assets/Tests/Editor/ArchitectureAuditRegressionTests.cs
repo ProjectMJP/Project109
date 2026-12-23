@@ -68,20 +68,9 @@ public class ArchitectureAuditRegressionTests
             }
             SaveSystem.InvalidateAllCaches();
 
-            InvokeStaticMethod<LuaManager>("ResetStaticState");
-            InvokeStaticMethod<ModLoader>("ResetStaticState");
-            InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+            EditorTestResetUtility.ResetLuaAndModStaticState();
             InvokeStaticMethod<AssetCacheManager>("ResetStaticState");
-            LocalizationManager.Clear();
-            LocalizationManager.CurrentLanguage = LocalizationManager.DEFAULT_LANGUAGE;
-
-            SetStaticAutoProperty<GameSceneManager>("instance", null);
-            SetStaticAutoProperty<RunManager>("instance", null);
-            SetStaticAutoProperty<GameItemRewardManager>("instance", null);
-            SetStaticAutoProperty<CameraController>("instance", null);
-            SetStaticAutoProperty<GameMap>("current", null);
-            SetStaticField<PlayerInputController>("_instance", null);
-            SetStaticField<PlayerInputController>("_isShuttingDown", false);
+            EditorTestResetUtility.ResetTransientSingletons();
 
             for (int i = _createdObjects.Count - 1; i >= 0; i--)
             {
@@ -110,9 +99,8 @@ public class ArchitectureAuditRegressionTests
 
     private LuaManager CreateIsolatedLuaManager()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameObject luaGo = Track(new GameObject("TestLuaManager"));
         LuaManager luaManager = luaGo.AddComponent<LuaManager>();

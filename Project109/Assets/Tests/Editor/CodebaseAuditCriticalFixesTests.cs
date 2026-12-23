@@ -136,22 +136,12 @@ public class CodebaseAuditCriticalFixesTests
 
     private static void ResetAllSingletons()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
-        InvokeStaticMethod<AssetCacheManager>("ResetStaticState");
-        InvokeStaticMethod<ActionQueueManager>("ResetStaticState");
-        InvokeStaticMethod<ObjectPoolManager>("ResetStaticState");
-        InvokeStaticMethod<PlayerInputController>("ResetStaticState");
-
-        SetStaticAutoProperty<UIManager>("instance", null);
-        SetStaticAutoProperty<GameSceneManager>("instance", null);
-        SetStaticAutoProperty<RunManager>("instance", null);
-        SetStaticAutoProperty<SceneLoadManager>("instance", null);
-        SetStaticAutoProperty<GameItemRewardManager>("instance", null);
-        SetStaticAutoProperty<GameMap>("current", null);
-        SetStaticField<DialogueManager>("_instance", null);
-        SetStaticField<DamageIndicatorManager>("_instance", null);
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.InvokeStaticMethod<AssetCacheManager>("ResetStaticState");
+        EditorTestResetUtility.InvokeStaticMethod<ActionQueueManager>("ResetStaticState");
+        EditorTestResetUtility.InvokeStaticMethod<ObjectPoolManager>("ResetStaticState");
+        EditorTestResetUtility.InvokeStaticMethod<PlayerInputController>("ResetStaticState");
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private T Track<T>(T obj) where T : UnityEngine.Object

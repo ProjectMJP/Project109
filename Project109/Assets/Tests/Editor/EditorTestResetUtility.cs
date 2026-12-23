@@ -3,8 +3,9 @@ using System.Reflection;
 using UnityEngine;
 
 /// <summary>
-/// EditMode 단위 테스트 종료([TearDown]) 시 정적 싱글턴 참조, _isShuttingDown 플래그,
-/// 액션 큐, 도감 캐시, 배속 및 Time.timeScale을 일관되게 초기화하는 공용 유틸리티입니다.
+/// EditMode 단위 테스트 초기화([SetUp]) 및 종료([TearDown]) 시 정적 싱글턴 참조, _isShuttingDown 플래그,
+/// LuaEnv/ModLoader/ModObjectFactory/CompendiumCatalogService/LocalizationManager 정적 캐시,
+/// 액션 큐, 전투 배리어/시선 세션, 배속 및 Time.timeScale을 일관되게 초기화하는 공용 유틸리티입니다.
 /// </summary>
 public static class EditorTestResetUtility
 {
@@ -20,6 +21,8 @@ public static class EditorTestResetUtility
         }
 
         CharacterMove.StopAllActiveForcedMoveVisuals();
+        CombatFacing.ClearActiveCastSession();
+        CombatResolutionBarrier.ResetAll();
         CompendiumCatalogService.InvalidateCache();
 
         ResetSingletonBacking<PlayerInputController>("_instance", "_isShuttingDown");
@@ -43,6 +46,59 @@ public static class EditorTestResetUtility
 
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
         Time.timeScale = 1f;
+    }
+
+    /// <summary>
+    /// LuaEnv 소유 캐시(도감·미리보기·모드 DB·LuaManager)와 다국어 정적 상태를 의존성 역순으로 일괄 초기화합니다.
+    /// 테스트가 직접 생성한 Character/GameObject는 이 메서드 호출 전에 먼저 DestroyImmediate로 정리하세요.
+    /// </summary>
+    public static void ResetLuaAndModStaticState(bool resetLocalization = true)
+    {
+        // LuaEnv가 아직 살아 있는 상태에서 하위 정적 캐시의 LuaTable/Card 참조를 먼저 해제합니다.
+        InvokeStaticMethod(typeof(CompendiumCatalogService), "ResetStaticState");
+        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        InvokeStaticMethod<ModLoader>("ResetStaticState");
+        InvokeStaticMethod<LuaManager>("ResetStaticState");
+
+        if (resetLocalization)
+        {
+            LocalizationManager.Clear();
+            LocalizationManager.CurrentLanguage = LocalizationManager.DEFAULT_LANGUAGE;
+        }
+    }
+
+    /// <summary>
+    /// 일시적 싱글턴과 Lua/모드 정적 상태를 모두 초기화합니다.
+    /// </summary>
+    public static void ResetAllTestStaticState(bool resetLocalization = true)
+    {
+        ResetLuaAndModStaticState(resetLocalization);
+        ResetTransientSingletons();
+    }
+
+    /// <summary>
+    /// 지정한 타입의 비공개/공개 정적 메서드를 호출합니다.
+    /// </summary>
+    public static void InvokeStaticMethod<TOwner>(string methodName)
+    {
+        InvokeStaticMethod(typeof(TOwner), methodName);
+    }
+
+    /// <summary>
+    /// 지정한 타입의 비공개/공개 정적 메서드를 호출합니다.
+    /// </summary>
+    public static void InvokeStaticMethod(Type ownerType, string methodName)
+    {
+        if (ownerType == null || string.IsNullOrEmpty(methodName))
+        {
+            return;
+        }
+
+        MethodInfo method = ownerType.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (method != null)
+        {
+            method.Invoke(null, null);
+        }
     }
 
     /// <summary>

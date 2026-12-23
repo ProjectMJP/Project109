@@ -509,13 +509,14 @@ public class CardGrowthSystemTests
     public void CoreCardUpgrades_GenericPoolAndWarriorSignatureSpecialBranches_LoadAndApplyCorrectly()
     {
         GameObject luaGo = null;
+        LuaManager tempLuaManager = null;
         bool createdTempLua = false;
         if (LuaManager.Instance == null || !LuaManager.IsLuaEnvValid)
         {
             luaGo = new GameObject("TempLuaManager_CardGrowth");
-            LuaManager luaManager = luaGo.AddComponent<LuaManager>();
+            tempLuaManager = luaGo.AddComponent<LuaManager>();
             MethodInfo awakeMethod = typeof(LuaManager).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
-            awakeMethod?.Invoke(luaManager, null);
+            awakeMethod?.Invoke(tempLuaManager, null);
             createdTempLua = true;
         }
 
@@ -555,11 +556,17 @@ public class CardGrowthSystemTests
             }
             if (createdTempLua)
             {
-                ModLoader.Instance.DisposeLuaResources();
+                if (tempLuaManager != null)
+                {
+                    tempLuaManager.Dispose();
+                    tempLuaManager = null;
+                }
                 if (luaGo != null)
                 {
                     UnityEngine.Object.DestroyImmediate(luaGo);
                 }
+                EditorTestResetUtility.ResetLuaAndModStaticState();
+                EditorTestResetUtility.ResetTransientSingletons();
             }
         }
     }

@@ -29,15 +29,9 @@ public class DialogueChoiceCachingTests
             _createdLuaManager = null;
         }
 
-        SetStaticField<LuaManager>("_instance", null);
-        SetStaticField<LuaManager>("_isShuttingDown", false);
-        SetStaticField<PlayerInputController>("_instance", null);
-        SetStaticField<PlayerInputController>("_isShuttingDown", false);
-        SetStaticAutoProperty<DialogueManager>("Instance", null);
-        SetStaticAutoProperty<UIManager>("instance", null);
-        SetStaticAutoProperty<GameSceneManager>("instance", null);
-        SetStaticAutoProperty<AssetCacheManager>("instance", null);
         ModLoader.Instance.DialogueDatabase.Clear();
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {

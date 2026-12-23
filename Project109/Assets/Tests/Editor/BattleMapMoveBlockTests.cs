@@ -146,21 +146,11 @@ public class BattleMapMoveBlockTests
         }
         SetStaticField<ActionQueueManager>("_instance", null);
 
-        SetStaticField<LuaManager>("_instance", null);
-        SetStaticField<LuaManager>("_isShuttingDown", false);
-        SetStaticField<PlayerInputController>("_instance", null);
-        SetStaticField<PlayerInputController>("_isShuttingDown", false);
         SetStaticField<TooltipManager>("instance", null);
         TooltipManager.SetTooltipEnabled(true);
 
-        SetStaticAutoProperty<RunManager>("instance", null);
-        SetStaticAutoProperty<GameSceneManager>("instance", null);
-        SetStaticAutoProperty<UIManager>("instance", null);
-        SetStaticAutoProperty<AssetCacheManager>("instance", null);
-        SetStaticAutoProperty<DialogueManager>("Instance", null);
-        SetStaticAutoProperty<BattleTimelinePanel>("Instance", null);
-        SetStaticAutoProperty<BattleSideUnitHUDPanel>("Instance", null);
-        SetStaticAutoProperty<GameMap>("current", null);
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameSceneManager.selectedSaveSlot = _prevSelectedSaveSlot;
         SaveSystem.DeleteSaveFile(TestSaveSlot);

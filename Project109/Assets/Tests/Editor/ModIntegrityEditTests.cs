@@ -43,9 +43,8 @@ public class ModIntegrityEditTests
         }
         finally
         {
-            InvokeStaticMethod<LuaManager>("ResetStaticState");
-            InvokeStaticMethod<ModLoader>("ResetStaticState");
-            InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            EditorTestResetUtility.ResetTransientSingletons();
 
             for (int i = _createdObjects.Count - 1; i >= 0; i--)
             {
@@ -628,9 +627,8 @@ public class ModIntegrityEditTests
 
     private LuaManager CreateIsolatedLuaManager()
     {
-        InvokeStaticMethod<LuaManager>("ResetStaticState");
-        InvokeStaticMethod<ModLoader>("ResetStaticState");
-        InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+        EditorTestResetUtility.ResetTransientSingletons();
 
         GameObject luaGo = new GameObject("TestModIntegrityLuaManager");
         _createdObjects.Add(luaGo);
