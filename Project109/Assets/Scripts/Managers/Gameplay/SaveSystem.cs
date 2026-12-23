@@ -87,7 +87,10 @@ public static class SaveSystem
 
         try
         {
-            RunSaveData data = new RunSaveData();
+            RunSaveData data = new RunSaveData
+            {
+                version = RunSaveData.CurrentVersion
+            };
             data.isInDungeon = GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon;
 
             if (data.isInDungeon && runManager != null)
@@ -168,7 +171,7 @@ public static class SaveSystem
                 data.playerCharacterStat = permanentStat;
             }
 
-            // 플레이어 덱 저장 (인스턴스별 독립 cardId + appliedUpgradeId + 확정 동적 배율 appliedUpgradeRatio)
+            // 플레이어 덱 저장 (인스턴스별 영속 runtimeId + cardId + appliedUpgradeId + 확정 동적 배율 appliedUpgradeRatio)
             if (player.deck != null)
             {
                 foreach (var card in player.deck.GetCards())
@@ -177,6 +180,7 @@ public static class SaveSystem
 
                     data.playerDeckCards.Add(new CardSaveEntry
                     {
+                        runtimeId = card.runtimeID,
                         cardId = card.cardData.cardName,
                         appliedUpgradeId = card.appliedUpgradeId ?? string.Empty,
                         appliedUpgradeRatio = card.appliedUpgradeRatio
@@ -190,7 +194,6 @@ public static class SaveSystem
                 foreach (var relic in player.relicManager.GetRelics())
                 {
                     if (relic == null || relic.Data == null) continue;
-                    data.playerRelicNames.Add(relic.Data.relicName);
                     data.playerRelicStates.Add(new RelicSaveEntry
                     {
                         relicName = relic.Data.relicName,
@@ -370,28 +373,14 @@ public static class SaveSystem
         }
 
         // 4. 플레이어 보유 유물 검증
-        if (effectiveRelicDb != null && effectiveRelicDb.Count > 0)
+        if (effectiveRelicDb != null && effectiveRelicDb.Count > 0 && data.playerRelicStates != null)
         {
-            if (data.playerRelicStates != null && data.playerRelicStates.Count > 0)
+            for (int i = 0; i < data.playerRelicStates.Count; i++)
             {
-                for (int i = 0; i < data.playerRelicStates.Count; i++)
+                RelicSaveEntry relicEntry = data.playerRelicStates[i];
+                if (relicEntry != null && !string.IsNullOrEmpty(relicEntry.relicName) && !effectiveRelicDb.ContainsKey(relicEntry.relicName))
                 {
-                    RelicSaveEntry relicEntry = data.playerRelicStates[i];
-                    if (relicEntry != null && !string.IsNullOrEmpty(relicEntry.relicName) && !effectiveRelicDb.ContainsKey(relicEntry.relicName))
-                    {
-                        AddUnique(result.MissingRelicIds, relicEntry.relicName);
-                    }
-                }
-            }
-            else if (data.playerRelicNames != null)
-            {
-                for (int i = 0; i < data.playerRelicNames.Count; i++)
-                {
-                    string relicName = data.playerRelicNames[i];
-                    if (!string.IsNullOrEmpty(relicName) && !effectiveRelicDb.ContainsKey(relicName))
-                    {
-                        AddUnique(result.MissingRelicIds, relicName);
-                    }
+                    AddUnique(result.MissingRelicIds, relicEntry.relicName);
                 }
             }
         }
@@ -464,6 +453,18 @@ public static class SaveSystem
                         AddUnique(result.MissingRelicIds, reward.rolledRelicName);
                     }
 
+                    if (reward.rolledRelicNames != null && effectiveRelicDb != null && effectiveRelicDb.Count > 0)
+                    {
+                        for (int r = 0; r < reward.rolledRelicNames.Count; r++)
+                        {
+                            string relicName = reward.rolledRelicNames[r];
+                            if (!string.IsNullOrEmpty(relicName) && !effectiveRelicDb.ContainsKey(relicName))
+                            {
+                                AddUnique(result.MissingRelicIds, relicName);
+                            }
+                        }
+                    }
+
                     if (!string.IsNullOrEmpty(reward.referenceID))
                     {
                         if (reward.rewardType == GameItem.Types.RewardType.SpecificCard &&
@@ -479,7 +480,8 @@ public static class SaveSystem
                             AddUnique(result.MissingRelicIds, reward.referenceID);
                         }
                         else if ((reward.rewardType == GameItem.Types.RewardType.CardChoice ||
-                                  reward.rewardType == GameItem.Types.RewardType.Relic) &&
+                                  reward.rewardType == GameItem.Types.RewardType.Relic ||
+                                  reward.rewardType == GameItem.Types.RewardType.RelicChoice) &&
                                  effectiveDropTableDb != null && effectiveDropTableDb.Count > 0 &&
                                  !effectiveDropTableDb.ContainsKey(reward.referenceID))
                         {
@@ -622,6 +624,7 @@ public static class SaveSystem
         // GameSceneManager 없이 단독 호출(예: 단위 테스트)된 경우에도 정리된 은신처 세이브를 디스크에 기록
         var sanitized = new RunSaveData
         {
+            version = RunSaveData.CurrentVersion,
             isInDungeon = false,
             currentMapName = "Temple",
             currentStageLevel = 1,
@@ -778,6 +781,12 @@ public static class SaveSystem
         return false;
     }
 
+    [Serializable]
+    private sealed class LegacyRelicNamesV0Envelope
+    {
+        public List<string> playerRelicNames;
+    }
+
     private static bool TryParseAndValidateSaveJson(string rawJson, out RunSaveData parsed, out SaveLoadStatus status)
     {
         parsed = null;
@@ -814,6 +823,25 @@ public static class SaveSystem
             return false;
         }
 
+        if (candidate == null || candidate.version < 0)
+        {
+            status = SaveLoadStatus.Corrupted;
+            return false;
+        }
+
+        if (candidate.version > RunSaveData.CurrentVersion)
+        {
+            Debug.LogWarning($"[SaveSystem] 지원하지 않는 상위 버전 세이브 감지: version={candidate.version} > CurrentVersion={RunSaveData.CurrentVersion}");
+            status = SaveLoadStatus.NewerVersion;
+            return false;
+        }
+
+        if (!TryMigrateSaveData(candidate, trimmed))
+        {
+            status = SaveLoadStatus.Corrupted;
+            return false;
+        }
+
         if (!ValidateLoadedSaveData(candidate))
         {
             status = SaveLoadStatus.Corrupted;
@@ -825,14 +853,111 @@ public static class SaveSystem
         return true;
     }
 
+    /// <summary>
+    /// 구버전 세이브 데이터를 CurrentVersion까지 순차적으로 마이그레이션합니다.
+    /// </summary>
+    private static bool TryMigrateSaveData(RunSaveData data, string rawJson)
+    {
+        while (data.version < RunSaveData.CurrentVersion)
+        {
+            switch (data.version)
+            {
+                case 0:
+                    MigrateV0ToV1(data, rawJson);
+                    break;
+                default:
+                    Debug.LogError($"[SaveSystem] 알 수 없는 세이브 마이그레이션 버전: {data.version}");
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// v0(버전 미기재 구세이브) -> v1: 구 playerRelicNames를 playerRelicStates로 이전하고,
+    /// 모든 카드의 runtimeId가 미기재(-1)인 경우 순차 ID를 부여합니다.
+    /// </summary>
+    private static void MigrateV0ToV1(RunSaveData data, string rawJson)
+    {
+        if (data.playerRelicStates == null)
+        {
+            data.playerRelicStates = new List<RelicSaveEntry>();
+        }
+
+        if (data.playerRelicStates.Count == 0 && !string.IsNullOrEmpty(rawJson) &&
+            rawJson.IndexOf("\"playerRelicNames\"", StringComparison.Ordinal) >= 0)
+        {
+            try
+            {
+                LegacyRelicNamesV0Envelope legacy = JsonUtility.FromJson<LegacyRelicNamesV0Envelope>(rawJson);
+                if (legacy != null && legacy.playerRelicNames != null)
+                {
+                    for (int i = 0; i < legacy.playerRelicNames.Count; i++)
+                    {
+                        string relicName = legacy.playerRelicNames[i];
+                        if (!string.IsNullOrEmpty(relicName))
+                        {
+                            data.playerRelicStates.Add(new RelicSaveEntry
+                            {
+                                relicName = relicName,
+                                counter = 0
+                            });
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[SaveSystem] v0 playerRelicNames 마이그레이션 파싱 경고: {e.Message}");
+            }
+        }
+
+        if (data.playerDeckCards != null && data.playerDeckCards.Count > 0)
+        {
+            bool allMissingRuntimeId = true;
+            for (int i = 0; i < data.playerDeckCards.Count; i++)
+            {
+                CardSaveEntry entry = data.playerDeckCards[i];
+                if (entry != null && entry.runtimeId >= 0)
+                {
+                    allMissingRuntimeId = false;
+                    break;
+                }
+            }
+
+            if (allMissingRuntimeId)
+            {
+                for (int i = 0; i < data.playerDeckCards.Count; i++)
+                {
+                    if (data.playerDeckCards[i] != null)
+                    {
+                        data.playerDeckCards[i].runtimeId = i;
+                    }
+                }
+            }
+        }
+
+        data.version = 1;
+    }
+
     private static bool ValidateLoadedSaveData(RunSaveData data)
     {
         if (data == null) return false;
+        if (data.version < 0 || data.version > RunSaveData.CurrentVersion) return false;
         if (data.currentStageLevel < 0) return false;
         if (data.playerGold < 0) return false;
         if (data.playerMemorySharp < 0) return false;
         if (float.IsNaN(data.playerCurHealth) || float.IsInfinity(data.playerCurHealth) || data.playerCurHealth < 0f) return false;
         if (data.playerShopRerollCount < 0 || data.playerShopCardRemovalCount < 0 || data.playerUpgradeRerollUsedCount < 0) return false;
+
+        // 누락된 컬렉션은 빈 리스트로 정규화하여 후속 복원 경로의 NullReferenceException 방지
+        if (data.playerDeckCards == null) data.playerDeckCards = new List<CardSaveEntry>();
+        if (data.playerRelicStates == null) data.playerRelicStates = new List<RelicSaveEntry>();
+        if (data.pendingRewards == null) data.pendingRewards = new List<PendingRewardEntry>();
+        if (data.unlockedStarterKitIds == null) data.unlockedStarterKitIds = new List<string>();
+        if (data.unlockedLoreKeys == null) data.unlockedLoreKeys = new List<string>();
+        if (data.clearedWeaponClasses == null) data.clearedWeaponClasses = new List<string>();
+        if (data.activeModIds == null) data.activeModIds = new List<string>();
         return true;
     }
 
@@ -995,17 +1120,29 @@ public static class SaveSystem
             player.character.InitializeStat(CloneCharacterStat(data.playerCharacterStat));
         }
 
-        // 3. 덱 및 개별 카드 1회 분기 강화 상태 복원 (인스턴스별 독립 appliedUpgradeId)
+        // 3. 덱 및 개별 카드 영속 runtimeId / 1회 분기 강화 상태 복원 (인스턴스별 독립 appliedUpgradeId)
         if (player.deck != null && data.playerDeckCards != null)
         {
             player.deck.Clear();
+
+            int maxSavedRuntimeId = -1;
+            for (int i = 0; i < data.playerDeckCards.Count; i++)
+            {
+                CardSaveEntry entry = data.playerDeckCards[i];
+                if (entry != null && entry.runtimeId > maxSavedRuntimeId)
+                {
+                    maxSavedRuntimeId = entry.runtimeId;
+                }
+            }
+            player.deck.ResetNextRuntimeID(maxSavedRuntimeId + 1);
+
             foreach (var cardEntry in data.playerDeckCards)
             {
                 if (cardEntry == null || string.IsNullOrEmpty(cardEntry.cardId)) continue;
                 if (ModLoader.Instance != null && ModLoader.Instance.CardDatabase != null &&
                     ModLoader.Instance.CardDatabase.TryGetValue(cardEntry.cardId, out CardData cardData))
                 {
-                    Card newCard = player.deck.AddCard(cardData);
+                    Card newCard = player.deck.AddCardWithRuntimeID(cardData, cardEntry.runtimeId);
                     if (newCard != null)
                     {
                         newCard.RestoreUpgradeState(cardEntry.appliedUpgradeId, savedRatio: cardEntry.appliedUpgradeRatio);
@@ -1021,21 +1158,13 @@ public static class SaveSystem
             player.relicManager.ClearRelics();
             player.playerStat.BattleMapLockBypassCount = 0;
 
-            if (data.playerRelicStates != null && data.playerRelicStates.Count > 0)
+            if (data.playerRelicStates != null)
             {
                 for (int i = 0; i < data.playerRelicStates.Count; i++)
                 {
                     RelicSaveEntry relicEntry = data.playerRelicStates[i];
                     if (relicEntry == null || string.IsNullOrEmpty(relicEntry.relicName)) continue;
                     player.AddRelic(relicEntry.relicName, isRestoredFromSave: true, restoredCounter: relicEntry.counter);
-                }
-            }
-            else if (data.playerRelicNames != null)
-            {
-                foreach (var relicName in data.playerRelicNames)
-                {
-                    if (string.IsNullOrEmpty(relicName)) continue;
-                    player.AddRelic(relicName, isRestoredFromSave: true, restoredCounter: 0);
                 }
             }
         }

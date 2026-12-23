@@ -1104,4 +1104,61 @@ public class CardGrowthSystemTests
             stunCard, stageSeed: 2026, choiceCount: 3, rerollSalt: 0, genericPoolOverride: floatPool);
         Assert.AreEqual(2, floatRoll.Count, "원래 float 수치의 0.1 버림 결과가 다르면 함께 등장할 수 있어야 합니다.");
     }
+
+    [Test]
+    public void SaveAndRestore_PreservesCardRuntimeIdAndUpgradeSeedAfterCardRemoval()
+    {
+        ModLoader.Instance.CardUpgradeDatabase.Clear();
+        var pool = CreateTestGenericPool();
+        foreach (var kvp in pool) ModLoader.Instance.CardUpgradeDatabase[kvp.Key] = kvp.Value;
+
+        CardData data = CreateTestBranchCardData("테스트_시드불변베기");
+        ModLoader.Instance.CardDatabase[data.cardName] = data;
+
+        Player sourcePlayer = CreateTestPlayer(initialGold: 100);
+        AttachTestGameSceneManager(sourcePlayer);
+
+        Card card0 = sourcePlayer.deck.AddCard(data); // runtimeID 0
+        Card card1 = sourcePlayer.deck.AddCard(data); // runtimeID 1
+        Card card2 = sourcePlayer.deck.AddCard(data); // runtimeID 2
+        Assert.AreEqual(0, card0.runtimeID);
+        Assert.AreEqual(1, card1.runtimeID);
+        Assert.AreEqual(2, card2.runtimeID);
+
+        // 첫 번째 카드 제거 후 저장 -> 남은 카드(runtimeID 1, 2)의 강화 시드가 밀리지 않아야 함
+        sourcePlayer.deck.RemoveCard(card0.runtimeID);
+        Assert.AreEqual(2, sourcePlayer.deck.CardCount);
+
+        const int stageSeed = 424242;
+        List<RolledUpgradeChoice> beforeChoices = Card.RollBranchUpgradeChoices(card1, stageSeed, choiceCount: 3, rerollSalt: 0);
+        Assert.IsNotEmpty(beforeChoices);
+
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded, forceReload: true));
+        Assert.AreEqual(RunSaveData.CurrentVersion, loaded.version);
+        Assert.AreEqual(1, loaded.playerDeckCards[0].runtimeId);
+        Assert.AreEqual(2, loaded.playerDeckCards[1].runtimeId);
+
+        Player restoredPlayer = CreateTestPlayer(initialGold: 0);
+        SaveSystem.RestorePlayerData(loaded, restoredPlayer);
+
+        Assert.AreEqual(2, restoredPlayer.deck.CardCount);
+        Card restoredCard1 = restoredPlayer.deck.GetCards()[0];
+        Card restoredCard2 = restoredPlayer.deck.GetCards()[1];
+        Assert.AreEqual(1, restoredCard1.runtimeID);
+        Assert.AreEqual(2, restoredCard2.runtimeID);
+        Assert.GreaterOrEqual(restoredPlayer.deck.NextRuntimeID, 3);
+
+        // 복원 후 새로 추가한 카드는 기존 ID와 충돌하지 않고 3번을 부여받아야 함
+        Card newlyAdded = restoredPlayer.deck.AddCard(data);
+        Assert.AreEqual(3, newlyAdded.runtimeID);
+
+        List<RolledUpgradeChoice> afterChoices = Card.RollBranchUpgradeChoices(restoredCard1, stageSeed, choiceCount: 3, rerollSalt: 0);
+        Assert.AreEqual(beforeChoices.Count, afterChoices.Count);
+        for (int i = 0; i < beforeChoices.Count; i++)
+        {
+            Assert.AreEqual(beforeChoices[i].option.upgradeId, afterChoices[i].option.upgradeId);
+            Assert.AreEqual(beforeChoices[i].rolledRatio, afterChoices[i].rolledRatio, 0.0001f);
+        }
+    }
 }

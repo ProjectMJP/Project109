@@ -485,4 +485,135 @@ public class SaveAtomicityAndModOrphanTests
         Assert.IsFalse(File.Exists(tempPath));
         Assert.IsFalse(SaveSystem.HasSaveData(TestSaveSlot));
     }
+
+    // =========================================================================
+    // [156] 세이브 스키마 version · 마이그레이션 체인 · 고아 검증 보완
+    // =========================================================================
+    [Test]
+    public void LegacyV0Save_MigratesToVersion1AndRestoresRelicsAndRuntimeIds()
+    {
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+        // version·playerRelicStates·runtimeId 필드가 없는 구버전(v0) 세이브 픽스처
+        const string legacyV0Json = @"{
+            ""isInDungeon"": false,
+            ""currentStageLevel"": 1,
+            ""playerGold"": 150,
+            ""playerMemorySharp"": 12,
+            ""playerCurHealth"": 80,
+            ""playerRelicNames"": [""가죽 장갑"", ""붉은 부적""],
+            ""playerDeckCards"": [
+                { ""cardId"": ""검격"", ""appliedUpgradeId"": """", ""appliedUpgradeRatio"": 0 },
+                { ""cardId"": ""방패"", ""appliedUpgradeId"": """", ""appliedUpgradeRatio"": 0 }
+            ]
+        }";
+        File.WriteAllText(savePath, legacyV0Json, System.Text.Encoding.UTF8);
+
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData migrated, out SaveLoadStatus status, forceReload: true));
+        Assert.AreEqual(SaveLoadStatus.Success, status);
+        Assert.AreEqual(RunSaveData.CurrentVersion, migrated.version);
+        Assert.AreEqual(2, migrated.playerRelicStates.Count);
+        Assert.AreEqual("가죽 장갑", migrated.playerRelicStates[0].relicName);
+        Assert.AreEqual(0, migrated.playerRelicStates[0].counter);
+        Assert.AreEqual("붉은 부적", migrated.playerRelicStates[1].relicName);
+        Assert.AreEqual(0, migrated.playerDeckCards[0].runtimeId);
+        Assert.AreEqual(1, migrated.playerDeckCards[1].runtimeId);
+
+        // 실제 RestorePlayerData 연동 시 v0 유물·덱이 누락 없이 복원되는지 확인
+        var backupRelics = new Dictionary<string, RelicData>(ModLoader.Instance.RelicDatabase);
+        var backupCards = new Dictionary<string, CardData>(ModLoader.Instance.CardDatabase);
+        try
+        {
+            ModLoader.Instance.RelicDatabase["가죽 장갑"] = new RelicData { relicName = "가죽 장갑" };
+            ModLoader.Instance.RelicDatabase["붉은 부적"] = new RelicData { relicName = "붉은 부적" };
+            ModLoader.Instance.CardDatabase["검격"] = new CardData { cardName = "검격" };
+            ModLoader.Instance.CardDatabase["방패"] = new CardData { cardName = "방패" };
+
+            Player player = CreateTestPlayer(out _);
+            SaveSystem.RestorePlayerData(migrated, player);
+
+            Assert.AreEqual(2, player.relicManager.GetRelics().Count);
+            Assert.AreEqual(2, player.deck.CardCount);
+            Assert.AreEqual(0, player.deck.GetCards()[0].runtimeID);
+            Assert.AreEqual(1, player.deck.GetCards()[1].runtimeID);
+            Assert.AreEqual(2, player.deck.NextRuntimeID);
+        }
+        finally
+        {
+            ModLoader.Instance.RelicDatabase.Clear();
+            foreach (var kvp in backupRelics) ModLoader.Instance.RelicDatabase[kvp.Key] = kvp.Value;
+            ModLoader.Instance.CardDatabase.Clear();
+            foreach (var kvp in backupCards) ModLoader.Instance.CardDatabase[kvp.Key] = kvp.Value;
+        }
+    }
+
+    [Test]
+    public void FutureVersionSave_IsRefusedWithoutFallbackOrSilentInit()
+    {
+        Player player = CreateTestPlayer(out GameSceneManager gsm);
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+
+        // 정상 .bak 파일 선행 확보
+        player.playerStat.InGameCurrencyGold = 100;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+        player.playerStat.InGameCurrencyGold = 200;
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+
+        // 미래 버전(99) 세이브로 주 파일 교체
+        const string futureJson = @"{
+            ""version"": 99,
+            ""isInDungeon"": false,
+            ""currentStageLevel"": 1,
+            ""playerGold"": 500
+        }";
+        File.WriteAllText(savePath, futureJson, System.Text.Encoding.UTF8);
+
+        Assert.IsFalse(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded, out SaveLoadStatus status, forceReload: true));
+        Assert.IsNull(loaded);
+        Assert.AreEqual(SaveLoadStatus.NewerVersion, status, "미래 버전 세이브는 .bak으로 임의 다운그레이드되지 않고 즉시 거부되어야 합니다.");
+
+        player.playerStat.InGameCurrencyGold = 777;
+        SaveLoadStatus gsmStatus = gsm.ApplyLoadedSlotStateToPlayer(TestSaveSlot);
+        Assert.AreEqual(SaveLoadStatus.NewerVersion, gsmStatus);
+        Assert.AreEqual(SaveLoadStatus.NewerVersion, gsm.PendingSaveLoadFailureStatus);
+        Assert.AreEqual(777, player.playerStat.InGameCurrencyGold, "미래 버전 세이브 시 InitializeDefaultPlayer 무음 초기화가 차단되어야 합니다.");
+        Assert.AreEqual(futureJson, File.ReadAllText(savePath, System.Text.Encoding.UTF8));
+    }
+
+    [Test]
+    public void ValidateSaveOrphans_DetectsMissingIdsInRolledRelicNamesAndRelicChoiceTable()
+    {
+        var relicDb = new Dictionary<string, RelicData>
+        {
+            ["가죽 장갑"] = new RelicData { relicName = "가죽 장갑" }
+        };
+        var dropTableDb = new Dictionary<string, DropTableData>
+        {
+            ["Boss_Relic_Table"] = new DropTableData { dropTableID = "Boss_Relic_Table" }
+        };
+
+        var save = new RunSaveData
+        {
+            isInDungeon = true,
+            pendingRewards = new List<PendingRewardEntry>
+            {
+                new PendingRewardEntry
+                {
+                    rewardType = RewardType.RelicChoice,
+                    referenceID = "deleted_boss_relic_table",
+                    rolledRelicNames = new List<string> { "가죽 장갑", "deleted_boss_relic_A", "deleted_boss_relic_B" }
+                }
+            }
+        };
+
+        SaveOrphanValidationResult report = SaveSystem.ValidateSaveOrphans(
+            save,
+            relicDb: relicDb,
+            dropTableDb: dropTableDb);
+
+        Assert.IsTrue(report.HasOrphans);
+        CollectionAssert.Contains(report.MissingRelicIds, "deleted_boss_relic_A");
+        CollectionAssert.Contains(report.MissingRelicIds, "deleted_boss_relic_B");
+        CollectionAssert.DoesNotContain(report.MissingRelicIds, "가죽 장갑");
+        CollectionAssert.Contains(report.MissingDropTableIds, "deleted_boss_relic_table");
+    }
 }

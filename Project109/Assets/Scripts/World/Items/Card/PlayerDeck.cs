@@ -59,6 +59,37 @@ public class PlayerDeck
     public int CardCount => cards.Count;
 
     /// <summary>
+    /// 다음에 발급될 카드 runtimeID 값입니다.
+    /// </summary>
+    public int NextRuntimeID => nextRuntimeID;
+
+    /// <summary>
+    /// 세이브 복원 등 외부 시점 기준으로 다음 발급 runtimeID 시퀀스를 동기화합니다.
+    /// </summary>
+    public void ResetNextRuntimeID(int nextId = 0)
+    {
+        nextRuntimeID = Math.Max(0, nextId);
+    }
+
+    /// <summary>
+    /// 지정한 영속 runtimeID를 유지한 채 카드 데이터를 마스터 덱에 복원 추가합니다.
+    /// 유효하지 않거나 중복된 ID가 전달되면 새 고유 ID를 자동 발급합니다.
+    /// </summary>
+    public Card AddCardWithRuntimeID(CardData cardData, int customRuntimeID)
+    {
+        bool canUseCustomId = customRuntimeID >= 0 && !cards.Any(c => c != null && c.runtimeID == customRuntimeID);
+        Card newCard = CreateNewCard(cardData, canUseCustomId ? (int?)customRuntimeID : null);
+        if (canUseCustomId && customRuntimeID >= nextRuntimeID)
+        {
+            nextRuntimeID = customRuntimeID + 1;
+        }
+
+        cards.Add(newCard);
+        PlayerEventDispatcher.DispatchAddCard(owner.eventBus, newCard);
+        return newCard;
+    }
+
+    /// <summary>
     /// 새로운 카드 데이터를 마스터 덱에 추가합니다.
     /// </summary>
     public Card AddCard(CardData cardData)
@@ -84,6 +115,10 @@ public class PlayerDeck
             if (card.runtimeID < 0 || cards.Any(c => c.runtimeID == card.runtimeID))
             {
                 card.UpdateRuntimeID(nextRuntimeID++);
+            }
+            else if (card.runtimeID >= nextRuntimeID)
+            {
+                nextRuntimeID = card.runtimeID + 1;
             }
         }
 

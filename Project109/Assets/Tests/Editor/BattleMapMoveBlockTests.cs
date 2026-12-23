@@ -686,7 +686,7 @@ public class BattleMapMoveBlockTests
         RunSaveData emptySave = new RunSaveData
         {
             playerGold = 50,
-            playerRelicNames = new List<string>()
+            playerRelicStates = new List<RelicSaveEntry>()
         };
         SaveSystem.RestorePlayerData(emptySave, player);
         Assert.AreEqual(0, player.playerStat.BattleMapLockBypassCount, "RestorePlayerData는 유물 복원 전 BattleMapLockBypassCount를 0으로 초기화해야 합니다.");

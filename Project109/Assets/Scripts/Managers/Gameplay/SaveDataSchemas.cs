@@ -16,6 +16,8 @@ public enum SaveLoadStatus
 [Serializable]
 public class CardSaveEntry
 {
+    // 미기재(구버전 v0) 세이브와 실제 0번 카드 runtimeID를 구분하기 위해 기본값 -1을 유지합니다.
+    public int runtimeId = -1;
     public string cardId;
     public string appliedUpgradeId;
     public float appliedUpgradeRatio;
@@ -101,6 +103,11 @@ public class ActiveShopSaveData
 [Serializable]
 public class RunSaveData
 {
+    public const int CurrentVersion = 1;
+
+    // JsonUtility.FromJson이 필드 미기재 v0 세이브를 0으로 읽도록 기본값을 0으로 유지합니다.
+    public int version;
+
     public string currentMapName;
     public int currentStageLevel;
     public int currentExploreMapFloor;
@@ -125,7 +132,6 @@ public class RunSaveData
     public bool isInDungeon; // 현재 던전 진행 중인지 여부 (은신처/던전 판정용)
 
     public List<CardSaveEntry> playerDeckCards = new List<CardSaveEntry>();
-    public List<string> playerRelicNames = new List<string>();
     public List<RelicSaveEntry> playerRelicStates = new List<RelicSaveEntry>();
     public List<PendingRewardEntry> pendingRewards = new List<PendingRewardEntry>();
     public ActiveShopSaveData activeShopState;
