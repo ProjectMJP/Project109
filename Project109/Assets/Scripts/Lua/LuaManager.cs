@@ -46,14 +46,38 @@ public class LuaManager : MonoBehaviour
         !_isShuttingDown &&
         !_instance._isDisposing;
 
+    private static int _staticResetGeneration = 0;
+
+    /// <summary>
+    /// LuaManager 정적 상태가 초기화된 세대 번호입니다.
+    /// 정적 캐시 서비스가 OnBeforeLuaEnvDispose 재구독 필요 여부를 O(1)로 판단할 때 사용합니다.
+    /// </summary>
+    public static int StaticResetGeneration => _staticResetGeneration;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
-        _isShuttingDown = false;
-        _instance = null;
-        OnBeforeLuaEnvDispose = null;
-        _trackedResources.Clear();
-        _registrationsSincePrune = 0;
+        try
+        {
+            LuaManager previousInstance = _instance;
+            if (!ReferenceEquals(previousInstance, null) && !previousInstance._isDisposing && previousInstance.luaEnv != null)
+            {
+                // 테스트 등에서 Dispose() 없이 ResetStaticState()가 호출된 경우 잔여 LuaEnv와 콜백을 선제 정리합니다.
+                previousInstance.Dispose();
+            }
+        }
+        finally
+        {
+            _isShuttingDown = false;
+            _instance = null;
+            OnBeforeLuaEnvDispose = null;
+            _trackedResources.Clear();
+            _registrationsSincePrune = 0;
+            unchecked
+            {
+                _staticResetGeneration++;
+            }
+        }
     }
 
     /// <summary>
@@ -929,8 +953,8 @@ public class LuaManager : MonoBehaviour
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ScrubConservativeStackSlots()
     {
-        // Mono 보수적 스택 스캔이 이전 호출 프레임의 DelegateBridge 레지스터/스택 슬롯을 붙잡지 않도록 덮어씁니다.
-        System.Span<byte> scrub = stackalloc byte[512];
+        // Mono Boehm GC의 보수적 스택 스캔이 이전 호출 프레임의 DelegateBridge 포인터 슬롯을 붙잡지 않도록 8KB 영역을 덮어씁니다.
+        System.Span<byte> scrub = stackalloc byte[8192];
         scrub.Clear();
     }
 

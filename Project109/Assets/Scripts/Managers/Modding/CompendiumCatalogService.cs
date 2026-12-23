@@ -80,7 +80,15 @@ public static class CompendiumCatalogService
     private static readonly List<Card> _cachedCards = new List<Card>();
     private static readonly List<RelicData> _cachedRelics = new List<RelicData>();
     private static bool _relicsBuilt;
-    private static bool _luaDisposeHooked;
+    private static int _hookedLuaResetGeneration = -1;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        LuaManager.OnBeforeLuaEnvDispose -= DisposeCachedCards;
+        InvalidateCache();
+        _hookedLuaResetGeneration = -1;
+    }
 
     public static IReadOnlyList<Card> CachedCards => _cachedCards;
 
@@ -180,10 +188,11 @@ public static class CompendiumCatalogService
 
     private static void EnsureLuaDisposeHooked()
     {
-        if (_luaDisposeHooked) return;
+        int currentGeneration = LuaManager.StaticResetGeneration;
+        if (_hookedLuaResetGeneration == currentGeneration) return;
         LuaManager.OnBeforeLuaEnvDispose -= DisposeCachedCards;
         LuaManager.OnBeforeLuaEnvDispose += DisposeCachedCards;
-        _luaDisposeHooked = true;
+        _hookedLuaResetGeneration = currentGeneration;
     }
 
     #region Card Filtering & Sorting

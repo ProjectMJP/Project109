@@ -10,21 +10,23 @@ using XLua;
 public static class ModObjectFactory
 {
     private static readonly Dictionary<CardData, Card> _descriptionPreviewCards = new Dictionary<CardData, Card>();
-    private static bool _isShutdownHookRegistered;
+    private static int _hookedLuaResetGeneration = -1;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
-        _descriptionPreviewCards.Clear();
-        _isShutdownHookRegistered = false;
+        LuaManager.OnBeforeLuaEnvDispose -= DisposeCachedDescriptions;
+        DisposeCachedDescriptions();
+        _hookedLuaResetGeneration = -1;
     }
 
     private static void EnsureShutdownHookRegistered()
     {
-        if (_isShutdownHookRegistered) return;
+        int currentGeneration = LuaManager.StaticResetGeneration;
+        if (_hookedLuaResetGeneration == currentGeneration) return;
         LuaManager.OnBeforeLuaEnvDispose -= DisposeCachedDescriptions;
         LuaManager.OnBeforeLuaEnvDispose += DisposeCachedDescriptions;
-        _isShutdownHookRegistered = true;
+        _hookedLuaResetGeneration = currentGeneration;
     }
 
     /// <summary>

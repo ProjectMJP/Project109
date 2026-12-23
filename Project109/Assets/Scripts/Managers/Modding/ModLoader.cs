@@ -58,7 +58,13 @@ public class ModLoader
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
-        _instance = null;
+        if (_instance != null)
+        {
+            ModLoader previous = _instance;
+            _instance = null;
+            LuaManager.OnBeforeLuaEnvDispose -= previous.DisposeLuaResources;
+            previous.DisposeLuaResources();
+        }
     }
 
     public static ModLoader Instance
