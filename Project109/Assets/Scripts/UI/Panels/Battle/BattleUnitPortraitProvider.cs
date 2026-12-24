@@ -9,11 +9,24 @@ public static class BattleUnitPortraitProvider
 {
     private const int FallbackEmblemSize = 32;
 
+    private static readonly System.Collections.Generic.Dictionary<string, string> _portraitKeyCache
+        = new System.Collections.Generic.Dictionary<string, string>(32, System.StringComparer.Ordinal);
+    private static readonly System.Collections.Generic.Dictionary<string, string> _cleanNameCache
+        = new System.Collections.Generic.Dictionary<string, string>(32, System.StringComparer.Ordinal);
+
     private static Texture2D _playerEmblemTexture;
     private static Sprite _playerEmblemSprite;
     private static Texture2D _enemyEmblemTexture;
     private static Sprite _enemyEmblemSprite;
     private static bool _quittingHooked;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticCaches()
+    {
+        _portraitKeyCache.Clear();
+        _cleanNameCache.Clear();
+        ReleaseProceduralEmblems();
+    }
 
     /// <summary>
     /// 전투원 컨트롤러 및 캐릭터 정보로부터 UI 표시용 이름을 해석합니다.
@@ -42,7 +55,17 @@ public static class BattleUnitPortraitProvider
             string rawName = character.name;
             if (!string.IsNullOrEmpty(rawName))
             {
-                return rawName.Replace("(Clone)", string.Empty).Trim();
+                if (rawName.IndexOf("(Clone)", System.StringComparison.Ordinal) < 0)
+                {
+                    return rawName;
+                }
+                if (_cleanNameCache.TryGetValue(rawName, out string cachedClean))
+                {
+                    return cachedClean;
+                }
+                string cleaned = rawName.Replace("(Clone)", string.Empty).Trim();
+                _cleanNameCache[rawName] = cleaned;
+                return cleaned;
             }
         }
 
@@ -87,9 +110,15 @@ public static class BattleUnitPortraitProvider
         Sprite resolvedPortrait = null;
         if (controller is NPCUnitController npc && npc.unitData != null && !string.IsNullOrEmpty(npc.unitData.unitId))
         {
-            if (!AssetCacheManager.instance.TryGetTexture("Portrait_" + npc.unitData.unitId, out resolvedPortrait))
+            string unitId = npc.unitData.unitId;
+            if (!_portraitKeyCache.TryGetValue(unitId, out string portraitKey))
             {
-                AssetCacheManager.instance.TryGetTexture(npc.unitData.unitId, out resolvedPortrait);
+                portraitKey = "Portrait_" + unitId;
+                _portraitKeyCache[unitId] = portraitKey;
+            }
+            if (!AssetCacheManager.instance.TryGetTexture(portraitKey, out resolvedPortrait))
+            {
+                AssetCacheManager.instance.TryGetTexture(unitId, out resolvedPortrait);
             }
         }
         else if (character != null && character.faction == CharacterFaction.Player)
@@ -132,6 +161,8 @@ public static class BattleUnitPortraitProvider
     /// </summary>
     public static void ReleaseProceduralEmblems()
     {
+        _portraitKeyCache.Clear();
+        _cleanNameCache.Clear();
         DestroyUnityObject(ref _playerEmblemSprite);
         DestroyUnityObject(ref _playerEmblemTexture);
         DestroyUnityObject(ref _enemyEmblemSprite);

@@ -174,6 +174,7 @@ public class BattleManager : IInitializable, IDisposable
     private readonly List<Character> _flushDeadCharactersBuffer = new();
     private readonly Queue<Action> _postResolutionHooks = new();
     private readonly TimelinePredictor _timelinePredictor = new TimelinePredictor();
+    private Action _flushResolutionBarrierCallback;
     private ICharacterController _pendingStunTurnInterruption;
     private ICharacterController _primaryPlayerController;
     public IReadOnlyList<ICharacterController> PlayerTeam => playerTeam;
@@ -195,7 +196,11 @@ public class BattleManager : IInitializable, IDisposable
     /// </summary>
     public void BeginResolutionScope()
     {
-        CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
+        if (_flushResolutionBarrierCallback == null)
+        {
+            _flushResolutionBarrierCallback = FlushResolutionBarrier;
+        }
+        CombatResolutionBarrier.RegisterHost(this, _flushResolutionBarrierCallback);
         CombatResolutionBarrier.BeginScope();
     }
 
@@ -251,12 +256,33 @@ public class BattleManager : IInitializable, IDisposable
         return snapshot;
     }
 
+    /// <summary>
+    /// 전장의 아군 및 적군 컨트롤러 목록을 호출자 버퍼에 무할당으로 채웁니다.
+    /// </summary>
+    public void FillAllCombatantsNonAlloc(List<ICharacterController> results)
+    {
+        if (results == null) return;
+        results.Clear();
+        for (int i = 0; i < playerTeam.Count; i++)
+        {
+            results.Add(playerTeam[i]);
+        }
+        for (int i = 0; i < enemyTeam.Count; i++)
+        {
+            results.Add(enemyTeam[i]);
+        }
+    }
+
     #endregion
 
     #region Battle Lifecycle
 
     public void InitBattle(List<ICharacterController> players, List<ICharacterController> enemies)
     {
+        if (Application.isPlaying && CombatVFXManager.HasInstance && CombatVFXManager.Instance != null)
+        {
+            CombatVFXManager.Instance.PrewarmCorePresets();
+        }
         // 이전 전투 잔여 데이터 강제 정리 (선행 호출된 playerBattleController.OnBattleStart()의 BattleDeck은 유지)
         ClearBattle(disposePlayerBattleDeck: false);
         _deathVfxPlayedInstanceIds.Clear();

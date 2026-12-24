@@ -9,10 +9,42 @@ public class BattleWorldPicker
 {
     private readonly BattleTargetQuery _targetQuery;
     private readonly RaycastHit[] _characterRaycastHits = new RaycastHit[16];
+    private Camera _cachedMainCamera;
+    private bool _masksInitialized;
+    private int _tileLayerMask;
+    private int _generalTileLayerMask;
+    private int _enemyLayerMask;
+    private int _playerEnemyLayerMask;
 
     public BattleWorldPicker(BattleTargetQuery targetQuery)
     {
         _targetQuery = targetQuery;
+    }
+
+    private Camera GetCachedMainCamera()
+    {
+        if (_cachedMainCamera == null || !_cachedMainCamera.isActiveAndEnabled)
+        {
+            _cachedMainCamera = Camera.main;
+        }
+        return _cachedMainCamera;
+    }
+
+    private void EnsureLayerMasksInitialized()
+    {
+        if (_masksInitialized) return;
+        _masksInitialized = true;
+        _tileLayerMask = BuildLayerMask("Tile");
+        int excluded = BuildLayerMask("Obstacle") | BuildLayerMask("Player") | BuildLayerMask("Enemy") | BuildLayerMask("NPC");
+        _generalTileLayerMask = Physics.DefaultRaycastLayers & ~excluded;
+        _enemyLayerMask = BuildLayerMask("Enemy");
+        _playerEnemyLayerMask = BuildLayerMask("Player") | _enemyLayerMask;
+    }
+
+    private static int BuildLayerMask(string layerName)
+    {
+        int layer = LayerMask.NameToLayer(layerName);
+        return layer >= 0 ? (1 << layer) : 0;
     }
 
     /// <summary>
@@ -20,14 +52,15 @@ public class BattleWorldPicker
     /// </summary>
     public Tile GetTileFromScreenPosition(Vector2 pos)
     {
-        if (Camera.main == null) return null;
+        Camera cam = GetCachedMainCamera();
+        if (cam == null) return null;
+        EnsureLayerMasksInitialized();
 
-        Ray ray = Camera.main.ScreenPointToRay(pos);
+        Ray ray = cam.ScreenPointToRay(pos);
         Tile targetTile = null;
 
         // 1. Tile 레이어 우선 레이캐스트 (히트 지점 기준 육각 Voronoi 피킹 우선)
-        int tileMask = LayerMask.GetMask("Tile");
-        if (tileMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000.0f, tileMask))
+        if (_tileLayerMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000.0f, _tileLayerMask))
         {
             if (GameMap.current != null)
             {
@@ -40,9 +73,7 @@ public class BattleWorldPicker
         }
 
         // 2. Tile 레이어 히트 실패 시 일반 레이캐스트 (장애물 및 캐릭터 콜라이더 레이어 제외)
-        int excludedLayerMask = LayerMask.GetMask("Obstacle", "Player", "Enemy", "NPC");
-        int generalMask = Physics.DefaultRaycastLayers & ~excludedLayerMask;
-        if (targetTile == null && Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, generalMask))
+        if (targetTile == null && Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, _generalTileLayerMask))
         {
             targetTile = generalHit.collider.GetComponentInParent<Tile>();
             if (targetTile == null && GameMap.current != null)
@@ -102,21 +133,19 @@ public class BattleWorldPicker
     /// </summary>
     public Character TryGetCharacterFromScreenPosition(Vector2 pos, Tile fallbackTile, TargetType? filterTargetType = null)
     {
-        if (Camera.main != null)
+        Camera cam = GetCachedMainCamera();
+        if (cam != null)
         {
-            Ray ray = Camera.main.ScreenPointToRay(pos);
+            EnsureLayerMasksInitialized();
+            Ray ray = cam.ScreenPointToRay(pos);
             int charMask;
             if (filterTargetType == TargetType.SingleEnemy || filterTargetType == TargetType.MultiEnemy)
             {
-                charMask = LayerMask.GetMask("Enemy");
-                if (charMask == 0)
-                {
-                    charMask = LayerMask.GetMask("Player", "Enemy");
-                }
+                charMask = _enemyLayerMask != 0 ? _enemyLayerMask : _playerEnemyLayerMask;
             }
             else
             {
-                charMask = LayerMask.GetMask("Player", "Enemy");
+                charMask = _playerEnemyLayerMask;
             }
 
             if (charMask != 0)

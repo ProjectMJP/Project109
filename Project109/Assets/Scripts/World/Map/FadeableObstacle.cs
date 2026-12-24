@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,6 +8,36 @@ using UnityEngine;
 /// </summary>
 public class FadeableObstacle : MonoBehaviour
 {
+    private readonly struct SharedFadeMaterialKey : IEquatable<SharedFadeMaterialKey>
+    {
+        public readonly int sourceMaterialId;
+        public readonly int shaderId;
+
+        public SharedFadeMaterialKey(Material sourceMaterial, Shader shader)
+        {
+            sourceMaterialId = sourceMaterial != null ? sourceMaterial.GetInstanceID() : 0;
+            shaderId = shader != null ? shader.GetInstanceID() : 0;
+        }
+
+        public bool Equals(SharedFadeMaterialKey other)
+        {
+            return sourceMaterialId == other.sourceMaterialId && shaderId == other.shaderId;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is SharedFadeMaterialKey other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                return (sourceMaterialId * 397) ^ shaderId;
+            }
+        }
+    }
+
     private const string DefaultFadeShaderName = "Custom/ObstacleSeeThroughFade";
 
     private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
@@ -14,6 +45,41 @@ public class FadeableObstacle : MonoBehaviour
     private static readonly int LegacyColorId = Shader.PropertyToID("_Color");
     private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
     private static readonly int FadeAlphaId = Shader.PropertyToID("_FadeAlpha");
+    private static readonly Dictionary<SharedFadeMaterialKey, Material> _sharedFadeMaterials = new Dictionary<SharedFadeMaterialKey, Material>();
+
+    public static int SharedFadeMaterialCacheCount => _sharedFadeMaterials.Count;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        ReleaseSharedFadeMaterials();
+        Application.quitting -= ReleaseSharedFadeMaterials;
+        Application.quitting += ReleaseSharedFadeMaterials;
+    }
+
+    /// <summary>
+    /// 장애물 페이드용 정적 공유 머티리얼 캐시를 모두 파괴하고 비웁니다.
+    /// </summary>
+    public static void ReleaseSharedFadeMaterials()
+    {
+        foreach (KeyValuePair<SharedFadeMaterialKey, Material> pair in _sharedFadeMaterials)
+        {
+            Material mat = pair.Value;
+            if (mat != null)
+            {
+                if (Application.isPlaying)
+                {
+                    Destroy(mat);
+                }
+                else
+                {
+                    DestroyImmediate(mat);
+                }
+            }
+        }
+
+        _sharedFadeMaterials.Clear();
+    }
 
     [Header("Renderer & Fade Settings")]
     [SerializeField] private Renderer[] targetRenderers;
@@ -23,7 +89,6 @@ public class FadeableObstacle : MonoBehaviour
 
     private Material[][] _originalMaterials;
     private Material[][] _fadeMaterials;
-    private readonly List<Material> _createdFadeMaterials = new List<Material>();
     private MaterialPropertyBlock _propertyBlock;
 
     private bool _isInitialized;
@@ -60,7 +125,7 @@ public class FadeableObstacle : MonoBehaviour
     private void OnDestroy()
     {
         ResetImmediate();
-        DestroyCreatedFadeMaterials();
+        _fadeMaterials = null;
     }
 
     /// <summary>
@@ -159,7 +224,24 @@ public class FadeableObstacle : MonoBehaviour
     {
         if (_fadeMaterials != null)
         {
-            return true;
+            bool allValid = true;
+            for (int i = 0; i < _fadeMaterials.Length && allValid; i++)
+            {
+                Material[] arr = _fadeMaterials[i];
+                if (arr == null) continue;
+                for (int m = 0; m < arr.Length; m++)
+                {
+                    if (arr[m] == null)
+                    {
+                        allValid = false;
+                        break;
+                    }
+                }
+            }
+            if (allValid)
+            {
+                return true;
+            }
         }
 
         Shader resolvedShader = fadeShader != null ? fadeShader : Shader.Find(DefaultFadeShaderName);
@@ -186,47 +268,58 @@ public class FadeableObstacle : MonoBehaviour
             for (int m = 0; m < originals.Length; m++)
             {
                 Material srcMat = originals[m];
-                Material fadeMat = new Material(resolvedShader);
-                fadeMat.hideFlags = HideFlags.DontSave;
-
-                if (srcMat != null)
-                {
-                    fadeMat.name = srcMat.name + "_SeeThroughFade";
-                    if (srcMat.HasProperty(BaseMapId))
-                    {
-                        fadeMat.SetTexture(BaseMapId, srcMat.GetTexture(BaseMapId));
-                        fadeMat.SetTextureScale(BaseMapId, srcMat.GetTextureScale(BaseMapId));
-                        fadeMat.SetTextureOffset(BaseMapId, srcMat.GetTextureOffset(BaseMapId));
-                    }
-
-                    if (srcMat.HasProperty(BaseColorId))
-                    {
-                        fadeMat.SetColor(BaseColorId, srcMat.GetColor(BaseColorId));
-                    }
-                    else if (srcMat.HasProperty(LegacyColorId))
-                    {
-                        fadeMat.SetColor(BaseColorId, srcMat.GetColor(LegacyColorId));
-                    }
-
-                    if (srcMat.HasProperty(SmoothnessId))
-                    {
-                        fadeMat.SetFloat(SmoothnessId, srcMat.GetFloat(SmoothnessId));
-                    }
-                }
-                else
-                {
-                    fadeMat.name = "Obstacle_SeeThroughFade";
-                }
-
-                fadeMat.SetFloat(FadeAlphaId, fadedAlpha);
-                fades[m] = fadeMat;
-                _createdFadeMaterials.Add(fadeMat);
+                fades[m] = GetOrCreateSharedFadeMaterial(srcMat, resolvedShader, fadedAlpha);
             }
 
             _fadeMaterials[i] = fades;
         }
 
         return true;
+    }
+
+    private static Material GetOrCreateSharedFadeMaterial(Material srcMat, Shader resolvedShader, float defaultAlpha)
+    {
+        SharedFadeMaterialKey key = new SharedFadeMaterialKey(srcMat, resolvedShader);
+        if (_sharedFadeMaterials.TryGetValue(key, out Material cached) && cached != null)
+        {
+            return cached;
+        }
+
+        Material fadeMat = new Material(resolvedShader);
+        fadeMat.hideFlags = HideFlags.DontSave;
+
+        if (srcMat != null)
+        {
+            fadeMat.name = srcMat.name + "_SeeThroughFade";
+            if (srcMat.HasProperty(BaseMapId))
+            {
+                fadeMat.SetTexture(BaseMapId, srcMat.GetTexture(BaseMapId));
+                fadeMat.SetTextureScale(BaseMapId, srcMat.GetTextureScale(BaseMapId));
+                fadeMat.SetTextureOffset(BaseMapId, srcMat.GetTextureOffset(BaseMapId));
+            }
+
+            if (srcMat.HasProperty(BaseColorId))
+            {
+                fadeMat.SetColor(BaseColorId, srcMat.GetColor(BaseColorId));
+            }
+            else if (srcMat.HasProperty(LegacyColorId))
+            {
+                fadeMat.SetColor(BaseColorId, srcMat.GetColor(LegacyColorId));
+            }
+
+            if (srcMat.HasProperty(SmoothnessId))
+            {
+                fadeMat.SetFloat(SmoothnessId, srcMat.GetFloat(SmoothnessId));
+            }
+        }
+        else
+        {
+            fadeMat.name = "Obstacle_SeeThroughFade";
+        }
+
+        fadeMat.SetFloat(FadeAlphaId, defaultAlpha);
+        _sharedFadeMaterials[key] = fadeMat;
+        return fadeMat;
     }
 
     private void ApplyFadeState(float alpha)
@@ -285,27 +378,5 @@ public class FadeableObstacle : MonoBehaviour
         }
 
         _isFadeMaterialActive = false;
-    }
-
-    private void DestroyCreatedFadeMaterials()
-    {
-        for (int i = 0; i < _createdFadeMaterials.Count; i++)
-        {
-            Material mat = _createdFadeMaterials[i];
-            if (mat != null)
-            {
-                if (Application.isPlaying)
-                {
-                    Destroy(mat);
-                }
-                else
-                {
-                    DestroyImmediate(mat);
-                }
-            }
-        }
-
-        _createdFadeMaterials.Clear();
-        _fadeMaterials = null;
     }
 }

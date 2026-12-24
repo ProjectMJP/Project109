@@ -26,6 +26,7 @@ public sealed class WorldUIRenderController : IDisposable
         public int originalIndex;
     }
 
+    private const int MaxPoolPerPrefabKey = 24;
     private static readonly Comparison<WorldUISortEntry> WorldUISortComparison = CompareWorldUISortEntries;
 
     private readonly Func<Canvas> _getWorldUILayer;
@@ -38,6 +39,11 @@ public sealed class WorldUIRenderController : IDisposable
     private readonly Dictionary<Transform, WorldUISortMeta> _worldUIMetaByTransform = new Dictionary<Transform, WorldUISortMeta>();
     private readonly HashSet<Component> _highlightedWorldUIs = new HashSet<Component>();
     private readonly List<WorldUISortEntry> _worldUISortBuffer = new List<WorldUISortEntry>(32);
+    private readonly Dictionary<string, Stack<Component>> _worldUIPools = new Dictionary<string, Stack<Component>>(8, StringComparer.Ordinal);
+    private readonly Dictionary<Component, string> _worldUIPrefabKeys = new Dictionary<Component, string>(32);
+    private readonly HashSet<Transform> _pooledTransforms = new HashSet<Transform>();
+    private Camera _cachedRenderCamera;
+    private UniversalAdditionalCameraData _cachedRenderCameraData;
 
     private Canvas _resolvedWorldDepthUILayer;
     private ObstacleDepthClearRenderPass _obstacleDepthClearPass;
@@ -45,6 +51,18 @@ public sealed class WorldUIRenderController : IDisposable
     private int _cachedWorldDepthLayer = -1;
 
     public int ActiveCount => _activeWorldUIs.Count;
+    public int PooledCount
+    {
+        get
+        {
+            int total = 0;
+            foreach (var kvp in _worldUIPools)
+            {
+                if (kvp.Value != null) total += kvp.Value.Count;
+            }
+            return total;
+        }
+    }
 
     public WorldUIRenderController(
         Func<Canvas> getWorldUILayer,
@@ -79,6 +97,9 @@ public sealed class WorldUIRenderController : IDisposable
             _obstacleDepthClearPass.Dispose();
             _obstacleDepthClearPass = null;
         }
+        DestroyAllPooledWorldUIs();
+        _cachedRenderCamera = null;
+        _cachedRenderCameraData = null;
     }
 
     /// <summary>
@@ -111,7 +132,12 @@ public sealed class WorldUIRenderController : IDisposable
             return;
         }
 
-        UniversalAdditionalCameraData cameraData = cam.GetUniversalAdditionalCameraData();
+        if (_cachedRenderCamera != cam || _cachedRenderCameraData == null)
+        {
+            _cachedRenderCamera = cam;
+            _cachedRenderCameraData = cam.GetUniversalAdditionalCameraData();
+        }
+        UniversalAdditionalCameraData cameraData = _cachedRenderCameraData;
         if (cameraData == null || cameraData.renderType != CameraRenderType.Base || cameraData.scriptableRenderer == null)
         {
             return;
@@ -386,8 +412,11 @@ public sealed class WorldUIRenderController : IDisposable
     {
         if (obj == null || newLayer < 0) return;
         obj.layer = newLayer;
-        foreach (Transform child in obj.transform)
+        Transform t = obj.transform;
+        int childCount = t.childCount;
+        for (int i = 0; i < childCount; i++)
         {
+            Transform child = t.GetChild(i);
             if (child != null)
             {
                 SetLayerRecursively(child.gameObject, newLayer);
@@ -396,7 +425,7 @@ public sealed class WorldUIRenderController : IDisposable
     }
 
     /// <summary>
-    /// 월드 UI 레이어에 지정한 프리팹을 생성하고 공통 설정(레이어, 스케일, 추적 타깃, 활성 목록 등록)을 적용합니다.
+    /// 월드 UI 레이어에 지정한 프리팹을 풀에서 재사용하거나 생성하고 공통 설정을 적용합니다.
     /// </summary>
     public T CreateWorldUI<T>(string prefabKey, Transform target, Vector3 offset) where T : Component
     {
@@ -411,30 +440,50 @@ public sealed class WorldUIRenderController : IDisposable
         Transform parentTransform = (worldLayerRect != null)
             ? worldLayerRect
             : ((worldUILayer != null) ? worldUILayer.transform : _getFallbackParent());
-        GameObject prefab = null;
 
-        if (AssetCacheManager.instance != null)
+        T uiComponent = TryDequeuePooledWorldUI<T>(prefabKey);
+        GameObject go;
+        if (uiComponent != null)
         {
-            AssetCacheManager.instance.TryGetUI(prefabKey, out prefab);
+            go = uiComponent.gameObject;
+            _pooledTransforms.Remove(go.transform);
+            if (go.transform.parent != parentTransform)
+            {
+                go.transform.SetParent(parentTransform, false);
+            }
+            go.SetActive(true);
         }
-
-        if (prefab == null)
+        else
         {
-            Debug.LogError($"[WorldUIRenderController] 필수 프리팹({prefabKey})이 AssetCacheManager에 로드되지 않았습니다.");
-            return null;
+            GameObject prefab = null;
+            if (AssetCacheManager.instance != null)
+            {
+                AssetCacheManager.instance.TryGetUI(prefabKey, out prefab);
+            }
+
+            if (prefab == null)
+            {
+                Debug.LogError($"[WorldUIRenderController] 필수 프리팹({prefabKey})이 AssetCacheManager에 로드되지 않았습니다.");
+                return null;
+            }
+
+            go = UnityEngine.Object.Instantiate(prefab, parentTransform);
+            uiComponent = go.GetComponent<T>();
+            if (uiComponent == null)
+            {
+                Debug.LogError($"[WorldUIRenderController] 프리팹({prefabKey})에 {typeof(T).Name} 컴포넌트가 누락되어 있습니다!");
+                UnityEngine.Object.Destroy(go);
+                return null;
+            }
+            _worldUIPrefabKeys[uiComponent] = prefabKey;
         }
 
         string targetName = target != null ? target.name : "Target";
-        GameObject go = UnityEngine.Object.Instantiate(prefab, parentTransform);
         go.name = $"{typeof(T).Name}_{targetName}";
-        SetLayerRecursively(go, LayerMask.NameToLayer("WorldUI"));
-
-        T uiComponent = go.GetComponent<T>();
-        if (uiComponent == null)
+        int overlayLayer = GetWorldUIOverlayLayer();
+        if (go.layer != overlayLayer)
         {
-            Debug.LogError($"[WorldUIRenderController] 프리팹({prefabKey})에 {typeof(T).Name} 컴포넌트가 누락되어 있습니다!");
-            UnityEngine.Object.Destroy(go);
-            return null;
+            SetLayerRecursively(go, overlayLayer);
         }
 
         // World Space 캔버스의 scale이 0.01f이므로 자식 UI의 기본 scale을 (1, 1, 1)로 보장합니다.
@@ -456,8 +505,91 @@ public sealed class WorldUIRenderController : IDisposable
         return uiComponent;
     }
 
+    private T TryDequeuePooledWorldUI<T>(string prefabKey) where T : Component
+    {
+        if (!_worldUIPools.TryGetValue(prefabKey, out Stack<Component> pool) || pool == null)
+        {
+            return null;
+        }
+
+        while (pool.Count > 0)
+        {
+            Component candidate = pool.Pop();
+            if (candidate != null && candidate.gameObject != null)
+            {
+                T typed = candidate as T;
+                if (typed != null)
+                {
+                    return typed;
+                }
+                _worldUIPrefabKeys.Remove(candidate);
+                _pooledTransforms.Remove(candidate.transform);
+                DestroyGameObjectSafe(candidate.gameObject);
+            }
+        }
+        return null;
+    }
+
+    private void ReturnToPoolOrDestroy(Component uiComponent)
+    {
+        if (uiComponent == null || uiComponent.gameObject == null) return;
+
+        if (Application.isPlaying && _worldUIPrefabKeys.TryGetValue(uiComponent, out string prefabKey))
+        {
+            if (!_worldUIPools.TryGetValue(prefabKey, out Stack<Component> pool))
+            {
+                pool = new Stack<Component>(8);
+                _worldUIPools[prefabKey] = pool;
+            }
+
+            if (pool.Count < MaxPoolPerPrefabKey)
+            {
+                IWorldFollowUI followUI = uiComponent as IWorldFollowUI;
+                if (followUI != null)
+                {
+                    followUI.SetTarget(null, null);
+                }
+                uiComponent.gameObject.SetActive(false);
+                _pooledTransforms.Add(uiComponent.transform);
+                pool.Push(uiComponent);
+                return;
+            }
+        }
+
+        _worldUIPrefabKeys.Remove(uiComponent);
+        _pooledTransforms.Remove(uiComponent.transform);
+        DestroyGameObjectSafe(uiComponent.gameObject);
+    }
+
+    private void DestroyAllPooledWorldUIs()
+    {
+        foreach (var kvp in _worldUIPools)
+        {
+            Stack<Component> pool = kvp.Value;
+            if (pool == null) continue;
+            while (pool.Count > 0)
+            {
+                Component c = pool.Pop();
+                if (c != null && c.gameObject != null)
+                {
+                    DestroyGameObjectSafe(c.gameObject);
+                }
+            }
+        }
+        _worldUIPools.Clear();
+        _worldUIPrefabKeys.Clear();
+        _pooledTransforms.Clear();
+    }
+
+    private static void DestroyGameObjectSafe(GameObject go)
+    {
+        if (go == null) return;
+        if (Application.isPlaying) UnityEngine.Object.Destroy(go);
+        else UnityEngine.Object.DestroyImmediate(go);
+    }
+
     /// <summary>
-    /// 지정된 월드 UI 컴포넌트를 관리 목록에서 제거하고 안전하게 파괴합니다.
+    /// 지정된 월드 UI 컴포넌트를 관리 목록에서 제거하고 풀에 반납(또는 파괴)합니다.
     /// </summary>
     public void ReleaseWorldUI(Component uiComponent)
     {
@@ -469,22 +601,20 @@ public sealed class WorldUIRenderController : IDisposable
         {
             _worldUIMetaByTransform.Remove(uiComponent.transform);
         }
-        if (uiComponent.gameObject != null)
-        {
-            UnityEngine.Object.Destroy(uiComponent.gameObject);
-        }
+        ReturnToPoolOrDestroy(uiComponent);
     }
 
     /// <summary>
-    /// World UI Layer에 생성된 모든 월드 공간 UI 객체를 제거합니다.
+    /// World UI Layer의 활성 월드 공간 UI 객체를 풀로 반납(미관리 잔여 자식만 파괴)합니다.
     /// </summary>
     public void ClearWorldUILayer()
     {
         for (int i = _activeWorldUIs.Count - 1; i >= 0; i--)
         {
-            if (_activeWorldUIs[i] != null && _activeWorldUIs[i].gameObject != null)
+            Component active = _activeWorldUIs[i];
+            if (active != null)
             {
-                UnityEngine.Object.Destroy(_activeWorldUIs[i].gameObject);
+                ReturnToPoolOrDestroy(active);
             }
         }
         _activeWorldUIs.Clear();
@@ -497,7 +627,11 @@ public sealed class WorldUIRenderController : IDisposable
             Transform parent = worldUILayer.transform;
             for (int i = parent.childCount - 1; i >= 0; i--)
             {
-                UnityEngine.Object.Destroy(parent.GetChild(i).gameObject);
+                Transform child = parent.GetChild(i);
+                if (child != null && !_pooledTransforms.Contains(child))
+                {
+                    DestroyGameObjectSafe(child.gameObject);
+                }
             }
         }
 
@@ -507,7 +641,11 @@ public sealed class WorldUIRenderController : IDisposable
             Transform depthParent = depthLayer.transform;
             for (int i = depthParent.childCount - 1; i >= 0; i--)
             {
-                UnityEngine.Object.Destroy(depthParent.GetChild(i).gameObject);
+                Transform child = depthParent.GetChild(i);
+                if (child != null && !_pooledTransforms.Contains(child))
+                {
+                    DestroyGameObjectSafe(child.gameObject);
+                }
             }
         }
     }

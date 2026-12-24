@@ -69,10 +69,10 @@ public class EffectManager : IDisposable
     {
         Effect existing = null;
 
-        // 독립적인 버프(isIndependent)가 아닐 때만 기존 동일 이름의 버프를 찾아서 스택을 쌓음
-        if (effect.Data == null || !effect.Data.isIndependent)
+        // 독립적인 버프(isIndependent)가 아닐 때만 기존 동일 이름의 버프를 찾아서 스택을 쌓음 (클로저 할당 방지)
+        if (effect.Data != null && !effect.Data.isIndependent)
         {
-            existing = effects.Find(e => e.Data != null && e.Data.effectName == effect.Data.effectName);
+            existing = GetEffect(effect.Data.effectName);
         }
 
         if (existing != null)

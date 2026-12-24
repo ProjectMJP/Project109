@@ -49,14 +49,18 @@ public class ObstacleSeeThroughController : MonoBehaviour
         _scanTimer = scanInterval;
     }
 
+    private readonly Dictionary<Collider, FadeableObstacle> _obstacleByColliderCache = new Dictionary<Collider, FadeableObstacle>(32);
+
     private void OnDisable()
     {
         ResetAllOccludingImmediate();
+        _obstacleByColliderCache.Clear();
     }
 
     private void OnDestroy()
     {
         ResetAllOccludingImmediate();
+        _obstacleByColliderCache.Clear();
         _trackedTargets.Clear();
         _lastTargetPositions.Clear();
         _customTargets.Clear();
@@ -316,9 +320,14 @@ public class ObstacleSeeThroughController : MonoBehaviour
     {
         _lastCameraPos = targetCamera.transform.position;
         _lastCameraRot = targetCamera.transform.rotation;
-        _lastStageEtcCount = (RunManager.instance != null && RunManager.instance.currentStage != null)
+        int currStageEtcCount = (RunManager.instance != null && RunManager.instance.currentStage != null)
             ? RunManager.instance.currentStage.currentSpawnEtcList.Count
             : -1;
+        if (currStageEtcCount != _lastStageEtcCount)
+        {
+            _obstacleByColliderCache.Clear();
+        }
+        _lastStageEtcCount = currStageEtcCount;
 
         _lastTargetPositions.Clear();
         for (int i = 0; i < _trackedTargets.Count; i++)
@@ -396,7 +405,11 @@ public class ObstacleSeeThroughController : MonoBehaviour
                     }
                 }
 
-                FadeableObstacle obstacle = hitCollider.GetComponentInParent<FadeableObstacle>();
+                if (!_obstacleByColliderCache.TryGetValue(hitCollider, out FadeableObstacle obstacle))
+                {
+                    obstacle = hitCollider.GetComponentInParent<FadeableObstacle>();
+                    _obstacleByColliderCache[hitCollider] = obstacle;
+                }
                 if (obstacle != null && obstacle.isActiveAndEnabled)
                 {
                     _currentlyOccluding.Add(obstacle);

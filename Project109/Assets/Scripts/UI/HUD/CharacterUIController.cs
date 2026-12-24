@@ -539,9 +539,9 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
                 var effects = character.effectManager.GetEffects();
                 if (effects != null)
                 {
-                    foreach (var effect in effects)
+                    for (int i = 0; i < effects.Count; i++)
                     {
-                        effectListUI.AddEffect(effect);
+                        effectListUI.AddEffect(effects[i]);
                     }
                 }
             }
@@ -737,11 +737,17 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         return true;
     }
 
+    private bool _hasSearchedHitFeedback;
+
     private void EnsureHitFeedbackBound()
     {
-        if (_hitFeedback == null)
+        if (!_hasSearchedHitFeedback)
         {
-            _hitFeedback = GetComponent<CharacterHitFeedback>();
+            _hasSearchedHitFeedback = true;
+            if (_hitFeedback == null)
+            {
+                _hitFeedback = GetComponent<CharacterHitFeedback>();
+            }
         }
 
         if (_hitFeedback != null)

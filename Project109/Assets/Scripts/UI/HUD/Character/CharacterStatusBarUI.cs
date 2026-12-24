@@ -12,6 +12,40 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI
     private static readonly Vector2 DefaultFacingBadgeAnchoredPos = new Vector2(0f, 126f);
     private static readonly Dictionary<Material, Material> _sharedOutlineMaterials = new Dictionary<Material, Material>();
 
+    public static int SharedOutlineMaterialCacheCount => _sharedOutlineMaterials.Count;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        ReleaseSharedOutlineMaterials();
+        Application.quitting -= ReleaseSharedOutlineMaterials;
+        Application.quitting += ReleaseSharedOutlineMaterials;
+    }
+
+    /// <summary>
+    /// 상태바 월드 텍스트 외곽선용 정적 공유 머티리얼 캐시를 모두 파괴하고 비웁니다.
+    /// </summary>
+    public static void ReleaseSharedOutlineMaterials()
+    {
+        foreach (KeyValuePair<Material, Material> pair in _sharedOutlineMaterials)
+        {
+            Material mat = pair.Value;
+            if (mat != null)
+            {
+                if (Application.isPlaying)
+                {
+                    Destroy(mat);
+                }
+                else
+                {
+                    DestroyImmediate(mat);
+                }
+            }
+        }
+
+        _sharedOutlineMaterials.Clear();
+    }
+
     [Header("Target & Position Settings")]
     [SerializeField] private Transform targetTransform;
     [SerializeField] private Vector3 worldOffset = UIConstants.DEFAULT_STATUS_BAR_OFFSET;
@@ -51,6 +85,7 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI
     private float _lastShield;
     private bool _hasCachedHealth;
     private DamagePreviewInfo _currentDamagePreview;
+    private int _lastPreviewDamageInt = int.MinValue;
 
     public Transform TargetTransform => targetTransform;
     public bool ShowValueText => showValueText;
@@ -304,7 +339,11 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI
             damagePreviewText.color = isLethal
                 ? lethalDamagePreviewTextColor
                 : (isBackstab ? backstabDamagePreviewTextColor : normalDamagePreviewTextColor);
-            damagePreviewText.text = $"-{_currentDamagePreview.expectedDamage}";
+            if (_lastPreviewDamageInt != _currentDamagePreview.expectedDamage)
+            {
+                _lastPreviewDamageInt = _currentDamagePreview.expectedDamage;
+                damagePreviewText.text = $"-{_currentDamagePreview.expectedDamage}";
+            }
         }
 
         if (lethalIndicatorContainer != null)
@@ -342,6 +381,7 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI
     public void ClearDamagePreview()
     {
         _currentDamagePreview = default;
+        _lastPreviewDamageInt = int.MinValue;
 
         if (damagePreviewContainer != null)
         {

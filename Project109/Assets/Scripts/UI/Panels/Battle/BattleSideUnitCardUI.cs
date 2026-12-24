@@ -456,30 +456,58 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
                 out int shieldDamageInt,
                 out _);
 
-            string previewText;
-            if (shieldVal <= 0)
+            if (!_hasCachedPreviewText ||
+                _cachedPreviewCurHp != curHp ||
+                _cachedPreviewShield != shieldVal ||
+                _cachedPreviewExpectedDmg != preview.expectedDamage ||
+                _cachedPreviewShieldDmg != shieldDamageInt ||
+                _cachedPreviewRemainHp != remainingHpInt)
             {
-                previewText = $"{curHp} → {remainingHpInt} (-{preview.expectedDamage})";
-            }
-            else if (shieldVal > shieldDamageInt)
-            {
-                previewText = $"({shieldVal}→{shieldVal - shieldDamageInt}) {curHp} (-{preview.expectedDamage})";
-            }
-            else
-            {
-                previewText = $"({shieldVal}→0) {curHp}→{remainingHpInt} (-{preview.expectedDamage})";
-            }
+                _hasCachedPreviewText = true;
+                _cachedPreviewCurHp = curHp;
+                _cachedPreviewShield = shieldVal;
+                _cachedPreviewExpectedDmg = preview.expectedDamage;
+                _cachedPreviewShieldDmg = shieldDamageInt;
+                _cachedPreviewRemainHp = remainingHpInt;
 
-            healthGaugeUI.SetText(previewText);
+                string previewText;
+                if (shieldVal <= 0)
+                {
+                    previewText = $"{curHp} → {remainingHpInt} (-{preview.expectedDamage})";
+                }
+                else if (shieldVal > shieldDamageInt)
+                {
+                    previewText = $"({shieldVal}→{shieldVal - shieldDamageInt}) {curHp} (-{preview.expectedDamage})";
+                }
+                else
+                {
+                    previewText = $"({shieldVal}→0) {curHp}→{remainingHpInt} (-{preview.expectedDamage})";
+                }
+
+                healthGaugeUI.SetText(previewText);
+            }
             RefreshBackAttackTag(in preview);
         }
         else
         {
+            _hasCachedPreviewText = false;
             healthGaugeUI.ClearDamagePreview();
             healthGaugeUI.RefreshNumeric(rate, curHp, maxHpInt, shieldVal);
             RefreshBackAttackTag(in preview);
         }
     }
+
+    private const int MaxPooledEffectItems = 24;
+    private bool _hasCachedPreviewText;
+    private int _cachedPreviewCurHp;
+    private int _cachedPreviewShield;
+    private int _cachedPreviewExpectedDmg;
+    private int _cachedPreviewShieldDmg;
+    private int _cachedPreviewRemainHp;
+    private bool _hasCachedIntent;
+    private bool _cachedIntentValid;
+    private EnemyIntentType _cachedIntentType;
+    private int _cachedIntentValue;
 
     private void RefreshBackAttackTag(in DamagePreviewInfo preview)
     {
@@ -520,35 +548,59 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     {
         if (intentBadgeObj == null) return;
 
+        bool valid = false;
+        EnemyIntentType intentType = EnemyIntentType.None;
+        int intentValue = 0;
+
         if (!_isPlayerSide && _boundCharacter != null)
         {
             EnemyIntentInfo intent = _boundCharacter.CurrentIntent;
             if (intent.isValid && intent.intentType != EnemyIntentType.None)
             {
-                intentBadgeObj.SetActive(true);
-
-                if (intentIconImage != null)
-                {
-                    Sprite iconSprite = IntentIconProvider.GetIntentIcon(intent.intentType);
-                    intentIconImage.sprite = iconSprite;
-                    intentIconImage.color = IntentIconProvider.GetIntentColor(intent.intentType);
-                    intentIconImage.enabled = iconSprite != null;
-                }
-
-                if (intentValueText != null)
-                {
-                    if (intent.estimatedValue > 0)
-                    {
-                        intentValueText.text = intent.estimatedValue.ToString();
-                        intentValueText.gameObject.SetActive(true);
-                    }
-                    else
-                    {
-                        intentValueText.gameObject.SetActive(false);
-                    }
-                }
-                return;
+                valid = true;
+                intentType = intent.intentType;
+                intentValue = intent.estimatedValue;
             }
+        }
+
+        if (_hasCachedIntent &&
+            _cachedIntentValid == valid &&
+            _cachedIntentType == intentType &&
+            _cachedIntentValue == intentValue)
+        {
+            return;
+        }
+
+        _hasCachedIntent = true;
+        _cachedIntentValid = valid;
+        _cachedIntentType = intentType;
+        _cachedIntentValue = intentValue;
+
+        if (valid)
+        {
+            intentBadgeObj.SetActive(true);
+
+            if (intentIconImage != null)
+            {
+                Sprite iconSprite = IntentIconProvider.GetIntentIcon(intentType);
+                intentIconImage.sprite = iconSprite;
+                intentIconImage.color = IntentIconProvider.GetIntentColor(intentType);
+                intentIconImage.enabled = iconSprite != null;
+            }
+
+            if (intentValueText != null)
+            {
+                if (intentValue > 0)
+                {
+                    intentValueText.text = intentValue.ToString();
+                    intentValueText.gameObject.SetActive(true);
+                }
+                else
+                {
+                    intentValueText.gameObject.SetActive(false);
+                }
+            }
+            return;
         }
 
         intentBadgeObj.SetActive(false);
@@ -656,6 +708,16 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
                 if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
                 return null;
             }
+
+            // WorldUI(Layer 11) 프리팹을 Screen Space Canvas(Layer 5 UI) 레이어로 이동시켜 정상 렌더링/레이캐스트 보장 (신규 생성 시 1회)
+            UIManager.SetLayerRecursively(item.gameObject, gameObject.layer);
+
+            // 이펙트 아이콘 호버 시 카드 RectTransform을 기준으로 화면 중앙 방향(HorizontalInward) 툴팁 배치 (신규 생성 시 1회)
+            TooltipTrigger trigger = item.GetComponent<TooltipTrigger>();
+            if (trigger != null)
+            {
+                trigger.ConfigureAnchor(transform as RectTransform, TooltipPlacementMode.HorizontalInward);
+            }
         }
 
         if (item.transform.parent != effectRowContainer)
@@ -664,14 +726,9 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         }
         item.transform.SetAsLastSibling();
 
-        // WorldUI(Layer 11) 프리팹을 Screen Space Canvas(Layer 5 UI) 레이어로 이동시켜 정상 렌더링/레이캐스트 보장
-        UIManager.SetLayerRecursively(item.gameObject, gameObject.layer);
-
-        // 이펙트 아이콘 호버 시 카드 RectTransform을 기준으로 화면 중앙 방향(HorizontalInward) 툴팁 배치
-        TooltipTrigger trigger = item.GetComponent<TooltipTrigger>();
-        if (trigger != null)
+        if (item.gameObject.layer != gameObject.layer)
         {
-            trigger.ConfigureAnchor(transform as RectTransform, TooltipPlacementMode.HorizontalInward);
+            UIManager.SetLayerRecursively(item.gameObject, gameObject.layer);
         }
 
         item.gameObject.SetActive(true);
@@ -682,6 +739,14 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     {
         if (item == null) return;
         item.ResetForPool();
+        if (_pooledEffectItems.Count >= MaxPooledEffectItems)
+        {
+            if (item.gameObject != null)
+            {
+                if (Application.isPlaying) Destroy(item.gameObject); else DestroyImmediate(item.gameObject);
+            }
+            return;
+        }
         if (item.gameObject != null)
         {
             item.gameObject.SetActive(false);

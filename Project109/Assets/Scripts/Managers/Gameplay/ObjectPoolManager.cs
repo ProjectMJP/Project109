@@ -47,6 +47,7 @@ public class ObjectPoolManager : MonoBehaviour
     [SerializeField] private int maxPoolSize = 200;
 
     private IObjectPool<GameObject> cardUIPool;
+    private bool _isPrewarmed;
 
     private void Awake()
     {
@@ -56,6 +57,8 @@ public class ObjectPoolManager : MonoBehaviour
             if (Application.isPlaying)
             {
                 DontDestroyOnLoad(this.gameObject);
+                AssetCacheManager.OnAllDataLoadComplete -= HandleAllDataLoadComplete;
+                AssetCacheManager.OnAllDataLoadComplete += HandleAllDataLoadComplete;
             }
             EnsurePoolInitialized();
         }
@@ -72,6 +75,8 @@ public class ObjectPoolManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        AssetCacheManager.OnAllDataLoadComplete -= HandleAllDataLoadComplete;
+
         if (cardUIPool != null)
         {
             if (cardUIPool is IDisposable disposable)
@@ -80,6 +85,7 @@ public class ObjectPoolManager : MonoBehaviour
             }
             cardUIPool = null;
         }
+        _isPrewarmed = false;
 
         if (_instance == this)
         {
@@ -87,35 +93,62 @@ public class ObjectPoolManager : MonoBehaviour
         }
     }
 
+    private void HandleAllDataLoadComplete(AssetCacheManager _)
+    {
+        PrewarmCardUIPool();
+    }
+
     /// <summary>
     /// 카드 UI 오브젝트 풀이 초기화되어 있는지 확인하고 없으면 생성합니다.
     /// </summary>
     public void EnsurePoolInitialized()
     {
-        if (cardUIPool != null) return;
+        if (cardUIPool != null)
+        {
+            PrewarmCardUIPool();
+            return;
+        }
 
         TryResolveCardUIPrefab();
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        const bool enableCollectionCheck = true;
+#else
+        const bool enableCollectionCheck = false;
+#endif
         cardUIPool = new ObjectPool<GameObject>(
             CreatePooledCardUI,
             OnTakeCardUIFromPool,
             OnReturnCardUIToPool,
             OnDestroyCardUIPoolObject,
-            collectionCheck: true,
+            collectionCheck: enableCollectionCheck,
             initialPoolSize,
             maxPoolSize
         );
 
-        if (cardUIPrefab != null)
+        PrewarmCardUIPool();
+    }
+
+    /// <summary>
+    /// 프리팹 로드 완료 후 시작 수량만큼 카드 UI 오브젝트를 사전에 풀에 적재합니다. (중복 호출 안전)
+    /// </summary>
+    public void PrewarmCardUIPool()
+    {
+        if (_isPrewarmed || cardUIPool == null) return;
+
+        if (!TryResolveCardUIPrefab())
         {
-            // 시작 수량만큼 미리 생성하여 풀에 적재
-            for (int i = 0; i < initialPoolSize; i++)
+            return;
+        }
+
+        _isPrewarmed = true;
+        int targetCount = Mathf.Min(initialPoolSize, maxPoolSize);
+        for (int i = 0; i < targetCount; i++)
+        {
+            GameObject initialUI = CreatePooledCardUI();
+            if (initialUI != null)
             {
-                GameObject initialUI = CreatePooledCardUI();
-                if (initialUI != null)
-                {
-                    cardUIPool.Release(initialUI);
-                }
+                cardUIPool.Release(initialUI);
             }
         }
     }

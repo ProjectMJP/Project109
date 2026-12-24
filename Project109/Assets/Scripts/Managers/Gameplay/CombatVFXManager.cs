@@ -79,8 +79,31 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         }
     }
 
+    private static readonly CombatVFXPreset[] CorePrewarmPresets =
+    {
+        CombatVFXPreset.Slash,
+        CombatVFXPreset.Thrust,
+        CombatVFXPreset.Projectile,
+        CombatVFXPreset.AoEWave,
+        CombatVFXPreset.HitImpact,
+        CombatVFXPreset.ShieldGain,
+        CombatVFXPreset.ShieldBlock,
+        CombatVFXPreset.ShieldBreak,
+        CombatVFXPreset.Heal,
+        CombatVFXPreset.BuffAura,
+        CombatVFXPreset.DebuffMark,
+        CombatVFXPreset.StepDust,
+        CombatVFXPreset.DashDust,
+        CombatVFXPreset.DeathBurst
+    };
+
     [Header("Pool Settings")]
     [SerializeField, Min(1)] private int maxPoolPerPreset = DefaultMaxPoolPerPreset;
+    [SerializeField, Min(0)] private int corePrewarmCountPerPreset = 2;
+
+    [Header("Shared Shader References (선택 지정, 미지정 시 Shader.Find 폴백)")]
+    [SerializeField] private Shader urpParticleShader;
+    [SerializeField] private Shader fallbackSpriteShader;
 
     [Header("Optional Custom Preset Prefabs")]
     [SerializeField] private List<PresetPrefabEntry> presetPrefabs = new List<PresetPrefabEntry>();
@@ -96,6 +119,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     private Texture2D _softCircleTexture;
     private MaterialPropertyBlock _sharedPropertyBlock;
     private bool _isInitialized;
+    private bool _isPrewarmed;
     private float _internalClock;
 
     public int ActiveCount => _activeInstances.Count;
@@ -142,6 +166,17 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             EnsureInitialized();
             CombatVFXServiceLocator.Register(this);
         }
+
+        if (Application.isPlaying)
+        {
+            AssetCacheManager.OnAllDataLoadComplete -= HandleAllDataLoadComplete;
+            AssetCacheManager.OnAllDataLoadComplete += HandleAllDataLoadComplete;
+        }
+    }
+
+    private void OnDisable()
+    {
+        AssetCacheManager.OnAllDataLoadComplete -= HandleAllDataLoadComplete;
     }
 
     private void OnApplicationQuit()
@@ -151,6 +186,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 
     private void OnDestroy()
     {
+        AssetCacheManager.OnAllDataLoadComplete -= HandleAllDataLoadComplete;
         CombatVFXServiceLocator.Unregister(this);
 
         ClearAllActive();
@@ -491,6 +527,62 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         return _pools[idx].Count;
     }
 
+    /// <summary>
+    /// 지정한 VFX 프리셋 인스턴스를 목표 수량까지 사전에 풀에 적재합니다.
+    /// </summary>
+    public void Prewarm(CombatVFXPreset preset, int count)
+    {
+        if (_isShuttingDown || count <= 0) return;
+
+        EnsureInitialized();
+
+        int idx = (int)preset;
+        if (idx <= 0 || idx >= _pools.Length || _pools[idx] == null) return;
+
+        int targetCount = Mathf.Min(count, maxPoolPerPreset);
+        Stack<CombatVFXInstance> stack = _pools[idx];
+        while (stack.Count < targetCount)
+        {
+            CombatVFXInstance inst = CreateInstance(preset);
+            if (inst == null || inst.Root == null)
+            {
+                break;
+            }
+            inst.Deactivate();
+            inst.Root.transform.SetParent(transform, false);
+            inst.Root.SetActive(false);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            inst.IsPooled = true;
+#endif
+            stack.Push(inst);
+        }
+    }
+
+    /// <summary>
+    /// 전투 핵심 VFX 프리셋을 사전에 풀에 적재하여 첫 타격 히치를 방지합니다. (중복 호출 안전)
+    /// </summary>
+    public void PrewarmCorePresets()
+    {
+        if (_isShuttingDown || _isPrewarmed) return;
+        _isPrewarmed = true;
+
+        int count = Mathf.Min(corePrewarmCountPerPreset, maxPoolPerPreset);
+        if (count <= 0) return;
+
+        for (int i = 0; i < CorePrewarmPresets.Length; i++)
+        {
+            Prewarm(CorePrewarmPresets[i], count);
+        }
+    }
+
+    private void HandleAllDataLoadComplete(AssetCacheManager _)
+    {
+        if (Application.isPlaying)
+        {
+            PrewarmCorePresets();
+        }
+    }
+
     private CombatVFXInstance PlayImmediate(in CombatVFXRequest request)
     {
         int idx = (int)request.preset;
@@ -545,6 +637,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             CombatVFXInstance cached = stack.Pop();
             if (cached != null && cached.Root != null)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                cached.IsPooled = false;
+#endif
                 return cached;
             }
         }
@@ -556,6 +651,14 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     {
         if (inst == null || inst.Root == null) return;
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (inst.IsPooled)
+        {
+            Debug.LogWarning($"[CombatVFXManager] 이미 풀에 반환된 VFX 인스턴스({inst.Preset})의 중복 반환을 무시했습니다.");
+            return;
+        }
+#endif
+
         inst.Deactivate();
 
         int idx = (int)inst.Preset;
@@ -566,6 +669,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         }
 
         inst.Root.transform.SetParent(transform, false);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        inst.IsPooled = true;
+#endif
         _pools[idx].Push(inst);
     }
 
@@ -586,8 +692,12 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     {
         _softCircleTexture = BuildSoftCircleTexture(32);
 
-        Shader particleShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-        Shader fallbackShader = Shader.Find("Sprites/Default");
+        Shader particleShader = urpParticleShader != null
+            ? urpParticleShader
+            : Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        Shader fallbackShader = fallbackSpriteShader != null
+            ? fallbackSpriteShader
+            : Shader.Find("Sprites/Default");
         if (fallbackShader == null)
         {
             fallbackShader = Shader.Find("Universal Render Pipeline/Unlit");
@@ -974,6 +1084,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         public GameObject Root { get; }
         public bool UseUnscaledTime { get; private set; }
         public Action OnArriveCallback { get; set; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public bool IsPooled { get; set; }
+#endif
 
         private readonly float _defaultDuration;
         private readonly LineRenderer _primaryLine;
@@ -1036,6 +1149,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 
         public void Activate(in CombatVFXRequest request, Color color, MaterialPropertyBlock mpb)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            IsPooled = false;
+#endif
             _elapsed = 0f;
             _speedScale = request.speedScale > 0f ? request.speedScale : 1f;
             _duration = request.durationOverride > 0f ? request.durationOverride : (_defaultDuration / _speedScale);

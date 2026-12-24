@@ -8,10 +8,17 @@ using UnityEngine;
 public class BattleTargetQuery
 {
     private readonly Character _controlledCharacter;
+    private readonly List<ICharacterController> _combatantsScratch = new List<ICharacterController>(16);
 
     public BattleTargetQuery(Character controlledCharacter)
     {
         _controlledCharacter = controlledCharacter;
+    }
+
+    private List<ICharacterController> AcquireCombatantsScratch()
+    {
+        RunManager.instance.battleManager.FillAllCombatantsNonAlloc(_combatantsScratch);
+        return _combatantsScratch;
     }
 
     /// <summary>
@@ -30,7 +37,7 @@ public class BattleTargetQuery
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -80,7 +87,7 @@ public class BattleTargetQuery
     {
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -129,7 +136,7 @@ public class BattleTargetQuery
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -185,7 +192,7 @@ public class BattleTargetQuery
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -234,7 +241,7 @@ public class BattleTargetQuery
     {
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -392,7 +399,7 @@ public class BattleTargetQuery
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -448,7 +455,7 @@ public class BattleTargetQuery
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];
@@ -496,7 +503,7 @@ public class BattleTargetQuery
 
         if (RunManager.instance != null && RunManager.instance.battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = RunManager.instance.battleManager.GetAllCombatants();
+            List<ICharacterController> combatants = AcquireCombatantsScratch();
             for (int i = 0; i < combatants.Count; i++)
             {
                 ICharacterController combatant = combatants[i];

@@ -27,6 +27,8 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     private const int SymbolTextureSize = 32;
     private const float SymbolBorderThickness = 3f;
     private const int SymbolSupersampleCount = 4;
+    private const int MaxPooledItems = 24;
+    private const int MaxPooledDots = 24;
     private static readonly Color SymbolInteriorColor = new Color(0.14f, 0.14f, 0.16f, 0.94f);
 
     [Header("Target & Position Settings")]
@@ -52,11 +54,46 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
 
     private readonly List<CharacterEffectItemUI> activeEffectItems = new List<CharacterEffectItemUI>();
     private readonly List<CharacterEffectItemUI> activeUnitTagItems = new List<CharacterEffectItemUI>();
+    private readonly List<CharacterEffectItemUI> pooledEffectItems = new List<CharacterEffectItemUI>();
     private readonly List<DotEntry> activeDotEntries = new List<DotEntry>();
     private readonly List<DotEntry> activeUnitTagDotEntries = new List<DotEntry>();
     private readonly List<DotEntry> pooledDotEntries = new List<DotEntry>();
     private static readonly Sprite[] _fallbackSymbolSprites = new Sprite[3];
     private Camera cachedCamera;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        ReleaseFallbackSymbolSprites();
+        Application.quitting -= ReleaseFallbackSymbolSprites;
+        Application.quitting += ReleaseFallbackSymbolSprites;
+    }
+
+    /// <summary>
+    /// 정적 캐싱된 사각 테두리 방향 기호 스프라이트 및 텍스처를 모두 해제합니다.
+    /// </summary>
+    public static void ReleaseFallbackSymbolSprites()
+    {
+        for (int i = 0; i < _fallbackSymbolSprites.Length; i++)
+        {
+            Sprite sprite = _fallbackSymbolSprites[i];
+            if (sprite != null)
+            {
+                Texture2D tex = sprite.texture;
+                if (Application.isPlaying)
+                {
+                    Destroy(sprite);
+                    if (tex != null) Destroy(tex);
+                }
+                else
+                {
+                    DestroyImmediate(sprite);
+                    if (tex != null) DestroyImmediate(tex);
+                }
+                _fallbackSymbolSprites[i] = null;
+            }
+        }
+    }
 
     public Transform TargetTransform => targetTransform;
     public bool UseDotMode => useDotMode;
@@ -144,34 +181,8 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             return;
         }
 
-        CharacterEffectItemUI itemUI = null;
-        GameObject prefabToInstantiate = null;
-
-        if (effectItemPrefab != null)
-        {
-            prefabToInstantiate = effectItemPrefab.gameObject;
-        }
-        else if (AssetCacheManager.instance != null && AssetCacheManager.instance.TryGetUI(UIConstants.PREFAB_CHARACTER_EFFECT_ITEM, out GameObject cachedPrefab))
-        {
-            prefabToInstantiate = cachedPrefab;
-        }
-
-        if (prefabToInstantiate != null)
-        {
-            GameObject uiGo = Instantiate(prefabToInstantiate, effectContainer);
-            itemUI = uiGo.GetComponent<CharacterEffectItemUI>();
-            if (itemUI == null)
-            {
-                Debug.LogError($"[CharacterEffectListUI] 프리팹({prefabToInstantiate.name})에 필수 CharacterEffectItemUI 컴포넌트가 누락되었습니다.", uiGo);
-                if (Application.isPlaying) Destroy(uiGo); else DestroyImmediate(uiGo);
-                return;
-            }
-        }
-        else
-        {
-            Debug.LogError($"[CharacterEffectListUI] 필수 프리팹({UIConstants.PREFAB_CHARACTER_EFFECT_ITEM})을 찾을 수 없습니다.");
-            return;
-        }
+        CharacterEffectItemUI itemUI = AcquireEffectItem();
+        if (itemUI == null) return;
 
         itemUI.Setup(effect);
         activeEffectItems.Add(itemUI);
@@ -238,10 +249,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             if (item != null && item.TargetEffect == effect)
             {
                 activeEffectItems.RemoveAt(i);
-                if (item.gameObject != null)
-                {
-                    Destroy(item.gameObject);
-                }
+                ReleaseEffectItem(item);
                 return;
             }
         }
@@ -324,7 +332,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             }
         }
 
-        CharacterEffectItemUI itemUI = InstantiateEffectItem();
+        CharacterEffectItemUI itemUI = AcquireEffectItem();
         if (itemUI == null) return;
 
         itemUI.SetupUnitTag(unitTag);
@@ -359,10 +367,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             if (item != null && item.TargetUnitTag == unitTag)
             {
                 activeUnitTagItems.RemoveAt(i);
-                if (item.gameObject != null)
-                {
-                    if (Application.isPlaying) Destroy(item.gameObject); else DestroyImmediate(item.gameObject);
-                }
+                ReleaseEffectItem(item);
                 return;
             }
         }
@@ -381,12 +386,46 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
 
         for (int i = activeUnitTagItems.Count - 1; i >= 0; i--)
         {
-            if (activeUnitTagItems[i] != null && activeUnitTagItems[i].gameObject != null)
-            {
-                if (Application.isPlaying) Destroy(activeUnitTagItems[i].gameObject); else DestroyImmediate(activeUnitTagItems[i].gameObject);
-            }
+            ReleaseEffectItem(activeUnitTagItems[i]);
         }
         activeUnitTagItems.Clear();
+    }
+
+    private CharacterEffectItemUI AcquireEffectItem()
+    {
+        for (int i = pooledEffectItems.Count - 1; i >= 0; i--)
+        {
+            CharacterEffectItemUI pooled = pooledEffectItems[i];
+            pooledEffectItems.RemoveAt(i);
+            if (pooled != null && pooled.gameObject != null)
+            {
+                pooled.transform.SetParent(effectContainer, false);
+                pooled.transform.SetAsLastSibling();
+                pooled.gameObject.SetActive(true);
+                return pooled;
+            }
+        }
+
+        return InstantiateEffectItem();
+    }
+
+    private void ReleaseEffectItem(CharacterEffectItemUI item)
+    {
+        if (item == null) return;
+
+        item.ResetForPool();
+
+        GameObject go = item.gameObject;
+        if (go == null) return;
+
+        if (pooledEffectItems.Count >= MaxPooledItems)
+        {
+            if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
+            return;
+        }
+
+        go.SetActive(false);
+        pooledEffectItems.Add(item);
     }
 
     private CharacterEffectItemUI InstantiateEffectItem()
@@ -433,10 +472,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
 
         for (int i = activeEffectItems.Count - 1; i >= 0; i--)
         {
-            if (activeEffectItems[i] != null && activeEffectItems[i].gameObject != null)
-            {
-                Destroy(activeEffectItems[i].gameObject);
-            }
+            ReleaseEffectItem(activeEffectItems[i]);
         }
         activeEffectItems.Clear();
 
@@ -519,6 +555,12 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
         entry.unitTag = null;
         if (entry.go != null)
         {
+            if (pooledDotEntries.Count >= MaxPooledDots)
+            {
+                if (Application.isPlaying) Destroy(entry.go); else DestroyImmediate(entry.go);
+                return;
+            }
+
             entry.go.SetActive(false);
             pooledDotEntries.Add(entry);
         }
@@ -656,7 +698,12 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
             name = spriteName
         };
         tex.SetPixels(pixels);
+#if UNITY_EDITOR
+        // 에디터 EditMode 픽셀 패턴 회귀 테스트(BattleSideHUDAndTooltipTests) 호환을 위해 읽기 가능 유지, 플레이어 빌드에서는 CPU 사본 즉시 해제
         tex.Apply(false, false);
+#else
+        tex.Apply(false, true);
+#endif
 
         Sprite sprite = Sprite.Create(
             tex,

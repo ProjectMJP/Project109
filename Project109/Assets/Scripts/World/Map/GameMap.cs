@@ -166,19 +166,47 @@ public class GameMap : MonoBehaviour
         }
     }
 
+    private Camera _cachedMainCamera;
+    private bool _pickMasksInitialized;
+    private int _tilePickMask;
+    private int _generalPickMask;
+    private readonly List<Vector2Int> _aoeCoordsScratch = new List<Vector2Int>(32);
+    private readonly List<Vector2Int> _lineCoordsScratch = new List<Vector2Int>(16);
+
+    private Camera GetCachedMainCamera()
+    {
+        if (_cachedMainCamera == null || !_cachedMainCamera.isActiveAndEnabled)
+        {
+            _cachedMainCamera = Camera.main;
+        }
+        return _cachedMainCamera;
+    }
+
+    private void EnsurePickMasksInitialized()
+    {
+        if (_pickMasksInitialized) return;
+        _pickMasksInitialized = true;
+        int tileLayer = LayerMask.NameToLayer("Tile");
+        int obstacleLayer = LayerMask.NameToLayer("Obstacle");
+        _tilePickMask = tileLayer >= 0 ? (1 << tileLayer) : 0;
+        int obstacleMask = obstacleLayer >= 0 ? (1 << obstacleLayer) : 0;
+        _generalPickMask = Physics.DefaultRaycastLayers & ~obstacleMask;
+    }
+
     /// <summary>
     /// 화면 스크린 좌표로부터 이 맵에 속한 타일을 레이캐스트 및 지면 평면 투영으로 감지합니다.
     /// </summary>
     public Tile PickTileFromScreenPosition(Vector2 screenPos)
     {
-        if (Camera.main == null || tileMap == null || tileMap.Count == 0) return null;
+        Camera cam = GetCachedMainCamera();
+        if (cam == null || tileMap == null || tileMap.Count == 0) return null;
+        EnsurePickMasksInitialized();
 
-        Ray ray = Camera.main.ScreenPointToRay(screenPos);
+        Ray ray = cam.ScreenPointToRay(screenPos);
         Tile targetTile = null;
 
         // 1. Tile 레이어 우선 레이캐스트 (히트 지점 기준 육각 Voronoi 피킹 우선)
-        int tileMask = LayerMask.GetMask("Tile");
-        if (tileMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000.0f, tileMask))
+        if (_tilePickMask != 0 && Physics.Raycast(ray, out RaycastHit tileHit, 10000.0f, _tilePickMask))
         {
             targetTile = GetTileAtWorldPosition(tileHit.point);
             if (targetTile == null)
@@ -194,9 +222,7 @@ public class GameMap : MonoBehaviour
         // 2. Tile 레이어 히트 실패 시 일반 레이캐스트 (장애물 레이어 제외)
         if (targetTile == null)
         {
-            int obstacleLayerMask = LayerMask.GetMask("Obstacle");
-            int generalMask = Physics.DefaultRaycastLayers & ~obstacleLayerMask;
-            if (Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, generalMask))
+            if (Physics.Raycast(ray, out RaycastHit generalHit, 10000.0f, _generalPickMask))
             {
                 Tile colliderTile = generalHit.collider.GetComponentInParent<Tile>();
                 if (colliderTile != null && colliderTile.ownerMap == this)
@@ -914,17 +940,40 @@ public class GameMap : MonoBehaviour
     /// <summary>
     /// 시전자 좌표, 타깃 좌표, 시선 방향 및 카드 데이터를 바탕으로 효과 범위(AoE) 및 투사체 시선(LoS) 타일 좌표 목록을 계산합니다.
     /// </summary>
-    public List<Vector2Int> CalculateCardAoECoords(
+    public void CalculateCardAoECoordsNonAlloc(
+        Vector2Int originCoord,
+        Vector2Int targetCoord,
+        Card card,
+        LookDirection facing,
+        List<Vector2Int> results)
+    {
+        if (results == null) return;
+        results.Clear();
+        if (card == null || card.cardData == null) return;
+        CalculateCardAoECoordsNonAlloc(
+            originCoord,
+            targetCoord,
+            card.cardData,
+            facing,
+            results,
+            card.GetEffectiveEffectAreaList(),
+            card.GetEffectiveMinDistance(),
+            card.GetEffectiveMaxDistance());
+    }
+
+    public void CalculateCardAoECoordsNonAlloc(
         Vector2Int originCoord,
         Vector2Int targetCoord,
         CardData cardData,
-        LookDirection facing = LookDirection.East,
+        LookDirection facing,
+        List<Vector2Int> results,
         IReadOnlyList<EffectArea> effectAreaListOverride = null,
         int? minDistanceOverride = null,
         int? maxDistanceOverride = null)
     {
-        List<Vector2Int> aoeCoords = new List<Vector2Int>();
-        if (cardData == null) return aoeCoords;
+        if (results == null) return;
+        results.Clear();
+        if (cardData == null) return;
 
         int effTargetMinDist = minDistanceOverride ?? cardData.targetMinDistance;
         int effTargetMaxDist = maxDistanceOverride ?? cardData.targetMaxDistance;
@@ -946,7 +995,7 @@ public class GameMap : MonoBehaviour
 
                 if (areaType == "WholeMap")
                 {
-                    aoeCoords.AddRange(EffectAreaShapeGenerator.GetWholeMap(mapSize));
+                    EffectAreaShapeGenerator.GetWholeMapNonAlloc(mapSize, results);
                 }
                 else if (areaType == "DirectionalLine")
                 {
@@ -956,7 +1005,7 @@ public class GameMap : MonoBehaviour
 
                     if (isPiercing || ignoreObstacles)
                     {
-                        aoeCoords.AddRange(EffectAreaShapeGenerator.GetDirectionalLine(mapSize, originCoord, effectiveFacing, minDist, maxDist, width));
+                        EffectAreaShapeGenerator.GetDirectionalLineNonAlloc(mapSize, originCoord, effectiveFacing, minDist, maxDist, width, results);
                     }
                     else
                     {
@@ -969,7 +1018,7 @@ public class GameMap : MonoBehaviour
                                 Vector2Int coord = _directionalStepBuffer[k];
                                 if (!IsValidCoordinate(coord.x, coord.y)) continue;
 
-                                aoeCoords.Add(coord);
+                                results.Add(coord);
                                 if (IsTileBlockingProjectile(GetTile(coord)))
                                 {
                                     blockedAtStep = true;
@@ -986,11 +1035,7 @@ public class GameMap : MonoBehaviour
                 else if (areaType == "Pattern")
                 {
                     Vector2Int anchor = (cardData.parsedTargetType == TargetType.AreaGround) ? targetCoord : originCoord;
-                    var patternPositions = EffectAreaShapeGenerator.GetPatternWithRotation(mapSize, anchor, area.pattern, effectiveFacing);
-                    if (patternPositions != null)
-                    {
-                        aoeCoords.AddRange(patternPositions);
-                    }
+                    EffectAreaShapeGenerator.GetPatternWithRotationNonAlloc(mapSize, anchor, area.pattern, effectiveFacing, results);
                 }
                 else
                 {
@@ -1000,19 +1045,15 @@ public class GameMap : MonoBehaviour
                         ? originCoord
                         : targetCoord;
                     int shapeLen = Mathf.Max(1, Mathf.Abs(effTargetMaxDist - effTargetMinDist));
-                    var shapePositions = EffectAreaShapeGenerator.GetShapePositions(
+                    EffectAreaShapeGenerator.GetShapePositionsNonAlloc(
                         areaType,
                         mapSize,
                         shapeLen,
                         center.x,
                         center.y,
                         area.distance,
-                        effectiveFacing);
-
-                    if (shapePositions != null)
-                    {
-                        aoeCoords.AddRange(shapePositions);
-                    }
+                        effectiveFacing,
+                        results);
                 }
             }
         }
@@ -1027,7 +1068,7 @@ public class GameMap : MonoBehaviour
                     Vector2Int coord = HexMath.Step(originCoord, effectiveFacing, step);
                     if (!IsValidCoordinate(coord.x, coord.y)) continue;
 
-                    aoeCoords.Add(coord);
+                    results.Add(coord);
                     if (!cardData.isPiercing && !cardData.ignoreObstacles && IsTileBlockingProjectile(GetTile(coord)))
                     {
                         break;
@@ -1036,13 +1077,13 @@ public class GameMap : MonoBehaviour
             }
             else if (originCoord != targetCoord && !cardData.ignoreObstacles)
             {
-                List<Vector2Int> rayCoords = GetLineCoords(originCoord, targetCoord, false);
-                for (int i = 0; i < rayCoords.Count; i++)
+                HexMath.GetLineNonAlloc(originCoord, targetCoord, _lineCoordsScratch, false);
+                for (int i = 0; i < _lineCoordsScratch.Count; i++)
                 {
-                    Vector2Int coord = rayCoords[i];
+                    Vector2Int coord = _lineCoordsScratch[i];
                     if (!IsValidCoordinate(coord.x, coord.y)) continue;
 
-                    aoeCoords.Add(coord);
+                    results.Add(coord);
                     if (!cardData.isPiercing && IsTileBlockingProjectile(GetTile(coord)))
                     {
                         break;
@@ -1051,10 +1092,22 @@ public class GameMap : MonoBehaviour
             }
             else if (IsValidCoordinate(targetCoord.x, targetCoord.y))
             {
-                aoeCoords.Add(targetCoord);
+                results.Add(targetCoord);
             }
         }
+    }
 
+    public List<Vector2Int> CalculateCardAoECoords(
+        Vector2Int originCoord,
+        Vector2Int targetCoord,
+        CardData cardData,
+        LookDirection facing = LookDirection.East,
+        IReadOnlyList<EffectArea> effectAreaListOverride = null,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null)
+    {
+        List<Vector2Int> aoeCoords = new List<Vector2Int>();
+        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, cardData, facing, aoeCoords, effectAreaListOverride, minDistanceOverride, maxDistanceOverride);
         return aoeCoords;
     }
 
@@ -1098,8 +1151,8 @@ public class GameMap : MonoBehaviour
         }
         bool skipRange = card.cardData.parsedTargetType == TargetType.AreaSelf || card.cardData.parsedTargetType == TargetType.Directional;
         List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, card);
-        List<Vector2Int> aoeCoords = CalculateCardAoECoords(originCoord, targetCoord, card, facing);
-        moveRangeIndicator.ShowCardAoETiles(rangeCoords, aoeCoords, tileMap);
+        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, card, facing, _aoeCoordsScratch);
+        moveRangeIndicator.ShowCardAoETiles(rangeCoords, _aoeCoordsScratch, tileMap);
     }
 
     /// <summary>
@@ -1114,8 +1167,8 @@ public class GameMap : MonoBehaviour
         }
         bool skipRange = cardData.parsedTargetType == TargetType.AreaSelf || cardData.parsedTargetType == TargetType.Directional;
         List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, cardData);
-        List<Vector2Int> aoeCoords = CalculateCardAoECoords(originCoord, targetCoord, cardData, facing);
-        moveRangeIndicator.ShowCardAoETiles(rangeCoords, aoeCoords, tileMap);
+        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, cardData, facing, _aoeCoordsScratch);
+        moveRangeIndicator.ShowCardAoETiles(rangeCoords, _aoeCoordsScratch, tileMap);
     }
 
     private LookDirection GetPlayerFacingDirection()

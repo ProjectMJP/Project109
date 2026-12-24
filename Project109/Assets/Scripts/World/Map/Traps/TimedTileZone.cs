@@ -21,6 +21,7 @@ public class TimedTileZone : ITileHazard
     public string StatusEffectId { get; private set; }
     public int StatusEffectStacks { get; private set; }
     public float StatusEffectDuration { get; private set; }
+    private readonly string _slowModifierId;
 
     public TimedTileZone(
         string hazardId,
@@ -42,6 +43,7 @@ public class TimedTileZone : ITileHazard
         StatusEffectId = statusEffectId ?? string.Empty;
         StatusEffectStacks = Mathf.Max(0, statusEffectStacks);
         StatusEffectDuration = statusEffectDuration;
+        _slowModifierId = "ZoneSlow_" + HazardId;
         IsActive = true;
     }
 
@@ -83,7 +85,7 @@ public class TimedTileZone : ITileHazard
         if (MoveRangePenalty > 0)
         {
             unit.AddOrRefreshStatModifier(
-                $"ZoneSlow_{HazardId}",
+                _slowModifierId,
                 StatModifierTarget.MoveRange,
                 StatModifierOp.Flat,
                 -MoveRangePenalty,

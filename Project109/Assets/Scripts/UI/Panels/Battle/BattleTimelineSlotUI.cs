@@ -58,11 +58,20 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private readonly StringBuilder _tooltipBuilder = new StringBuilder(192);
     private readonly List<TooltipData> _unitTagTooltipBuffer = new List<TooltipData>(4);
 
-    // 시간 문자열 불필요 할당 방지 캐시
+    // 시간·초상화·이름·인텐트 문자열 불필요 할당 방지 캐시
     private int _cachedTenths = int.MinValue;
     private bool _cachedCurrentTurn;
     private bool _cachedStunned;
     private bool _cachedInfinite;
+    private Character _cachedIdentityChar;
+    private ICharacterController _cachedIdentityController;
+    private bool _cachedIdentityPredicted;
+    private bool _cachedIdentityPlayerTeam;
+    private bool _hasCachedIdentity;
+    private bool _cachedIntentValid;
+    private EnemyIntentType _cachedIntentType;
+    private int _cachedIntentValue = int.MinValue;
+    private bool _hasCachedIntent;
 
     public TimelineEntry BoundEntry => _boundEntry;
     public Character BoundCharacter => _boundEntry.character;
@@ -218,25 +227,39 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
             backgroundImage.color = bgColor;
         }
 
-        // 3. 유닛 이름 및 초상화
-        string unitName = BattleUnitPortraitProvider.ResolveDisplayName(entry.controller, entry.character);
-        if (nameLabelText != null)
+        // 3. 유닛 이름 및 초상화 (동일 유닛·예측 상태 시 재조회 및 문자열 할당 생략)
+        bool identityChanged = !_hasCachedIdentity ||
+                               _cachedIdentityChar != entry.character ||
+                               !ReferenceEquals(_cachedIdentityController, entry.controller) ||
+                               _cachedIdentityPredicted != entry.isPredictedNextTurn ||
+                               _cachedIdentityPlayerTeam != entry.isPlayerTeam;
+        if (identityChanged)
         {
-            nameLabelText.text = entry.isPredictedNextTurn ? "내 다음" : unitName;
+            _hasCachedIdentity = true;
+            _cachedIdentityChar = entry.character;
+            _cachedIdentityController = entry.controller;
+            _cachedIdentityPredicted = entry.isPredictedNextTurn;
+            _cachedIdentityPlayerTeam = entry.isPlayerTeam;
+
+            string unitName = BattleUnitPortraitProvider.ResolveDisplayName(entry.controller, entry.character);
+            if (nameLabelText != null)
+            {
+                nameLabelText.text = entry.isPredictedNextTurn ? "내 다음" : unitName;
+            }
+
+            Color fallbackTint = entry.isPredictedNextTurn
+                ? ColorPortraitPredicted
+                : (entry.isPlayerTeam ? ColorPortraitPlayer : ColorPortraitEnemy);
+            BattleUnitPortraitProvider.ApplyPortraitVisual(
+                portraitImage,
+                entry.controller,
+                entry.character,
+                entry.isPlayerTeam,
+                fallbackTint);
         }
 
-        Color fallbackTint = entry.isPredictedNextTurn
-            ? ColorPortraitPredicted
-            : (entry.isPlayerTeam ? ColorPortraitPlayer : ColorPortraitEnemy);
-        BattleUnitPortraitProvider.ApplyPortraitVisual(
-            portraitImage,
-            entry.controller,
-            entry.character,
-            entry.isPlayerTeam,
-            fallbackTint);
-
         // 4. 기절 배지 및 시간 텍스트
-        if (stunBadgeObj != null)
+        if (stunBadgeObj != null && stunBadgeObj.activeSelf != entry.isStunned)
         {
             stunBadgeObj.SetActive(entry.isStunned);
         }
@@ -312,6 +335,13 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
         _isGhost = false;
         _baseAlpha = 1f;
         _cachedTenths = int.MinValue;
+        _hasCachedIdentity = false;
+        _cachedIdentityChar = null;
+        _cachedIdentityController = null;
+        _hasCachedIntent = false;
+        _cachedIntentValid = false;
+        _cachedIntentType = EnemyIntentType.None;
+        _cachedIntentValue = int.MinValue;
         transform.localScale = Vector3.one;
 
         if (canvasGroup != null)
@@ -560,35 +590,59 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
     {
         if (intentBadgeObj == null) return;
 
+        bool valid = false;
+        EnemyIntentType intentType = EnemyIntentType.None;
+        int intentValue = 0;
+
         if (!entry.isPlayerTeam && !entry.isPredictedNextTurn && entry.character != null)
         {
             EnemyIntentInfo intent = entry.character.CurrentIntent;
             if (intent.isValid && intent.intentType != EnemyIntentType.None)
             {
-                intentBadgeObj.SetActive(true);
-
-                if (intentIconImage != null)
-                {
-                    Sprite iconSprite = IntentIconProvider.GetIntentIcon(intent.intentType);
-                    intentIconImage.sprite = iconSprite;
-                    intentIconImage.color = IntentIconProvider.GetIntentColor(intent.intentType);
-                    intentIconImage.enabled = (iconSprite != null);
-                }
-
-                if (intentValueText != null)
-                {
-                    if (intent.estimatedValue > 0)
-                    {
-                        intentValueText.text = intent.estimatedValue.ToString();
-                        intentValueText.gameObject.SetActive(true);
-                    }
-                    else
-                    {
-                        intentValueText.gameObject.SetActive(false);
-                    }
-                }
-                return;
+                valid = true;
+                intentType = intent.intentType;
+                intentValue = intent.estimatedValue;
             }
+        }
+
+        if (_hasCachedIntent &&
+            _cachedIntentValid == valid &&
+            _cachedIntentType == intentType &&
+            _cachedIntentValue == intentValue)
+        {
+            return;
+        }
+
+        _hasCachedIntent = true;
+        _cachedIntentValid = valid;
+        _cachedIntentType = intentType;
+        _cachedIntentValue = intentValue;
+
+        if (valid)
+        {
+            intentBadgeObj.SetActive(true);
+
+            if (intentIconImage != null)
+            {
+                Sprite iconSprite = IntentIconProvider.GetIntentIcon(intentType);
+                intentIconImage.sprite = iconSprite;
+                intentIconImage.color = IntentIconProvider.GetIntentColor(intentType);
+                intentIconImage.enabled = (iconSprite != null);
+            }
+
+            if (intentValueText != null)
+            {
+                if (intentValue > 0)
+                {
+                    intentValueText.text = intentValue.ToString();
+                    intentValueText.gameObject.SetActive(true);
+                }
+                else
+                {
+                    intentValueText.gameObject.SetActive(false);
+                }
+            }
+            return;
         }
 
         intentBadgeObj.SetActive(false);

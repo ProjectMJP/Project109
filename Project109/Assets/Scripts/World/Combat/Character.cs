@@ -435,12 +435,16 @@ public class Character : MonoBehaviour, IDamageable
         public Action<Character, DamageInfo> hitVisualHandler;
     }
 
+    /// <summary>전투 피해 파이프라인 상세 감사 로그 출력 여부 (기본 비활성화, 핫패스 할당 방지).</summary>
+    public static bool EnableCombatDamageAuditLog = false;
+
     private static int _collisionFeedbackDeferDepth;
     private static readonly List<DeferredCollisionFeedback> _pendingDeferredCollisionFeedbacks = new List<DeferredCollisionFeedback>(4);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetDeferredCollisionFeedbackState()
     {
+        EnableCombatDamageAuditLog = false;
         _collisionFeedbackDeferDepth = 0;
         _pendingDeferredCollisionFeedbacks.Clear();
     }
@@ -1140,11 +1144,11 @@ public class Character : MonoBehaviour, IDamageable
     {
         if (isDead) return info;
 
-        bool isReflected = info.damageFlags.HasFlag(DamageFlag.Reflected);
-        bool isCollision = info.damageFlags.HasFlag(DamageFlag.Collision);
-        bool isHpLoss = info.damageFlags.HasFlag(DamageFlag.HPLoss);
-        bool suppressCasterEvents = info.damageFlags.HasFlag(DamageFlag.NoCasterEvents) || isReflected || isCollision;
-        bool suppressTargetEvents = info.damageFlags.HasFlag(DamageFlag.NoTargetEvents) || isReflected || isCollision;
+        bool isReflected = (info.damageFlags & DamageFlag.Reflected) != 0;
+        bool isCollision = (info.damageFlags & DamageFlag.Collision) != 0;
+        bool isHpLoss = (info.damageFlags & DamageFlag.HPLoss) != 0;
+        bool suppressCasterEvents = (info.damageFlags & DamageFlag.NoCasterEvents) != 0 || isReflected || isCollision;
+        bool suppressTargetEvents = (info.damageFlags & DamageFlag.NoTargetEvents) != 0 || isReflected || isCollision;
 
         // 시전자 본인이 시전 도중 사망하거나 행동 불가(Stun)가 된 경우 잔여 다단히트·후속 타격을 자동 차단한다.
         // (반사·충돌·OnDeath 폭발·DoT/자해 등 반응/비공격성 피해는 정상 적용)
@@ -1170,7 +1174,7 @@ public class Character : MonoBehaviour, IDamageable
                     info.caster.pendingJuggernautChargeInjection)
                 {
                     info.damageFlags |= DamageFlag.Charge;
-                    if (!info.damageFlags.HasFlag(DamageFlag.Preview))
+                    if ((info.damageFlags & DamageFlag.Preview) == 0)
                     {
                         info.caster.pendingJuggernautChargeInjection = false;
                     }
@@ -1178,7 +1182,7 @@ public class Character : MonoBehaviour, IDamageable
                 if (!isHpLoss && info.caster.nextAttackFlatDamageBonusThisTurn > 0)
                 {
                     info.baseDamageAmount += info.caster.nextAttackFlatDamageBonusThisTurn;
-                    if (!info.damageFlags.HasFlag(DamageFlag.Preview))
+                    if ((info.damageFlags & DamageFlag.Preview) == 0)
                     {
                         info.caster.nextAttackFlatDamageBonusThisTurn = 0;
                     }
@@ -1207,7 +1211,7 @@ public class Character : MonoBehaviour, IDamageable
             info.finalDamageAmount = totalDamage;
 
             if (!isReaction && !isReflected && !isCollision && !isHpLoss && !suppressCasterEvents &&
-                !info.damageFlags.HasFlag(DamageFlag.Preview) &&
+                (info.damageFlags & DamageFlag.Preview) == 0 &&
                 info.caster != null && !ReferenceEquals(info.caster, this) &&
                 info.caster.isTrackingCardDamage && totalDamage > 0)
             {
@@ -1219,7 +1223,7 @@ public class Character : MonoBehaviour, IDamageable
 
             float shieldMult = Mathf.Max(0f, info.shieldMultiplier);
             float healthMult = Mathf.Max(0f, info.healthMultiplier);
-            float pierceRatio = info.damageFlags.HasFlag(DamageFlag.IgnoreShield)
+            float pierceRatio = (info.damageFlags & DamageFlag.IgnoreShield) != 0
                 ? 1f
                 : Mathf.Clamp01(info.shieldPierceRatio);
 
@@ -1280,7 +1284,7 @@ public class Character : MonoBehaviour, IDamageable
             info.isBlocked = (info.shieldDamageAmount > 0f && info.hpDamageAmount <= 0f);
 
             // 실드로 막아낸 실제 피해량 누적 (응징의 일격 등 참조, Preview 제외)
-            if (info.shieldDamageAmount > 0f && !info.damageFlags.HasFlag(DamageFlag.Preview))
+            if (info.shieldDamageAmount > 0f && (info.damageFlags & DamageFlag.Preview) == 0)
             {
                 shieldBlockedDamageSinceLastTurnEnd += info.shieldDamageAmount;
             }
@@ -1333,8 +1337,11 @@ public class Character : MonoBehaviour, IDamageable
                 }
             }
 
-            // 전투 파이프라인 디버그 감사 로그 (에디터 및 Development Build 전용)
-            LogCombatDamageAudit(info, initialShield, initialHealth, shield, curHealth);
+            // 전투 파이프라인 디버그 감사 로그 (디버그 플래그 활성 시에만 문자열 할당/출력)
+            if (EnableCombatDamageAuditLog)
+            {
+                LogCombatDamageAudit(info, initialShield, initialHealth, shield, curHealth);
+            }
 
             // 5. 공격자의 "공격 직후" 발동 (ex. 흡혈, 대상 처치 시 추가 효과 등)
             if (!suppressCasterEvents && info.caster != null)
@@ -1358,7 +1365,7 @@ public class Character : MonoBehaviour, IDamageable
 
             // 6-0b. 충격 역류(ShockwaveBacklash) 활성 시: 일반 공격 적중마다 벽 충돌 강제 발동 + 충돌 피해 50% 자가 피해(실드 상쇄)
             if (!isReaction && !isReflected && !isCollision && !isHpLoss && !suppressCasterEvents &&
-                !info.damageFlags.HasFlag(DamageFlag.Preview) &&
+                (info.damageFlags & DamageFlag.Preview) == 0 &&
                 info.finalDamageAmount > 0 &&
                 info.caster != null && !ReferenceEquals(info.caster, this) &&
                 info.caster.isShockwaveBacklashActive)
@@ -1415,6 +1422,10 @@ public class Character : MonoBehaviour, IDamageable
     [System.Diagnostics.Conditional("DEVELOPMENT_BUILD"), System.Diagnostics.Conditional("UNITY_EDITOR")]
     private void LogCombatDamageAudit(DamageInfo info, float initShield, float initHp, float finalShield, float finalHp)
     {
+        if (!EnableCombatDamageAuditLog)
+        {
+            return;
+        }
         string casterName = info.caster != null ? info.caster.name : "Environment/System";
         Debug.Log($"[CombatAudit] {casterName} -> {name} | Base: {info.baseDamageAmount} x {info.damageMultiplier} = {info.finalDamageAmount:F1} | Shield: {initShield:F1}->{finalShield:F1} (-{info.shieldDamageAmount:F1}) | HP: {initHp:F1}->{finalHp:F1} (-{info.hpDamageAmount:F1}) | Blocked: {info.isBlocked} | Fatal: {info.isFatal}");
     }
@@ -1433,7 +1444,7 @@ public class Character : MonoBehaviour, IDamageable
 
             float healAmount = info.baseHealAmount; // 향후 healMultiplier 등 추가 가능
 
-            if (info.healFlags.HasFlag(HealFlag.OverHeal))
+            if ((info.healFlags & HealFlag.OverHeal) != 0)
             {
                 curHealth += healAmount;
             }
@@ -1469,7 +1480,7 @@ public class Character : MonoBehaviour, IDamageable
 
             float gainAmount = info.baseStaminaAmount * info.staminaMultiplier;
 
-            if (info.staminaFlags.HasFlag(StaminaFlag.OverStamina))
+            if ((info.staminaFlags & StaminaFlag.OverStamina) != 0)
             {
                 curStamina += gainAmount;
             }
@@ -1621,7 +1632,7 @@ public class Character : MonoBehaviour, IDamageable
                 CombatEventDispatcher.DispatchBeforeTakeEffect(this.eventBus, ref info);
 
             // 3. 무효화(Cancel) 판정 검사
-            if (info.effectFlags.HasFlag(EffectFlag.Cancel))
+            if ((info.effectFlags & EffectFlag.Cancel) != 0)
             {
                 // 무효화되어 EffectManager에 등록되지 않은 Effect의 LuaTable 누수 방지
                 info.effect?.ReleaseLuaResources();

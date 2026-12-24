@@ -421,13 +421,22 @@ public static class HexMath
     public static List<Vector2Int> GetLine(Vector2Int origin, Vector2Int target, bool includeOrigin = false)
     {
         List<Vector2Int> coords = new List<Vector2Int>();
+        GetLineNonAlloc(origin, target, coords, includeOrigin);
+        return coords;
+    }
+
+    /// <summary>Cube 선형 보간으로 origin에서 target까지의 육각 직선 좌표 경로를 호출자 버퍼에 무할당으로 채웁니다.</summary>
+    public static void GetLineNonAlloc(Vector2Int origin, Vector2Int target, List<Vector2Int> results, bool includeOrigin = false)
+    {
+        if (results == null) return;
+        results.Clear();
         if (origin == target)
         {
             if (includeOrigin)
             {
-                coords.Add(origin);
+                results.Add(origin);
             }
-            return coords;
+            return;
         }
 
         OddRToAxial(origin.x, origin.y, out int q0, out int r0);
@@ -438,8 +447,8 @@ public static class HexMath
         int dist = Distance(origin, target);
         if (dist <= 0)
         {
-            if (includeOrigin) coords.Add(origin);
-            return coords;
+            if (includeOrigin) results.Add(origin);
+            return;
         }
 
         // 경계선 정중앙 통과 시 일관된 타이브레이킹을 위한 미세 편향
@@ -465,12 +474,10 @@ public static class HexMath
             Vector2Int cell = AxialToOddR(q, r);
             if (cell != prev)
             {
-                coords.Add(cell);
+                results.Add(cell);
                 prev = cell;
             }
         }
-
-        return coords;
     }
 
     /// <summary>Pointy-Top 육각형 중심으로부터 cornerIndex(0~5) 꼭짓점까지의 로컬 오프셋을 반환합니다.</summary>

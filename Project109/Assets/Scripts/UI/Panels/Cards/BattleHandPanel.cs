@@ -63,6 +63,9 @@ public class BattleHandPanel : UIPanelBase
     public int CastAnimationStartedCount { get; private set; }
     public int DiscardAnimationStartedCount { get; private set; }
 
+    private static readonly string[] HotkeyLabels = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+    private readonly Dictionary<RectTransform, Canvas> _canvasCache = new Dictionary<RectTransform, Canvas>(4);
+
     private sealed class HandCardEntry
     {
         public Card card;
@@ -76,6 +79,9 @@ public class BattleHandPanel : UIPanelBase
         public bool isDiscarding;
         public bool isCasting;
         public bool isReturnedToPool;
+        public Action onDrawComplete;
+        public Action onDiscardComplete;
+        public UnityEngine.Events.UnityAction onCardClick;
     }
 
     private readonly List<HandCardEntry> activeCardUIs = new List<HandCardEntry>();
@@ -188,7 +194,7 @@ public class BattleHandPanel : UIPanelBase
             HandCardEntry entry = activeCardUIs[i];
             if (entry != null && !entry.isDiscarding && entry.cardUI != null)
             {
-                entry.cardUI.SetHotkeyHint(showHints && i < 9 ? (i + 1).ToString() : null);
+                entry.cardUI.SetHotkeyHint(showHints && i < HotkeyLabels.Length ? HotkeyLabels[i] : null);
             }
         }
     }
@@ -863,7 +869,7 @@ public class BattleHandPanel : UIPanelBase
             if (entry.cardUI != null)
             {
                 entry.cardUI.SetHandSlot(targetPos, Vector3.one, i);
-                entry.cardUI.SetHotkeyHint(HotkeyHintSettings.ShowHotkeyHints && i < 9 ? (i + 1).ToString() : null);
+                entry.cardUI.SetHotkeyHint(HotkeyHintSettings.ShowHotkeyHints && i < HotkeyLabels.Length ? HotkeyLabels[i] : null);
             }
 
             bool isDragging = entry.cardUI != null && entry.cardUI.IsDragging;
@@ -931,7 +937,7 @@ public class BattleHandPanel : UIPanelBase
                 }
 
                 entry.posHandle = posBuilder
-                    .WithOnComplete(() => CompleteDrawEntry(capturedEntry))
+                    .WithOnComplete(entry.onDrawComplete)
                     .BindToAnchoredPosition(rect);
                 entry.scaleHandle = scaleBuilder.BindToLocalScale(rect);
                 entry.rotHandle = rotBuilder.BindToLocalRotation(rect);
@@ -986,9 +992,8 @@ public class BattleHandPanel : UIPanelBase
 
                     if (isEntering)
                     {
-                        HandCardEntry capturedEntry = entry;
                         entry.posHandle = posBuilder
-                            .WithOnComplete(() => CompleteDrawEntry(capturedEntry))
+                            .WithOnComplete(entry.onDrawComplete)
                             .BindToAnchoredPosition(rect);
                     }
                     else
@@ -1039,7 +1044,6 @@ public class BattleHandPanel : UIPanelBase
         if (entry.cardUI != null)
         {
             entry.rectTransform = entry.cardUI.CachedRectTransform;
-            entry.cardUI.ResetForPool();
             entry.cardUI.UpdateCardInstance(card);
             ConfigureHandCardVisuals(entry.cardUI);
             entry.cardUI.SetInteractable(!IsTargetingMode);
@@ -1049,19 +1053,9 @@ public class BattleHandPanel : UIPanelBase
             entry.cardUI.OnHoverZoomEnded -= HandleCardHoverZoomEnded;
             entry.cardUI.OnHoverZoomEnded += HandleCardHoverZoomEnded;
 
-            // 카드 클릭 시 플레이어 컨트롤러의 카드 시전 시도 연동
+            // 카드 클릭 시 플레이어 컨트롤러의 카드 시전 시도 연동 (풀 엔트리 캐시 델리게이트 재사용)
             entry.cardUI.OnCardClick.RemoveAllListeners();
-            Card capturedCard = card;
-            entry.cardUI.OnCardClick.AddListener(() =>
-            {
-                PlayerBattleController controller = _boundController != null
-                    ? _boundController
-                    : (RunManager.instance != null ? RunManager.instance.playerBattleController : null);
-                if (controller != null)
-                {
-                    controller.TryUseCard(capturedCard);
-                }
-            });
+            entry.cardUI.OnCardClick.AddListener(entry.onCardClick);
         }
         else
         {
@@ -1142,7 +1136,6 @@ public class BattleHandPanel : UIPanelBase
         }
 
         ComputeCastTargetPose(rect.anchoredPosition, out Vector2 targetPos, out Vector3 targetScale);
-        HandCardEntry capturedEntry = entry;
         CanvasGroup canvasGroup = entry.cardUI != null ? entry.cardUI.CachedCanvasGroup : entry.cardObj.GetComponent<CanvasGroup>();
 
         var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, duration)
@@ -1152,7 +1145,7 @@ public class BattleHandPanel : UIPanelBase
         if (canvasGroup == null)
         {
             // CanvasGroup이 없는 폴백 카드 오브젝트는 위치 트윈 완료 시점에 안전 반환
-            posBuilder = posBuilder.WithOnComplete(() => CompleteDiscardEntry(capturedEntry));
+            posBuilder = posBuilder.WithOnComplete(entry.onDiscardComplete);
         }
 
         entry.posHandle = posBuilder.BindToAnchoredPosition(rect);
@@ -1175,7 +1168,7 @@ public class BattleHandPanel : UIPanelBase
                 .WithDelay(fadeDelay, DelayType.FirstLoop, skipValuesDuringDelay: false)
                 .WithEase(Ease.InQuad)
                 .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
-                .WithOnComplete(() => CompleteDiscardEntry(capturedEntry))
+                .WithOnComplete(entry.onDiscardComplete)
                 .BindToAlpha(canvasGroup);
         }
     }
@@ -1238,7 +1231,7 @@ public class BattleHandPanel : UIPanelBase
         }
 
         entry.posHandle = posBuilder
-            .WithOnComplete(() => CompleteDiscardEntry(capturedEntry))
+            .WithOnComplete(entry.onDiscardComplete)
             .BindToAnchoredPosition(rect);
         entry.scaleHandle = scaleBuilder.BindToLocalScale(rect);
         entry.rotHandle = rotBuilder.BindToLocalRotation(rect);
@@ -1383,7 +1376,14 @@ public class BattleHandPanel : UIPanelBase
     {
         if (targetRect == null) return null;
 
-        Canvas parentCanvas = targetRect.GetComponentInParent<Canvas>();
+        if (!_canvasCache.TryGetValue(targetRect, out Canvas parentCanvas) || parentCanvas == null)
+        {
+            parentCanvas = targetRect.GetComponentInParent<Canvas>();
+            if (parentCanvas != null)
+            {
+                _canvasCache[targetRect] = parentCanvas;
+            }
+        }
         if (parentCanvas == null) return null;
 
         Canvas rootCanvas = parentCanvas.rootCanvas;
@@ -1451,15 +1451,19 @@ public class BattleHandPanel : UIPanelBase
             cardUI.bIsCardHighlight = false;
             cardUI.bShowEffectAreaUI = false;
             cardUI.usePlayGesture = false;
-            cardUI.ResetForPool();
         }
 
         if (ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
         {
+            // ObjectPoolManager.OnReturnCardUIToPool()이 ResetForPool()의 단일 소유자
             ObjectPoolManager.instance.ReturnCardUI(cardObj);
         }
         else if (cardObj != null)
         {
+            if (cardUI != null)
+            {
+                cardUI.ResetForPool();
+            }
             if (Application.isPlaying)
             {
                 Destroy(cardObj);
@@ -1488,7 +1492,30 @@ public class BattleHandPanel : UIPanelBase
 
     private HandCardEntry RentEntry()
     {
-        HandCardEntry entry = _entryPool.Count > 0 ? _entryPool.Pop() : new HandCardEntry();
+        HandCardEntry entry;
+        if (_entryPool.Count > 0)
+        {
+            entry = _entryPool.Pop();
+        }
+        else
+        {
+            entry = new HandCardEntry();
+            HandCardEntry captured = entry;
+            entry.onDrawComplete = () => CompleteDrawEntry(captured);
+            entry.onDiscardComplete = () => CompleteDiscardEntry(captured);
+            entry.onCardClick = () =>
+            {
+                Card targetCard = captured.card;
+                if (targetCard == null) return;
+                PlayerBattleController controller = _boundController != null
+                    ? _boundController
+                    : (RunManager.instance != null ? RunManager.instance.playerBattleController : null);
+                if (controller != null)
+                {
+                    controller.TryUseCard(targetCard);
+                }
+            };
+        }
         entry.card = null;
         entry.cardObj = null;
         entry.cardUI = null;

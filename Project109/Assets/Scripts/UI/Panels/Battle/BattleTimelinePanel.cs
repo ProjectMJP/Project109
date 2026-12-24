@@ -21,6 +21,8 @@ public class BattleTimelinePanel : UIPanelBase
     [SerializeField] private float slideDuration = 0.22f;
     [SerializeField] private Color predictedSlotHighlightColor = new Color(0.25f, 0.95f, 1f, 1f);
 
+    private const int MaxSlotPoolSize = 32;
+
     private sealed class SlotInstance
     {
         public BattleTimelineSlotUI ui;
@@ -29,6 +31,15 @@ public class BattleTimelinePanel : UIPanelBase
         public Character boundCharacter;
         public bool isPredictedNextTurn;
         public float targetX;
+        public bool hasSnapshot;
+        public int lastOrderIndex;
+        public bool lastIsCurrentTurn;
+        public bool lastIsStunned;
+        public int lastTenths;
+        public bool lastInfinite;
+        public bool lastIntentValid;
+        public EnemyIntentType lastIntentType;
+        public int lastIntentValue;
     }
 
     // GC 무할당 타임라인 계산 및 슬롯 풀링 컬렉션
@@ -39,6 +50,7 @@ public class BattleTimelinePanel : UIPanelBase
     private readonly List<SlotInstance> _slotPool = new List<SlotInstance>(16);
     private readonly List<Character> _subscribedCharacters = new List<Character>(16);
     private readonly List<Character> _desiredCharacters = new List<Character>(16);
+    private readonly List<ICharacterController> _combatantsScratch = new List<ICharacterController>(16);
     private readonly List<Character> _targetingHighlightedCharacters = new List<Character>(8);
     private readonly List<Character> _lastTargetingWorldChars = new List<Character>(8);
     private readonly List<Character> _targetingScratch = new List<Character>(8);
@@ -514,6 +526,7 @@ public class BattleTimelinePanel : UIPanelBase
         float duration = slideDuration / Mathf.Max(0.1f, _battleManager.battleTimeScale);
 
         _nextActiveSlots.Clear();
+        bool anyVisualChanged = count != _activeSlots.Count;
 
         for (int i = 0; i < count; i++)
         {
@@ -530,9 +543,55 @@ public class BattleTimelinePanel : UIPanelBase
 
             if (slot == null) continue;
 
+            bool isInf = float.IsInfinity(entry.timeUntilTurn) || float.IsNaN(entry.timeUntilTurn) || entry.timeUntilTurn > 999f;
+            int tenths = isInf ? -1 : Mathf.RoundToInt(Mathf.Max(0f, entry.timeUntilTurn) * 10f);
+            bool intentValid = false;
+            EnemyIntentType intentType = EnemyIntentType.None;
+            int intentValue = 0;
+            if (!entry.isPlayerTeam && !entry.isPredictedNextTurn && entry.character != null)
+            {
+                EnemyIntentInfo intent = entry.character.CurrentIntent;
+                if (intent.isValid && intent.intentType != EnemyIntentType.None)
+                {
+                    intentValid = true;
+                    intentType = intent.intentType;
+                    intentValue = intent.estimatedValue;
+                }
+            }
+
+            bool orderChanged = !slot.hasSnapshot || slot.lastOrderIndex != i;
+            bool stateChanged = isNewlyPlaced ||
+                                !slot.hasSnapshot ||
+                                slot.lastIsCurrentTurn != entry.isCurrentTurn ||
+                                slot.lastIsStunned != entry.isStunned ||
+                                slot.lastTenths != tenths ||
+                                slot.lastInfinite != isInf ||
+                                slot.lastIntentValid != intentValid ||
+                                slot.lastIntentType != intentType ||
+                                slot.lastIntentValue != intentValue;
+
             slot.boundCharacter = entry.character;
             slot.isPredictedNextTurn = entry.isPredictedNextTurn;
-            slot.ui.Bind(in entry, isGhost: false);
+
+            if (stateChanged)
+            {
+                anyVisualChanged = true;
+                slot.ui.Bind(in entry, isGhost: false);
+                slot.hasSnapshot = true;
+                slot.lastIsCurrentTurn = entry.isCurrentTurn;
+                slot.lastIsStunned = entry.isStunned;
+                slot.lastTenths = tenths;
+                slot.lastInfinite = isInf;
+                slot.lastIntentValid = intentValid;
+                slot.lastIntentType = intentType;
+                slot.lastIntentValue = intentValue;
+            }
+
+            if (orderChanged)
+            {
+                anyVisualChanged = true;
+                slot.lastOrderIndex = i;
+            }
 
             // 턴 종료 호버 중이면 예측 슬롯의 기본 알파가 덮어씌워지지 않도록 즉시 동기화
             if (_isEndTurnHovered && entry.isPredictedNextTurn)
@@ -543,9 +602,12 @@ public class BattleTimelinePanel : UIPanelBase
 
             if (isNewlyPlaced || duration <= 0f || !isActiveAndEnabled)
             {
-                CancelSlotMotion(slot);
-                slot.rect.anchoredPosition = new Vector2(targetX, 0f);
-                slot.targetX = targetX;
+                if (isNewlyPlaced || Mathf.Abs(slot.targetX - targetX) > 0.5f)
+                {
+                    CancelSlotMotion(slot);
+                    slot.rect.anchoredPosition = new Vector2(targetX, 0f);
+                    slot.targetX = targetX;
+                }
             }
             else if (Mathf.Abs(slot.targetX - targetX) > 0.5f)
             {
@@ -556,18 +618,30 @@ public class BattleTimelinePanel : UIPanelBase
                     .BindToAnchoredPosition(slot.rect);
             }
 
-            slot.rect.SetSiblingIndex(i);
+            if (slot.rect.GetSiblingIndex() != i)
+            {
+                slot.rect.SetSiblingIndex(i);
+            }
             _nextActiveSlots.Add(slot);
         }
 
         // 더 이상 타임라인에 존재하지 않는 기존 슬롯 풀 반납
-        for (int i = 0; i < _activeSlots.Count; i++)
+        if (_activeSlots.Count > 0)
         {
-            ReturnSlotToPool(_activeSlots[i]);
+            anyVisualChanged = true;
+            for (int i = 0; i < _activeSlots.Count; i++)
+            {
+                ReturnSlotToPool(_activeSlots[i]);
+            }
         }
         _activeSlots.Clear();
         _activeSlots.AddRange(_nextActiveSlots);
         _nextActiveSlots.Clear();
+
+        if (!anyVisualChanged)
+        {
+            return;
+        }
 
         if (_ghostSlotUI != null)
         {
@@ -653,9 +727,16 @@ public class BattleTimelinePanel : UIPanelBase
         slot.boundCharacter = null;
         slot.isPredictedNextTurn = false;
         slot.targetX = 0f;
+        slot.hasSnapshot = false;
+        slot.lastOrderIndex = -1;
         if (slot.ui != null)
         {
             slot.ui.ResetForPool();
+            if (_slotPool.Count >= MaxSlotPoolSize)
+            {
+                Destroy(slot.ui.gameObject);
+                return;
+            }
             slot.ui.gameObject.SetActive(false);
         }
         _slotPool.Add(slot);
@@ -785,11 +866,19 @@ public class BattleTimelinePanel : UIPanelBase
             return;
         }
 
-        _currentPreview = _previewBuilder.BuildPreviewRequest(
-            activeCard,
-            playerChar,
-            explicitTarget,
-            _battleManager.GetAllCombatants());
+        _battleManager.FillAllCombatantsNonAlloc(_combatantsScratch);
+        try
+        {
+            _currentPreview = _previewBuilder.BuildPreviewRequest(
+                activeCard,
+                playerChar,
+                explicitTarget,
+                _combatantsScratch);
+        }
+        finally
+        {
+            _combatantsScratch.Clear();
+        }
         if (!_currentPreview.hasPreview)
         {
             HideGhostSlots();
@@ -1006,15 +1095,16 @@ public class BattleTimelinePanel : UIPanelBase
 
         if (_battleManager != null)
         {
-            IReadOnlyList<ICharacterController> combatants = _battleManager.GetAllCombatants();
-            for (int i = 0; i < combatants.Count; i++)
+            _battleManager.FillAllCombatantsNonAlloc(_combatantsScratch);
+            for (int i = 0; i < _combatantsScratch.Count; i++)
             {
-                Character c = combatants[i]?.controlledCharacter;
+                Character c = _combatantsScratch[i]?.controlledCharacter;
                 if (c != null && !c.isDead && !_desiredCharacters.Contains(c))
                 {
                     _desiredCharacters.Add(c);
                 }
             }
+            _combatantsScratch.Clear();
         }
 
         // 제거/사망 전투원 구독 해제

@@ -69,9 +69,11 @@ public class DamageIndicatorManager : MonoBehaviour
     private static readonly Color IgnoreShieldColor = new Color(0.85f, 0.45f, 1.0f);
     private static readonly Color ShieldBlockedColor = new Color(0.58f, 0.85f, 1.0f);
 
+    private System.Action<DamageIndicator> _onIndicatorFinishedCallback;
+
     private void HandleCharacterDamaged(Character character, DamageInfo info)
     {
-        if (character != null && !info.damageFlags.HasFlag(DamageFlag.Preview))
+        if (character != null && (info.damageFlags & DamageFlag.Preview) == 0)
         {
             ShowIndicator(character.transform.position, in info);
         }
@@ -95,6 +97,11 @@ public class DamageIndicatorManager : MonoBehaviour
 
     private void InitPool()
     {
+        if (_onIndicatorFinishedCallback == null)
+        {
+            _onIndicatorFinishedCallback = OnIndicatorFinished;
+        }
+
         _pool = new ObjectPool<DamageIndicator>(
             createFunc: () => {
                 if (_indicatorPrefab == null)
@@ -113,10 +120,37 @@ public class DamageIndicatorManager : MonoBehaviour
             actionOnDestroy: target => {
                 if (target != null) Destroy(target.gameObject);
             },
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            collectionCheck: true,
+#else
             collectionCheck: false,
+#endif
             defaultCapacity: _defaultPoolSize,
             maxSize: _maxPoolSize
         );
+
+        Prewarm(_defaultPoolSize);
+    }
+
+    /// <summary>
+    /// 첫 타격 시 Instantiate 스파이크를 방지하기 위해 데미지 표시기 풀을 사전 생성합니다.
+    /// </summary>
+    public void Prewarm(int count)
+    {
+        if (_pool == null || _indicatorPrefab == null || count <= 0) return;
+        int clamped = Mathf.Min(count, _maxPoolSize);
+        DamageIndicator[] temp = new DamageIndicator[clamped];
+        int created = 0;
+        for (int i = 0; i < clamped; i++)
+        {
+            DamageIndicator inst = _pool.Get();
+            if (inst == null) break;
+            temp[created++] = inst;
+        }
+        for (int i = 0; i < created; i++)
+        {
+            _pool.Release(temp[i]);
+        }
     }
 
     /// <summary>
@@ -136,8 +170,8 @@ public class DamageIndicatorManager : MonoBehaviour
         bool hasShieldDamage = info.shieldDamageAmount > 0f;
         bool isBackstab = info.isBackstab;
         bool isShieldBroken = info.isShieldBroken;
-        bool isCollision = info.damageFlags.HasFlag(DamageFlag.Collision);
-        bool isIgnoreShield = info.damageFlags.HasFlag(DamageFlag.IgnoreShield);
+        bool isCollision = (info.damageFlags & DamageFlag.Collision) != 0;
+        bool isIgnoreShield = (info.damageFlags & DamageFlag.IgnoreShield) != 0;
         bool isBlocked = info.isBlocked || (hasShieldDamage && !hasHpDamage && !isShieldBroken);
 
         string dmgText = hpInt.ToString();
@@ -251,7 +285,7 @@ public class DamageIndicatorManager : MonoBehaviour
     /// </summary>
     public void ShowIndicator(Vector3 worldPos, in DamageInfo info)
     {
-        if (_pool == null || info.damageFlags.HasFlag(DamageFlag.Preview)) return;
+        if (_pool == null || (info.damageFlags & DamageFlag.Preview) != 0) return;
         DamageIndicator indicator = _pool.Get();
         if (indicator == null) return;
 
@@ -266,7 +300,11 @@ public class DamageIndicatorManager : MonoBehaviour
         // 월드 좌표 상에 약간의 랜덤 노이즈 오프셋 추가
         Vector3 spawnPos = worldPos + new Vector3(Random.Range(-0.3f, 0.3f), Random.Range(0.8f, 1.2f), Random.Range(-0.3f, 0.3f));
 
-        indicator.Setup(text, color, scale, spawnPos, OnIndicatorFinished, emphasized, punchScaleOverride);
+        if (_onIndicatorFinishedCallback == null)
+        {
+            _onIndicatorFinishedCallback = OnIndicatorFinished;
+        }
+        indicator.Setup(text, color, scale, spawnPos, _onIndicatorFinishedCallback, emphasized, punchScaleOverride);
     }
 
     public void ShowHealIndicator(Vector3 worldPos, float amount)
@@ -279,7 +317,11 @@ public class DamageIndicatorManager : MonoBehaviour
         Color color = new Color(0.2f, 0.85f, 0.3f); // 초록색
         
         Vector3 spawnPos = worldPos + new Vector3(Random.Range(-0.2f, 0.2f), 1.0f, 0f);
-        indicator.Setup(text, color, 1.0f, spawnPos, OnIndicatorFinished);
+        if (_onIndicatorFinishedCallback == null)
+        {
+            _onIndicatorFinishedCallback = OnIndicatorFinished;
+        }
+        indicator.Setup(text, color, 1.0f, spawnPos, _onIndicatorFinishedCallback);
     }
 
     private void OnIndicatorFinished(DamageIndicator indicator)

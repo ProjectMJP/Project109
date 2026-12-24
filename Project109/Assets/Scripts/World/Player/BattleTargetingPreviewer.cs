@@ -21,12 +21,38 @@ public class BattleTargetingPreviewer
     private readonly List<Character> _appliedWorldTargetingHighlights = new List<Character>(8);
     private readonly List<Character> _appliedDamagePreviewTargets = new List<Character>(8);
     private readonly List<Character> _immediateHoverPreviewBuffer = new List<Character>(8);
+    private readonly List<Vector2Int> _aoeListScratch = new List<Vector2Int>(32);
+
+    private static readonly List<Func<IReadOnlyList<Character>, Card, bool>> _timelinePreviewHandlers
+        = new List<Func<IReadOnlyList<Character>, Card, bool>>(4);
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetTimelinePreviewHandlers()
+    {
+        _timelinePreviewHandlers.Clear();
+    }
 
     /// <summary>
     /// 타임라인 패널 등 L4 UI가 타깃팅 하이라이트를 위임 처리할 때 구독하는 브릿지 이벤트입니다.
-    /// 핸들러가 true를 반환하면 월드 폴백 하이라이트 갱신을 생략합니다.
+    /// 핸들러가 true를 반환하면 월드 폴백 하이라이트 갱신을 생략합니다. (GetInvocationList 할당 제거)
     /// </summary>
-    public static event Func<IReadOnlyList<Character>, Card, bool> OnTimelineTargetingPreviewRequested;
+    public static event Func<IReadOnlyList<Character>, Card, bool> OnTimelineTargetingPreviewRequested
+    {
+        add
+        {
+            if (value != null && !_timelinePreviewHandlers.Contains(value))
+            {
+                _timelinePreviewHandlers.Add(value);
+            }
+        }
+        remove
+        {
+            if (value != null)
+            {
+                _timelinePreviewHandlers.Remove(value);
+            }
+        }
+    }
 
     /// <summary>
     /// 타임라인 위임이 없을 때 사이드 HUD 등 외부 UI에 타깃팅 대상 목록을 전달하는 이벤트입니다.
@@ -177,13 +203,14 @@ public class BattleTargetingPreviewer
 
                     if (GameMap.current != null)
                     {
-                        List<Vector2Int> aoeList = GameMap.current.CalculateCardAoECoords(playerCoord, hoveredCoord, card, facing);
-                        if (aoeList != null && aoeList.Count > 0)
+                        GameMap.current.CalculateCardAoECoordsNonAlloc(playerCoord, hoveredCoord, card, facing, _aoeListScratch);
+                        if (_aoeListScratch.Count > 0)
                         {
-                            for (int i = 0; i < aoeList.Count; i++)
+                            for (int i = 0; i < _aoeListScratch.Count; i++)
                             {
-                                _targetingAoeCoordBuffer.Add(aoeList[i]);
+                                _targetingAoeCoordBuffer.Add(_aoeListScratch[i]);
                             }
+                            _aoeListScratch.Clear();
                         }
                         else
                         {
@@ -279,17 +306,17 @@ public class BattleTargetingPreviewer
     /// </summary>
     private static bool InvokeTimelineTargetingPreview(IReadOnlyList<Character> targets, Card card)
     {
-        Func<IReadOnlyList<Character>, Card, bool> handlers = OnTimelineTargetingPreviewRequested;
-        if (handlers == null)
+        int count = _timelinePreviewHandlers.Count;
+        if (count == 0)
         {
             return false;
         }
 
         bool handled = false;
-        Delegate[] invocationList = handlers.GetInvocationList();
-        for (int i = 0; i < invocationList.Length; i++)
+        for (int i = 0; i < _timelinePreviewHandlers.Count; i++)
         {
-            if (invocationList[i] is Func<IReadOnlyList<Character>, Card, bool> fn && fn(targets, card))
+            Func<IReadOnlyList<Character>, Card, bool> fn = _timelinePreviewHandlers[i];
+            if (fn != null && fn(targets, card))
             {
                 handled = true;
             }
@@ -413,14 +440,12 @@ public class BattleTargetingPreviewer
             if (GameMap.current != null && effectiveAreas != null && effectiveAreas.Count > 0)
             {
                 _targetingAoeCoordBuffer.Clear();
-                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card, casterFacing);
-                if (aoeCoords != null)
+                GameMap.current.CalculateCardAoECoordsNonAlloc(casterCoord, casterCoord, card, casterFacing, _aoeListScratch);
+                for (int i = 0; i < _aoeListScratch.Count; i++)
                 {
-                    for (int i = 0; i < aoeCoords.Count; i++)
-                    {
-                        _targetingAoeCoordBuffer.Add(aoeCoords[i]);
-                    }
+                    _targetingAoeCoordBuffer.Add(_aoeListScratch[i]);
                 }
+                _aoeListScratch.Clear();
                 _targetingAoeCoordBuffer.Add(casterCoord);
                 _targetQuery.CollectCharactersInCoordsNonAlloc(_targetingAoeCoordBuffer, TargetType.SingleEnemy, _immediateHoverPreviewBuffer);
             }
@@ -434,13 +459,14 @@ public class BattleTargetingPreviewer
             if (GameMap.current != null)
             {
                 _targetingAoeCoordBuffer.Clear();
-                List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(casterCoord, casterCoord, card, casterFacing);
-                if (aoeCoords != null && aoeCoords.Count > 0)
+                GameMap.current.CalculateCardAoECoordsNonAlloc(casterCoord, casterCoord, card, casterFacing, _aoeListScratch);
+                if (_aoeListScratch.Count > 0)
                 {
-                    for (int i = 0; i < aoeCoords.Count; i++)
+                    for (int i = 0; i < _aoeListScratch.Count; i++)
                     {
-                        _targetingAoeCoordBuffer.Add(aoeCoords[i]);
+                        _targetingAoeCoordBuffer.Add(_aoeListScratch[i]);
                     }
+                    _aoeListScratch.Clear();
                     _targetQuery.CollectCharactersInCoordsNonAlloc(_targetingAoeCoordBuffer, TargetType.SingleEnemy, _immediateHoverPreviewBuffer);
                 }
             }

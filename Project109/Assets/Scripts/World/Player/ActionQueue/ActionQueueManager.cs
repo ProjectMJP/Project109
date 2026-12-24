@@ -52,6 +52,7 @@ public class ActionQueueManager : MonoBehaviour
     private bool _isProcessing = false;
     private bool _lastNotifiedBusy = false;
     private CancellationTokenSource _queueCts;
+    private Func<bool> _isIdleOrDestroyedPredicate;
 
     // 선입력 최대 저장 수 제한 (너무 많은 큐가 쌓여 오조작되는 현상 예방)
     [SerializeField] private int _maxQueueSize = 4;
@@ -126,7 +127,11 @@ public class ActionQueueManager : MonoBehaviour
 
         try
         {
-            await UniTask.WaitUntil(() => this == null || !IsBusy, PlayerLoopTiming.Update, effectiveToken);
+            if (_isIdleOrDestroyedPredicate == null)
+            {
+                _isIdleOrDestroyedPredicate = () => this == null || !IsBusy;
+            }
+            await UniTask.WaitUntil(_isIdleOrDestroyedPredicate, PlayerLoopTiming.Update, effectiveToken);
         }
         finally
         {

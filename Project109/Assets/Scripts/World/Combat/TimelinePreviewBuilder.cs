@@ -11,6 +11,7 @@ public sealed class TimelinePreviewBuilder
     public const float DefaultRegenDurationSeconds = 10f;
 
     private readonly HashSet<Vector2Int> _aoeCoordScratch = new HashSet<Vector2Int>();
+    private readonly List<Vector2Int> _aoeListScratch = new List<Vector2Int>(32);
 
     /// <summary>
     /// 주어진 카드·시전자·명시적 타깃·전투원 목록으로부터 타임라인 미리보기 요청을 생성합니다.
@@ -135,16 +136,14 @@ public sealed class TimelinePreviewBuilder
             {
                 LookDirection facing = playerChar.characterMove != null ? playerChar.characterMove.facingDirection : LookDirection.East;
                 Vector2Int originCoord = playerTile.GetCoord();
-                List<Vector2Int> coords = GameMap.current.CalculateCardAoECoords(originCoord, originCoord, card, facing);
+                GameMap.current.CalculateCardAoECoordsNonAlloc(originCoord, originCoord, card, facing, _aoeListScratch);
 
                 _aoeCoordScratch.Clear();
-                if (coords != null)
+                for (int i = 0; i < _aoeListScratch.Count; i++)
                 {
-                    for (int i = 0; i < coords.Count; i++)
-                    {
-                        _aoeCoordScratch.Add(coords[i]);
-                    }
+                    _aoeCoordScratch.Add(_aoeListScratch[i]);
                 }
+                _aoeListScratch.Clear();
                 if (targetType == TargetType.AreaSelf)
                 {
                     _aoeCoordScratch.Add(originCoord);
