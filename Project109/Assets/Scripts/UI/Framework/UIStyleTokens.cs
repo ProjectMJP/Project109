@@ -301,6 +301,25 @@ public static class UIStyleTokens
     /// <summary>Caption(조건·보상 태그·보조 설명) 표준 폰트 크기</summary>
     public const float CaptionFontSize = 14f;
 
+    /// <summary>유저 노출 최소 가독 폰트 크기 (14px)</summary>
+    public const float MinReadableFontSize = 14f;
+
+    // -------------------------------------------------------------------------
+    // 4-1. 해상도 스케일링 및 안전 영역 규격 (1920x1080 기준)
+    // -------------------------------------------------------------------------
+
+    /// <summary>전역 스크린 캔버스 기준 해상도 (1920x1080)</summary>
+    public static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
+
+    /// <summary>전역 스크린 캔버스 균형 스케일 매치 (0.5)</summary>
+    public const float DefaultMatchWidthOrHeight = 0.5f;
+
+    /// <summary>하단 공용 버튼/푸터 영역 대비 스크롤/리스트 최소 하단 오프셋 (120px)</summary>
+    public const float BottomSafeAreaMinOffset = 120f;
+
+    /// <summary>스크롤뷰 Content 최소 하단 패딩 (24px)</summary>
+    public const int ScrollContentMinBottomPadding = 24;
+
     // -------------------------------------------------------------------------
     // 5. 기본 모션 템포 (LitMotion 기준)
     // -------------------------------------------------------------------------

@@ -85,6 +85,7 @@ public class PauseMenuPanel : UIPanelBase
     private bool _isTransitioning;
     private bool _isSyncingSettingsUI;
     private bool _isTimePaused;
+    private Vector2 _currentDesiredWindowSize;
 
     private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
     private CompendiumRelicObtainSourceFilter _relicObtainSourceFilter = CompendiumRelicObtainSourceFilter.All;
@@ -316,13 +317,13 @@ public class PauseMenuPanel : UIPanelBase
             switch (mode)
             {
                 case ViewMode.Settings:
-                    windowFrameRect.sizeDelta = settingsWindowSize;
+                    ApplyClampedWindowSize(settingsWindowSize);
                     break;
                 case ViewMode.RelicCompendium:
-                    windowFrameRect.sizeDelta = relicCompendiumWindowSize;
+                    ApplyClampedWindowSize(relicCompendiumWindowSize);
                     break;
                 default:
-                    windowFrameRect.sizeDelta = IsInActiveDungeonRun() ? inDungeonWindowSize : defaultWindowSize;
+                    ApplyClampedWindowSize(IsInActiveDungeonRun() ? inDungeonWindowSize : defaultWindowSize);
                     break;
             }
         }
@@ -436,8 +437,46 @@ public class PauseMenuPanel : UIPanelBase
         RefreshAbandonRunButtonVisibility();
         if (mainMenuGroup != null && mainMenuGroup.activeSelf && windowFrameRect != null)
         {
-            windowFrameRect.sizeDelta = IsInActiveDungeonRun() ? inDungeonWindowSize : defaultWindowSize;
+            ApplyClampedWindowSize(IsInActiveDungeonRun() ? inDungeonWindowSize : defaultWindowSize);
         }
+    }
+
+    private void OnRectTransformDimensionsChange()
+    {
+        if (windowFrameRect != null && _currentDesiredWindowSize.x > 0f && _currentDesiredWindowSize.y > 0f)
+        {
+            ApplyClampedWindowSize(_currentDesiredWindowSize);
+        }
+    }
+
+    /// <summary>
+    /// 720p·16:10·21:9 등 어떤 해상도에서도 일시정지 창이 부모 안전 영역 밖으로 클리핑되지 않도록 크기를 클램핑합니다.
+    /// </summary>
+    private void ApplyClampedWindowSize(Vector2 desiredSize)
+    {
+        _currentDesiredWindowSize = desiredSize;
+        if (windowFrameRect == null)
+        {
+            return;
+        }
+
+        RectTransform parentRect = windowFrameRect.parent as RectTransform;
+        if (parentRect != null)
+        {
+            Vector2 available = parentRect.rect.size;
+            if (available.x > 0f && available.y > 0f)
+            {
+                const float margin = 48f;
+                float maxWidth = Mathf.Max(240f, available.x - margin);
+                float maxHeight = Mathf.Max(240f, available.y - margin);
+                windowFrameRect.sizeDelta = new Vector2(
+                    Mathf.Min(desiredSize.x, maxWidth),
+                    Mathf.Min(desiredSize.y, maxHeight));
+                return;
+            }
+        }
+
+        windowFrameRect.sizeDelta = desiredSize;
     }
 
     private void RefreshAbandonRunButtonVisibility()

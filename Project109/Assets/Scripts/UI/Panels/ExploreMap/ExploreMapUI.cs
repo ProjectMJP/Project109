@@ -178,19 +178,14 @@ public class ExploreMapUI : UIPanelBase
                 }
             }
 
-            // UI 정렬을 위한 Padding 조절
-            int nodeCount = floorNodes.Count;
-            if (nodeCount == 1)
+            // 해상도 독립 중앙 정렬(MiddleCenter) — 하드코딩된 padding.top 오프셋 제거
+            VerticalLayoutGroup floorVlg = _exploreVerticalObjects[floor];
+            if (floorVlg != null)
             {
-                _exploreVerticalObjects[floor].padding.top = 300;
-            }
-            else if (nodeCount == 2)
-            {
-                _exploreVerticalObjects[floor].padding.top = 225;
-            }
-            else
-            {
-                _exploreVerticalObjects[floor].padding.top = 375 - (nodeCount * 75);
+                floorVlg.childAlignment = TextAnchor.MiddleCenter;
+                floorVlg.childForceExpandHeight = false;
+                floorVlg.padding.top = 0;
+                floorVlg.padding.bottom = 0;
             }
         }
 

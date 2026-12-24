@@ -48,6 +48,11 @@ public class UIManager : MonoBehaviour
     public Canvas topUILayer;
     public Canvas popupUILayer;
 
+    [Header("Safe Area Containers (Pre-bound in Prefab)")]
+    public RectTransform normalSafeAreaRoot;
+    public RectTransform topSafeAreaRoot;
+    public RectTransform popupSafeAreaRoot;
+
     // 슬더스식 단일 메인 캔버스 기반 하위 레이어 캐시
     private RectTransform _hudLayerRect;
     private RectTransform _topLayerRect;
@@ -55,22 +60,39 @@ public class UIManager : MonoBehaviour
     private RectTransform _worldLayerRect;
 
     /// <summary>
-    /// 프리팹에서 사전 바인딩된 각 캔버스 레이어의 RectTransform을 캐싱하고 무결성을 검증합니다.
+    /// 프리팹에서 사전 바인딩된 각 캔버스 레이어의 RectTransform(안전 영역 컨테이너 우선)을 캐싱하고 무결성을 검증합니다.
     /// 동적 생성/폴백 땜질 없이, 프리팹 에셋 설정에 기반하여 Fail-Fast 원칙을 준수합니다.
     /// </summary>
     public void InitializeLayers()
     {
-        if (normalUILayer != null) _hudLayerRect = normalUILayer.transform as RectTransform;
+        if (normalUILayer != null)
+        {
+            _hudLayerRect = normalSafeAreaRoot != null ? normalSafeAreaRoot : (normalUILayer.transform as RectTransform);
+        }
         else Debug.LogError("[UIManager] normalUILayer가 바인딩되지 않았습니다! UIManager 프리팹 설정을 확인하세요.");
 
-        if (topUILayer != null) _topLayerRect = topUILayer.transform as RectTransform;
+        if (topUILayer != null)
+        {
+            _topLayerRect = topSafeAreaRoot != null ? topSafeAreaRoot : (topUILayer.transform as RectTransform);
+        }
         else Debug.LogError("[UIManager] topUILayer가 바인딩되지 않았습니다! UIManager 프리팹 설정을 확인하세요.");
 
-        if (popupUILayer != null) _popupLayerRect = popupUILayer.transform as RectTransform;
+        if (popupUILayer != null)
+        {
+            _popupLayerRect = popupSafeAreaRoot != null ? popupSafeAreaRoot : (popupUILayer.transform as RectTransform);
+        }
         else Debug.LogError("[UIManager] popupUILayer가 바인딩되지 않았습니다! UIManager 프리팹 설정을 확인하세요.");
 
         if (worldUILayer != null) _worldLayerRect = worldUILayer.transform as RectTransform;
         else Debug.LogError("[UIManager] worldUILayer가 바인딩되지 않았습니다! UIManager 프리팹 설정을 확인하세요.");
+    }
+
+    /// <summary>
+    /// 지정한 UI 레이어의 실제 패널 부착 컨테이너(SafeAreaContainer 우선, 미바인딩 시 Canvas RectTransform)를 반환합니다.
+    /// </summary>
+    public RectTransform GetLayerContainer(UILayerType layerType)
+    {
+        return GetLayerTransform(layerType);
     }
 
 

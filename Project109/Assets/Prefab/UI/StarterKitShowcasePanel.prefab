@@ -1175,7 +1175,7 @@ MonoBehaviour:
   m_Content: {fileID: 1000000000000005618}
   m_Horizontal: 1
   m_Vertical: 0
-  m_MovementType: 1
+  m_MovementType: 2
   m_Elasticity: 0.1
   m_Inertia: 1
   m_DecelerationRate: 0.135
@@ -1334,7 +1334,7 @@ MonoBehaviour:
     m_Left: 16
     m_Right: 16
     m_Top: 16
-    m_Bottom: 16
+    m_Bottom: 24
   m_ChildAlignment: 3
   m_Spacing: 24
   m_ChildForceExpandWidth: 0
@@ -4702,7 +4702,7 @@ MonoBehaviour:
   m_Content: {fileID: 1000000000000022469}
   m_Horizontal: 0
   m_Vertical: 1
-  m_MovementType: 1
+  m_MovementType: 2
   m_Elasticity: 0.1
   m_Inertia: 1
   m_DecelerationRate: 0.135
@@ -4860,7 +4860,7 @@ MonoBehaviour:
     m_Left: 0
     m_Right: 0
     m_Top: 0
-    m_Bottom: 0
+    m_Bottom: 24
   m_ChildAlignment: 0
   m_Spacing: 16
   m_ChildForceExpandWidth: 1

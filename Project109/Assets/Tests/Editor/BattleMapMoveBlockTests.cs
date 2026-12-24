@@ -980,10 +980,14 @@ public class BattleMapMoveBlockTests
         BattleSideUnitHUDPanel sideHud = uiManager.OpenUI<BattleSideUnitHUDPanel>(UIConstants.PANEL_BATTLE_SIDE_UNIT_HUD, UILayerType.Top, true);
         TopHUDPanel topHud = uiManager.OpenUI<TopHUDPanel>(UIConstants.PANEL_TOP_HUD, UILayerType.Top, true);
 
-        Assert.AreSame(uiManager.topUILayer.transform, battleUI.transform.parent);
-        Assert.AreSame(uiManager.topUILayer.transform, timelineUI.transform.parent);
-        Assert.AreSame(uiManager.topUILayer.transform, sideHud.transform.parent);
-        Assert.AreSame(uiManager.topUILayer.transform, topHud.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Top), battleUI.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Top), timelineUI.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Top), sideHud.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Top), topHud.transform.parent);
+        Assert.IsTrue(battleUI.transform.IsChildOf(uiManager.topUILayer.transform));
+        Assert.IsTrue(timelineUI.transform.IsChildOf(uiManager.topUILayer.transform));
+        Assert.IsTrue(sideHud.transform.IsChildOf(uiManager.topUILayer.transform));
+        Assert.IsTrue(topHud.transform.IsChildOf(uiManager.topUILayer.transform));
 
         ExploreMapData mapData = CreateTwoFloorMapData();
         runManager.exploreMapManager.RestoreMapData(mapData);
@@ -998,7 +1002,8 @@ public class BattleMapMoveBlockTests
         Assert.IsNotNull(exploreMapUI);
         Assert.IsTrue(exploreMapUI.gameObject.activeInHierarchy);
         Assert.AreEqual(UILayerType.Popup, exploreMapUI.uiLayerType);
-        Assert.AreSame(uiManager.popupUILayer.transform, exploreMapUI.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Popup), exploreMapUI.transform.parent);
+        Assert.IsTrue(exploreMapUI.transform.IsChildOf(uiManager.popupUILayer.transform));
         Assert.Greater(uiManager.popupUILayer.sortingOrder, uiManager.topUILayer.sortingOrder,
             "ExploreMapUI(PopupUILayer)는 전투 HUD/TopHUD(TopUILayer)보다 상위 SortingOrder여야 합니다.");
         Assert.IsTrue(exploreMapUI.blockWorldInput);
@@ -1010,7 +1015,7 @@ public class BattleMapMoveBlockTests
         Assert.IsNotNull(tooltipManager);
         exploreMapUI.MapNodes[1][0].LoadMapDataFromExploreNodeUI();
         Assert.IsTrue(tooltipManager.gameObject.activeSelf);
-        Assert.Greater(tooltipManager.transform.GetSiblingIndex(), exploreMapUI.transform.GetSiblingIndex());
+        Assert.Greater(tooltipManager.transform.GetSiblingIndex(), uiManager.GetLayerContainer(UILayerType.Popup).GetSiblingIndex());
 
         // ESC 닫기 시 ExploreMapUI가 닫히고 월드 입력 차단이 해제되어야 함
         uiManager.CloseTopPopup();

@@ -1363,12 +1363,18 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                 }
                 else
                 {
-                    _rectTransform.anchoredPosition = eventData.position;
+                    float scaleFactor = (_cachedRootCanvas != null && _cachedRootCanvas.scaleFactor > 0.001f)
+                        ? _cachedRootCanvas.scaleFactor
+                        : 1f;
+                    _rectTransform.anchoredPosition = eventData.position / scaleFactor;
                 }
             }
             else
             {
-                _rectTransform.anchoredPosition = eventData.position;
+                float scaleFactor = (_cachedRootCanvas != null && _cachedRootCanvas.scaleFactor > 0.001f)
+                    ? _cachedRootCanvas.scaleFactor
+                    : 1f;
+                _rectTransform.anchoredPosition = eventData.position / scaleFactor;
             }
         }
 

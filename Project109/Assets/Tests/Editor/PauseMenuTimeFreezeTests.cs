@@ -335,7 +335,8 @@ public class PauseMenuTimeFreezeTests
 
         TopHUDPanel topHud = uiManager.OpenUI<TopHUDPanel>(UIConstants.PANEL_TOP_HUD, UILayerType.Top, true);
         Assert.IsNotNull(topHud);
-        Assert.AreSame(uiManager.topUILayer.transform, topHud.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Top), topHud.transform.parent);
+        Assert.IsTrue(topHud.transform.IsChildOf(uiManager.topUILayer.transform));
         Assert.IsNotNull(topHud.PlayerRelicUI);
 
         topHud.ToggleDeckView();
@@ -344,7 +345,8 @@ public class PauseMenuTimeFreezeTests
         Assert.IsNotNull(deckPanel);
         Assert.IsTrue(deckPanel.gameObject.activeInHierarchy);
         Assert.AreEqual(UILayerType.Popup, deckPanel.uiLayerType);
-        Assert.AreSame(uiManager.popupUILayer.transform, deckPanel.transform.parent);
+        Assert.AreSame(uiManager.GetLayerContainer(UILayerType.Popup), deckPanel.transform.parent);
+        Assert.IsTrue(deckPanel.transform.IsChildOf(uiManager.popupUILayer.transform));
         Assert.Greater(uiManager.popupUILayer.sortingOrder, uiManager.topUILayer.sortingOrder,
             "CardDeckViewPanel이 배치된 PopupUILayer는 TopHUD/유물 아이콘(TopUILayer)보다 상위 SortingOrder여야 합니다.");
         Assert.IsTrue(uiManager.IsWorldInputBlocked);

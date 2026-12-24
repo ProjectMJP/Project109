@@ -424,12 +424,12 @@ public static class SetupBattleUIPanelPrefab
         // 미니 키 배지 ([L] / [R])
         GameObject badgeObj = GetOrCreateChild(groupObj.transform, "KeyBadge");
         RectTransform badgeRect = GetOrAddComponent<RectTransform>(badgeObj);
-        badgeRect.sizeDelta = new Vector2(20f, 20f);
+        badgeRect.sizeDelta = new Vector2(24f, 24f);
         LayoutElement badgeLayout = GetOrAddComponent<LayoutElement>(badgeObj);
-        badgeLayout.minWidth = 20f;
-        badgeLayout.minHeight = 20f;
-        badgeLayout.preferredWidth = 20f;
-        badgeLayout.preferredHeight = 20f;
+        badgeLayout.minWidth = 24f;
+        badgeLayout.minHeight = 24f;
+        badgeLayout.preferredWidth = 24f;
+        badgeLayout.preferredHeight = 24f;
 
         Image badgeBg = GetOrAddComponent<Image>(badgeObj);
         badgeBg.color = UIStyleTokens.SurfaceElevated;
@@ -455,7 +455,7 @@ public static class SetupBattleUIPanelPrefab
         TextMeshProUGUI badgeTmp = GetOrAddComponent<TextMeshProUGUI>(badgeTextObj);
         if (baseFont != null) badgeTmp.font = baseFont;
         badgeTmp.text = keyText;
-        badgeTmp.fontSize = 12f;
+        badgeTmp.fontSize = 14f;
         badgeTmp.fontStyle = FontStyles.Bold;
         badgeTmp.alignment = TextAlignmentOptions.Center;
         badgeTmp.color = UIStyleTokens.AccentGold;
