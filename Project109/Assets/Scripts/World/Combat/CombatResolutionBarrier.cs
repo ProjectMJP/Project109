@@ -10,6 +10,7 @@ using UnityEngine;
 public static class CombatResolutionBarrier
 {
     public const int MaxReactionsPerBarrier = 64;
+    public const int MaxNonDamageRecursionDepth = 64;
 
     private struct PendingReaction
     {
@@ -26,6 +27,8 @@ public static class CombatResolutionBarrier
     private static bool _isFlushingHost = false;
     private static bool _isExecutingReaction = false;
     private static bool _reactionCapLogged = false;
+    private static int _nonDamageRecursionDepth = 0;
+    private static bool _nonDamageCapLogged = false;
 
     private static readonly Queue<PendingReaction> _reactionQueue = new Queue<PendingReaction>(16);
 
@@ -83,6 +86,8 @@ public static class CombatResolutionBarrier
                 _isDraining = false;
                 _isExecutingReaction = false;
                 _reactionCapLogged = false;
+                _nonDamageRecursionDepth = 0;
+                _nonDamageCapLogged = false;
                 _reactionQueue.Clear();
             }
         }
@@ -98,9 +103,47 @@ public static class CombatResolutionBarrier
         _isFlushingHost = false;
         _isExecutingReaction = false;
         _reactionCapLogged = false;
+        _nonDamageRecursionDepth = 0;
+        _nonDamageCapLogged = false;
         _reactionQueue.Clear();
         _activeHost = null;
         _onHostBarrierFlush = null;
+    }
+
+    /// <summary>현재 비-피해 전투 파이프라인(힐/실드/스태미나/이펙트) 동기 재귀 깊이입니다.</summary>
+    public static int NonDamageRecursionDepth => _nonDamageRecursionDepth;
+
+    /// <summary>
+    /// 비-피해 전투 파이프라인(TakeHeal/TakeShield/TakeStamina/SpendStamina/TakeEffect) 진입을 기록하고
+    /// 최대 재귀 상한(MaxNonDamageRecursionDepth)을 초과하면 false를 반환해 StackOverflowException을 차단합니다.
+    /// </summary>
+    public static bool TryEnterNonDamagePipeline(string pipelineName, string targetLabel)
+    {
+        if (_nonDamageRecursionDepth >= MaxNonDamageRecursionDepth)
+        {
+            if (!_nonDamageCapLogged)
+            {
+                _nonDamageCapLogged = true;
+                Debug.LogError($"[CombatResolutionBarrier] 비-피해 전투 파이프라인({pipelineName}) 재귀 최대 상한({MaxNonDamageRecursionDepth}회)을 초과하여 잔여 연쇄를 강제 차단합니다! (Target: {targetLabel})");
+            }
+            return false;
+        }
+
+        _nonDamageRecursionDepth++;
+        return true;
+    }
+
+    /// <summary>비-피해 전투 파이프라인 종료를 기록합니다.</summary>
+    public static void ExitNonDamagePipeline()
+    {
+        if (_nonDamageRecursionDepth > 0)
+        {
+            _nonDamageRecursionDepth--;
+            if (_nonDamageRecursionDepth == 0)
+            {
+                _nonDamageCapLogged = false;
+            }
+        }
     }
 
     /// <summary>중첩 가능한 정산 배리어 스코프에 진입합니다.</summary>

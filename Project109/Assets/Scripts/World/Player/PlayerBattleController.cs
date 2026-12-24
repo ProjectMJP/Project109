@@ -901,12 +901,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     /// <summary>
     /// 카드를 실제로 사용하는 파이프라인
     /// </summary>
-    public void UseCard(Card card, List<Character> targets, Vector2Int targetPosition)
+    public void UseCard(Card card, List<Character> targets, Vector2Int targetPosition, LookDirection? restoreFacingOnCancel = null)
     {
         _targetingPreviewer.ClearDamagePreviews();
         SetKeyboardSelectedCard(null);
         // 즉시 실행하지 않고 액션 큐에 위임
-        CardPlayAction playAction = new CardPlayAction(controlledCharacter, card, targets, targetPosition);
+        CardPlayAction playAction = new CardPlayAction(controlledCharacter, card, targets, targetPosition, restoreFacingOnCancel);
         ActionQueueManager.Instance.EnqueueAction(playAction);
     }
 
@@ -2083,9 +2083,12 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                                 TargetType targetType = activeCardForTargeting.cardData != null ? activeCardForTargeting.cardData.parsedTargetType : TargetType.SingleEnemy;
                                 ITargetingStrategy strategy = GetTargetingStrategy(targetType);
 
+                                LookDirection? preCastFacing = (controlledCharacter != null && controlledCharacter.characterMove != null)
+                                    ? (LookDirection?)controlledCharacter.characterMove.facingDirection
+                                    : null;
                                 if (strategy.TryCollectTargetsOnTileClicked(this, activeCardForTargeting, targetTile, out List<Character> targets, out Vector2Int targetPos))
                                 {
-                                    UseCard(activeCardForTargeting, targets, targetPos);
+                                    UseCard(activeCardForTargeting, targets, targetPos, preCastFacing);
 
                                     activeCardForTargeting = null;
                                     if (GameMap.current != null)

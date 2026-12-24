@@ -519,4 +519,153 @@ public class BattleResolutionBarrierTests
         Assert.AreEqual(1, hookCount, "전투 종료 시에는 보스 페이즈 전환 등 후속 훅이 생략되어야 합니다.");
         Assert.AreEqual(BattleState.BattleEnd, bm.battleState);
     }
+
+    private class MutualShieldListener : IOnAfterTakeShield
+    {
+        private readonly Character _self;
+        private readonly Character _other;
+        public int CallCount { get; private set; }
+
+        public MutualShieldListener(Character self, Character other)
+        {
+            _self = self;
+            _other = other;
+        }
+
+        public void OnAfterTakeShield(ShieldInfo info)
+        {
+            CallCount++;
+            if (_other != null && !_other.isDead)
+            {
+                _other.TakeShield(_self, 1f);
+            }
+        }
+    }
+
+    private class StaminaDrainBeforeUseCardListener : IOnBeforeUseCard
+    {
+        private readonly float _drainTo;
+        private readonly bool _grantFreeToPlay;
+
+        public StaminaDrainBeforeUseCardListener(float drainTo, bool grantFreeToPlay)
+        {
+            _drainTo = drainTo;
+            _grantFreeToPlay = grantFreeToPlay;
+        }
+
+        public void OnBeforeUseCard(CardInfo info)
+        {
+            if (info.caster != null)
+            {
+                info.caster.curStamina = _drainTo;
+            }
+            if (_grantFreeToPlay)
+            {
+                info.cardFlags |= CardFlag.FreeToPlay;
+            }
+        }
+    }
+
+    [Test]
+    public void TakeShield_MutualInfiniteTrigger_StopsAt64CapWithoutStackOverflow()
+    {
+        Character unitA = CreateCharacter("ShieldA", CharacterFaction.Player, 100f);
+        Character unitB = CreateCharacter("ShieldB", CharacterFaction.Enemy, 100f);
+
+        MutualShieldListener listenerA = new MutualShieldListener(unitA, unitB);
+        MutualShieldListener listenerB = new MutualShieldListener(unitB, unitA);
+        unitA.eventBus.Add<IOnAfterTakeShield>(listenerA);
+        unitB.eventBus.Add<IOnAfterTakeShield>(listenerB);
+
+        LogAssert.Expect(LogType.Error, new Regex("비-피해 전투 파이프라인\\(TakeShield\\) 재귀 최대 상한\\(64회\\)을 초과"));
+
+        unitA.TakeShield(unitA, 1f);
+
+        Assert.AreEqual(CombatResolutionBarrier.MaxNonDamageRecursionDepth, listenerA.CallCount + listenerB.CallCount);
+        Assert.AreEqual(0, CombatResolutionBarrier.NonDamageRecursionDepth);
+    }
+
+    [Test]
+    public void CardPlayAction_BeforeUseCardDrainsStamina_AbortsAndRestoresFacing_UnlessFreeToPlay()
+    {
+        GameObject gsmGo = new GameObject("GSM_CardPlay157");
+        _createdObjects.Add(gsmGo);
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        var prevGsm = GameSceneManager.instance;
+        typeof(GameSceneManager).GetProperty("instance").SetValue(null, gsm);
+
+        GameObject runGo = new GameObject("Run_CardPlay157");
+        _createdObjects.Add(runGo);
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        var prevRun = RunManager.instance;
+        typeof(RunManager).GetProperty("instance").SetValue(null, runManager);
+
+        BattleManager bm = CreateBattleManager();
+        typeof(RunManager).GetProperty("battleManager").SetValue(runManager, bm);
+
+        Player player = null;
+        try
+        {
+            Character playerChar = CreateCharacter("Player157", CharacterFaction.Player, 100f);
+            Character enemyChar = CreateCharacter("Enemy157", CharacterFaction.Enemy, 100f);
+            playerChar.curStamina = 50f;
+            playerChar.characterMove.SetFacingDirection(LookDirection.West, true);
+
+            player = new Player(playerChar);
+            player.InitBattleDeck();
+            gsm.player = player;
+
+            bm.InitBattle(
+                new List<ICharacterController> { new DummyController(playerChar) },
+                new List<ICharacterController> { new DummyController(enemyChar) });
+            bm.StartCombat();
+
+            CardData data = new CardData { cardName = "test_cost_card", stamina = 30, cardType = "Skill", targetType = "Self" };
+            Card card = new Card(data, playerChar, null, -900);
+            player.battleDeck.hand.Add(card);
+
+            // 1. BeforeUseCard에서 스태미나를 10으로 깎아 CanPlay 실패 유도 -> 중단 + 손패 유지 + 시선 원복
+            playerChar.eventBus.Add<IOnBeforeUseCard>(new StaminaDrainBeforeUseCardListener(10f, grantFreeToPlay: false));
+            CardPlayAction abortedAction = new CardPlayAction(
+                playerChar,
+                card,
+                new List<Character>(),
+                Vector2Int.zero,
+                restoreFacingOnCancel: LookDirection.East);
+
+            var routine1 = abortedAction.ExecuteRoutine();
+            while (routine1.MoveNext()) { }
+
+            Assert.AreEqual(10f, playerChar.curStamina, "CanPlay 재검증 실패 시 코스트가 추가로 차감되면 안 됩니다.");
+            Assert.IsTrue(player.battleDeck.hand.Contains(card), "취소된 카드는 손패에 남아야 합니다.");
+            Assert.AreEqual(0, player.battleDeck.resolvingZone.Count);
+            Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection, "시전 취소 시 선회전된 시선이 원복되어야 합니다.");
+
+            // 2. FreeToPlay 플래그가 부여된 경우 스태미나 부족이어도 정상 시전 및 버림패 이동
+            playerChar.eventBus.Clear();
+            playerChar.curStamina = 50f;
+            playerChar.eventBus.Add<IOnBeforeUseCard>(new StaminaDrainBeforeUseCardListener(10f, grantFreeToPlay: true));
+
+            CardPlayAction freeAction = new CardPlayAction(
+                playerChar,
+                card,
+                new List<Character>(),
+                Vector2Int.zero,
+                restoreFacingOnCancel: LookDirection.SouthEast);
+
+            var routine2 = freeAction.ExecuteRoutine();
+            while (routine2.MoveNext()) { }
+
+            Assert.AreEqual(10f, playerChar.curStamina, "FreeToPlay 시전 시 코스트가 소모되지 않아야 합니다.");
+            Assert.IsFalse(player.battleDeck.hand.Contains(card));
+            Assert.AreEqual(0, player.battleDeck.resolvingZone.Count);
+            Assert.AreEqual(1, player.battleDeck.discardPile.Count);
+        }
+        finally
+        {
+            player?.Dispose();
+            typeof(RunManager).GetProperty("instance").SetValue(null, prevRun);
+            typeof(GameSceneManager).GetProperty("instance").SetValue(null, prevGsm);
+        }
+    }
 }

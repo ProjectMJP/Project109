@@ -26,29 +26,36 @@ public class CardPlayAction : BattleAction
     public CombatVFXPreset LastResolvedVfxPreset { get; private set; } = CombatVFXPreset.None;
     private int _castSessionId;
     private bool _hasResolutionScope;
+    private bool _hasCommittedCost;
+    private bool _hasStartedPlayCard;
     private bool _hasCommittedCardZone;
     private bool _hasStartedActionTelegraph;
     private Card _deferredDisposeCard;
+    private LookDirection? _restoreFacingOnCancel;
+    private CardInfo _lastCardInfo;
 
-    public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition)
+    public CardPlayAction(Character caster, Card card, List<Character> targets, Vector2Int targetPosition, LookDirection? restoreFacingOnCancel = null)
         : base(caster)
     {
         this.card = card;
         this.targets = targets;
         this.targetPosition = targetPosition;
+        this._restoreFacingOnCancel = restoreFacingOnCancel;
     }
 
     public override IEnumerator ExecuteRoutine()
     {
         if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
         {
+            RestoreFacingIfCanceled();
             RestoreCasterState();
             yield break;
         }
 
-        // 1. 카드 발동 이벤트(BeforeUseCard) · 취소 검증(CardFlag.Cancel) · 유효 타깃 검증 및 코스트 원자 커밋
+        // 1. 카드 발동 이벤트(BeforeUseCard) · 취소 검증(CardFlag.Cancel) · CanPlay 재검증 · 유효 타깃 검증 및 코스트 원자 커밋
         //    (0.4초 연출 대기 직전에 코스트를 즉시 확정 차감)
         CardInfo info = new CardInfo(caster, targets, targetPosition, card, CardFlag.Normal);
+        _lastCardInfo = info;
         bool hadInitialTargets = targets != null && targets.Count > 0;
         bool abortedBeforeCast = false;
 
@@ -57,12 +64,16 @@ public class CardPlayAction : BattleAction
         {
             CombatEventDispatcher.DispatchBeforeUseCard(caster.eventBus, info);
 
-            // BeforeUseCard 리스너가 CardFlag.Cancel을 설정하면 비용 미소모·손패 유지 상태로 즉시 중단
+            // BeforeUseCard 리스너가 CardFlag.Cancel을 설정하면 비용 미소모·손패 유지·시선 원복 상태로 즉시 중단
             if (info.HasFlag(CardFlag.Cancel))
             {
                 abortedBeforeCast = true;
             }
             else if (caster == null || caster.isDead || caster.IsIncapacitated() || IsBattleEnded())
+            {
+                abortedBeforeCast = true;
+            }
+            else if (card != null && !CanPlayAfterBeforeUseCard(info))
             {
                 abortedBeforeCast = true;
             }
@@ -79,10 +90,14 @@ public class CardPlayAction : BattleAction
 
             if (!abortedBeforeCast && card != null)
             {
+                _hasCommittedCost = true;
                 if (!info.cardFlags.HasFlag(CardFlag.FreeToPlay))
                 {
                     card.SpendCosts(caster);
                 }
+
+                // SpendCosts 커밋 직후 hand -> resolvingZone(Limbo) 이동으로 Execute/ExtraDrawOnPlay 시 손패 상한 씹힘 차단
+                TryBeginPlayCard();
 
                 // 비용 지불(HP 자해 등) 도중 시전자가 사망하거나 기절(Stun)한 경우:
                 // 이미 지불한 코스트와 시전된 카드의 버림/소멸 처리는 유지하되 카드 본문·연출·AfterUseCard는 즉시 중단
@@ -104,6 +119,7 @@ public class CardPlayAction : BattleAction
 
         if (abortedBeforeCast)
         {
+            RestoreFacingIfCanceled();
             DisposeDeferredCardIfAny();
             RestoreCasterState();
             yield break;
@@ -634,6 +650,18 @@ public class CardPlayAction : BattleAction
         }
         ResetCasterCardExecutionTracking();
         ReleaseResolutionScope();
+        if (_hasStartedPlayCard && !_hasCommittedCardZone)
+        {
+            if (_hasCommittedCost)
+            {
+                TryResolvePlayedCardZone(_lastCardInfo ?? new CardInfo(caster, targets, targetPosition, card, CardFlag.Normal));
+            }
+            else
+            {
+                TryCancelPlayCard();
+            }
+        }
+        RestoreFacingIfCanceled();
         CompleteCastSessionIfActive(applyRotations: false);
         DisposeDeferredCardIfAny();
         RestoreCasterState();
@@ -942,20 +970,72 @@ public class CardPlayAction : BattleAction
         return targetTile != null && targetTile.occupyingDestructible != null && !targetTile.occupyingDestructible.isDead;
     }
 
+    private bool CanPlayAfterBeforeUseCard(CardInfo info)
+    {
+        if (card == null || caster == null) return false;
+        if (info != null && info.cardFlags.HasFlag(CardFlag.FreeToPlay))
+        {
+            float checkStamina = Mathf.Max(caster.curStamina, card.currentCost);
+            return card.TryCheckPlayableWithStamina(caster, checkStamina, out _, out _);
+        }
+
+        return card.CanPlay(caster);
+    }
+
+    private void RestoreFacingIfCanceled()
+    {
+        if (_hasCommittedCost || !_restoreFacingOnCancel.HasValue) return;
+        if (caster != null && !caster.isDead && caster.characterMove != null)
+        {
+            caster.characterMove.SetFacingDirection(_restoreFacingOnCancel.Value, true);
+        }
+    }
+
+    private BattleDeck ResolveOwnerBattleDeck()
+    {
+        if (GameSceneManager.instance != null &&
+            GameSceneManager.instance.player != null &&
+            caster != null &&
+            caster.Equals(GameSceneManager.instance.player.character))
+        {
+            return GameSceneManager.instance.player.battleDeck;
+        }
+
+        return caster != null ? caster.activeBattleDeck : null;
+    }
+
+    private void TryBeginPlayCard()
+    {
+        if (_hasStartedPlayCard) return;
+        BattleDeck battleDeck = ResolveOwnerBattleDeck();
+        if (battleDeck != null && card != null && !card.IsDisposed)
+        {
+            _hasStartedPlayCard = battleDeck.BeginPlayCard(card);
+        }
+    }
+
+    private void TryCancelPlayCard()
+    {
+        if (!_hasStartedPlayCard || _hasCommittedCardZone) return;
+        _hasStartedPlayCard = false;
+        BattleDeck battleDeck = ResolveOwnerBattleDeck();
+        if (battleDeck != null && card != null && !card.IsDisposed)
+        {
+            battleDeck.CancelPlayCard(card);
+        }
+    }
+
     private void TryResolvePlayedCardZone(CardInfo info)
     {
         if (_hasCommittedCardZone) return;
         _hasCommittedCardZone = true;
 
-        if (GameSceneManager.instance != null && GameSceneManager.instance.player != null && caster != null && caster.Equals(GameSceneManager.instance.player.character))
+        BattleDeck battleDeck = ResolveOwnerBattleDeck();
+        if (battleDeck != null && card != null && !card.IsDisposed)
         {
-            var battleDeck = GameSceneManager.instance.player.battleDeck;
-            if (battleDeck != null && card != null && !card.IsDisposed)
+            if (battleDeck.ResolvePlayedCard(card, info, deferDispose: true))
             {
-                if (battleDeck.ResolvePlayedCard(card, info, deferDispose: true))
-                {
-                    _deferredDisposeCard = card;
-                }
+                _deferredDisposeCard = card;
             }
         }
     }

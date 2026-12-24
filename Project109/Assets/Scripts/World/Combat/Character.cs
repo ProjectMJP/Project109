@@ -1386,89 +1386,121 @@ public class Character : MonoBehaviour, IDamageable
     public void TakeHeal(HealInfo info)
     {
         if (isDead) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeHeal), name)) return;
 
-        // 힐량 증가/감소 등의 처리
-        if (info.caster != null)
-            CombatEventDispatcher.DispatchBeforeGiveHeal(info.caster.eventBus, ref info);
-        CombatEventDispatcher.DispatchBeforeTakeHeal(this.eventBus, ref info);
-
-        float healAmount = info.baseHealAmount; // 향후 healMultiplier 등 추가 가능
-
-        if (info.healFlags.HasFlag(HealFlag.OverHeal))
+        try
         {
-            curHealth += healAmount;
+            // 힐량 증가/감소 등의 처리
+            if (info.caster != null)
+                CombatEventDispatcher.DispatchBeforeGiveHeal(info.caster.eventBus, ref info);
+            CombatEventDispatcher.DispatchBeforeTakeHeal(this.eventBus, ref info);
+
+            float healAmount = info.baseHealAmount; // 향후 healMultiplier 등 추가 가능
+
+            if (info.healFlags.HasFlag(HealFlag.OverHeal))
+            {
+                curHealth += healAmount;
+            }
+            else
+            {
+                curHealth = Mathf.Min(curCharacterStat.maxHealth, curHealth + healAmount);
+            }
+
+            // 힐 표시기 이벤트 트리거 (UI 계층 직접 의존 탈피)
+            OnCharacterHealedIndicator?.Invoke(this, healAmount);
+
+            // 회복 직후 처리
+            if (info.caster != null)
+                CombatEventDispatcher.DispatchAfterGiveHeal(info.caster.eventBus, info);
+            CombatEventDispatcher.DispatchAfterTakeHeal(this.eventBus, info);
         }
-        else
+        finally
         {
-            curHealth = Mathf.Min(curCharacterStat.maxHealth, curHealth + healAmount);
+            CombatResolutionBarrier.ExitNonDamagePipeline();
         }
-
-        // 힐 표시기 이벤트 트리거 (UI 계층 직접 의존 탈피)
-        OnCharacterHealedIndicator?.Invoke(this, healAmount);
-
-        // 회복 직후 처리
-        if (info.caster != null)
-            CombatEventDispatcher.DispatchAfterGiveHeal(info.caster.eventBus, info);
-        CombatEventDispatcher.DispatchAfterTakeHeal(this.eventBus, info);
     }
 
     public void TakeStamina(StaminaInfo info)
     {
         if (isDead) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeStamina), name)) return;
 
-        if (info.caster != null)
-            CombatEventDispatcher.DispatchBeforeGiveStamina(info.caster.eventBus, ref info);
-        CombatEventDispatcher.DispatchBeforeTakeStamina(this.eventBus, ref info);
-
-        float gainAmount = info.baseStaminaAmount * info.staminaMultiplier;
-
-        if (info.staminaFlags.HasFlag(StaminaFlag.OverStamina))
+        try
         {
-            curStamina += gainAmount;
-        }
-        else
-        {
-            curStamina = Mathf.Min(curCharacterStat.maxStamina, curStamina + gainAmount);
-        }
+            if (info.caster != null)
+                CombatEventDispatcher.DispatchBeforeGiveStamina(info.caster.eventBus, ref info);
+            CombatEventDispatcher.DispatchBeforeTakeStamina(this.eventBus, ref info);
 
-        if (info.caster != null)
-            CombatEventDispatcher.DispatchAfterGiveStamina(info.caster.eventBus, info);
-        CombatEventDispatcher.DispatchAfterTakeStamina(this.eventBus, info);
+            float gainAmount = info.baseStaminaAmount * info.staminaMultiplier;
+
+            if (info.staminaFlags.HasFlag(StaminaFlag.OverStamina))
+            {
+                curStamina += gainAmount;
+            }
+            else
+            {
+                curStamina = Mathf.Min(curCharacterStat.maxStamina, curStamina + gainAmount);
+            }
+
+            if (info.caster != null)
+                CombatEventDispatcher.DispatchAfterGiveStamina(info.caster.eventBus, info);
+            CombatEventDispatcher.DispatchAfterTakeStamina(this.eventBus, info);
+        }
+        finally
+        {
+            CombatResolutionBarrier.ExitNonDamagePipeline();
+        }
     }
 
     public void SpendStamina(StaminaInfo info)
     {
         if (isDead) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(SpendStamina), name)) return;
 
-        CombatEventDispatcher.DispatchBeforeSpendStamina(this.eventBus, ref info);
+        try
+        {
+            CombatEventDispatcher.DispatchBeforeSpendStamina(this.eventBus, ref info);
 
-        float spendAmount = info.baseStaminaAmount * info.staminaMultiplier;
-        curStamina = Mathf.Max(0f, curStamina - spendAmount);
+            float spendAmount = info.baseStaminaAmount * info.staminaMultiplier;
+            curStamina = Mathf.Max(0f, curStamina - spendAmount);
 
-        CombatEventDispatcher.DispatchAfterSpendStamina(this.eventBus, info);
+            CombatEventDispatcher.DispatchAfterSpendStamina(this.eventBus, info);
+        }
+        finally
+        {
+            CombatResolutionBarrier.ExitNonDamagePipeline();
+        }
     }
 
     public void TakeShield(ShieldInfo info)
     {
         if (isDead) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeShield), name)) return;
 
-        if (info.caster != null)
-            CombatEventDispatcher.DispatchBeforeGiveShield(info.caster.eventBus, ref info);
-        CombatEventDispatcher.DispatchBeforeTakeShield(this.eventBus, ref info);
-
-        float shieldAmount = info.baseShieldAmount * info.shieldMultiplier;
-        info.finalShieldAmount = shieldAmount;
-        shield += shieldAmount;
-
-        OnCharacterShieldChanged?.Invoke(this);
-        if (shieldAmount > 0f)
+        try
         {
-            OnCharacterShieldGained?.Invoke(this, shieldAmount);
-        }
+            if (info.caster != null)
+                CombatEventDispatcher.DispatchBeforeGiveShield(info.caster.eventBus, ref info);
+            CombatEventDispatcher.DispatchBeforeTakeShield(this.eventBus, ref info);
 
-        if (info.caster != null)
-            CombatEventDispatcher.DispatchAfterGiveShield(info.caster.eventBus, info);
-        CombatEventDispatcher.DispatchAfterTakeShield(this.eventBus, info);
+            float shieldAmount = info.baseShieldAmount * info.shieldMultiplier;
+            info.finalShieldAmount = shieldAmount;
+            shield += shieldAmount;
+
+            OnCharacterShieldChanged?.Invoke(this);
+            if (shieldAmount > 0f)
+            {
+                OnCharacterShieldGained?.Invoke(this, shieldAmount);
+            }
+
+            if (info.caster != null)
+                CombatEventDispatcher.DispatchAfterGiveShield(info.caster.eventBus, info);
+            CombatEventDispatcher.DispatchAfterTakeShield(this.eventBus, info);
+        }
+        finally
+        {
+            CombatResolutionBarrier.ExitNonDamagePipeline();
+        }
     }
 
     #region Combat Pipeline Convenience Overloads
@@ -1536,32 +1568,44 @@ public class Character : MonoBehaviour, IDamageable
     public void TakeEffect(EffectInfo info)
     {
         if (isDead) return;
-
-        // 1. 시전자(Caster)의 "내가 부여하기 직전" 유물/버프 발동 (ex. 독 부여 시 +1스택)
-        if (info.caster != null && info.caster.eventBus != null)
-            CombatEventDispatcher.DispatchBeforeGiveEffect(info.caster.eventBus, ref info);
-
-        // 2. 피격자(Target)의 "내가 받기 직전" 유물/버프 발동 (ex. 인공물: 디버프 무효화)
-        if (this.eventBus != null)
-            CombatEventDispatcher.DispatchBeforeTakeEffect(this.eventBus, ref info);
-
-        // 3. 무효화(Cancel) 판정 검사
-        if (info.effectFlags.HasFlag(EffectFlag.Cancel))
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeEffect), name))
         {
-            // 무효화되어 EffectManager에 등록되지 않은 Effect의 LuaTable 누수 방지
             info.effect?.ReleaseLuaResources();
-            return; // 인공물 등에 의해 막혔으므로 종료
+            return;
         }
 
-        // 4. 무사히 통과했으므로 진짜로 버프 추가 (이때 Added, Stacked 등의 UI 이벤트가 터짐)
-        this.effectManager.AddEffect(info.caster, info.effect, info.FinalStack, info.FinalDuration, info.effectFlags);
+        try
+        {
+            // 1. 시전자(Caster)의 "내가 부여하기 직전" 유물/버프 발동 (ex. 독 부여 시 +1스택)
+            if (info.caster != null && info.caster.eventBus != null)
+                CombatEventDispatcher.DispatchBeforeGiveEffect(info.caster.eventBus, ref info);
 
-        // 5. 부여 직후 파이프라인 (ex. 취약 부여 성공 시 약화도 부여)
-        if (info.caster != null && info.caster.eventBus != null)
-            CombatEventDispatcher.DispatchAfterGiveEffect(info.caster.eventBus, info);
+            // 2. 피격자(Target)의 "내가 받기 직전" 유물/버프 발동 (ex. 인공물: 디버프 무효화)
+            if (this.eventBus != null)
+                CombatEventDispatcher.DispatchBeforeTakeEffect(this.eventBus, ref info);
 
-        if (this.eventBus != null)
-            CombatEventDispatcher.DispatchAfterTakeEffect(this.eventBus, info);
+            // 3. 무효화(Cancel) 판정 검사
+            if (info.effectFlags.HasFlag(EffectFlag.Cancel))
+            {
+                // 무효화되어 EffectManager에 등록되지 않은 Effect의 LuaTable 누수 방지
+                info.effect?.ReleaseLuaResources();
+                return; // 인공물 등에 의해 막혔으므로 종료
+            }
+
+            // 4. 무사히 통과했으므로 진짜로 버프 추가 (이때 Added, Stacked 등의 UI 이벤트가 터짐)
+            this.effectManager.AddEffect(info.caster, info.effect, info.FinalStack, info.FinalDuration, info.effectFlags);
+
+            // 5. 부여 직후 파이프라인 (ex. 취약 부여 성공 시 약화도 부여)
+            if (info.caster != null && info.caster.eventBus != null)
+                CombatEventDispatcher.DispatchAfterGiveEffect(info.caster.eventBus, info);
+
+            if (this.eventBus != null)
+                CombatEventDispatcher.DispatchAfterTakeEffect(this.eventBus, info);
+        }
+        finally
+        {
+            CombatResolutionBarrier.ExitNonDamagePipeline();
+        }
     }
 
     /// <summary>

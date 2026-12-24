@@ -8,8 +8,14 @@ using EventStructs;
 
 public class Card : IDescribable, ILuaOwnedResource
 {
-    // 임시 복제 카드 인스턴스들의 고유 ID 충돌 방지를 위한 전역 시퀀스 카운터 (음수 영역)
+    // 임시·복제 카드 인스턴스들의 고유 ID 충돌 방지를 위한 단일 전역 시퀀스 카운터 (음수 영역)
     private static int nextTemporaryRuntimeID = -1;
+
+    /// <summary>전투 임시 카드·복제 카드·미리보기 카드용 고유 음수 runtimeID를 단일 시퀀스에서 발급합니다.</summary>
+    public static int AllocateTemporaryRuntimeId()
+    {
+        return System.Threading.Interlocked.Decrement(ref nextTemporaryRuntimeID);
+    }
 
     // 정적 카드 데이터 템플릿
     public CardData cardData { get; private set; }
@@ -412,7 +418,7 @@ public class Card : IDescribable, ILuaOwnedResource
     public Card Clone(Character newOwner = null, int? newRuntimeID = null)
     {
         // 1. Card 및 새로운 Lua 인스턴스 생성 (식별자 충돌 방지를 위해 newRuntimeID가 지정되지 않으면 음수 전역 고유 시퀀스 ID 자동 순차 발급)
-        int id = newRuntimeID ?? System.Threading.Interlocked.Decrement(ref nextTemporaryRuntimeID);
+        int id = newRuntimeID ?? AllocateTemporaryRuntimeId();
         Character resolvedOwner = newOwner != null ? newOwner : this.owner;
         Card clonedCard = ModObjectFactory.CreateCard(cardData, resolvedOwner, id, fallbackToPrototypeWithoutLuaManager: true, bindCharacterEvents: true);
 
@@ -453,7 +459,7 @@ public class Card : IDescribable, ILuaOwnedResource
             return null;
         }
 
-        int previewRuntimeId = System.Threading.Interlocked.Decrement(ref nextTemporaryRuntimeID);
+        int previewRuntimeId = AllocateTemporaryRuntimeId();
         Card previewCard = ModObjectFactory.CreateCard(
             cardData,
             owner: this.owner,

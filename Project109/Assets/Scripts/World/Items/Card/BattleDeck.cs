@@ -12,10 +12,14 @@ public class BattleDeck
     /// <summary>전투 손패 기본 최대 상한 (일반 드로우 중단 및 일반 임시 카드 버림패 직행 기준).</summary>
     public const int MaxHandSize = 10;
 
-    private static int _nextTempCardRuntimeID = -50000;
+    /// <summary>단일 DrawCards 최외곽 호출에서 허용되는 재귀 깊이 및 누적 드로우 상한.</summary>
+    public const int MaxDrawChainPerCall = 64;
 
     private readonly Character owner;
     private readonly PlayerDeck _masterDeck;
+    private int _drawRecursionDepth = 0;
+    private int _drawChainCount = 0;
+    private bool _drawCapLogged = false;
 
     // 더미별 변경 이벤트
     public event Action OnHandChanged;
@@ -27,12 +31,14 @@ public class BattleDeck
     // 전투 중 카드 더미
     public List<Card> drawPile { get; } = new();
     public List<Card> hand { get; } = new();
+    public List<Card> resolvingZone { get; } = new();
     public List<Card> discardPile { get; } = new();
     public List<Card> exhaustPile { get; } = new();
 
     // 읽기 전용 컬렉션 접근자
     public IReadOnlyList<Card> drawPileList => drawPile;
     public IReadOnlyList<Card> handList => hand;
+    public IReadOnlyList<Card> resolvingZoneList => resolvingZone;
     public IReadOnlyList<Card> discardPileList => discardPile;
     public IReadOnlyList<Card> exhaustPileList => exhaustPile;
 
@@ -51,6 +57,104 @@ public class BattleDeck
         return card != null && hand.Contains(card);
     }
 
+    public bool IsCardResolving(Card card)
+    {
+        return card != null && resolvingZone.Contains(card);
+    }
+
+    private static bool RemoveAllOccurrences(List<Card> zone, Card card)
+    {
+        bool removed = false;
+        for (int i = zone.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(zone[i], card))
+            {
+                zone.RemoveAt(i);
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// 카드를 모든 전투 존(draw/hand/resolving/discard/exhaust)에서 선제거한 뒤
+    /// 지정한 단일 목적지 존(destination == null이면 완전 제거)에만 중복 없이 삽입합니다.
+    /// </summary>
+    private bool MoveCard(
+        Card card,
+        List<Card> destination,
+        bool suppressEvents,
+        out bool handChanged,
+        out bool drawChanged,
+        out bool discardChanged,
+        out bool exhaustChanged)
+    {
+        handChanged = false;
+        drawChanged = false;
+        discardChanged = false;
+        exhaustChanged = false;
+        if (card == null) return false;
+
+        bool removedFromDraw = RemoveAllOccurrences(drawPile, card);
+        bool removedFromHand = RemoveAllOccurrences(hand, card);
+        bool removedFromResolving = RemoveAllOccurrences(resolvingZone, card);
+        bool removedFromDiscard = RemoveAllOccurrences(discardPile, card);
+        bool removedFromExhaust = RemoveAllOccurrences(exhaustPile, card);
+
+        bool inserted = false;
+        if (destination != null)
+        {
+            destination.Add(card);
+            inserted = true;
+        }
+
+        drawChanged = removedFromDraw || (inserted && ReferenceEquals(destination, drawPile));
+        handChanged = removedFromHand || (inserted && ReferenceEquals(destination, hand));
+        discardChanged = removedFromDiscard || (inserted && ReferenceEquals(destination, discardPile));
+        exhaustChanged = removedFromExhaust || (inserted && ReferenceEquals(destination, exhaustPile));
+
+        if (!suppressEvents)
+        {
+            if (handChanged) OnHandChanged?.Invoke();
+            if (drawChanged) OnDrawPileChanged?.Invoke();
+            if (discardChanged) OnDiscardPileChanged?.Invoke();
+            if (exhaustChanged) OnExhaustPileChanged?.Invoke();
+        }
+
+        return removedFromDraw || removedFromHand || removedFromResolving || removedFromDiscard || removedFromExhaust || inserted;
+    }
+
+    /// <summary>
+    /// 카드 시전 코스트 커밋 직후 손패에서 해결 중(Limbo) 존으로 이동시켜
+    /// Execute/ExtraDrawOnPlay 도중 손패 상한(10장) 씹힘 및 중복 존 삽입을 방지합니다.
+    /// </summary>
+    public bool BeginPlayCard(Card card)
+    {
+        if (card == null || card.IsDisposed) return false;
+        if (resolvingZone.Contains(card)) return true;
+
+        bool wasInHand = hand.Contains(card);
+        if (wasInHand)
+        {
+            OnCardPlayedFromHand?.Invoke(card);
+        }
+
+        MoveCard(card, resolvingZone, suppressEvents: false, out _, out _, out _, out _);
+        return true;
+    }
+
+    /// <summary>
+    /// 시전 도중 취소/중단되어 코스트 미커밋 또는 NoDiscard 복귀가 필요한 카드를 Limbo 존에서 손패로 안전 회수합니다.
+    /// </summary>
+    public bool CancelPlayCard(Card card)
+    {
+        if (card == null || card.IsDisposed) return false;
+        if (!resolvingZone.Contains(card)) return false;
+
+        MoveCard(card, hand, suppressEvents: false, out _, out _, out _, out _);
+        return true;
+    }
+
     /// <summary>
     /// CardInfo가 주어지지 않았을 때 이벤트용 기본 CardInfo를 생성합니다.
     /// </summary>
@@ -67,6 +171,7 @@ public class BattleDeck
     {
         DisposeCardList(drawPile);
         DisposeCardList(hand);
+        DisposeCardList(resolvingZone);
         DisposeCardList(discardPile);
         DisposeCardList(exhaustPile);
 
@@ -134,37 +239,73 @@ public class BattleDeck
     /// </summary>
     public void DrawCards(int count)
     {
+        if (count <= 0) return;
+
+        if (_drawRecursionDepth >= MaxDrawChainPerCall || _drawChainCount >= MaxDrawChainPerCall)
+        {
+            if (!_drawCapLogged)
+            {
+                _drawCapLogged = true;
+                Debug.LogError($"[BattleDeck] 드로우 연쇄/재귀 최대 상한({MaxDrawChainPerCall}회)을 초과하여 잔여 드로우를 강제 차단합니다!");
+            }
+            return;
+        }
+
         bool reshuffled = false;
         bool drewAny = false;
-        for (int i = 0; i < count; i++)
+        _drawRecursionDepth++;
+        try
         {
-            if (hand.Count >= MaxHandSize)
+            for (int i = 0; i < count; i++)
             {
-                break;
-            }
+                if (_drawChainCount >= MaxDrawChainPerCall)
+                {
+                    if (!_drawCapLogged)
+                    {
+                        _drawCapLogged = true;
+                        Debug.LogError($"[BattleDeck] 드로우 연쇄/재귀 최대 상한({MaxDrawChainPerCall}회)을 초과하여 잔여 드로우를 강제 차단합니다!");
+                    }
+                    break;
+                }
 
-            if (drawPile.Count == 0)
+                if (hand.Count >= MaxHandSize)
+                {
+                    break;
+                }
+
+                if (drawPile.Count == 0)
+                {
+                    // 뽑을 카드가 없으면 묘지(버림패) -> 드로우 파일로 셔플
+                    if (discardPile.Count == 0) break;
+                    drawPile.AddRange(discardPile);
+                    discardPile.Clear();
+                    reshuffled = true;
+                    ShuffleDrawPile(suppressEvent: true);
+                }
+
+                var card = drawPile[0];
+                drawPile.RemoveAt(0);
+
+                hand.Add(card);
+                drewAny = true;
+                _drawChainCount++;
+
+                if (owner != null)
+                {
+                    CombatEventDispatcher.DispatchDrawCard(owner.eventBus, card);
+                }
+
+                AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DRAW, 0.06f);
+            }
+        }
+        finally
+        {
+            _drawRecursionDepth--;
+            if (_drawRecursionDepth == 0)
             {
-                // 뽑을 카드가 없으면 묘지(버림패) -> 드로우 파일로 셔플
-                if (discardPile.Count == 0) break;
-                drawPile.AddRange(discardPile);
-                discardPile.Clear();
-                reshuffled = true;
-                ShuffleDrawPile(suppressEvent: true);
+                _drawChainCount = 0;
+                _drawCapLogged = false;
             }
-
-            var card = drawPile[0];
-            drawPile.RemoveAt(0);
-
-            hand.Add(card);
-            drewAny = true;
-
-            if (owner != null)
-            {
-                CombatEventDispatcher.DispatchDrawCard(owner.eventBus, card);
-            }
-
-            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DRAW, 0.06f);
         }
 
         if (drewAny)
@@ -194,13 +335,11 @@ public class BattleDeck
         card.isTemporary = true;
         if (ignoreHandLimit || hand.Count < MaxHandSize)
         {
-            hand.Add(card);
-            OnHandChanged?.Invoke();
+            MoveCard(card, hand, suppressEvents: false, out _, out _, out _, out _);
             return true;
         }
 
-        discardPile.Add(card);
-        OnDiscardPileChanged?.Invoke();
+        MoveCard(card, discardPile, suppressEvents: false, out _, out _, out _, out _);
         return false;
     }
 
@@ -211,7 +350,7 @@ public class BattleDeck
     {
         if (cardData == null) return null;
 
-        int tempId = System.Threading.Interlocked.Decrement(ref _nextTempCardRuntimeID);
+        int tempId = Card.AllocateTemporaryRuntimeId();
         Card tempCard = ModObjectFactory.CreateCard(cardData, owner, tempId, fallbackToPrototypeWithoutLuaManager: true);
         if (tempCard == null) return null;
 
@@ -226,13 +365,12 @@ public class BattleDeck
     {
         if (cardData == null) return null;
 
-        int tempId = System.Threading.Interlocked.Decrement(ref _nextTempCardRuntimeID);
+        int tempId = Card.AllocateTemporaryRuntimeId();
         Card tempCard = ModObjectFactory.CreateCard(cardData, owner, tempId, fallbackToPrototypeWithoutLuaManager: true);
         if (tempCard == null) return null;
 
         tempCard.isTemporary = true;
-        discardPile.Add(tempCard);
-        OnDiscardPileChanged?.Invoke();
+        MoveCard(tempCard, discardPile, suppressEvents: false, out _, out _, out _, out _);
         return tempCard;
     }
 
@@ -243,12 +381,12 @@ public class BattleDeck
     {
         if (cardData == null) return null;
 
-        int tempId = System.Threading.Interlocked.Decrement(ref _nextTempCardRuntimeID);
+        int tempId = Card.AllocateTemporaryRuntimeId();
         Card tempCard = ModObjectFactory.CreateCard(cardData, owner, tempId, fallbackToPrototypeWithoutLuaManager: true);
         if (tempCard == null) return null;
 
         tempCard.isTemporary = true;
-        drawPile.Add(tempCard);
+        MoveCard(tempCard, drawPile, suppressEvents: true, out _, out _, out _, out _);
         if (shuffle)
         {
             drawPile.Shuffle();
@@ -280,7 +418,10 @@ public class BattleDeck
     /// </summary>
     public void DiscardHand()
     {
-        bool hasDiscarded = false;
+        bool anyHandChanged = false;
+        bool anyDrawChanged = false;
+        bool anyDiscardChanged = false;
+        bool anyExhaustChanged = false;
         for (int i = hand.Count - 1; i >= 0; i--)
         {
             if (i >= hand.Count) continue;
@@ -325,20 +466,19 @@ public class BattleDeck
                 continue;
             }
 
-            int currentIndex = hand.IndexOf(card);
-            if (currentIndex >= 0)
+            if (MoveCard(card, discardPile, suppressEvents: true, out bool hC, out bool drC, out bool diC, out bool exC))
             {
-                discardPile.Add(card);
-                hand.RemoveAt(currentIndex);
-                hasDiscarded = true;
+                anyHandChanged |= hC;
+                anyDrawChanged |= drC;
+                anyDiscardChanged |= diC;
+                anyExhaustChanged |= exC;
             }
         }
 
-        if (hasDiscarded)
-        {
-            OnHandChanged?.Invoke();
-            OnDiscardPileChanged?.Invoke();
-        }
+        if (anyHandChanged) OnHandChanged?.Invoke();
+        if (anyDrawChanged) OnDrawPileChanged?.Invoke();
+        if (anyDiscardChanged) OnDiscardPileChanged?.Invoke();
+        if (anyExhaustChanged) OnExhaustPileChanged?.Invoke();
     }
 
     /// <summary>
@@ -355,7 +495,7 @@ public class BattleDeck
     }
 
     /// <summary>
-    /// 특정 카드를 소거(Erase)하여 손패에서 영구 제거하고 이벤트를 발생시킵니다.
+    /// 특정 카드를 소거(Erase)하여 모든 전투 존에서 영구 제거하고 이벤트를 발생시킵니다.
     /// deferDispose가 true이면 Lua/이벤트 리소스 해제를 호출자(예: CardPlayAction)에게 위임합니다.
     /// </summary>
     public void EraseCard(Card card, CardInfo info = null, bool deferDispose = false)
@@ -368,16 +508,15 @@ public class BattleDeck
             CombatEventDispatcher.DispatchEraseCard(owner.eventBus, finalInfo);
         }
 
-        hand.Remove(card);
+        MoveCard(card, null, suppressEvents: false, out _, out _, out _, out _);
         if (!deferDispose)
         {
             card.Dispose();
         }
-        OnHandChanged?.Invoke();
     }
 
     /// <summary>
-    /// 특정 카드를 버림패(묘지) 더미에 추가합니다.
+    /// 특정 카드를 현재 속한 존에서 선제거하고 버림패(묘지) 더미에 단일 삽입합니다.
     /// </summary>
     public void DiscardCard(Card card, CardInfo info = null)
     {
@@ -389,10 +528,7 @@ public class BattleDeck
             CombatEventDispatcher.DispatchDiscardCard(owner.eventBus, finalInfo);
         }
 
-        discardPile.Add(card);
-        hand.Remove(card);
-        OnHandChanged?.Invoke();
-        OnDiscardPileChanged?.Invoke();
+        MoveCard(card, discardPile, suppressEvents: false, out _, out _, out _, out _);
     }
 
     /// <summary>
@@ -434,14 +570,31 @@ public class BattleDeck
 
     /// <summary>
     /// 시전 완료된 카드를 태그 및 플래그에 따라 SingleUse / Destroy / Exhaust / Discard 4갈래로 정산합니다.
+    /// 이미 Execute/효과에 의해 손패·Limbo 외 다른 존으로 이동했거나 소거된 카드는 중복 이동하지 않습니다.
     /// deferDispose가 true이고 Destroy/SingleUse 경로로 소거된 경우 true를 반환하여 호출자가 AfterUseCard 이후 안전 해제하도록 알립니다.
     /// </summary>
     public bool ResolvePlayedCard(Card card, CardInfo info = null, bool deferDispose = false)
     {
         if (card == null || card.IsDisposed) return false;
-        if (info != null && info.cardFlags.HasFlag(CardFlag.NoDiscard)) return false;
 
-        if (hand.Contains(card))
+        bool inHand = hand.Contains(card);
+        bool inResolving = resolvingZone.Contains(card);
+
+        if (info != null && info.cardFlags.HasFlag(CardFlag.NoDiscard))
+        {
+            if (inResolving)
+            {
+                MoveCard(card, hand, suppressEvents: false, out _, out _, out _, out _);
+            }
+            return false;
+        }
+
+        if (!inHand && !inResolving)
+        {
+            return false;
+        }
+
+        if (inHand)
         {
             OnCardPlayedFromHand?.Invoke(card);
         }
@@ -473,7 +626,7 @@ public class BattleDeck
     }
 
     /// <summary>
-    /// 특정 카드를 소멸패(제외) 더미에 추가합니다.
+    /// 특정 카드를 현재 속한 존에서 선제거하고 소멸패(제외) 더미에 단일 삽입합니다.
     /// </summary>
     public void ExhaustCard(Card card, CardInfo info = null)
     {
@@ -485,9 +638,6 @@ public class BattleDeck
             CombatEventDispatcher.DispatchExhaustCard(owner.eventBus, finalInfo);
         }
 
-        exhaustPile.Add(card);
-        hand.Remove(card);
-        OnHandChanged?.Invoke();
-        OnExhaustPileChanged?.Invoke();
+        MoveCard(card, exhaustPile, suppressEvents: false, out _, out _, out _, out _);
     }
 }
