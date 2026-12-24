@@ -17,9 +17,13 @@ public class BattleDeck
 
     private readonly Character owner;
     private readonly PlayerDeck _masterDeck;
+    private System.Random _deckRng = new System.Random();
     private int _drawRecursionDepth = 0;
     private int _drawChainCount = 0;
     private bool _drawCapLogged = false;
+
+    /// <summary>현재 전투 덱 셔플 RNG에 주입된 시드 값입니다.</summary>
+    public int CurrentSeed { get; private set; }
 
     // 더미별 변경 이벤트
     public event Action OnHandChanged;
@@ -202,8 +206,22 @@ public class BattleDeck
         cardList.Clear();
     }
 
-    public void InitDeck(IReadOnlyList<Card> masterDeck)
+    /// <summary>
+    /// 전투 덱 전용 셔플 RNG 시드를 지정합니다. (전역 UnityEngine.Random 미오염)
+    /// </summary>
+    public void SetSeed(int seed)
     {
+        CurrentSeed = seed;
+        _deckRng = new System.Random(seed);
+    }
+
+    public void InitDeck(IReadOnlyList<Card> masterDeck, int? seed = null)
+    {
+        if (seed.HasValue)
+        {
+            SetSeed(seed.Value);
+        }
+
         // 이전 전투에서 남아있는 복제 카드 및 태그의 이벤트 리스너를 완전히 해제
         DisposeDeck();
         if (owner != null)
@@ -389,14 +407,14 @@ public class BattleDeck
         MoveCard(tempCard, drawPile, suppressEvents: true, out _, out _, out _, out _);
         if (shuffle)
         {
-            drawPile.Shuffle();
+            drawPile.Shuffle(_deckRng);
         }
         OnDrawPileChanged?.Invoke();
         return tempCard;
     }
 
     /// <summary>
-    /// 드로우 더미를 셔플합니다.
+    /// 드로우 더미를 전용 시드 RNG(_deckRng)로 결정론적 셔플합니다.
     /// </summary>
     public void ShuffleDrawPile(bool suppressEvent = false)
     {
@@ -405,7 +423,7 @@ public class BattleDeck
             CombatEventDispatcher.DispatchShuffleDeck(owner.eventBus, drawPile);
         }
 
-        drawPile.Shuffle();
+        drawPile.Shuffle(_deckRng);
 
         if (!suppressEvent)
         {

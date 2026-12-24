@@ -23,14 +23,14 @@ public class Player : IDisposable
     // 전투 종료 직전 손패 스냅샷 기반 전투 승리 골드 보상 배율 (찬탈자의 탐욕 -20% 등)
     private float _lastBattleGoldRewardMultiplier = 1f;
 
-    public void InitBattleDeck()
+    public void InitBattleDeck(int? battleSeed = null)
     {
         _lastBattleGoldRewardMultiplier = 1f;
         if (battleDeck == null)
         {
             battleDeck = new BattleDeck(character, deck);
         }
-        battleDeck.InitDeck(masterDeck);
+        battleDeck.InitDeck(masterDeck, battleSeed);
     }
 
     public void DisposeBattleDeck(bool suppressEvents = false)

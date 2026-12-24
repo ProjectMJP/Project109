@@ -456,6 +456,25 @@ public class RunManager : MonoBehaviour
         }
     }
 
+    private int ResolveCurrentBattleSeed()
+    {
+        if (currentExploreNode != null && currentExploreNode.encounterData != null)
+        {
+            EncounterData enc = currentExploreNode.encounterData;
+            if (enc.stageSeed != 0)
+            {
+                return enc.stageSeed;
+            }
+            return StageManager.ComputeDeterministicStageSeed(
+                currentExploreNode.floor,
+                currentExploreNode.index,
+                enc.mapDataId,
+                enc.battleDataId);
+        }
+
+        return System.Environment.TickCount;
+    }
+
     public void OnMapStateChanged(MapState newState)
     {
         EnsurePlayerInstancesInitialized();
@@ -482,7 +501,8 @@ public class RunManager : MonoBehaviour
                 battleManager.ClearBattle();
             }
 
-            playerBattleController.OnBattleStart();
+            int battleSeed = ResolveCurrentBattleSeed();
+            playerBattleController.OnBattleStart(battleSeed);
 
             // 전투 매니저 시작!
             List<ICharacterController> players = new List<ICharacterController> { playerBattleController };

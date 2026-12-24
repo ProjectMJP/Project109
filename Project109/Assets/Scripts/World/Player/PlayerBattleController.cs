@@ -486,11 +486,19 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
     }
 
-    public void OnBattleStart()
+    public void OnBattleStart(int? battleSeed = null)
     {
+        int? deckSeed = null;
+        if (battleSeed.HasValue)
+        {
+            deckSeed = unchecked((battleSeed.Value * 397) ^ 0x51F7D2A1);
+            int targetSeed = unchecked((battleSeed.Value * 733) ^ 0x2C1B3C6D);
+            _targetQuery?.SetRandomSeed(targetSeed);
+        }
+
         if (player != null)
         {
-            player.InitBattleDeck();
+            player.InitBattleDeck(deckSeed);
         }
 
         if (UIManager.instance != null)

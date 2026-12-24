@@ -334,19 +334,34 @@ public class BattleTargetQuery
         return enemies;
     }
 
+    private System.Random _targetRng = new System.Random();
+
+    /// <summary>현재 무작위 타깃 추첨 RNG에 주입된 시드 값입니다.</summary>
+    public int CurrentRandomSeed { get; private set; }
+
     /// <summary>
-    /// 후보 리스트 중 지정된 수량만큼 대상을 무작위 추첨합니다. (중복 허용 여부 옵션 반영)
+    /// 무작위 타깃 추첨 전용 System.Random 시드를 주입합니다. (전역 UnityEngine.Random 미오염)
     /// </summary>
-    public List<Character> PickRandomTargets(List<Character> candidates, int count, bool allowDuplicate)
+    public void SetRandomSeed(int seed)
+    {
+        CurrentRandomSeed = seed;
+        _targetRng = new System.Random(seed);
+    }
+
+    /// <summary>
+    /// 후보 리스트 중 지정된 수량만큼 대상을 전용 시드 RNG로 무작위 추첨합니다. (중복 허용 여부 옵션 반영)
+    /// </summary>
+    public List<Character> PickRandomTargets(List<Character> candidates, int count, bool allowDuplicate, System.Random rngOverride = null)
     {
         List<Character> result = new List<Character>();
         if (candidates == null || candidates.Count == 0 || count <= 0) return result;
 
+        System.Random rng = rngOverride ?? _targetRng ?? new System.Random();
         if (allowDuplicate)
         {
             for (int i = 0; i < count; i++)
             {
-                int idx = UnityEngine.Random.Range(0, candidates.Count);
+                int idx = rng.Next(0, candidates.Count);
                 result.Add(candidates[idx]);
             }
         }
@@ -356,7 +371,7 @@ public class BattleTargetQuery
             int pickCount = Mathf.Min(count, pool.Count);
             for (int i = 0; i < pickCount; i++)
             {
-                int idx = UnityEngine.Random.Range(0, pool.Count);
+                int idx = rng.Next(0, pool.Count);
                 result.Add(pool[idx]);
                 pool.RemoveAt(idx);
             }

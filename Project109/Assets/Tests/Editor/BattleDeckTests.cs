@@ -306,4 +306,125 @@ public class BattleDeckTests
             _deck.DrawCards(1);
         }
     }
+
+    [Test]
+    public void ShuffleDrawPile_FourCards24000Trials_PassesChiSquareUniformity()
+    {
+        var counts = new System.Collections.Generic.Dictionary<int, int>(24);
+        var deck = new BattleDeck(null);
+        deck.SetSeed(159001);
+
+        Card c1 = CreateDummyCard(1);
+        Card c2 = CreateDummyCard(2);
+        Card c3 = CreateDummyCard(3);
+        Card c4 = CreateDummyCard(4);
+
+        const int trials = 24000;
+        for (int t = 0; t < trials; t++)
+        {
+            deck.drawPile.Clear();
+            deck.drawPile.Add(c1);
+            deck.drawPile.Add(c2);
+            deck.drawPile.Add(c3);
+            deck.drawPile.Add(c4);
+
+            deck.ShuffleDrawPile(suppressEvent: true);
+
+            int permKey = deck.drawPile[0].runtimeID * 1000
+                        + deck.drawPile[1].runtimeID * 100
+                        + deck.drawPile[2].runtimeID * 10
+                        + deck.drawPile[3].runtimeID;
+
+            if (counts.TryGetValue(permKey, out int existing))
+            {
+                counts[permKey] = existing + 1;
+            }
+            else
+            {
+                counts[permKey] = 1;
+            }
+        }
+
+        Assert.AreEqual(24, counts.Count, "4! = 24개의 모든 순열이 최소 1회 이상 출현해야 합니다.");
+        double expected = trials / 24.0;
+        double chiSquare = 0.0;
+        foreach (int observed in counts.Values)
+        {
+            double diff = observed - expected;
+            chiSquare += (diff * diff) / expected;
+        }
+
+        Assert.Less(chiSquare, 41.6, $"4카드 24,000회 셔플 카이제곱 균일성 실패 (chi^2={chiSquare:F2} >= 41.6, df=23, p<0.01)");
+    }
+
+    [Test]
+    public void BattleDeckAndPickRandomTargets_SameSeed_ReplaysIdentically_AndDoesNotPolluteUnityRandom()
+    {
+        UnityEngine.Random.InitState(424242);
+        UnityEngine.Random.State savedState = UnityEngine.Random.state;
+
+        var masterA = new System.Collections.Generic.List<Card>();
+        var masterB = new System.Collections.Generic.List<Card>();
+        for (int i = 1; i <= 12; i++)
+        {
+            masterA.Add(CreateDummyCard(i));
+            masterB.Add(CreateDummyCard(i));
+        }
+
+        var deckA = new BattleDeck(null);
+        var deckB = new BattleDeck(null);
+        deckA.InitDeck(masterA, seed: 77777);
+        deckB.InitDeck(masterB, seed: 77777);
+
+        var tempData = new CardData { cardName = "temp_rng_card", stamina = 0 };
+        deckA.CreateTemporaryCardToDrawPile(tempData, shuffle: true);
+        deckB.CreateTemporaryCardToDrawPile(tempData, shuffle: true);
+
+        Assert.AreEqual(deckA.drawPile.Count, deckB.drawPile.Count);
+        for (int i = 0; i < deckA.drawPile.Count; i++)
+        {
+            Assert.AreEqual(deckA.drawPile[i].cardName, deckB.drawPile[i].cardName);
+            Assert.AreEqual(deckA.drawPile[i].runtimeID >= 0, deckB.drawPile[i].runtimeID >= 0);
+            if (deckA.drawPile[i].runtimeID >= 0)
+            {
+                Assert.AreEqual(deckA.drawPile[i].runtimeID, deckB.drawPile[i].runtimeID);
+            }
+        }
+
+        var objs = new System.Collections.Generic.List<UnityEngine.GameObject>();
+        try
+        {
+            var candidates = new System.Collections.Generic.List<Character>();
+            for (int i = 0; i < 6; i++)
+            {
+                var go = new UnityEngine.GameObject($"RngTarget_{i}");
+                objs.Add(go);
+                candidates.Add(go.AddComponent<Character>());
+            }
+
+            var queryA = new BattleTargetQuery(null);
+            var queryB = new BattleTargetQuery(null);
+            queryA.SetRandomSeed(99999);
+            queryB.SetRandomSeed(99999);
+
+            var picksNoDupA = queryA.PickRandomTargets(candidates, 4, allowDuplicate: false);
+            var picksNoDupB = queryB.PickRandomTargets(candidates, 4, allowDuplicate: false);
+            CollectionAssert.AreEqual(picksNoDupA, picksNoDupB);
+
+            var picksDupA = queryA.PickRandomTargets(candidates, 5, allowDuplicate: true);
+            var picksDupB = queryB.PickRandomTargets(candidates, 5, allowDuplicate: true);
+            CollectionAssert.AreEqual(picksDupA, picksDupB);
+
+            // 전역 UnityEngine.Random 상태가 전혀 오염되지 않았는지 검증
+            UnityEngine.Random.State afterState = UnityEngine.Random.state;
+            Assert.AreEqual(savedState, afterState, "BattleDeck 셔플 및 PickRandomTargets는 전역 UnityEngine.Random을 오염시키면 안 됩니다.");
+        }
+        finally
+        {
+            for (int i = objs.Count - 1; i >= 0; i--)
+            {
+                UnityEngine.Object.DestroyImmediate(objs[i]);
+            }
+        }
+    }
 }
