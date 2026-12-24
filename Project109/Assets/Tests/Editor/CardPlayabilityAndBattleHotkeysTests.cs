@@ -506,6 +506,10 @@ public class CardPlayabilityAndBattleHotkeysTests
 
         // 액션 큐 정리 후 수동 지정형 카드(인덱스 1, 키 '2') 테스트 -> 1회 입력 시 즉시 타깃팅 모드 진입
         ActionQueueManager.Instance.ClearQueue(invokeCanceled: true);
+        if (!player.battleDeck.hand.Contains(selfCard))
+        {
+            player.battleDeck.hand.Insert(0, selfCard);
+        }
         controller.HandleCardHotkey(1);
         Assert.AreEqual(PlayerControlState.TargetSelection, controller.controlState);
         Assert.AreSame(enemyCard, controller.ActiveTargetingCard);

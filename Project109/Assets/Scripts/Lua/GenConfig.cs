@@ -106,11 +106,11 @@ public static class GenConfig
     };
 
     // XLua 값 타입(순수 struct 및 enum) 전달 시 박싱(GC Alloc)을 제거할 타입 목록
+    // 주의: Vector2Int/Vector3Int는 내부 좌표가 private 필드(m_X/m_Y/m_Z)이므로 GCOptimize에 넣으면
+    // PackUnpack.cs가 빈 0바이트 패커를 생성해 Lua로 전달되는 모든 좌표가 (0, 0)으로 깨집니다.
     [GCOptimize]
     public static List<Type> GCOptimize = new List<Type>()
     {
-        typeof(Vector2Int),
-        typeof(Vector3Int),
         typeof(LookDirection),
         typeof(FacingZone),
         typeof(FacingHitRelation),

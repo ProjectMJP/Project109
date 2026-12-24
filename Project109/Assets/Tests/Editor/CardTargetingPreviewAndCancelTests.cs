@@ -489,6 +489,7 @@ public class CardTargetingPreviewAndCancelTests
         Assert.IsFalse(battleUI.EndTurnButton.interactable);
 
         // 5. 타깃팅 도중 OnBattleEnd() 호출 시에도 프리뷰 및 타깃팅 상태 안전 정리
+        player.battleDeck.discardPile.Clear();
         controller.OnTurnStart();
         Assert.IsTrue(battleUI.EndTurnButton.interactable);
         controller.TryUseCard(targetCard);

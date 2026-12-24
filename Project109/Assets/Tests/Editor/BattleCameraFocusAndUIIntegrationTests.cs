@@ -569,6 +569,7 @@ public class BattleCameraFocusAndUIIntegrationTests
             playerCtrl,
             new ICharacterController[] { new StubEnemyController(enemyA), new StubEnemyController(enemyB) });
         battleManager.RequestTurnStart(playerChar);
+        playerChar.curStamina = 10f;
 
         // 1. 단일 대상 카드 -> 적 위치 포커싱
         Card singleCard = CreateCard("Snipe", "SingleEnemy", 1, 5);
