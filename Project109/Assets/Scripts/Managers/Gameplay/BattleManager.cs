@@ -895,7 +895,7 @@ public class BattleManager : IInitializable, IDisposable
         tileIntensity = 0f;
         tileFlashColor = TileFlashHealthColor;
 
-        if (info.damageFlags.HasFlag(DamageFlag.Preview))
+        if ((info.damageFlags & DamageFlag.Preview) != 0)
         {
             return;
         }
@@ -917,6 +917,28 @@ public class BattleManager : IInitializable, IDisposable
             return;
         }
 
+        // 무효화·실드 완전 흡수 분기를 배후(1.5x)/충돌/강타 분기보다 최우선 평가 (unity-architecture-rule §2.5)
+        bool isFullShieldAbsorb = !info.isShieldBroken && (info.isBlocked || (hasShieldDamage && !hasHpDamage));
+        if (isFullShieldAbsorb)
+        {
+            shakeIntensity = 0.06f;
+            shakeDuration = 0.09f;
+            hitStopDuration = 0f;
+            tileIntensity = 0.60f;
+            tileFlashColor = TileFlashShieldColor;
+            return;
+        }
+
+        if (info.isBackstab && info.isShieldBroken)
+        {
+            shakeIntensity = 0.30f;
+            shakeDuration = 0.24f;
+            hitStopDuration = 0.058f;
+            tileIntensity = 1.35f;
+            tileFlashColor = TileFlashBackstabColor;
+            return;
+        }
+
         if (info.isBackstab)
         {
             shakeIntensity = 0.28f;
@@ -927,7 +949,17 @@ public class BattleManager : IInitializable, IDisposable
             return;
         }
 
-        if (info.damageFlags.HasFlag(DamageFlag.Collision))
+        if (info.isShieldBroken)
+        {
+            shakeIntensity = 0.24f;
+            shakeDuration = 0.20f;
+            hitStopDuration = 0.048f;
+            tileIntensity = 1.25f;
+            tileFlashColor = TileFlashShieldColor;
+            return;
+        }
+
+        if ((info.damageFlags & DamageFlag.Collision) != 0)
         {
             shakeIntensity = 0.22f;
             shakeDuration = 0.18f;
@@ -950,22 +982,11 @@ public class BattleManager : IInitializable, IDisposable
             return;
         }
 
-        if (hasHpDamage)
-        {
-            shakeIntensity = 0.10f;
-            shakeDuration = 0.12f;
-            hitStopDuration = 0f;
-            tileIntensity = 0.85f;
-            tileFlashColor = TileFlashHealthColor;
-            return;
-        }
-
-        // 실드 완전 흡수 피격
-        shakeIntensity = 0.06f;
-        shakeDuration = 0.09f;
+        shakeIntensity = 0.10f;
+        shakeDuration = 0.12f;
         hitStopDuration = 0f;
-        tileIntensity = 0.60f;
-        tileFlashColor = TileFlashShieldColor;
+        tileIntensity = 0.85f;
+        tileFlashColor = TileFlashHealthColor;
     }
 
     private void HandleCombatantHitVisual(Character target, DamageInfo info)
@@ -988,7 +1009,11 @@ public class BattleManager : IInitializable, IDisposable
 
             if (hitStopDuration > 0f)
             {
-                CameraController.instance.TriggerHitStop(hitStopDuration);
+                int hitStopTier = info.isFatal ? 4
+                    : (info.isBackstab || info.isShieldBroken) ? 3
+                    : ((info.damageFlags & DamageFlag.Collision) != 0) ? 2
+                    : 1;
+                CameraController.instance.TriggerHitStop(hitStopDuration, -1f, hitStopTier);
             }
         }
 
@@ -1067,7 +1092,7 @@ public class BattleManager : IInitializable, IDisposable
         triggerBackstabSpark = false;
         triggerCollisionRing = false;
 
-        if (info.damageFlags.HasFlag(DamageFlag.Preview))
+        if ((info.damageFlags & DamageFlag.Preview) != 0)
         {
             return;
         }
@@ -1079,6 +1104,14 @@ public class BattleManager : IInitializable, IDisposable
             return;
         }
 
+        // 실드 완전 흡수 시 배후 스파크·충돌 링 등 과장된 강조 VFX를 선행 차단합니다.
+        bool isFullShieldAbsorb = !info.isShieldBroken && (info.isBlocked || (hasShieldDamage && !hasHpDamage));
+        if (isFullShieldAbsorb)
+        {
+            primaryPreset = CombatVFXPreset.ShieldBlock;
+            return;
+        }
+
         if (info.isShieldBroken)
         {
             primaryPreset = CombatVFXPreset.ShieldBreak;
@@ -1086,10 +1119,6 @@ public class BattleManager : IInitializable, IDisposable
             {
                 secondaryPreset = CombatVFXPreset.HitImpact;
             }
-        }
-        else if (hasShieldDamage && !hasHpDamage)
-        {
-            primaryPreset = CombatVFXPreset.ShieldBlock;
         }
         else
         {
@@ -1101,7 +1130,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         triggerBackstabSpark = info.isBackstab;
-        triggerCollisionRing = info.damageFlags.HasFlag(DamageFlag.Collision);
+        triggerCollisionRing = (info.damageFlags & DamageFlag.Collision) != 0;
     }
 
     private void HandleGlobalShieldGainedVfx(Character target, float amount)
@@ -1693,8 +1722,8 @@ public class BattleManager : IInitializable, IDisposable
             ActionQueueManager.Instance.ClearQueue();
         }
 
-        CleanupCombatants();
-        ResetBattleCameraState();
+        CleanupCombatants(preserveDyingEnemyVisuals: true);
+        ResetBattleCameraState(preserveDeathFeedback: true);
 
         // 상위 시스템에 전투 승리 알림 (RunManager가 맵 상태 복귀 및 보상 상자 스폰 처리)
         OnBattleWon?.Invoke();
@@ -1719,7 +1748,7 @@ public class BattleManager : IInitializable, IDisposable
         OnBattleEnded?.Invoke(BattleResultType.Defeat);
     }
 
-    private void CleanupCombatants()
+    private void CleanupCombatants(bool preserveDyingEnemyVisuals = false)
     {
         if (currentTurnController != null)
         {
@@ -1779,7 +1808,36 @@ public class BattleManager : IInitializable, IDisposable
                     combatant.controlledCharacter.effectManager.ClearAllEffects(true);
                 }
                 combatant.controlledCharacter.NotifyLeftBattle();
-                combatant.controlledCharacter.gameObject.SetActive(false);
+
+                if (preserveDyingEnemyVisuals && Application.isPlaying && combatant.controlledCharacter.gameObject.activeInHierarchy)
+                {
+                    Character deadEnemy = combatant.controlledCharacter;
+                    if (!_dyingVisualCharacters.Contains(deadEnemy))
+                    {
+                        CharacterActionMotion actionMotion = deadEnemy.GetComponent<CharacterActionMotion>();
+                        if (actionMotion != null)
+                        {
+                            _dyingVisualCharacters.Add(deadEnemy);
+                            Character capturedDead = deadEnemy;
+                            actionMotion.PlayDeathMotion(() =>
+                            {
+                                _dyingVisualCharacters.Remove(capturedDead);
+                                if (capturedDead != null)
+                                {
+                                    capturedDead.gameObject.SetActive(false);
+                                }
+                            });
+                        }
+                        else
+                        {
+                            deadEnemy.gameObject.SetActive(false);
+                        }
+                    }
+                }
+                else
+                {
+                    combatant.controlledCharacter.gameObject.SetActive(false);
+                }
             }
             else
             {
@@ -1793,7 +1851,10 @@ public class BattleManager : IInitializable, IDisposable
             }
         }
 
-        FlushDyingVisualCharactersImmediate();
+        if (!preserveDyingEnemyVisuals)
+        {
+            FlushDyingVisualCharactersImmediate();
+        }
         UnsubscribeGlobalVfxEvents();
         playerTeam.Clear();
         enemyTeam.Clear();

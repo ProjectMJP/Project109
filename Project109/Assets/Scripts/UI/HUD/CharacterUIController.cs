@@ -138,6 +138,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         {
             intentUI.StopTelegraph(restoreVisuals: true);
         }
+        SetTimelineHighlight(false);
         SetTargetingHighlight(false);
     }
 

@@ -602,6 +602,48 @@ public class PauseMenuTimeFreezeTests
         }
     }
 
+    [Test]
+    public void PauseMenuPanel_OpenDuringHitStop_ThenReturnToTitle_ResetsTimeScaleToOne()
+    {
+        TimeScaleCoordinator.ResetAll();
+        UIManager uiManager = CreateTestUIManager();
+        GameObject pausePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
+        Assert.IsNotNull(pausePrefab);
+
+        GameObject pauseGo = Track(UnityEngine.Object.Instantiate(pausePrefab, uiManager.popupUILayer.transform, false));
+        PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
+        Assert.IsNotNull(pausePanel);
+
+        // 히트스톱 활성(0.05f) 도중 ESC 일시정지 진입
+        TimeScaleCoordinator.SetHitStop(0.05f);
+        Assert.AreEqual(0.05f, Time.timeScale, 0.0001f);
+
+        pausePanel.OnOpen();
+        Assert.AreEqual(0f, Time.timeScale, 0.0001f);
+        Assert.AreEqual(1f, TimeScaleCoordinator.BaseTimeScale, 0.0001f, "히트스톱 중 일시정지 진입 시 BaseTimeScale이 0.05f로 오염되어서는 안 됩니다.");
+
+        // 일시정지 중 런 포기 실행 → 0.05f 고착 없이 1.0f 복원
+        GameObject gsmGo = Track(new GameObject("[TestGSMForHitStopAbandon]"));
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        gsm.SetInDungeonState(true);
+        SetStaticAutoProperty<GameSceneManager>("instance", gsm);
+        try
+        {
+            SetPrivateField(pausePanel, "_isTransitioning", false);
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, "[SaveSystem] GameSceneManager에 플레이어 정보가 없어 저장할 수 없습니다.");
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, "[GameSceneManager] SceneLoadManager 인스턴스가 없습니다.");
+            InvokePrivateMethod(pausePanel, "ExecuteAbandonRun");
+            Assert.AreEqual(1f, Time.timeScale, 0.0001f, "히트스톱 중 일시정지 후 런 포기 시 0.05f 고착 없이 1.0f로 복원되어야 합니다.");
+            Assert.IsFalse(TimeScaleCoordinator.IsHitStopActive);
+            Assert.IsFalse(TimeScaleCoordinator.IsPaused);
+        }
+        finally
+        {
+            SetStaticAutoProperty<GameSceneManager>("instance", null);
+            TimeScaleCoordinator.ResetAll();
+        }
+    }
+
     private static T GetPrivateField<T>(object target, string fieldName)
     {
         FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);

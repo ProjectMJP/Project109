@@ -427,6 +427,31 @@ public class Character : MonoBehaviour, IDamageable
         LuaManager.OnBeforeLuaEnvDispose += CleanupLuaResources;
     }
 
+    private struct DeferredCollisionFeedback
+    {
+        public Character target;
+        public DamageInfo info;
+        public Action<Character, DamageInfo> indicatorHandler;
+        public Action<Character, DamageInfo> hitVisualHandler;
+    }
+
+    private static int _collisionFeedbackDeferDepth;
+    private static readonly List<DeferredCollisionFeedback> _pendingDeferredCollisionFeedbacks = new List<DeferredCollisionFeedback>(4);
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetDeferredCollisionFeedbackState()
+    {
+        _collisionFeedbackDeferDepth = 0;
+        _pendingDeferredCollisionFeedbacks.Clear();
+    }
+
+    private void OnDisable()
+    {
+        characterMove?.StopMoving();
+        ClearDamagePreview();
+        NotifyActionTelegraphCanceled();
+    }
+
     private void OnDestroy()
     {
         LuaManager.OnBeforeLuaEnvDispose -= CleanupLuaResources;
@@ -1284,17 +1309,28 @@ public class Character : MonoBehaviour, IDamageable
                 }
             }
 
-            // 데미지 표시기 및 상황별 피격 SFX 이벤트 트리거 (isFatal 확정 후 발행, 프리뷰 피해 제외)
-            if (!info.damageFlags.HasFlag(DamageFlag.Preview))
+            // 데미지 표시기 및 상황별 피격 SFX / 비주얼 연출 이벤트 트리거 (isFatal 확정 후 발행, 프리뷰 피해 제외)
+            if ((info.damageFlags & DamageFlag.Preview) == 0)
             {
-                OnCharacterDamagedIndicator?.Invoke(this, info);
-            }
-
-            // 피격 비주얼 연출(플래시/휘청거림/셰이크·히트스톱 브릿지) 이벤트 트리거 (isFatal 확정 후 발행, 프리뷰 피해 제외)
-            if (!info.damageFlags.HasFlag(DamageFlag.Preview) &&
-                (info.hpDamageAmount > 0f || info.shieldDamageAmount > 0f))
-            {
-                OnCharacterHitVisual?.Invoke(this, info);
+                bool shouldEmitHitVisual = info.hpDamageAmount > 0f || info.shieldDamageAmount > 0f;
+                if (_collisionFeedbackDeferDepth > 0 && (info.damageFlags & DamageFlag.Collision) != 0)
+                {
+                    _pendingDeferredCollisionFeedbacks.Add(new DeferredCollisionFeedback
+                    {
+                        target = this,
+                        info = info,
+                        indicatorHandler = OnCharacterDamagedIndicator,
+                        hitVisualHandler = shouldEmitHitVisual ? OnCharacterHitVisual : null
+                    });
+                }
+                else
+                {
+                    OnCharacterDamagedIndicator?.Invoke(this, info);
+                    if (shouldEmitHitVisual)
+                    {
+                        OnCharacterHitVisual?.Invoke(this, info);
+                    }
+                }
             }
 
             // 전투 파이프라인 디버그 감사 로그 (에디터 및 Development Build 전용)
@@ -1898,6 +1934,14 @@ public class Character : MonoBehaviour, IDamageable
         Vector2Int startCoord = startTile.GetCoord();
         bool isCollided = false;
         List<Tile> confirmedPath = new List<Tile>(Mathf.Max(0, distance));
+        bool shouldDeferCollisionFeedback = Application.isPlaying && gameObject.activeInHierarchy && distance > 0;
+        List<DeferredCollisionFeedback> capturedCollisionFeedbacks = null;
+        int deferredStartIndex = _pendingDeferredCollisionFeedbacks.Count;
+
+        if (shouldDeferCollisionFeedback)
+        {
+            _collisionFeedbackDeferDepth++;
+        }
 
         CombatResolutionBarrier.BeginScope();
         try
@@ -2015,16 +2059,54 @@ public class Character : MonoBehaviour, IDamageable
         }
         finally
         {
+            if (shouldDeferCollisionFeedback)
+            {
+                _collisionFeedbackDeferDepth = Mathf.Max(0, _collisionFeedbackDeferDepth - 1);
+                int count = _pendingDeferredCollisionFeedbacks.Count - deferredStartIndex;
+                if (count > 0)
+                {
+                    capturedCollisionFeedbacks = new List<DeferredCollisionFeedback>(count);
+                    for (int i = deferredStartIndex; i < _pendingDeferredCollisionFeedbacks.Count; i++)
+                    {
+                        capturedCollisionFeedbacks.Add(_pendingDeferredCollisionFeedbacks[i]);
+                    }
+                    _pendingDeferredCollisionFeedbacks.RemoveRange(deferredStartIndex, count);
+                }
+            }
             CombatResolutionBarrier.EndScope();
         }
 
-        // 4. 확정된 경로에 대한 3D 시각 연출 코루틴 분리 실행 (논리 상태는 이미 확정 완료)
+        // 4. 확정된 경로에 대한 3D 시각 연출 코루틴 분리 실행 (논리 상태는 이미 확정 완료, 충돌 시각/청각 주스는 도착 시점에 발행)
         if (confirmedPath.Count > 0)
         {
-            characterMove.PlayForcedMoveVisual(confirmedPath, moveSpeedMultiplier);
+            if (capturedCollisionFeedbacks != null && capturedCollisionFeedbacks.Count > 0)
+            {
+                List<DeferredCollisionFeedback> pending = capturedCollisionFeedbacks;
+                characterMove.PlayForcedMoveVisual(confirmedPath, moveSpeedMultiplier, () => EmitDeferredCollisionFeedback(pending));
+            }
+            else
+            {
+                characterMove.PlayForcedMoveVisual(confirmedPath, moveSpeedMultiplier);
+            }
+        }
+        else if (capturedCollisionFeedbacks != null && capturedCollisionFeedbacks.Count > 0)
+        {
+            EmitDeferredCollisionFeedback(capturedCollisionFeedbacks);
         }
 
         return isCollided;
+    }
+
+    private static void EmitDeferredCollisionFeedback(List<DeferredCollisionFeedback> feedbacks)
+    {
+        if (feedbacks == null) return;
+        for (int i = 0; i < feedbacks.Count; i++)
+        {
+            DeferredCollisionFeedback entry = feedbacks[i];
+            if (entry.target == null) continue;
+            entry.indicatorHandler?.Invoke(entry.target, entry.info);
+            entry.hitVisualHandler?.Invoke(entry.target, entry.info);
+        }
     }
 
     /// <summary>

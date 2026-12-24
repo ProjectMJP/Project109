@@ -85,7 +85,6 @@ public class PauseMenuPanel : UIPanelBase
     private bool _isTransitioning;
     private bool _isSyncingSettingsUI;
     private bool _isTimePaused;
-    private float _timeScaleBeforePause = 1f;
 
     private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
     private CompendiumRelicObtainSourceFilter _relicObtainSourceFilter = CompendiumRelicObtainSourceFilter.All;
@@ -495,12 +494,11 @@ public class PauseMenuPanel : UIPanelBase
             returnToTitleButton.interactable = false;
         }
 
-        // 1. 시간 배율 복원 및 팝업 닫기
-        RestoreGameTime(forceFallbackIfZero: true);
+        // 1. 시간 배율 전체 초기화 및 팝업 닫기 (히트스톱 중 런 포기 시 0.05f 고착 방지)
+        _isTimePaused = false;
+        TimeScaleCoordinator.ResetAll();
         CloseOpenedDeckPanelIfNeeded();
         Close();
-
-        // 2. 런 종료 공통 정리 및 은신처 귀환은 GameSceneManager 커맨드에 위임
         if (GameSceneManager.instance != null)
         {
             GameSceneManager.instance.AbandonRunToHideout();
@@ -521,12 +519,11 @@ public class PauseMenuPanel : UIPanelBase
             returnToTitleButton.interactable = false;
         }
 
-        // 1. 시간 배율 복원 및 팝업 닫기
-        RestoreGameTime(forceFallbackIfZero: true);
+        // 1. 시간 배율 전체 초기화 및 팝업 닫기 (히트스톱 중 타이틀 복귀 시 0.05f 고착 방지)
+        _isTimePaused = false;
+        TimeScaleCoordinator.ResetAll();
         CloseOpenedDeckPanelIfNeeded();
         Close();
-
-        // 2. 안전 저장 및 타이틀 씬 전환은 GameSceneManager 커맨드에 위임
         if (GameSceneManager.instance != null)
         {
             GameSceneManager.instance.SaveAndReturnToTitle();
@@ -779,13 +776,10 @@ public class PauseMenuPanel : UIPanelBase
     {
         if (!_isTimePaused)
         {
-            // 중복 OnOpen 호출 시 0f로 덮어쓰지 않도록 최초 일시정지 진입 시점의 양수 배율만 보존합니다.
-            float currentScale = Time.timeScale;
-            _timeScaleBeforePause = currentScale > 0f ? currentScale : 1f;
             _isTimePaused = true;
         }
 
-        Time.timeScale = 0f;
+        TimeScaleCoordinator.SetPaused(true);
     }
 
     private void RestoreGameTime(bool forceFallbackIfZero)
@@ -793,12 +787,11 @@ public class PauseMenuPanel : UIPanelBase
         if (_isTimePaused)
         {
             _isTimePaused = false;
-            Time.timeScale = _timeScaleBeforePause > 0f ? _timeScaleBeforePause : 1f;
-            _timeScaleBeforePause = 1f;
+            TimeScaleCoordinator.SetPaused(false);
         }
-        else if (forceFallbackIfZero && Time.timeScale <= 0f)
+        else if (forceFallbackIfZero && TimeScaleCoordinator.IsEffectivelyPaused)
         {
-            Time.timeScale = 1f;
+            TimeScaleCoordinator.ResetAll();
         }
     }
 

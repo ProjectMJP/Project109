@@ -43,6 +43,7 @@ public class UIStyledButton : MonoBehaviour,
     private bool _isHovered;
     private bool _isSelected;
     private bool _isPressed;
+    private bool _hasAppliedStyle;
     private Vector3 _baseScale = Vector3.one;
 
     public UIButtonStyleVariant Variant => variant;
@@ -70,7 +71,14 @@ public class UIStyledButton : MonoBehaviour,
         _isHovered = false;
         _isSelected = false;
         _isPressed = false;
-        transform.localScale = _baseScale;
+        if (_hasAppliedStyle)
+        {
+            ApplyVisualStateImmediate();
+        }
+        else
+        {
+            transform.localScale = _baseScale;
+        }
     }
 
     private void OnDestroy()
@@ -153,6 +161,7 @@ public class UIStyledButton : MonoBehaviour,
             UIStyleTokens.ApplyTypography(labelText, labelTypography);
         }
 
+        _hasAppliedStyle = true;
         ApplyVisualStateImmediate();
     }
 

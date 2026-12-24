@@ -45,7 +45,7 @@ public static class EditorTestResetUtility
         ResetAutoPropertyBacking<BattleTimelinePanel>("Instance");
 
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
-        Time.timeScale = 1f;
+        TimeScaleCoordinator.ResetAll();
     }
 
     /// <summary>

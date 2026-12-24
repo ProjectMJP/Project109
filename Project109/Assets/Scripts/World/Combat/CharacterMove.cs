@@ -397,9 +397,34 @@ public class CharacterMove
     public void PlaySidestepOffset(Vector3 moverTravelWorldDir, float duration = 0.35f)
     {
         if (!Application.isPlaying || this.character == null || this.character.isDead) return;
-        if (this.character.transform.childCount == 0) return;
 
-        Transform modelTransform = this.character.transform.GetChild(0);
+        // 행동/사망 모션 또는 피격 휘청거림 활성 중에는 기준 포즈 오염 및 트윈 경합을 막기 위해 비켜서기를 생략합니다.
+        CharacterActionMotion actionMotion = this.character.GetComponent<CharacterActionMotion>();
+        if (actionMotion != null && (actionMotion.IsMotionActive || actionMotion.IsPlayingDeathMotion))
+        {
+            return;
+        }
+
+        CharacterHitFeedback hitFeedback = this.character.GetComponent<CharacterHitFeedback>();
+        if (hitFeedback != null && hitFeedback.IsStaggerActive)
+        {
+            return;
+        }
+
+        Transform modelTransform = null;
+        if (actionMotion != null && actionMotion.VisualTarget != null)
+        {
+            modelTransform = actionMotion.VisualTarget;
+        }
+        else if (hitFeedback != null && hitFeedback.VisualTarget != null)
+        {
+            modelTransform = hitFeedback.VisualTarget;
+        }
+        else if (this.character.transform.childCount > 0)
+        {
+            modelTransform = this.character.transform.GetChild(0);
+        }
+
         if (modelTransform == null) return;
 
         if (!_hasCachedSidestepRestPos || _cachedSidestepModelTransform != modelTransform)

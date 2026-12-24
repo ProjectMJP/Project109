@@ -445,6 +445,7 @@ public class GameSceneManager : MonoBehaviour
         }
         else
         {
+            TimeScaleCoordinator.ResetAll();
             UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
         }
     }
@@ -1036,6 +1037,7 @@ public class GameSceneManager : MonoBehaviour
 
     private static void LoadMainMenuScene()
     {
+        TimeScaleCoordinator.ResetAll();
         if (SceneLoadManager.instance != null)
         {
             SceneLoadManager.instance.LoadScene("MainMenu");

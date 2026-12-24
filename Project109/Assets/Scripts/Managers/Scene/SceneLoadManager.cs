@@ -108,6 +108,7 @@ public class SceneLoadManager : MonoBehaviour
     public void LoadScene(string sceneName)
     {
         CancelActiveTransition();
+        TimeScaleCoordinator.ResetAll();
         if (screenFader != null)
         {
             screenFader.HideImmediate();
@@ -124,6 +125,7 @@ public class SceneLoadManager : MonoBehaviour
         CancellationTokenSource localCts = BeginTransitionScope(cancellationToken);
         CancellationToken ct = localCts.Token;
         bool fadeInStarted = false;
+        TimeScaleCoordinator.ResetAll();
 
         try
         {
@@ -193,6 +195,7 @@ public class SceneLoadManager : MonoBehaviour
     {
         CancellationTokenSource localCts = BeginTransitionScope(cancellationToken);
         CancellationToken ct = localCts.Token;
+        TimeScaleCoordinator.ResetAll();
 
         try
         {
@@ -223,6 +226,7 @@ public class SceneLoadManager : MonoBehaviour
         CancelActiveTransition();
         if (instance == this)
         {
+            TimeScaleCoordinator.ResetAll();
             instance = null;
         }
     }

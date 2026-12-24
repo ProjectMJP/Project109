@@ -37,6 +37,7 @@ public class CameraController : MonoBehaviour
     [Header("Screen Shake & HitStop")]
     [SerializeField, Min(0.1f)] private float maxShakeIntensity = 0.6f;
     [SerializeField, Min(1f)] private float shakeFrequency = 38f;
+    [SerializeField, Min(0.1f)] private float defaultTraumaDecayPerSecond = 2.8f;
     [SerializeField, Min(0.01f)] private float maxHitStopDuration = 0.14f;
     [SerializeField, Range(0.01f, 0.5f)] private float defaultHitStopTimeScale = 0.05f;
 
@@ -70,17 +71,19 @@ public class CameraController : MonoBehaviour
     private bool _hasDragOriginGround;
     private Vector3 _dragOriginWorld;
 
-    // 스크린 셰이크 상태 (기본 카메라 위치에서 오프셋만 분리 적용하여 드리프트 방지)
-    private float _shakeIntensity;
-    private float _shakeDuration;
-    private float _shakeElapsed;
+    // 스크린 셰이크 상태 (단일 스칼라 trauma^2 감쇠 모델, 기본 카메라 위치에서 오프셋만 분리 적용하여 드리프트 방지)
+    private float _trauma;
+    private float _activeTraumaDecayPerSecond = 2.8f;
+    private float _shakeTime;
     private float _shakeSeed;
     private Vector3 _appliedShakeOffset;
 
-    // 히트스톱 상태 (unscaledDeltaTime 기반, PauseMenuPanel Time.timeScale == 0 충돌 방어)
+    // 히트스톱 상태 (Time.realtimeSinceStartupAsDouble 데드라인 + 활성 중 동급/하위 티어 불응기 + TimeScaleCoordinator 단일 소유 위임)
     private bool _isHitStopActive;
-    private float _hitStopRemaining;
-    private float _hitStopPreTimeScale = 1f;
+    private bool _isSlowMotionMode;
+    private double _hitStopEndRealtime;
+    private int _activeHitStopTier;
+    private float _activeEffectScale = 1f;
     private bool _restoreTimeScaleOnUnpause;
 
     public CameraControlMode CurrentMode { get; private set; } = CameraControlMode.Free;
@@ -92,10 +95,15 @@ public class CameraController : MonoBehaviour
     public bool IsZoomOverridden => _hasZoomOverride;
     public float BaseZoomSize => _baseZoomSize;
     public float TargetZoomSize => _hasZoomOverride ? _zoomOverrideSize : _baseZoomSize;
-    public bool IsShaking => _shakeDuration > 0f && _shakeElapsed < _shakeDuration && _shakeIntensity > 0f;
+    public float CurrentTrauma => _trauma;
+    public float ShakeSeed => _shakeSeed;
+    public bool IsShaking => _trauma > 0.0001f;
     public Vector3 CurrentShakeOffset => _appliedShakeOffset;
     public bool IsHitStopActive => _isHitStopActive;
-    public float HitStopRemaining => _hitStopRemaining;
+    public int ActiveHitStopTier => _isHitStopActive ? _activeHitStopTier : 0;
+    public float HitStopRemaining => _isHitStopActive
+        ? Mathf.Max(0f, (float)(_hitStopEndRealtime - Time.realtimeSinceStartupAsDouble))
+        : 0f;
 
     /// <summary>
     /// 사용자가 실제로 우클릭 드래그 임계치를 넘어 수동 팬을 시작할 때 발행됩니다.
@@ -155,9 +163,9 @@ public class CameraController : MonoBehaviour
     private void LateUpdate()
     {
         float unscaledDt = Time.unscaledDeltaTime;
-        StepHitStop(unscaledDt);
-        // 일시정지(Time.timeScale == 0) 중에는 셰이크도 정지하고, 히트스톱 중에는 미세 진동이 살아있도록 unscaledDt 사용
-        float shakeDt = Time.timeScale > 0f ? unscaledDt : 0f;
+        EvaluateHitStopRealtime(Time.realtimeSinceStartupAsDouble);
+        // 일시정지 중에는 셰이크도 정지하고, 히트스톱 중에는 미세 진동이 살아있도록 unscaledDt 사용
+        float shakeDt = TimeScaleCoordinator.IsEffectivelyPaused ? 0f : unscaledDt;
         StepCamera(Time.deltaTime, shakeDt);
     }
 
@@ -282,16 +290,16 @@ public class CameraController : MonoBehaviour
 
         if (immediate || effectiveDuration <= 0f)
         {
-            RemoveAppliedShakeOffset();
+            Vector3 savedOffset = RemoveAppliedShakeOffset();
             mainCamera.transform.position = targetCamPos;
-            ReapplyShakeOffset();
+            ReapplyShakeOffset(savedOffset);
             CurrentMode = CameraControlMode.Free;
             return;
         }
 
-        RemoveAppliedShakeOffset();
+        Vector3 savedFocusOffset = RemoveAppliedShakeOffset();
         _focusStartPos = mainCamera.transform.position;
-        ReapplyShakeOffset();
+        ReapplyShakeOffset(savedFocusOffset);
         _focusTargetPos = targetCamPos;
         _focusElapsed = 0f;
         _focusDuration = effectiveDuration;
@@ -320,9 +328,9 @@ public class CameraController : MonoBehaviour
 
         if (snapImmediately && EnsureCameraBound())
         {
-            RemoveAppliedShakeOffset();
+            Vector3 savedOffset = RemoveAppliedShakeOffset();
             mainCamera.transform.position = ClampCameraPosition(CalculateCameraPositionForGroundTarget(target.position));
-            ReapplyShakeOffset();
+            ReapplyShakeOffset(savedOffset);
         }
     }
 
@@ -428,8 +436,28 @@ public class CameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// 카메라 스크린 셰이크를 추가합니다.
-    /// 연속 피격 시 더 강한 셰이크 강도를 우선 채택하고 지속 시간을 갱신하며, 기본 카메라 위치 드리프트를 방지합니다.
+    /// 단일 스칼라 트라우마([0, 1])를 누적합니다. 실제 진폭은 trauma^2 곡선으로 감쇠됩니다.
+    /// </summary>
+    public void AddTrauma(float amount)
+    {
+        if (amount <= 0f || !EnsureCameraBound())
+        {
+            return;
+        }
+
+        bool wasShaking = IsShaking;
+        _trauma = Mathf.Clamp01(_trauma + amount);
+        if (!wasShaking)
+        {
+            _activeTraumaDecayPerSecond = defaultTraumaDecayPerSecond;
+            _shakeTime = 0f;
+            _shakeSeed = Mathf.Repeat(_shakeSeed + 17.31f, 1000f);
+        }
+    }
+
+    /// <summary>
+    /// 카메라 스크린 셰이크를 추가합니다 (내부적으로 단일 스칼라 trauma^2 모델로 변환).
+    /// 셰이크는 unscaledDeltaTime 기준으로 감쇠되며 _shakeSeed 래핑으로 장시간 세션 정밀도를 보존합니다.
     /// </summary>
     public void AddShake(float intensity, float duration)
     {
@@ -438,22 +466,22 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        float clampedIntensity = Mathf.Min(intensity, maxShakeIntensity);
-        float scaledDuration = Mathf.Max(0.03f, duration / Mathf.Max(0.1f, _timeScale));
+        bool wasShaking = IsShaking;
+        float maxAmp = Mathf.Max(0.1f, maxShakeIntensity);
+        float traumaDelta = Mathf.Sqrt(Mathf.Clamp01(intensity / maxAmp));
+        _trauma = Mathf.Clamp01(_trauma + traumaDelta);
 
-        if (IsShaking)
+        float safeDuration = Mathf.Max(0.03f, duration);
+        float requestedDecay = _trauma / safeDuration;
+        if (!wasShaking)
         {
-            _shakeIntensity = Mathf.Min(maxShakeIntensity, Mathf.Max(_shakeIntensity, clampedIntensity));
-            float remaining = Mathf.Max(0f, _shakeDuration - _shakeElapsed);
-            _shakeDuration = Mathf.Max(remaining, scaledDuration);
-            _shakeElapsed = 0f;
+            _activeTraumaDecayPerSecond = Mathf.Max(defaultTraumaDecayPerSecond, requestedDecay);
+            _shakeTime = 0f;
+            _shakeSeed = Mathf.Repeat(_shakeSeed + 17.31f, 1000f);
         }
         else
         {
-            _shakeIntensity = clampedIntensity;
-            _shakeDuration = scaledDuration;
-            _shakeElapsed = 0f;
-            _shakeSeed += 17.31f;
+            _activeTraumaDecayPerSecond = Mathf.Max(defaultTraumaDecayPerSecond, Mathf.Min(_activeTraumaDecayPerSecond, requestedDecay));
         }
     }
 
@@ -463,24 +491,26 @@ public class CameraController : MonoBehaviour
     public void ClearShakeImmediate()
     {
         RemoveAppliedShakeOffset();
-        _shakeIntensity = 0f;
-        _shakeDuration = 0f;
-        _shakeElapsed = 0f;
+        _trauma = 0f;
+        _activeTraumaDecayPerSecond = defaultTraumaDecayPerSecond;
+        _shakeTime = 0f;
     }
 
     /// <summary>
-    /// 강타·배후(1.5x)·충돌·처치 시 짧은 히트스톱(Time.timeScale 순간 감속)을 발동합니다.
-    /// 이미 일시정지(Time.timeScale <= 0) 상태이면 개입하지 않아 PauseMenuPanel과 충돌하지 않습니다.
+    /// 강타·배후(1.5x)·충돌·처치 시 짧은 히트스톱을 발동합니다.
+    /// Time.realtimeSinceStartupAsDouble 데드라인 기반이며 활성 중/직후 불응기 동안 동일·하위 티어 재발동을 무시합니다.
     /// </summary>
-    public void TriggerHitStop(float unscaledDuration, float slowTimeScale = -1f)
+    public void TriggerHitStop(float unscaledDuration, float slowTimeScale = -1f, int tier = 1)
     {
-        if (unscaledDuration <= 0f)
+        if (unscaledDuration <= 0f || TimeScaleCoordinator.IsEffectivelyPaused)
         {
             return;
         }
 
-        // 일시정지 중에는 Time.timeScale을 건드리지 않습니다.
-        if (Time.timeScale <= 0f)
+        double now = Time.realtimeSinceStartupAsDouble;
+        int normalizedTier = Mathf.Max(1, tier);
+
+        if (_isHitStopActive && now < _hitStopEndRealtime && normalizedTier <= _activeHitStopTier)
         {
             return;
         }
@@ -490,28 +520,33 @@ public class CameraController : MonoBehaviour
             ? Mathf.Clamp(slowTimeScale, 0.01f, 0.5f)
             : defaultHitStopTimeScale;
 
-        if (!_isHitStopActive)
+        _isHitStopActive = true;
+        _isSlowMotionMode = false;
+        _activeHitStopTier = normalizedTier;
+        _activeEffectScale = Mathf.Min(_activeEffectScale, targetScale);
+        if (_activeEffectScale <= 0f || _activeEffectScale > targetScale)
         {
-            _hitStopPreTimeScale = Time.timeScale;
-            _isHitStopActive = true;
-            _hitStopRemaining = clampedDuration;
-            _restoreTimeScaleOnUnpause = false;
-            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
+            _activeEffectScale = targetScale;
         }
-        else
-        {
-            _hitStopRemaining = Mathf.Max(_hitStopRemaining, clampedDuration);
-            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
-        }
+        _hitStopEndRealtime = Math.Max(_hitStopEndRealtime, now + clampedDuration);
+        _restoreTimeScaleOnUnpause = false;
+        TimeScaleCoordinator.SetHitStop(targetScale);
     }
 
     /// <summary>
     /// 플레이어 사망 등 강조 연출용 짧은 슬로우모션(unscaledDuration 기준)을 발동합니다.
-    /// 일반 히트스톱과 동일한 PauseMenuPanel 충돌 가드 및 자동 Time.timeScale 복원 경로를 공유합니다.
     /// </summary>
-    public void TriggerSlowMotion(float unscaledDuration, float slowTimeScale = 0.2f)
+    public void TriggerSlowMotion(float unscaledDuration, float slowTimeScale = 0.2f, int tier = 3)
     {
-        if (unscaledDuration <= 0f || Time.timeScale <= 0f)
+        if (unscaledDuration <= 0f || TimeScaleCoordinator.IsEffectivelyPaused)
+        {
+            return;
+        }
+
+        double now = Time.realtimeSinceStartupAsDouble;
+        int normalizedTier = Mathf.Max(1, tier);
+
+        if (_isHitStopActive && now < _hitStopEndRealtime && normalizedTier <= _activeHitStopTier)
         {
             return;
         }
@@ -519,58 +554,75 @@ public class CameraController : MonoBehaviour
         float clampedDuration = Mathf.Min(unscaledDuration, 0.5f);
         float targetScale = Mathf.Clamp(slowTimeScale, 0.05f, 0.75f);
 
-        if (!_isHitStopActive)
-        {
-            _hitStopPreTimeScale = Time.timeScale;
-            _isHitStopActive = true;
-            _hitStopRemaining = clampedDuration;
-            _restoreTimeScaleOnUnpause = false;
-            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
-        }
-        else
-        {
-            _hitStopRemaining = Mathf.Max(_hitStopRemaining, clampedDuration);
-            Time.timeScale = Mathf.Min(Time.timeScale, targetScale);
-        }
+        _isHitStopActive = true;
+        _isSlowMotionMode = true;
+        _activeHitStopTier = Mathf.Max(_activeHitStopTier, normalizedTier);
+        _activeEffectScale = targetScale;
+        _hitStopEndRealtime = Math.Max(_hitStopEndRealtime, now + clampedDuration);
+        _restoreTimeScaleOnUnpause = false;
+        TimeScaleCoordinator.SetSlowMotion(targetScale);
     }
 
     /// <summary>
-    /// 진행 중인 히트스톱을 즉시 중단하고 이전 Time.timeScale로 원복합니다.
-    /// (현재 일시정지 상태라면 Time.timeScale == 0을 유지하고 일시정지 해제 시 복원합니다.)
+    /// 진행 중인 히트스톱/슬로우모션을 즉시 중단하고 TimeScaleCoordinator 채널을 해제합니다.
     /// </summary>
     public void CancelHitStopImmediate()
     {
-        if (!_isHitStopActive)
+        bool wasActive = _isHitStopActive;
+        _isHitStopActive = false;
+        _isSlowMotionMode = false;
+        _hitStopEndRealtime = 0d;
+        _activeHitStopTier = 0;
+        _activeEffectScale = 1f;
+
+        if (!wasActive)
         {
             _restoreTimeScaleOnUnpause = false;
             return;
         }
 
-        _isHitStopActive = false;
-        _hitStopRemaining = 0f;
-
-        if (Time.timeScale > 0f)
+        if (TimeScaleCoordinator.IsPaused)
         {
-            Time.timeScale = _hitStopPreTimeScale > 0f ? _hitStopPreTimeScale : 1f;
+            TimeScaleCoordinator.ClearHitStop();
+            TimeScaleCoordinator.ClearSlowMotion();
             _restoreTimeScaleOnUnpause = false;
+        }
+        else if (Time.timeScale <= 0f)
+        {
+            TimeScaleCoordinator.YieldEffectsToExternalPause();
+            _restoreTimeScaleOnUnpause = true;
         }
         else
         {
-            _restoreTimeScaleOnUnpause = true;
+            TimeScaleCoordinator.ClearHitStop();
+            TimeScaleCoordinator.ClearSlowMotion();
+            _restoreTimeScaleOnUnpause = false;
         }
     }
 
     /// <summary>
-    /// 히트스톱 타이머를 unscaledDeltaTime만큼 진행합니다. LateUpdate에서 자동 호출되며 EditMode 테스트에서도 직접 호출할 수 있습니다.
+    /// 히트스톱 데드라인을 unscaledDeltaTime만큼 결정론적으로 전진시킵니다. (EditMode 테스트 및 수동 스텝용)
+    /// 런타임 LateUpdate에서는 이중 차감을 막기 위해 EvaluateHitStopRealtime만 직접 호출합니다.
     /// </summary>
     public void StepHitStop(float unscaledDeltaTime)
     {
+        float dt = Mathf.Max(0f, unscaledDeltaTime);
+        if (_isHitStopActive)
+        {
+            _hitStopEndRealtime -= dt;
+        }
+
+        EvaluateHitStopRealtime(Time.realtimeSinceStartupAsDouble);
+    }
+
+    private void EvaluateHitStopRealtime(double now)
+    {
         if (_restoreTimeScaleOnUnpause)
         {
-            if (Time.timeScale > 0f)
+            if (Time.timeScale > 0f && !TimeScaleCoordinator.IsPaused)
             {
-                Time.timeScale = _hitStopPreTimeScale > 0f ? _hitStopPreTimeScale : 1f;
                 _restoreTimeScaleOnUnpause = false;
+                TimeScaleCoordinator.ResetAll();
             }
             return;
         }
@@ -580,22 +632,40 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        // 히트스톱 도중 PauseMenuPanel 등으로 일시정지(Time.timeScale == 0)가 개입되면 즉시 양보하고 해제 시 복원을 예약합니다.
-        if (Time.timeScale <= 0f)
+        // 히트스톱 도중 일시정지가 개입되면 감속 채널을 즉시 양보합니다.
+        if (TimeScaleCoordinator.IsPaused)
         {
             _isHitStopActive = false;
-            _hitStopRemaining = 0f;
-            _restoreTimeScaleOnUnpause = true;
+            _isSlowMotionMode = false;
+            _hitStopEndRealtime = 0d;
+            _activeHitStopTier = 0;
+            _activeEffectScale = 1f;
+            TimeScaleCoordinator.ClearHitStop();
+            TimeScaleCoordinator.ClearSlowMotion();
             return;
         }
 
-        float dt = Mathf.Max(0f, unscaledDeltaTime);
-        _hitStopRemaining -= dt;
-        if (_hitStopRemaining <= 0f)
+        if (Time.timeScale <= 0f)
         {
             _isHitStopActive = false;
-            _hitStopRemaining = 0f;
-            Time.timeScale = _hitStopPreTimeScale > 0f ? _hitStopPreTimeScale : 1f;
+            _isSlowMotionMode = false;
+            _hitStopEndRealtime = 0d;
+            _activeHitStopTier = 0;
+            _activeEffectScale = 1f;
+            _restoreTimeScaleOnUnpause = true;
+            TimeScaleCoordinator.YieldEffectsToExternalPause();
+            return;
+        }
+
+        if (now >= _hitStopEndRealtime)
+        {
+            _isHitStopActive = false;
+            _isSlowMotionMode = false;
+            _hitStopEndRealtime = 0d;
+            _activeHitStopTier = 0;
+            _activeEffectScale = 1f;
+            TimeScaleCoordinator.ClearHitStop();
+            TimeScaleCoordinator.ClearSlowMotion();
         }
     }
 
@@ -652,47 +722,53 @@ public class CameraController : MonoBehaviour
 
     private void UpdateShake(float deltaTime)
     {
-        if (_shakeDuration <= 0f || _shakeIntensity <= 0f)
+        if (_trauma <= 0.0001f)
         {
+            _trauma = 0f;
+            _shakeTime = 0f;
             _appliedShakeOffset = Vector3.zero;
             return;
         }
 
-        _shakeElapsed += deltaTime;
-        if (_shakeElapsed >= _shakeDuration)
+        _shakeTime += Mathf.Max(0f, deltaTime);
+        float decay = _activeTraumaDecayPerSecond > 0f ? _activeTraumaDecayPerSecond : defaultTraumaDecayPerSecond;
+        _trauma = Mathf.Max(0f, _trauma - decay * Mathf.Max(0f, deltaTime));
+
+        if (_trauma <= 0.0001f)
         {
-            _shakeIntensity = 0f;
-            _shakeDuration = 0f;
-            _shakeElapsed = 0f;
+            _trauma = 0f;
+            _shakeTime = 0f;
             _appliedShakeOffset = Vector3.zero;
             return;
         }
 
-        float normalized = Mathf.Clamp01(_shakeElapsed / _shakeDuration);
-        float damping = (1f - normalized) * (1f - normalized);
-        float phase = (_shakeElapsed * shakeFrequency) + _shakeSeed;
+        float magnitude = _trauma * _trauma * maxShakeIntensity;
+        float phase = (_shakeTime * shakeFrequency) + _shakeSeed;
 
-        float offsetX = (Mathf.PerlinNoise(phase, 0.37f) * 2f - 1f) * _shakeIntensity * damping;
-        float offsetY = (Mathf.PerlinNoise(0.73f, phase) * 2f - 1f) * _shakeIntensity * damping;
+        float offsetX = (Mathf.PerlinNoise(phase, 0.37f) * 2f - 1f) * magnitude;
+        float offsetY = (Mathf.PerlinNoise(0.73f, phase) * 2f - 1f) * magnitude;
 
         _appliedShakeOffset = mainCamera.transform.right * offsetX + mainCamera.transform.up * offsetY;
         mainCamera.transform.position += _appliedShakeOffset;
     }
 
-    private void RemoveAppliedShakeOffset()
+    private Vector3 RemoveAppliedShakeOffset()
     {
-        if (_appliedShakeOffset != Vector3.zero && mainCamera != null)
+        Vector3 savedOffset = _appliedShakeOffset;
+        if (savedOffset != Vector3.zero && mainCamera != null)
         {
-            mainCamera.transform.position -= _appliedShakeOffset;
+            mainCamera.transform.position -= savedOffset;
             _appliedShakeOffset = Vector3.zero;
         }
+        return savedOffset;
     }
 
-    private void ReapplyShakeOffset()
+    private void ReapplyShakeOffset(Vector3 savedOffset)
     {
-        if (_appliedShakeOffset != Vector3.zero && mainCamera != null)
+        if (savedOffset != Vector3.zero && mainCamera != null)
         {
-            mainCamera.transform.position += _appliedShakeOffset;
+            _appliedShakeOffset = savedOffset;
+            mainCamera.transform.position += savedOffset;
         }
     }
 
@@ -757,8 +833,12 @@ public class CameraController : MonoBehaviour
         _isPanPressing = true;
         _hasExceededPanThreshold = false;
         _panStartScreenPos = screenPos;
+
+        // 셰이크 오프셋을 먼저 제거한 순수 카메라 위치 기준으로 팬 원점을 기록하여 드리프트를 방지합니다.
+        Vector3 savedOffset = RemoveAppliedShakeOffset();
         _hasDragOriginGround = TryScreenToGroundPoint(screenPos, out _dragOriginGroundPoint);
         _dragOriginWorld = mainCamera.ScreenToWorldPoint(screenPos);
+        ReapplyShakeOffset(savedOffset);
     }
 
     private void HandleCameraPanDrag(Vector2 screenPos)
@@ -789,6 +869,9 @@ public class CameraController : MonoBehaviour
             OnManualPanStarted?.Invoke();
         }
 
+        // 레이캐스트·델타 계산·기준점 갱신 전 구간에서 셰이크 오프셋을 제거하여 팬 드리프트를 원천 차단합니다.
+        Vector3 savedOffset = RemoveAppliedShakeOffset();
+
         Vector3 dragDelta;
         if (_hasDragOriginGround && TryScreenToGroundPoint(screenPos, out Vector3 currentGround))
         {
@@ -801,13 +884,13 @@ public class CameraController : MonoBehaviour
             dragDelta.y = 0f;
         }
 
-        RemoveAppliedShakeOffset();
         mainCamera.transform.position = ClampCameraPosition(mainCamera.transform.position + dragDelta);
-        ReapplyShakeOffset();
 
         // 이동 후 동일 지점 기준으로 다음 프레임 팬 기준점을 갱신합니다.
         _hasDragOriginGround = TryScreenToGroundPoint(screenPos, out _dragOriginGroundPoint);
         _dragOriginWorld = mainCamera.ScreenToWorldPoint(screenPos);
+
+        ReapplyShakeOffset(savedOffset);
     }
 
     private void HandleCameraPanEnd()
