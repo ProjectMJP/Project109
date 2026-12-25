@@ -57,11 +57,15 @@ public class BattleHandPanel : UIPanelBase
 
     public float RestingCardYOffset => restingCardYOffset;
     public float HoverRevealYOffset => hoverRevealYOffset;
+    public float DrawStaggerInterval => Mathf.Max(0f, drawStaggerInterval);
     public float CastDuration => Mathf.Max(0f, castDuration);
     public float CastRiseOffsetY => castRiseOffsetY;
     public float CastPopScale => Mathf.Max(1f, castPopScale);
     public int CastAnimationStartedCount { get; private set; }
     public int DiscardAnimationStartedCount { get; private set; }
+    public int LastScheduledDrawSfxCount { get; private set; }
+    public float LastScheduledMaxDrawSfxDelay { get; private set; }
+    public Func<Transform, GameObject> CardUIFactoryOverrideForTest { get; set; }
 
     private static readonly string[] HotkeyLabels = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
     private readonly Dictionary<RectTransform, Canvas> _canvasCache = new Dictionary<RectTransform, Canvas>(4);
@@ -76,10 +80,12 @@ public class BattleHandPanel : UIPanelBase
         public MotionHandle scaleHandle;
         public MotionHandle rotHandle;
         public MotionHandle alphaHandle;
+        public MotionHandle sfxDelayHandle;
         public bool isDiscarding;
         public bool isCasting;
         public bool isReturnedToPool;
         public Action onDrawComplete;
+        public Action onDrawSfxStart;
         public Action onDiscardComplete;
         public UnityEngine.Events.UnityAction onCardClick;
     }
@@ -112,6 +118,7 @@ public class BattleHandPanel : UIPanelBase
     private MotionHandle _feedbackMoveHandle;
     private MotionHandle _feedbackFadeHandle;
     private Action _onFeedbackFadeComplete;
+    private bool _suppressDrawSfxForInitialSync;
     private int _lastEvaluatedStaminaInt = int.MinValue;
     private bool _lastEvaluatedTurnActive = false;
 
@@ -304,12 +311,21 @@ public class BattleHandPanel : UIPanelBase
 
         if (_boundDeck != null)
         {
+            _boundDeck.IsDrawSfxHandledByView = true;
             _boundDeck.OnHandChanged += HandleHandChanged;
             _boundDeck.OnCardPlayedFromHand += HandleCardPlayedFromHand;
             _boundDeck.OnDrawPileChanged += RefreshDrawPileCount;
             _boundDeck.OnDiscardPileChanged += RefreshDiscardPileCount;
 
-            RefreshHand(_boundDeck.hand);
+            _suppressDrawSfxForInitialSync = true;
+            try
+            {
+                RefreshHand(_boundDeck.hand);
+            }
+            finally
+            {
+                _suppressDrawSfxForInitialSync = false;
+            }
             RefreshDrawPileCount();
             RefreshDiscardPileCount();
         }
@@ -322,6 +338,7 @@ public class BattleHandPanel : UIPanelBase
     {
         if (_boundDeck != null)
         {
+            _boundDeck.IsDrawSfxHandledByView = false;
             _boundDeck.OnHandChanged -= HandleHandChanged;
             _boundDeck.OnCardPlayedFromHand -= HandleCardPlayedFromHand;
             _boundDeck.OnDrawPileChanged -= RefreshDrawPileCount;
@@ -592,11 +609,13 @@ public class BattleHandPanel : UIPanelBase
 
         _feedbackMoveHandle = LMotion.Create(startPos, targetPos, FeedbackMoveDuration)
             .WithEase(Ease.OutCubic)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
             .BindToAnchoredPosition(unplayableFeedbackRect);
 
         _feedbackFadeHandle = LMotion.Create(1f, 0f, FeedbackFadeDuration)
             .WithDelay(FeedbackHoldDuration, DelayType.FirstLoop, skipValuesDuringDelay: false)
             .WithEase(Ease.InQuad)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
             .WithOnComplete(_onFeedbackFadeComplete)
             .BindToAlpha(unplayableFeedbackCanvasGroup);
     }
@@ -790,7 +809,7 @@ public class BattleHandPanel : UIPanelBase
             return;
         }
 
-        bool hasPoolManager = gameObject.scene.isLoaded && ObjectPoolManager.instance != null;
+        bool hasPoolManager = CardUIFactoryOverrideForTest != null || (gameObject.scene.isLoaded && ObjectPoolManager.instance != null);
         bool loggedMissingPool = false;
 
         // 새 손패 순서대로 기존 카드는 유지하고 신규 드로우 카드는 풀에서 생성
@@ -876,6 +895,12 @@ public class BattleHandPanel : UIPanelBase
         HandCardEntry zoomedEntry = null;
         HandCardEntry draggingEntry = null;
         bool isPanelActive = gameObject.activeInHierarchy;
+        bool shouldPlayDrawSfx = !_suppressDrawSfxForInitialSync && newlyDrawnSet != null && newlyDrawnSet.Count > 0;
+        if (newlyDrawnSet != null && newlyDrawnSet.Count > 0)
+        {
+            LastScheduledDrawSfxCount = 0;
+            LastScheduledMaxDrawSfxDelay = 0f;
+        }
 
         for (int i = 0; i < count; i++)
         {
@@ -924,8 +949,21 @@ public class BattleHandPanel : UIPanelBase
             {
                 CancelEntryHandles(entry);
 
+                float delay = drawStaggerIndex * drawStaggerInterval;
+                drawStaggerIndex++;
+
                 if (!Application.isPlaying || !isPanelActive || drawDuration <= 0f)
                 {
+                    if (shouldPlayDrawSfx)
+                    {
+                        LastScheduledDrawSfxCount++;
+                        if (delay > LastScheduledMaxDrawSfxDelay)
+                        {
+                            LastScheduledMaxDrawSfxDelay = delay;
+                        }
+                        PlayStaggeredDrawSfx();
+                    }
+
                     rect.anchoredPosition = targetPos;
                     rect.localScale = Vector3.one;
                     rect.localRotation = Quaternion.identity;
@@ -933,19 +971,40 @@ public class BattleHandPanel : UIPanelBase
                     continue;
                 }
 
-                float delay = drawStaggerIndex * drawStaggerInterval;
-                drawStaggerIndex++;
+                if (shouldPlayDrawSfx)
+                {
+                    LastScheduledDrawSfxCount++;
+                    if (delay > LastScheduledMaxDrawSfxDelay)
+                    {
+                        LastScheduledMaxDrawSfxDelay = delay;
+                    }
+
+                    if (delay <= 0f)
+                    {
+                        PlayStaggeredDrawSfx();
+                    }
+                    else
+                    {
+                        entry.sfxDelayHandle = LMotion.Create(0f, 1f, delay)
+                            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
+                            .WithOnComplete(entry.onDrawSfxStart)
+                            .RunWithoutBinding();
+                    }
+                }
 
                 Vector2 fromPos = rect.anchoredPosition;
                 Vector3 fromScale = rect.localScale;
                 Quaternion fromRot = rect.localRotation;
 
                 var posBuilder = LMotion.Create(fromPos, targetPos, drawDuration)
-                    .WithEase(Ease.OutCubic);
+                    .WithEase(Ease.OutCubic)
+                    .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
                 var scaleBuilder = LMotion.Create(fromScale, Vector3.one, drawDuration)
-                    .WithEase(Ease.OutBack);
+                    .WithEase(Ease.OutBack)
+                    .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
                 var rotBuilder = LMotion.Create(fromRot, Quaternion.identity, drawDuration)
-                    .WithEase(Ease.OutCubic);
+                    .WithEase(Ease.OutCubic)
+                    .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
                 if (delay > 0f)
                 {
@@ -1006,7 +1065,8 @@ public class BattleHandPanel : UIPanelBase
                 if (needsMove || isEntering)
                 {
                     var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, moveDuration)
-                        .WithEase(Ease.OutCubic);
+                        .WithEase(Ease.OutCubic)
+                        .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
                     if (isEntering)
                     {
@@ -1024,6 +1084,7 @@ public class BattleHandPanel : UIPanelBase
                 {
                     entry.scaleHandle = LMotion.Create(rect.localScale, Vector3.one, moveDuration)
                         .WithEase(Ease.OutCubic)
+                        .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
                         .BindToLocalScale(rect);
                 }
 
@@ -1031,6 +1092,7 @@ public class BattleHandPanel : UIPanelBase
                 {
                     entry.rotHandle = LMotion.Create(rect.localRotation, Quaternion.identity, moveDuration)
                         .WithEase(Ease.OutCubic)
+                        .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
                         .BindToLocalRotation(rect);
                 }
             }
@@ -1051,7 +1113,9 @@ public class BattleHandPanel : UIPanelBase
 
     private HandCardEntry CreateDrawnCardEntry(Card card)
     {
-        GameObject cardObj = ObjectPoolManager.instance.GetCardUI(contentTransform);
+        GameObject cardObj = CardUIFactoryOverrideForTest != null
+            ? CardUIFactoryOverrideForTest(contentTransform)
+            : ObjectPoolManager.instance.GetCardUI(contentTransform);
         if (cardObj == null) return null;
 
         HandCardEntry entry = RentEntry();
@@ -1234,11 +1298,14 @@ public class BattleHandPanel : UIPanelBase
         float delay = Mathf.Min(discardIndex * discardStaggerInterval, maxDiscardStagger);
 
         var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, discardDuration)
-            .WithEase(Ease.OutCubic);
+            .WithEase(Ease.OutCubic)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
         var scaleBuilder = LMotion.Create(rect.localScale, targetScale, discardDuration)
-            .WithEase(Ease.OutCubic);
+            .WithEase(Ease.OutCubic)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
         var rotBuilder = LMotion.Create(rect.localRotation, targetRot, discardDuration)
-            .WithEase(Ease.OutCubic);
+            .WithEase(Ease.OutCubic)
+            .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
         if (delay > 0f)
         {
@@ -1492,6 +1559,22 @@ public class BattleHandPanel : UIPanelBase
         }
     }
 
+    private static void PlayStaggeredDrawSfx()
+    {
+        AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DRAW, 0.06f);
+    }
+
+    private void CompleteDrawSfxDelay(HandCardEntry entry)
+    {
+        if (entry == null || entry.isDiscarding || entry.isReturnedToPool)
+        {
+            return;
+        }
+
+        entry.sfxDelayHandle = MotionHandle.None;
+        PlayStaggeredDrawSfx();
+    }
+
     private void CancelEntryHandles(HandCardEntry entry)
     {
         if (entry == null) return;
@@ -1500,11 +1583,13 @@ public class BattleHandPanel : UIPanelBase
         if (entry.scaleHandle.IsActive()) entry.scaleHandle.TryCancel();
         if (entry.rotHandle.IsActive()) entry.rotHandle.TryCancel();
         if (entry.alphaHandle.IsActive()) entry.alphaHandle.TryCancel();
+        if (entry.sfxDelayHandle.IsActive()) entry.sfxDelayHandle.TryCancel();
 
         entry.posHandle = MotionHandle.None;
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
         entry.alphaHandle = MotionHandle.None;
+        entry.sfxDelayHandle = MotionHandle.None;
     }
 
     private HandCardEntry RentEntry()
@@ -1519,6 +1604,7 @@ public class BattleHandPanel : UIPanelBase
             entry = new HandCardEntry();
             HandCardEntry captured = entry;
             entry.onDrawComplete = () => CompleteDrawEntry(captured);
+            entry.onDrawSfxStart = () => CompleteDrawSfxDelay(captured);
             entry.onDiscardComplete = () => CompleteDiscardEntry(captured);
             entry.onCardClick = () =>
             {
@@ -1541,6 +1627,7 @@ public class BattleHandPanel : UIPanelBase
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
         entry.alphaHandle = MotionHandle.None;
+        entry.sfxDelayHandle = MotionHandle.None;
         entry.isDiscarding = false;
         entry.isCasting = false;
         entry.isReturnedToPool = false;
@@ -1559,6 +1646,7 @@ public class BattleHandPanel : UIPanelBase
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
         entry.alphaHandle = MotionHandle.None;
+        entry.sfxDelayHandle = MotionHandle.None;
         entry.isDiscarding = false;
         entry.isCasting = false;
         entry.isReturnedToPool = false;

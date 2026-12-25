@@ -4,7 +4,10 @@ using System.Reflection;
 using CardTypes;
 using EventStructs;
 using NUnit.Framework;
+using TMPro;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.UI;
 
 [TestFixture]
 public class CombatProceduralMotionAndJuiceTests
@@ -22,11 +25,15 @@ public class CombatProceduralMotionAndJuiceTests
         CombatResolutionBarrier.ResetAll();
         CharacterMove.StopAllActiveForcedMoveVisuals(flushPendingCallbacks: false);
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
+        GameFeelAccessibilitySettings.ResetToDefaults(savePrefs: false);
     }
 
     [TearDown]
     public void TearDown()
     {
+        AudioServiceLocator.Register(null);
+        CombatVFXServiceLocator.Register(null);
+        GameFeelAccessibilitySettings.ResetToDefaults(savePrefs: false);
         SetStaticPrivateField(typeof(Character), "_forceDeferCollisionFeedbackInEditMode", false);
         SetStaticPrivateField(typeof(CharacterMove), "_holdForcedMoveVisualInEditMode", false);
         CombatResolutionBarrier.ResetAll();
@@ -827,6 +834,599 @@ public class CombatProceduralMotionAndJuiceTests
         }
     }
 
+    private sealed class TestSpyAudioService : IAudioService
+    {
+        public readonly List<string> playedSfxKeys = new List<string>();
+        public float MasterVolume => 1f;
+        public float BgmVolume => 1f;
+        public float SfxVolume => 1f;
+        public string CurrentBgmKey => string.Empty;
+        public void PlayBGM(string key, float fadeDuration = 0.8f) { }
+        public void PlayBGM(AudioClip clip, float fadeDuration = 0.8f, string clipKey = null) { }
+        public void StopBGM(float fadeDuration = 0.5f) { }
+        public bool PlaySFX(string key, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f)
+        {
+            playedSfxKeys.Add(key);
+            return true;
+        }
+        public bool PlaySFX(AudioClip clip, string throttleKey = null, float pitchVariance = AudioServiceLocator.DefaultSfxPitchVariance, float volumeScale = 1f)
+        {
+            playedSfxKeys.Add(throttleKey ?? (clip != null ? clip.name : string.Empty));
+            return true;
+        }
+        public bool PlaySFXWithPitchRange(string key, float minPitch = AudioServiceLocator.DefaultSfxMinPitch, float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch, float volumeScale = 1f)
+        {
+            playedSfxKeys.Add(key);
+            return true;
+        }
+        public bool PlaySFXWithPitchRange(AudioClip clip, string throttleKey = null, float minPitch = AudioServiceLocator.DefaultSfxMinPitch, float maxPitch = AudioServiceLocator.DefaultSfxMaxPitch, float volumeScale = 1f)
+        {
+            playedSfxKeys.Add(throttleKey ?? (clip != null ? clip.name : string.Empty));
+            return true;
+        }
+    }
+
+    private sealed class TestSpyVfxService : ICombatVFXService
+    {
+        public readonly List<CombatVFXPreset> playedPresets = new List<CombatVFXPreset>();
+        public int ActiveCount => 0;
+        public int PooledCount => 0;
+        public int PendingSpawnCount => 0;
+        public bool Play(in CombatVFXRequest request)
+        {
+            playedPresets.Add(request.preset);
+            return true;
+        }
+        public float PlayProjectile(Vector3 from, Vector3 to, Color? colorOverride = null, float speed = 0f, float scale = 1f, Action onArrive = null)
+        {
+            onArrive?.Invoke();
+            return 0f;
+        }
+        public Cysharp.Threading.Tasks.UniTask PlayProjectileAsync(Vector3 from, Vector3 to, Color? colorOverride = null, float speed = 0f, float scale = 1f, System.Threading.CancellationToken cancellationToken = default)
+        {
+            return Cysharp.Threading.Tasks.UniTask.CompletedTask;
+        }
+        public void PlayAoEWave(Vector3 originWorld, IReadOnlyList<Vector3> tileWorldPositions, IReadOnlyList<int> hexDistances, Color? colorOverride = null, float delayPerDistance = 0.04f, float scale = 1f) { }
+        public void RegisterPresetPrefab(CombatVFXPreset preset, GameObject prefab) { }
+        public void ClearAllActive() { }
+    }
+
+    [Test]
+    public void GameFeelAccessibilitySettings_PersistenceAndPauseMenuPanelControls_SyncAndRestorePrefs()
+    {
+        bool hadShake = PlayerPrefs.HasKey(GameFeelAccessibilitySettings.PREF_SHAKE_STRENGTH);
+        float prevShake = PlayerPrefs.GetFloat(GameFeelAccessibilitySettings.PREF_SHAKE_STRENGTH, 1f);
+        bool hadFlash = PlayerPrefs.HasKey(GameFeelAccessibilitySettings.PREF_REDUCE_FLASHING);
+        int prevFlash = PlayerPrefs.GetInt(GameFeelAccessibilitySettings.PREF_REDUCE_FLASHING, 0);
+        bool hadMotion = PlayerPrefs.HasKey(GameFeelAccessibilitySettings.PREF_REDUCE_CAMERA_MOTION);
+        int prevMotion = PlayerPrefs.GetInt(GameFeelAccessibilitySettings.PREF_REDUCE_CAMERA_MOTION, 0);
+
+        int shakeEventCount = 0;
+        int flashEventCount = 0;
+        int motionEventCount = 0;
+        Action<float> onShake = _ => shakeEventCount++;
+        Action<bool> onFlash = _ => flashEventCount++;
+        Action<bool> onMotion = _ => motionEventCount++;
+
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged += onShake;
+        GameFeelAccessibilitySettings.OnReduceFlashingChanged += onFlash;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged += onMotion;
+
+        try
+        {
+            GameObject pausePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
+            Assert.IsNotNull(pausePrefab, "PauseMenuPanel.prefab을 찾을 수 없습니다.");
+
+            GameObject canvasGo = new GameObject("AccessibilityPauseCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            _createdObjects.Add(canvasGo);
+            GameObject pauseGo = UnityEngine.Object.Instantiate(pausePrefab, canvasGo.transform, false);
+            _createdObjects.Add(pauseGo);
+            PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
+            Assert.IsNotNull(pausePanel);
+
+            InvokePrivateMethod(pausePanel, "Awake");
+            InvokePrivateMethod(pausePanel, "OnEnable");
+            pausePanel.OnOpen();
+
+            Slider shakeSlider = GetPrivateField<Slider>(pausePanel, "shakeStrengthSlider");
+            TextMeshProUGUI shakeValueText = GetPrivateField<TextMeshProUGUI>(pausePanel, "shakeStrengthValueText");
+            Toggle flashToggle = GetPrivateField<Toggle>(pausePanel, "reduceFlashingToggle");
+            TextMeshProUGUI flashStatusText = GetPrivateField<TextMeshProUGUI>(pausePanel, "reduceFlashingStatusText");
+            Toggle motionToggle = GetPrivateField<Toggle>(pausePanel, "reduceCameraMotionToggle");
+            TextMeshProUGUI motionStatusText = GetPrivateField<TextMeshProUGUI>(pausePanel, "reduceCameraMotionStatusText");
+            Button backButton = GetPrivateField<Button>(pausePanel, "settingsBackButton");
+            GameObject settingsGroup = GetPrivateField<GameObject>(pausePanel, "settingsGroup");
+
+            Assert.IsNotNull(shakeSlider, "shakeStrengthSlider가 PauseMenuPanel.prefab에 바인딩되어야 합니다.");
+            Assert.IsNotNull(shakeValueText);
+            Assert.IsNotNull(flashToggle, "reduceFlashingToggle이 PauseMenuPanel.prefab에 바인딩되어야 합니다.");
+            Assert.IsNotNull(flashStatusText);
+            Assert.IsNotNull(motionToggle, "reduceCameraMotionToggle이 PauseMenuPanel.prefab에 바인딩되어야 합니다.");
+            Assert.IsNotNull(motionStatusText);
+
+            Transform shakeRow = settingsGroup.transform.Find("ShakeStrengthRow");
+            Transform flashRow = settingsGroup.transform.Find("ReduceFlashingRow");
+            Transform motionRow = settingsGroup.transform.Find("ReduceCameraMotionRow");
+            Assert.IsNotNull(shakeRow);
+            Assert.IsNotNull(flashRow);
+            Assert.IsNotNull(motionRow);
+            Assert.Less(motionRow.GetSiblingIndex(), backButton.transform.GetSiblingIndex());
+
+            // UI 조작 → 설정 반영 + 이벤트 발행 + PlayerPrefs 영속화
+            shakeSlider.value = 0.4f;
+            flashToggle.isOn = true;
+            motionToggle.isOn = true;
+
+            Assert.AreEqual(0.4f, GameFeelAccessibilitySettings.ShakeStrength, 0.001f);
+            Assert.IsTrue(GameFeelAccessibilitySettings.ReduceFlashing);
+            Assert.IsTrue(GameFeelAccessibilitySettings.ReduceCameraMotion);
+            Assert.AreEqual("40%", shakeValueText.text);
+            Assert.AreEqual("ON", flashStatusText.text);
+            Assert.AreEqual("ON", motionStatusText.text);
+            Assert.AreEqual(1, shakeEventCount);
+            Assert.AreEqual(1, flashEventCount);
+            Assert.AreEqual(1, motionEventCount);
+
+            // 메모리 초기화 후 PlayerPrefs 재로드 복원 검증
+            GameFeelAccessibilitySettings.ResetToDefaults(savePrefs: false);
+            GameFeelAccessibilitySettings.ReloadFromPrefs();
+            Assert.AreEqual(0.4f, GameFeelAccessibilitySettings.ShakeStrength, 0.001f);
+            Assert.IsTrue(GameFeelAccessibilitySettings.ReduceFlashing);
+            Assert.IsTrue(GameFeelAccessibilitySettings.ReduceCameraMotion);
+
+            pausePanel.OnClose();
+            InvokePrivateMethod(pausePanel, "OnDisable");
+            InvokePrivateMethod(pausePanel, "OnDestroy");
+        }
+        finally
+        {
+            GameFeelAccessibilitySettings.OnShakeStrengthChanged -= onShake;
+            GameFeelAccessibilitySettings.OnReduceFlashingChanged -= onFlash;
+            GameFeelAccessibilitySettings.OnReduceCameraMotionChanged -= onMotion;
+
+            if (hadShake) PlayerPrefs.SetFloat(GameFeelAccessibilitySettings.PREF_SHAKE_STRENGTH, prevShake);
+            else PlayerPrefs.DeleteKey(GameFeelAccessibilitySettings.PREF_SHAKE_STRENGTH);
+
+            if (hadFlash) PlayerPrefs.SetInt(GameFeelAccessibilitySettings.PREF_REDUCE_FLASHING, prevFlash);
+            else PlayerPrefs.DeleteKey(GameFeelAccessibilitySettings.PREF_REDUCE_FLASHING);
+
+            if (hadMotion) PlayerPrefs.SetInt(GameFeelAccessibilitySettings.PREF_REDUCE_CAMERA_MOTION, prevMotion);
+            else PlayerPrefs.DeleteKey(GameFeelAccessibilitySettings.PREF_REDUCE_CAMERA_MOTION);
+
+            PlayerPrefs.Save();
+            GameFeelAccessibilitySettings.ResetToDefaults(savePrefs: false);
+        }
+    }
+
+    [Test]
+    public void CameraController_AccessibilityShakeStrengthAndReduceCameraMotion_ScalesShakeAndSuppressesMotion()
+    {
+        GameObject camGo = new GameObject("TestAccessibilityCamera");
+        _createdObjects.Add(camGo);
+        Camera cam = camGo.AddComponent<Camera>();
+        cam.orthographic = true;
+        cam.orthographicSize = 8f;
+        Vector3 initialPos = new Vector3(0f, 12f, -10f);
+        camGo.transform.position = initialPos;
+        camGo.transform.rotation = Quaternion.Euler(45f, 0f, 0f);
+
+        CameraController controller = camGo.AddComponent<CameraController>();
+        InvokePrivateMethod(controller, "Awake");
+        InvokePrivateMethod(controller, "OnEnable");
+
+        try
+        {
+            // 1. ShakeStrength 100% vs 50% 오프셋 크기 선형 비례 검증
+            GameFeelAccessibilitySettings.SetShakeStrength(1.0f, savePrefs: false);
+            controller.AddTrauma(0.8f);
+            controller.StepCamera(0.01f, 0.01f);
+            float mag100 = controller.CurrentShakeOffset.magnitude;
+            Assert.Greater(mag100, 0.001f);
+
+            controller.ClearShakeImmediate();
+            SetPrivateField(controller, "_shakeSeed", 0f);
+            GameFeelAccessibilitySettings.SetShakeStrength(0.5f, savePrefs: false);
+            controller.AddTrauma(0.8f);
+            controller.StepCamera(0.01f, 0.01f);
+            float mag50 = controller.CurrentShakeOffset.magnitude;
+            Assert.AreEqual(mag100 * 0.5f, mag50, 0.005f, "ShakeStrength 50%는 100% 대비 절반 오프셋을 생성해야 합니다.");
+
+            // 2. ShakeStrength 0% 전환 시 진행 중인 셰이크 즉시 해제 및 추가 셰이크 차단
+            GameFeelAccessibilitySettings.SetShakeStrength(0f, savePrefs: false);
+            Assert.IsFalse(controller.IsShaking, "ShakeStrength 0% 전환 시 진행 중 셰이크가 즉시 해제되어야 합니다.");
+            Assert.AreEqual(Vector3.zero, controller.CurrentShakeOffset);
+            controller.AddShake(0.4f, 0.25f);
+            Assert.IsFalse(controller.IsShaking, "ShakeStrength 0% 상태에서는 새 셰이크가 시작되지 않아야 합니다.");
+
+            // 3. ReduceCameraMotion ON: 줌 오버라이드 차단, FocusOnPosition 즉시 컷, StartFollow 억제
+            GameObject targetGo = new GameObject("FollowTarget");
+            _createdObjects.Add(targetGo);
+            targetGo.transform.position = new Vector3(6f, 0f, 4f);
+
+            controller.SetZoomMultiplier(1.3f, immediate: true);
+            Assert.IsTrue(controller.IsZoomOverridden);
+            controller.StartFollow(targetGo.transform);
+            Assert.AreEqual(CameraControlMode.Following, controller.CurrentMode);
+
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(true, savePrefs: false);
+            Assert.IsFalse(controller.IsZoomOverridden, "ReduceCameraMotion 활성 시 기존 줌 오버라이드가 즉시 해제되어야 합니다.");
+            Assert.AreEqual(8f, cam.orthographicSize, 0.001f);
+            Assert.AreEqual(CameraControlMode.Free, controller.CurrentMode, "ReduceCameraMotion 활성 시 연속 추적이 즉시 중단되어야 합니다.");
+
+            controller.SetZoomMultiplier(1.4f, immediate: true);
+            Assert.IsFalse(controller.IsZoomOverridden);
+            Assert.AreEqual(8f, cam.orthographicSize, 0.001f);
+
+            controller.StartFollow(targetGo.transform);
+            Assert.AreEqual(CameraControlMode.Free, controller.CurrentMode);
+
+            controller.FocusOnPosition(targetGo.transform.position, duration: 1.0f, immediate: false);
+            Assert.AreEqual(CameraControlMode.Free, controller.CurrentMode, "ReduceCameraMotion 활성 시 FocusOnPosition은 스무스 스윕 대신 즉시 정착해야 합니다.");
+        }
+        finally
+        {
+            InvokePrivateMethod(controller, "OnDisable");
+            InvokePrivateMethod(controller, "OnDestroy");
+        }
+    }
+
+    [Test]
+    public void PhotosensitivityGuard_HitFeedbackTileAndIntentUI_EnforceSinglePeakAnd3HzThrottleAndReducedTint()
+    {
+        // 1. CharacterHitFeedback: 단일 피크 단조 감쇠 + 0.34s 스로틀 + ReduceFlashing 저대비 틴트
+        (Character target, _, CharacterHitFeedback feedback, _) = CreateUnit("PhotoHitTarget", Vector3.zero, maxHp: 200f);
+        float mockClock = 10f;
+        feedback.ClockProviderForTest = () => mockClock;
+
+        target.TakeDamage(new DamageInfo(null, target, 10f, DamageFlag.Normal));
+        Assert.IsFalse(feedback.IsFlashReducedOrThrottled, "첫 피격은 정상 단일 피크 플래시여야 합니다.");
+        float peakEmissionR = feedback.LastAppliedEmission.r;
+        Assert.Greater(peakEmissionR, 0.1f);
+
+        // DarkBlink 구간(t=0.30~0.68) 동안 재점멸 상승 피크가 없어야 함 (단조 감쇠 검증)
+        float prevEmissionR = peakEmissionR;
+        for (int step = 0; step < 6; step++)
+        {
+            feedback.AdvanceFeedbackForTest(0.03f);
+            float currEmissionR = feedback.LastAppliedEmission.r;
+            Assert.LessOrEqual(currEmissionR, prevEmissionR + 0.001f, "HP 피격 플래시는 다중 재점멸 피크 없이 단조 감쇠해야 합니다.");
+            prevEmissionR = currEmissionR;
+        }
+
+        // 0.20s 후 (< 0.34s) 연타: 3Hz 스로틀 발동 → 발광 없는 저대비 틴트
+        mockClock += 0.20f;
+        target.TakeDamage(new DamageInfo(null, target, 10f, DamageFlag.Normal));
+        Assert.IsTrue(feedback.IsFlashReducedOrThrottled, "0.34초 이내 재피격은 고휘도 플래시가 스로틀링되어야 합니다.");
+        Assert.AreEqual(Color.black, feedback.LastAppliedEmission, "스로틀링된 플래시는 고휘도 발광이 0이어야 합니다.");
+        Assert.Greater(feedback.LastAppliedTint.r, feedback.LastAppliedTint.b, "저대비 틴트에서도 붉은 HP 피해 색상은 판독 가능해야 합니다.");
+
+        // 0.35s 경과 후 (>= 0.34s) 피격: 정상 플래시 재허용
+        mockClock += 0.35f;
+        target.TakeDamage(new DamageInfo(null, target, 10f, DamageFlag.Normal));
+        Assert.IsFalse(feedback.IsFlashReducedOrThrottled, "0.34초 경과 후에는 정상 단일 피크 플래시가 허용되어야 합니다.");
+
+        // ReduceFlashing ON: 충분한 간격이어도 항상 저대비 지속 틴트(발광 0)
+        GameFeelAccessibilitySettings.SetReduceFlashing(true, savePrefs: false);
+        mockClock += 1.0f;
+        target.TakeDamage(new DamageInfo(null, target, 10f, DamageFlag.Normal));
+        Assert.IsTrue(feedback.IsFlashReducedOrThrottled);
+        Assert.AreEqual(Color.black, feedback.LastAppliedEmission);
+        GameFeelAccessibilitySettings.SetReduceFlashing(false, savePrefs: false);
+
+        // 2. Tile: 0.34s 스로틀 + ReduceFlashing 무발광 저대비 틴트
+        GameObject tileGo = new GameObject("PhotoTile");
+        _createdObjects.Add(tileGo);
+        Tile tile = tileGo.AddComponent<Tile>();
+        GameObject floorVisual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        _createdObjects.Add(floorVisual);
+        tile.BindTerrainVisual(floorVisual);
+
+        float tileClock = 20f;
+        tile.ClockProviderForTest = () => tileClock;
+        tile.PlayImpactFeedback(1.0f);
+        Assert.IsFalse(tile.IsImpactFlashReducedOrThrottled);
+        Assert.Greater(tile.LastAppliedImpactEmission.r, 0.1f);
+
+        tileClock += 0.15f;
+        tile.PlayImpactFeedback(1.0f);
+        Assert.IsTrue(tile.IsImpactFlashReducedOrThrottled, "0.34초 이내 연속 타일 임팩트는 섬광이 스로틀링되어야 합니다.");
+        Assert.AreEqual(Color.black, tile.LastAppliedImpactEmission);
+
+        tileClock += 0.40f;
+        GameFeelAccessibilitySettings.SetReduceFlashing(true, savePrefs: false);
+        tile.PlayImpactFeedback(1.0f);
+        Assert.IsTrue(tile.IsImpactFlashReducedOrThrottled);
+        Assert.AreEqual(Color.black, tile.LastAppliedImpactEmission);
+        GameFeelAccessibilitySettings.SetReduceFlashing(false, savePrefs: false);
+
+        // 3. CharacterIntentUI: 단일 피크(cycles=1) + 0.34s 스로틀 + ReduceFlashing 무점멸
+        GameObject intentPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterIntentUI.prefab");
+        Assert.IsNotNull(intentPrefab);
+        GameObject canvasGo = new GameObject("PhotoIntentCanvas", typeof(RectTransform), typeof(Canvas));
+        _createdObjects.Add(canvasGo);
+        GameObject intentGo = UnityEngine.Object.Instantiate(intentPrefab, canvasGo.transform, false);
+        _createdObjects.Add(intentGo);
+        CharacterIntentUI intentUI = intentGo.GetComponent<CharacterIntentUI>();
+        InvokePrivateMethod(intentUI, "Awake");
+        Assert.AreEqual(1, GetPrivateField<int>(intentUI, "telegraphBlinkCycles"), "CharacterIntentUI.prefab의 telegraphBlinkCycles는 1이어야 합니다.");
+
+        EnemyIntentInfo intent = new EnemyIntentInfo { intentType = EnemyIntentType.Attack, estimatedValue = 10, isValid = true };
+        intentUI.SetIntent(in intent);
+        intentUI.Show();
+
+        Image iconImage = GetPrivateField<Image>(intentUI, "iconImage");
+        float restIconAlpha = iconImage.color.a;
+        float intentClock = 30f;
+        intentUI.ClockProviderForTest = () => intentClock;
+
+        Assert.IsTrue(intentUI.PlayTelegraph(0.28f));
+        Assert.IsFalse(intentUI.IsTelegraphFlashReducedOrThrottled);
+
+        // 단일 피크: t=0.5에서 알파가 가장 낮고, t=0.75에서 복귀(2번째 급강하 없음)
+        intentUI.AdvanceTelegraphForTest(0.14f);
+        float alphaAtMid = iconImage.color.a;
+        Assert.Less(alphaAtMid, restIconAlpha);
+        intentUI.AdvanceTelegraphForTest(0.07f);
+        float alphaAtThreeQuarter = iconImage.color.a;
+        Assert.Greater(alphaAtThreeQuarter, alphaAtMid, "단일 피크 예고 연출은 후반부에 재점멸 없이 복귀해야 합니다.");
+        intentUI.StopTelegraph(restoreVisuals: true);
+
+        // 0.20s 후 (< 0.34s) 재호출: 스로틀링되어 아이콘 알파 깜빡임 차단
+        intentClock += 0.20f;
+        Assert.IsTrue(intentUI.PlayTelegraph(0.28f));
+        Assert.IsTrue(intentUI.IsTelegraphFlashReducedOrThrottled);
+        intentUI.AdvanceTelegraphForTest(0.14f);
+        Assert.AreEqual(restIconAlpha, iconImage.color.a, 0.001f, "스로틀된 예고 연출은 아이콘 알파 점멸이 없어야 합니다.");
+        intentUI.StopTelegraph(restoreVisuals: true);
+    }
+
+    [Test]
+    public void BattleDeckAndHandPanel_DifferentiatedCardSfxFallback_AndStaggeredDrawSfxSync()
+    {
+        // 1. AudioManager 폴백 매핑 검증 (SFX_CARD_DISCARD -> SFX_CARD_DRAW, SFX_CARD_EXHAUST -> SFX_CARD_PLAY)
+        Assert.IsTrue(AudioManager.TryGetFallbackSfxKey(AudioCueKeys.SFX_CARD_DISCARD, out string discardFallback));
+        Assert.AreEqual(AudioCueKeys.SFX_CARD_DRAW, discardFallback);
+        Assert.IsTrue(AudioManager.TryGetFallbackSfxKey(AudioCueKeys.SFX_CARD_EXHAUST, out string exhaustFallback));
+        Assert.AreEqual(AudioCueKeys.SFX_CARD_PLAY, exhaustFallback);
+
+        // 이전 테스트에서 남아있을 수 있는 AudioManager 싱글턴을 먼저 정리하여 Awake 중복 파괴 방지
+        AudioManager existingAudio = UnityEngine.Object.FindFirstObjectByType<AudioManager>();
+        if (existingAudio != null)
+        {
+            InvokePrivateMethod(existingAudio, "OnDestroy");
+            UnityEngine.Object.DestroyImmediate(existingAudio.gameObject);
+        }
+        SetStaticPrivateField(typeof(AudioManager), "_instance", null);
+        SetStaticPrivateField(typeof(AudioManager), "_isShuttingDown", false);
+
+        GameObject audioGo = new GameObject("TestCardAudioManager");
+        _createdObjects.Add(audioGo);
+        AudioManager audioMgr = audioGo.AddComponent<AudioManager>();
+        InvokePrivateMethod(audioMgr, "Awake");
+        float audioClock = 50f;
+        audioMgr.ClockProviderForTest = () => audioClock;
+
+        // 에셋 미등록 상태에서 에러 없이 무음(false) 동작
+        Assert.IsFalse(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_DISCARD));
+        Assert.IsFalse(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_EXHAUST));
+
+        // 기존 키 클립만 등록되어 있을 때 폴백 매핑으로 정상 재생
+        AudioClip drawClip = AudioClip.Create("FallbackDraw", 2048, 1, 44100, false);
+        AudioClip playClip = AudioClip.Create("FallbackPlay", 2048, 1, 44100, false);
+        _createdObjects.Add(drawClip);
+        _createdObjects.Add(playClip);
+        audioMgr.RegisterClip(AudioCueKeys.SFX_CARD_DRAW, drawClip);
+        audioMgr.RegisterClip(AudioCueKeys.SFX_CARD_PLAY, playClip);
+
+        Assert.IsTrue(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_DISCARD));
+        Assert.AreEqual(AudioCueKeys.SFX_CARD_DRAW, audioMgr.LastResolvedSfxKey);
+        audioClock += 0.1f;
+        Assert.IsTrue(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_EXHAUST));
+        Assert.AreEqual(AudioCueKeys.SFX_CARD_PLAY, audioMgr.LastResolvedSfxKey);
+
+        InvokePrivateMethod(audioMgr, "OnDestroy");
+        SetStaticPrivateField(typeof(AudioManager), "_instance", null);
+        SetStaticPrivateField(typeof(AudioManager), "_isShuttingDown", false);
+
+        // 2. BattleDeck Discard/Exhaust 이벤트 분화 및 SFX 송출 검증
+        TestSpyAudioService spy = new TestSpyAudioService();
+        AudioServiceLocator.Register(spy);
+
+        BattleDeck deck = new BattleDeck(null);
+        Card card1 = CreateRuntimeCard("Attack", "Self", 0, 5f, 0f);
+        Card card2 = CreateRuntimeCard("Skill", "Self", 0, 0f, 5f);
+        Card card3 = CreateRuntimeCard("Skill", "Self", 0, 0f, 5f);
+
+        int discardEventCount = 0;
+        int exhaustEventCount = 0;
+        deck.OnCardDiscarded += _ => discardEventCount++;
+        deck.OnCardExhausted += _ => exhaustEventCount++;
+
+        deck.hand.Add(card1);
+        deck.hand.Add(card2);
+        deck.DiscardCard(card1);
+        deck.ExhaustCard(card2);
+
+        Assert.AreEqual(1, discardEventCount);
+        Assert.AreEqual(1, exhaustEventCount);
+        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_CARD_DISCARD);
+        CollectionAssert.Contains(spy.playedSfxKeys, AudioCueKeys.SFX_CARD_EXHAUST);
+
+        // 3. BattleHandPanel 바인딩 시 다장 드로우 SFX 위임 및 스태거 스케줄 검증
+        GameObject actionCardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/ActionCard.prefab");
+        Assert.IsNotNull(actionCardPrefab);
+
+        GameObject canvasGo = new GameObject("TestDrawSfxCanvas", typeof(RectTransform), typeof(Canvas));
+        _createdObjects.Add(canvasGo);
+        GameObject handPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleUIPanel.prefab");
+        Assert.IsNotNull(handPrefab);
+        GameObject uiGo = UnityEngine.Object.Instantiate(handPrefab, canvasGo.transform, false);
+        _createdObjects.Add(uiGo);
+        BattleUIPanel battleUI = uiGo.GetComponent<BattleUIPanel>();
+        BattleHandPanel handPanel = battleUI.HandPanel;
+
+        InvokePrivateMethod(handPanel, "Awake");
+        handPanel.CardUIFactoryOverrideForTest = parent =>
+        {
+            GameObject cardGo = UnityEngine.Object.Instantiate(actionCardPrefab, parent, false);
+            _createdObjects.Add(cardGo);
+            return cardGo;
+        };
+        handPanel.BindBattleDeck(deck);
+        Assert.IsTrue(deck.IsDrawSfxHandledByView, "BattleHandPanel 바인딩 시 BattleDeck의 즉시 일괄 드로우 SFX가 뷰 스태거 재생으로 위임되어야 합니다.");
+
+        spy.playedSfxKeys.Clear();
+        deck.drawPile.Add(card1);
+        deck.drawPile.Add(card2);
+        deck.drawPile.Add(card3);
+        deck.DrawCards(3);
+
+        Assert.AreEqual(3, handPanel.LastScheduledDrawSfxCount, "3장 드로우 시 카드별 스태거 SFX가 3회 스케줄되어야 합니다.");
+        Assert.AreEqual(2f * handPanel.DrawStaggerInterval, handPanel.LastScheduledMaxDrawSfxDelay, 0.001f);
+        int drawSfxCount = 0;
+        for (int i = 0; i < spy.playedSfxKeys.Count; i++)
+        {
+            if (spy.playedSfxKeys[i] == AudioCueKeys.SFX_CARD_DRAW) drawSfxCount++;
+        }
+        Assert.AreEqual(3, drawSfxCount, "BattleDeck과 BattleHandPanel이 중복 재생하지 않고 정확히 3회만 재생해야 합니다.");
+
+        handPanel.UnbindBattleDeck();
+        Assert.IsFalse(deck.IsDrawSfxHandledByView);
+        handPanel.CardUIFactoryOverrideForTest = null;
+        handPanel.OnClose();
+    }
+
+    [Test]
+    public void DestructibleObject_HitAndDestroy_TriggersFlashVfxSfxTileImpactAndCameraShake_AndIgnoresPreview()
+    {
+        TestSpyAudioService spyAudio = new TestSpyAudioService();
+        TestSpyVfxService spyVfx = new TestSpyVfxService();
+        AudioServiceLocator.Register(spyAudio);
+        CombatVFXServiceLocator.Register(spyVfx);
+
+        GameObject camGo = new GameObject("TestDestructibleCamera");
+        _createdObjects.Add(camGo);
+        camGo.AddComponent<Camera>();
+        CameraController cam = camGo.AddComponent<CameraController>();
+        InvokePrivateMethod(cam, "Awake");
+
+        // BattleManager가 DestructibleObject 전역 이벤트를 구독하도록 활성화
+        BattleManager bm = new BattleManager();
+        InvokePrivateMethod(bm, "SubscribeGlobalVfxEvents");
+
+        GameObject tileGo = new GameObject("DestructibleTile");
+        _createdObjects.Add(tileGo);
+        Tile tile = tileGo.AddComponent<Tile>();
+        GameObject floorVisual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        _createdObjects.Add(floorVisual);
+        tile.BindTerrainVisual(floorVisual);
+
+        GameObject crateGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        crateGo.name = "TestCrate";
+        _createdObjects.Add(crateGo);
+        DestructibleObject crate = crateGo.AddComponent<DestructibleObject>();
+        crate.Initialize(30f);
+        crate.BindToTile(tile);
+
+        float mockClock = 40f;
+        crate.ClockProviderForTest = () => mockClock;
+
+        try
+        {
+            // 1. Preview 피해 선행 차단
+            crate.TakeDamage(new DamageInfo(null, null, 15f, DamageFlag.Preview) { finalDamageAmount = 15 });
+            Assert.AreEqual(30f, crate.curHealth, 0.001f);
+            Assert.IsFalse(crate.IsFlashActive);
+            Assert.AreEqual(0, spyVfx.playedPresets.Count);
+            Assert.AreEqual(0, spyAudio.playedSfxKeys.Count);
+            Assert.IsFalse(cam.IsShaking);
+
+            // 2. 비치명 피격: 플래시 + HitImpact VFX + Collision SFX + 타일 임팩트 + 카메라 셰이크
+            crate.TakeDamage(new DamageInfo(null, null, 10f, DamageFlag.Normal) { finalDamageAmount = 10 });
+            Assert.AreEqual(20f, crate.curHealth, 0.001f);
+            Assert.IsTrue(crate.IsFlashActive);
+            Assert.IsTrue(crate.HasAppliedFlashBlock);
+            Assert.IsFalse(crate.IsFlashReducedOrThrottled);
+            Assert.IsTrue(tile.IsImpactActive);
+            Assert.IsTrue(cam.IsShaking);
+            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPreset.HitImpact);
+            CollectionAssert.Contains(spyAudio.playedSfxKeys, AudioCueKeys.SFX_COMBAT_COLLISION);
+
+            // 0.15s 후 연타: 3Hz 스로틀 확인
+            mockClock += 0.15f;
+            crate.TakeDamage(new DamageInfo(null, null, 5f, DamageFlag.Normal) { finalDamageAmount = 5 });
+            Assert.IsTrue(crate.IsFlashReducedOrThrottled);
+            Assert.AreEqual(Color.black, crate.LastAppliedFlashEmission);
+
+            // 3. 치명 파괴: DeathBurst + AoEWave VFX + Collision/Death SFX + 타일 Walkable 복구 + 파괴 셰이크/히트스톱
+            spyVfx.playedPresets.Clear();
+            spyAudio.playedSfxKeys.Clear();
+            cam.ClearShakeImmediate();
+            cam.CancelHitStopImmediate();
+
+            crate.TakeDamage(new DamageInfo(null, null, 20f, DamageFlag.Normal) { finalDamageAmount = 20 });
+            Assert.AreEqual(TerrainType.Walkable, tile.terrainType);
+            Assert.IsTrue(cam.IsShaking, "파괴 오브젝트 파괴 시 카메라 셰이크가 발동되어야 합니다.");
+            Assert.IsTrue(cam.IsHitStopActive, "파괴 오브젝트 파괴 시 짧은 히트스톱이 발동되어야 합니다.");
+            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPreset.DeathBurst);
+            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPreset.AoEWave);
+            CollectionAssert.Contains(spyAudio.playedSfxKeys, AudioCueKeys.SFX_COMBAT_COLLISION);
+            CollectionAssert.Contains(spyAudio.playedSfxKeys, AudioCueKeys.SFX_COMBAT_DEATH);
+        }
+        finally
+        {
+            cam.CancelHitStopImmediate();
+            cam.ClearShakeImmediate();
+            InvokePrivateMethod(bm, "UnsubscribeGlobalVfxEvents");
+            bm.Dispose();
+        }
+    }
+
+    [Test]
+    public void AllAccessibilityReducedAndMuted_CombatFeedbackRemainsClearlyReadable()
+    {
+        float prevVolume = AudioListener.volume;
+        try
+        {
+            GameFeelAccessibilitySettings.SetShakeStrength(0f, savePrefs: false);
+            GameFeelAccessibilitySettings.SetReduceFlashing(true, savePrefs: false);
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(true, savePrefs: false);
+            AudioListener.volume = 0f;
+
+            // 1. 카메라는 셰이크·줌 모션 0 유지
+            GameObject camGo = new GameObject("MutedAccessibleCamera");
+            _createdObjects.Add(camGo);
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = 7f;
+            CameraController camCtrl = camGo.AddComponent<CameraController>();
+            InvokePrivateMethod(camCtrl, "Awake");
+            camCtrl.AddShake(0.4f, 0.3f);
+            camCtrl.SetZoomMultiplier(1.3f, immediate: true);
+            Assert.IsFalse(camCtrl.IsShaking);
+            Assert.IsFalse(camCtrl.IsZoomOverridden);
+
+            // 2. 데미지 인디케이터 문구·강조·색상으로 배후/파괴/막음 결과 명확 판독
+            DamageInfo backstabBreak = new DamageInfo { hpDamageAmount = 18f, shieldDamageAmount = 6f, isBackstab = true, isShieldBroken = true };
+            DamageIndicatorManager.ResolveDamageStyle(in backstabBreak, out string label, out _, out float scale, out bool emphasized, out _);
+            Assert.AreEqual("배후·파괴! 18", label);
+            Assert.IsTrue(emphasized);
+            Assert.Greater(scale, 1.3f);
+
+            // 3. 피격 피드백은 발광 0이지만 붉은/청색 저대비 틴트 + 물리 휘청거림으로 명확 판독
+            (Character target, _, CharacterHitFeedback feedback, _) = CreateUnit("AccessibleReadTarget", Vector3.zero, maxHp: 100f);
+            target.TakeDamage(new DamageInfo(null, target, 12f, DamageFlag.Normal));
+            Assert.IsTrue(feedback.IsFlashActive);
+            Assert.IsTrue(feedback.IsStaggerActive);
+            Assert.AreEqual(Color.black, feedback.LastAppliedEmission);
+            Assert.Greater(feedback.LastAppliedTint.r, feedback.LastAppliedTint.b);
+        }
+        finally
+        {
+            AudioListener.volume = prevVolume;
+        }
+    }
+
     private GameMap CreateMiniGameMap(int width, int height)
     {
         GameObject mapGo = new GameObject("TestJuiceMiniGameMap");
@@ -928,6 +1528,20 @@ public class CombatProceduralMotionAndJuiceTests
         if (damage > 0f) data.baseValues["damage"] = damage;
         if (shield > 0f) data.baseValues["shield"] = shield;
         return new Card(data, null, null, 1);
+    }
+
+    private static T GetPrivateField<T>(object target, string fieldName)
+    {
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(field, $"{target.GetType().Name}.{fieldName} 필드를 찾을 수 없습니다.");
+        return (T)field.GetValue(target);
+    }
+
+    private static void SetPrivateField(object target, string fieldName, object value)
+    {
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(field, $"{target.GetType().Name}.{fieldName} 필드를 찾을 수 없습니다.");
+        field.SetValue(target, value);
     }
 
     private static void InvokePrivateMethod(object target, string methodName)

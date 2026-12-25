@@ -832,6 +832,8 @@ public class BattleManager : IInitializable, IDisposable
         _isGlobalVfxEventsSubscribed = true;
         Character.OnCharacterShieldGained += HandleGlobalShieldGainedVfx;
         Character.OnCharacterHealedIndicator += HandleGlobalHealedVfx;
+        DestructibleObject.OnAnyHit += HandleDestructibleHitJuice;
+        DestructibleObject.OnAnyDestroyed += HandleDestructibleDestroyedJuice;
     }
 
     private void UnsubscribeGlobalVfxEvents()
@@ -840,6 +842,35 @@ public class BattleManager : IInitializable, IDisposable
         _isGlobalVfxEventsSubscribed = false;
         Character.OnCharacterShieldGained -= HandleGlobalShieldGainedVfx;
         Character.OnCharacterHealedIndicator -= HandleGlobalHealedVfx;
+        DestructibleObject.OnAnyHit -= HandleDestructibleHitJuice;
+        DestructibleObject.OnAnyDestroyed -= HandleDestructibleDestroyedJuice;
+    }
+
+    private void HandleDestructibleHitJuice(DestructibleObject destructible, DamageInfo info)
+    {
+        if (destructible == null || destructible.isDead || (info.damageFlags & DamageFlag.Preview) != 0)
+        {
+            return;
+        }
+
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.AddShake(0.12f, 0.12f);
+        }
+    }
+
+    private void HandleDestructibleDestroyedJuice(DestructibleObject destructible)
+    {
+        if (destructible == null)
+        {
+            return;
+        }
+
+        if (CameraController.instance != null)
+        {
+            CameraController.instance.AddShake(0.24f, 0.20f);
+            CameraController.instance.TriggerHitStop(0.04f, -1f, tier: 2);
+        }
     }
 
     private void SubscribeCombatantIntentEvents(Character character)

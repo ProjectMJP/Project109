@@ -149,6 +149,8 @@ public class AudioManager : MonoBehaviour, IAudioService
     {
         { AudioCueKeys.SFX_CARD_HOVER, 0.06f },
         { AudioCueKeys.SFX_CARD_DRAW, 0.045f },
+        { AudioCueKeys.SFX_CARD_DISCARD, 0.045f },
+        { AudioCueKeys.SFX_CARD_EXHAUST, 0.05f },
         { AudioCueKeys.SFX_COMBAT_HIT, 0.05f },
         { AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB, 0.05f },
         { AudioCueKeys.SFX_COMBAT_COLLISION, 0.05f },
@@ -162,6 +164,8 @@ public class AudioManager : MonoBehaviour, IAudioService
 
     private static readonly Dictionary<string, string> _sfxFallbackKeys = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        { AudioCueKeys.SFX_CARD_DISCARD, AudioCueKeys.SFX_CARD_DRAW },
+        { AudioCueKeys.SFX_CARD_EXHAUST, AudioCueKeys.SFX_CARD_PLAY },
         { AudioCueKeys.SFX_COMBAT_CRIT_BACKSTAB, AudioCueKeys.SFX_COMBAT_HIT },
         { AudioCueKeys.SFX_COMBAT_COLLISION, AudioCueKeys.SFX_COMBAT_HIT },
         { AudioCueKeys.SFX_COMBAT_SHIELD_BLOCK, AudioCueKeys.SFX_COMBAT_SHIELD },

@@ -281,6 +281,11 @@ MonoBehaviour:
   backgroundBadgeImage: {fileID: 4795131580199048678}
   iconImage: {fileID: 4882618719892897767}
   valueText: {fileID: 9207221526590447958}
+  telegraphBaseDuration: 0.28
+  telegraphPunchScale: 1.38
+  telegraphBlinkCycles: 1
+  telegraphFlashColor: {r: 1, g: 1, b: 1, a: 1}
+  telegraphMinIconAlpha: 0.45
 --- !u!1 &3322803778491716489
 GameObject:
   m_ObjectHideFlags: 0

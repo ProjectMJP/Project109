@@ -25,12 +25,20 @@ public class BattleDeck
     /// <summary>현재 전투 덱 셔플 RNG에 주입된 시드 값입니다.</summary>
     public int CurrentSeed { get; private set; }
 
-    // 더미별 변경 이벤트
+    // 더미별 변경 이벤트 및 카드 전이 분화 이벤트
     public event Action OnHandChanged;
     public event Action<Card> OnCardPlayedFromHand;
+    public event Action<Card> OnCardDiscarded;
+    public event Action<Card> OnCardExhausted;
     public event Action OnDrawPileChanged;
     public event Action OnDiscardPileChanged;
     public event Action OnExhaustPileChanged;
+
+    /// <summary>
+    /// BattleHandPanel 등 UI 뷰가 다장 드로우 SFX를 카드별 스태거 시작 시점에 동기화 재생 중인지 여부입니다.
+    /// false(헤드리스/뷰 미바인딩)일 때는 BattleDeck.DrawCards가 즉시 SFX_CARD_DRAW를 재생합니다.
+    /// </summary>
+    public bool IsDrawSfxHandledByView { get; set; }
 
     // 전투 중 카드 더미
     public List<Card> drawPile { get; } = new();
@@ -313,7 +321,10 @@ public class BattleDeck
                     CombatEventDispatcher.DispatchDrawCard(owner.eventBus, card);
                 }
 
-                AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DRAW, 0.06f);
+                if (!IsDrawSfxHandledByView)
+                {
+                    AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DRAW, 0.06f);
+                }
             }
         }
         finally
@@ -496,6 +507,11 @@ public class BattleDeck
                 anyDrawChanged |= drC;
                 anyDiscardChanged |= diC;
                 anyExhaustChanged |= exC;
+                if (diC)
+                {
+                    OnCardDiscarded?.Invoke(card);
+                    AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DISCARD, 0.06f);
+                }
             }
         }
 
@@ -554,7 +570,11 @@ public class BattleDeck
 
         if (card.IsDisposed) return;
 
-        MoveCard(card, discardPile, suppressEvents: false, out _, out _, out _, out _);
+        if (MoveCard(card, discardPile, suppressEvents: false, out _, out _, out bool discardChanged, out _) && discardChanged)
+        {
+            OnCardDiscarded?.Invoke(card);
+            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_DISCARD, 0.06f);
+        }
     }
 
     /// <summary>
@@ -666,6 +686,10 @@ public class BattleDeck
 
         if (card.IsDisposed) return;
 
-        MoveCard(card, exhaustPile, suppressEvents: false, out _, out _, out _, out _);
+        if (MoveCard(card, exhaustPile, suppressEvents: false, out _, out _, out _, out bool exhaustChanged) && exhaustChanged)
+        {
+            OnCardExhausted?.Invoke(card);
+            AudioServiceLocator.PlaySFX(AudioCueKeys.SFX_CARD_EXHAUST, 0.06f);
+        }
     }
 }

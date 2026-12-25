@@ -37,15 +37,17 @@ public class CharacterHitFeedback : MonoBehaviour
     private static readonly int ColorShaderId = Shader.PropertyToID("_Color");
     private static readonly int EmissionColorShaderId = Shader.PropertyToID("_EmissionColor");
 
-    // HP 피해 붉은 피격 플래시 팔레트 (밝은 섬광 → 어두운 적색 깜빡임 → 원복)
+    // HP 피해 붉은 피격 플래시 팔레트 (단일 피크 섬광 → 어두운 적색 안착 → 원복, 다중 재점멸 금지)
     private static readonly Color HealthBrightTint = new Color(1.00f, 0.45f, 0.40f, 1f);
-    private static readonly Color HealthBrightEmission = new Color(1.15f, 0.28f, 0.22f, 1f);
-    private static readonly Color HealthDarkTint = new Color(0.42f, 0.08f, 0.08f, 1f);
-    private static readonly Color HealthDarkEmission = new Color(0.12f, 0.01f, 0.01f, 1f);
+    private static readonly Color HealthBrightEmission = new Color(0.65f, 0.16f, 0.12f, 1f);
+    private static readonly Color HealthDarkTint = new Color(0.55f, 0.14f, 0.14f, 1f);
+    private static readonly Color HealthDarkEmission = new Color(0.08f, 0.01f, 0.01f, 1f);
+    private static readonly Color HealthReducedTint = new Color(0.84f, 0.46f, 0.44f, 1f);
 
     // 실드 완전 흡수 청백색 플래시 팔레트
     private static readonly Color ShieldBrightTint = new Color(0.72f, 0.92f, 1.00f, 1f);
-    private static readonly Color ShieldBrightEmission = new Color(0.28f, 0.58f, 0.85f, 1f);
+    private static readonly Color ShieldBrightEmission = new Color(0.24f, 0.48f, 0.72f, 1f);
+    private static readonly Color ShieldReducedTint = new Color(0.70f, 0.84f, 0.94f, 1f);
 
     private static readonly Color NeutralTint = Color.white;
     private static readonly Color NeutralEmission = Color.black;
@@ -87,12 +89,18 @@ public class CharacterHitFeedback : MonoBehaviour
 
     private bool _isFlashActive;
     private bool _hasAppliedFlashBlock;
+    private bool _useReducedFlash;
+    private float _lastBrightFlashTime = float.NegativeInfinity;
+    private float _editModeClock;
     private HitFlashType _activeFlashType = HitFlashType.None;
     private HitFlashPhase _currentFlashPhase = HitFlashPhase.None;
     private float _flashDurationCurrent;
     private float _flashElapsedForTest;
     private Color _lastAppliedTint;
     private Color _lastAppliedEmission;
+
+    /// <summary>EditMode 단위 테스트에서 플래시 스로틀(0.34s) 시간을 결정론적으로 제어하기 위한 시계 공급자입니다.</summary>
+    public Func<float> ClockProviderForTest { get; set; }
 
     private bool _isStaggerActive;
     private StaggerMode _activeStaggerMode = StaggerMode.None;
@@ -113,6 +121,7 @@ public class CharacterHitFeedback : MonoBehaviour
 
     public bool IsFlashActive => _isFlashActive;
     public bool HasAppliedFlashBlock => _hasAppliedFlashBlock;
+    public bool IsFlashReducedOrThrottled => _useReducedFlash;
     public HitFlashType ActiveFlashType => _activeFlashType;
     public HitFlashPhase CurrentFlashPhase => _currentFlashPhase;
     public Color LastAppliedTint => _lastAppliedTint;
@@ -214,6 +223,7 @@ public class CharacterHitFeedback : MonoBehaviour
     public void AdvanceFeedbackForTest(float deltaTime)
     {
         float dt = Mathf.Max(0f, deltaTime);
+        _editModeClock += dt;
 
         if (_isFlashActive)
         {
@@ -345,12 +355,33 @@ public class CharacterHitFeedback : MonoBehaviour
         return HitFlashType.None;
     }
 
+    private float GetFlashClockNow()
+    {
+        if (ClockProviderForTest != null)
+        {
+            return ClockProviderForTest();
+        }
+
+        return Application.isPlaying ? Time.unscaledTime : _editModeClock;
+    }
+
     private void StartFlash(HitFlashType flashType, float battleSpeed)
     {
         // 연타 시 기존 트윈을 취소하되, 재시작할 것이므로 블록 클리어 없이 바로 새 플래시로 덮어쓴다.
         CancelFlashMotion(clearPropertyBlock: false);
 
         EnsureRendererCache();
+
+        bool reduceFlashing = GameFeelAccessibilitySettings.ReduceFlashing;
+        float now = GetFlashClockNow();
+        bool throttled = !reduceFlashing &&
+                         (now - _lastBrightFlashTime) < GameFeelAccessibilitySettings.MinFlashIntervalSeconds;
+
+        _useReducedFlash = reduceFlashing || throttled;
+        if (!_useReducedFlash)
+        {
+            _lastBrightFlashTime = now;
+        }
 
         float baseDuration = flashType == HitFlashType.HealthDamage ? healthFlashDuration : shieldFlashDuration;
         _flashDurationCurrent = Mathf.Max(0.05f, baseDuration / battleSpeed);
@@ -384,48 +415,92 @@ public class CharacterHitFeedback : MonoBehaviour
 
         if (_activeFlashType == HitFlashType.HealthDamage)
         {
-            // Phase 1 (0.00 ~ 0.30): 밝은 붉은 섬광
-            // Phase 2 (0.30 ~ 0.68): 어두운 적색 톤 깜빡임
-            // Phase 3 (0.68 ~ 1.00): 기본 톤으로 부드러운 원복
-            if (t < 0.30f)
+            if (_useReducedFlash)
             {
-                _currentFlashPhase = HitFlashPhase.BrightFlash;
-                float phaseT = t / 0.30f;
-                tint = Color.Lerp(HealthBrightTint, HealthDarkTint, phaseT * 0.25f);
-                emission = Color.Lerp(HealthBrightEmission, HealthDarkEmission, phaseT * 0.25f);
-            }
-            else if (t < 0.68f)
-            {
-                _currentFlashPhase = HitFlashPhase.DarkBlink;
-                float phaseT = (t - 0.30f) / 0.38f;
-                // 어두운 적색으로 떨어졌다가 짧게 재점멸하는 느낌 부여
-                float pulse = Mathf.Sin(phaseT * Mathf.PI);
-                tint = Color.Lerp(HealthDarkTint, HealthBrightTint, pulse * 0.28f);
-                emission = Color.Lerp(HealthDarkEmission, HealthBrightEmission, pulse * 0.22f);
+                // 플래시 감소 또는 0.34s(≤3Hz) 스로틀 활성 시: 발광 없는 저대비 지속 틴트 → 부드러운 원복
+                emission = NeutralEmission;
+                if (t < 0.30f)
+                {
+                    _currentFlashPhase = HitFlashPhase.BrightFlash;
+                    tint = HealthReducedTint;
+                }
+                else if (t < 0.68f)
+                {
+                    _currentFlashPhase = HitFlashPhase.DarkBlink;
+                    tint = HealthReducedTint;
+                }
+                else
+                {
+                    _currentFlashPhase = HitFlashPhase.Recover;
+                    float phaseT = (t - 0.68f) / 0.32f;
+                    tint = Color.Lerp(HealthReducedTint, NeutralTint, phaseT);
+                }
             }
             else
             {
-                _currentFlashPhase = HitFlashPhase.Recover;
-                float phaseT = (t - 0.68f) / 0.32f;
-                tint = Color.Lerp(HealthDarkTint, NeutralTint, phaseT);
-                emission = Color.Lerp(HealthDarkEmission, NeutralEmission, phaseT);
+                // WCAG 2.2 SC 2.3.1 준수: 단일 피크 단조 감쇠 (다중 재점멸 Sin 펄스 제거)
+                // Phase 1 (0.00 ~ 0.30): 단일 피크 붉은 섬광 → 어두운 적색 안착 시작
+                // Phase 2 (0.30 ~ 0.68): 재점멸 없이 어두운 적색으로 단조 감쇠
+                // Phase 3 (0.68 ~ 1.00): 기본 톤으로 부드러운 원복
+                if (t < 0.30f)
+                {
+                    _currentFlashPhase = HitFlashPhase.BrightFlash;
+                    float phaseT = t / 0.30f;
+                    tint = Color.Lerp(HealthBrightTint, HealthDarkTint, phaseT * 0.45f);
+                    emission = Color.Lerp(HealthBrightEmission, HealthDarkEmission, phaseT * 0.65f);
+                }
+                else if (t < 0.68f)
+                {
+                    _currentFlashPhase = HitFlashPhase.DarkBlink;
+                    float phaseT = (t - 0.30f) / 0.38f;
+                    Color phase2StartTint = Color.Lerp(HealthBrightTint, HealthDarkTint, 0.45f);
+                    Color phase2StartEmission = Color.Lerp(HealthBrightEmission, HealthDarkEmission, 0.65f);
+                    tint = Color.Lerp(phase2StartTint, HealthDarkTint, phaseT);
+                    emission = Color.Lerp(phase2StartEmission, HealthDarkEmission, phaseT);
+                }
+                else
+                {
+                    _currentFlashPhase = HitFlashPhase.Recover;
+                    float phaseT = (t - 0.68f) / 0.32f;
+                    tint = Color.Lerp(HealthDarkTint, NeutralTint, phaseT);
+                    emission = Color.Lerp(HealthDarkEmission, NeutralEmission, phaseT);
+                }
             }
         }
         else
         {
-            // 실드 완전 흡수: 청백색 약한 섬광 → 원복
-            if (t < 0.35f)
+            if (_useReducedFlash)
             {
-                _currentFlashPhase = HitFlashPhase.BrightFlash;
-                tint = ShieldBrightTint;
-                emission = ShieldBrightEmission;
+                // 실드 흡수 저대비 지속 틴트 (발광 없음)
+                emission = NeutralEmission;
+                if (t < 0.35f)
+                {
+                    _currentFlashPhase = HitFlashPhase.BrightFlash;
+                    tint = ShieldReducedTint;
+                }
+                else
+                {
+                    _currentFlashPhase = HitFlashPhase.Recover;
+                    float phaseT = (t - 0.35f) / 0.65f;
+                    tint = Color.Lerp(ShieldReducedTint, NeutralTint, phaseT);
+                }
             }
             else
             {
-                _currentFlashPhase = HitFlashPhase.Recover;
-                float phaseT = (t - 0.35f) / 0.65f;
-                tint = Color.Lerp(ShieldBrightTint, NeutralTint, phaseT);
-                emission = Color.Lerp(ShieldBrightEmission, NeutralEmission, phaseT);
+                // 실드 완전 흡수: 단일 피크 청백색 섬광 → 단조 원복
+                if (t < 0.35f)
+                {
+                    _currentFlashPhase = HitFlashPhase.BrightFlash;
+                    tint = ShieldBrightTint;
+                    emission = ShieldBrightEmission;
+                }
+                else
+                {
+                    _currentFlashPhase = HitFlashPhase.Recover;
+                    float phaseT = (t - 0.35f) / 0.65f;
+                    tint = Color.Lerp(ShieldBrightTint, NeutralTint, phaseT);
+                    emission = Color.Lerp(ShieldBrightEmission, NeutralEmission, phaseT);
+                }
             }
         }
 

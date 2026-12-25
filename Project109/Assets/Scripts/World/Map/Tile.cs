@@ -154,14 +154,21 @@ public class Tile : MonoBehaviour
 
     private bool _isImpactActive;
     private bool _hasAppliedImpactBlock;
+    private bool _useReducedImpactFlash;
+    private float _lastBrightImpactFlashTime = float.NegativeInfinity;
+    private float _editModeImpactClock;
     private float _impactDurationCurrent;
     private float _impactElapsedForTest;
     private float _activeDepressDepth;
     private Color _activeFlashColor = DefaultImpactFlashColor;
     private Color _lastAppliedImpactEmission;
 
+    /// <summary>EditMode 단위 테스트에서 타일 섬광 스로틀(0.34s) 시간을 결정론적으로 제어하기 위한 시계 공급자입니다.</summary>
+    public Func<float> ClockProviderForTest { get; set; }
+
     public bool IsImpactActive => _isImpactActive;
     public bool HasAppliedImpactBlock => _hasAppliedImpactBlock;
+    public bool IsImpactFlashReducedOrThrottled => _useReducedImpactFlash;
     public Transform TerrainVisualTransform => _terrainVisualTransform;
     public Vector3 TerrainVisualRestLocalPos => _terrainVisualRestLocalPos;
     public Color LastAppliedImpactEmission => _lastAppliedImpactEmission;
@@ -533,6 +540,16 @@ public class Tile : MonoBehaviour
     /// 피격 또는 광역 적중 시 육각 바닥 타일이 순간 눌렸다 탄성 복원(Y축 바운스)되고
     /// MaterialPropertyBlock으로 순간 섬광을 발하는 프로시저럴 피드백을 재생합니다.
     /// </summary>
+    private float GetImpactClockNow()
+    {
+        if (ClockProviderForTest != null)
+        {
+            return ClockProviderForTest();
+        }
+
+        return Application.isPlaying ? Time.unscaledTime : _editModeImpactClock;
+    }
+
     public void PlayImpactFeedback(float intensity = 1f, Color? flashColor = null)
     {
         EnsureImpactVisualResolved();
@@ -552,6 +569,16 @@ public class Tile : MonoBehaviour
 
         // 연속 적중 시 기존 트윈을 취소하고 기준 높이로 복원한 뒤 재시작(드리프트 방지)
         CancelImpactMotion(clearPropertyBlock: false, restorePosition: true);
+
+        bool reduceFlashing = GameFeelAccessibilitySettings.ReduceFlashing;
+        float now = GetImpactClockNow();
+        bool throttled = !reduceFlashing &&
+                         (now - _lastBrightImpactFlashTime) < GameFeelAccessibilitySettings.MinFlashIntervalSeconds;
+        _useReducedImpactFlash = reduceFlashing || throttled;
+        if (!_useReducedImpactFlash)
+        {
+            _lastBrightImpactFlashTime = now;
+        }
 
         float clampedIntensity = Mathf.Clamp(intensity, 0.35f, 1.8f);
         float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
@@ -577,12 +604,14 @@ public class Tile : MonoBehaviour
     /// </summary>
     public void AdvanceImpactForTest(float deltaTime)
     {
+        float dt = Mathf.Max(0f, deltaTime);
+        _editModeImpactClock += dt;
+
         if (!_isImpactActive)
         {
             return;
         }
 
-        float dt = Mathf.Max(0f, deltaTime);
         _impactElapsedForTest += dt;
         float t = _impactDurationCurrent > 0.0001f
             ? Mathf.Clamp01(_impactElapsedForTest / _impactDurationCurrent)
@@ -687,12 +716,22 @@ public class Tile : MonoBehaviour
             _terrainVisualTransform.localPosition = _terrainVisualRestLocalPos + new Vector3(0f, yOffset, 0f);
         }
 
-        // 2. MaterialPropertyBlock 순간 섬광 (0~0.30 피크 → 0.30~1.0 원복)
+        // 2. MaterialPropertyBlock 단일 피크 섬광 (플래시 감소/0.34s 스로틀 시 무발광 저대비 틴트로 대체)
         if (_terrainVisualRenderers != null && _terrainVisualRenderers.Length > 0)
         {
             float flashWeight = t < 0.30f ? 1f : Mathf.Clamp01(1f - ((t - 0.30f) / 0.70f));
-            Color tint = Color.Lerp(NeutralTileTint, _activeFlashColor, flashWeight * 0.65f);
-            Color emission = Color.Lerp(NeutralTileEmission, _activeFlashColor * 0.85f, flashWeight);
+            Color tint;
+            Color emission;
+            if (_useReducedImpactFlash)
+            {
+                tint = Color.Lerp(NeutralTileTint, _activeFlashColor, flashWeight * 0.32f);
+                emission = NeutralTileEmission;
+            }
+            else
+            {
+                tint = Color.Lerp(NeutralTileTint, _activeFlashColor, flashWeight * 0.55f);
+                emission = Color.Lerp(NeutralTileEmission, _activeFlashColor * 0.60f, flashWeight);
+            }
             ApplyImpactFlash(tint, emission);
         }
     }
@@ -772,6 +811,7 @@ public class Tile : MonoBehaviour
     public void ClearTile()
     {
         ResetImpactImmediate();
+        _lastBrightImpactFlashTime = float.NegativeInfinity;
         _occupyingCharacter = null;
         _occupyingDestructible = null;
         _occupyingTrap = null;

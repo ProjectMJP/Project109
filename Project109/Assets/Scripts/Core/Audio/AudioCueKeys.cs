@@ -14,6 +14,8 @@ public static class AudioCueKeys
     public const string SFX_CARD_HOVER = "sfx_card_hover";
     public const string SFX_CARD_DRAW = "sfx_card_draw";
     public const string SFX_CARD_PLAY = "sfx_card_play";
+    public const string SFX_CARD_DISCARD = "sfx_card_discard";
+    public const string SFX_CARD_EXHAUST = "sfx_card_exhaust";
     public const string SFX_CARD_UNPLAYABLE = "sfx_card_unplayable";
 
     // 전투 SFX 키

@@ -25,7 +25,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
     [Header("Telegraphing Settings")]
     [SerializeField, Min(0.05f)] private float telegraphBaseDuration = 0.28f;
     [SerializeField, Min(1.0f)] private float telegraphPunchScale = 1.38f;
-    [SerializeField, Range(1, 5)] private int telegraphBlinkCycles = 2;
+    [SerializeField, Range(1, 1)] private int telegraphBlinkCycles = 1;
     [SerializeField] private Color telegraphFlashColor = Color.white;
     [SerializeField, Range(0.1f, 1f)] private float telegraphMinIconAlpha = 0.45f;
 
@@ -47,11 +47,18 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
     private Action<float> _onTelegraphUpdate;
     private Action _onTelegraphComplete;
     private bool _isTelegraphing;
+    private bool _useReducedTelegraphFlash;
+    private float _lastBrightTelegraphFlashTime = float.NegativeInfinity;
+    private float _editModeTelegraphClock;
     private float _telegraphDuration;
     private float _telegraphElapsedForTest;
     private float _telegraphNormalizedTime;
 
+    /// <summary>EditMode 단위 테스트에서 예고 플래시 스로틀(0.34s) 시간을 결정론적으로 제어하기 위한 시계 공급자입니다.</summary>
+    public Func<float> ClockProviderForTest { get; set; }
+
     public bool IsTelegraphing => _isTelegraphing;
+    public bool IsTelegraphFlashReducedOrThrottled => _useReducedTelegraphFlash;
     public float TelegraphDuration => _telegraphDuration;
     public float TelegraphNormalizedTime => _telegraphNormalizedTime;
     public float TelegraphBaseDuration => Mathf.Max(0.05f, telegraphBaseDuration);
@@ -189,6 +196,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
     {
         StopTelegraph(restoreVisuals: true);
         ClearHoverVisuals();
+        _lastBrightTelegraphFlashTime = float.NegativeInfinity;
         _currentIntent = default;
         _targetCharacter = null;
         targetTransform = null;
@@ -203,6 +211,16 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
     /// 적 AI 행동 실행 직전 인텐트 배지의 짧은 스케일 펀치·점멸 예고 연출을 재생합니다.
     /// 지속 시간은 BattleManager.GlobalBattleSpeed 배속에 연동됩니다.
     /// </summary>
+    private float GetTelegraphClockNow()
+    {
+        if (ClockProviderForTest != null)
+        {
+            return ClockProviderForTest();
+        }
+
+        return Application.isPlaying ? Time.unscaledTime : _editModeTelegraphClock;
+    }
+
     public bool PlayTelegraph(float durationOverride = 0f)
     {
         if (!_currentIntent.isValid ||
@@ -215,6 +233,16 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
 
         EnsureTelegraphInitialized();
         StopTelegraph(restoreVisuals: true);
+
+        bool reduceFlashing = GameFeelAccessibilitySettings.ReduceFlashing;
+        float now = GetTelegraphClockNow();
+        bool throttled = !reduceFlashing &&
+                         (now - _lastBrightTelegraphFlashTime) < GameFeelAccessibilitySettings.MinFlashIntervalSeconds;
+        _useReducedTelegraphFlash = reduceFlashing || throttled;
+        if (!_useReducedTelegraphFlash)
+        {
+            _lastBrightTelegraphFlashTime = now;
+        }
 
         float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
         float baseDur = durationOverride > 0f
@@ -264,7 +292,14 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
     /// </summary>
     public void AdvanceTelegraphForTest(float deltaTime)
     {
-        if (!_isTelegraphing || deltaTime <= 0f)
+        if (deltaTime <= 0f)
+        {
+            return;
+        }
+
+        _editModeTelegraphClock += deltaTime;
+
+        if (!_isTelegraphing)
         {
             return;
         }
@@ -340,22 +375,40 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
         }
         transform.localScale = _restScale * scaleFactor;
 
-        // 점멸: 지정 횟수만큼 배경 하이라이트 및 아이콘 알파 펄스 반복
-        int cycles = Mathf.Clamp(telegraphBlinkCycles, 1, 5);
-        float pulse = Mathf.Abs(Mathf.Sin(t * Mathf.PI * cycles));
-
-        if (backgroundBadgeImage != null)
+        // WCAG 2.2 SC 2.3.1 준수: 다중 재점멸(2~5회)을 단일 피크로 단순화하고,
+        // 플래시 감소 또는 0.34s 스로틀 시 고휘도 점멸·아이콘 알파 깜빡임 대신 저대비 지속 틴트로 대체
+        if (_useReducedTelegraphFlash)
         {
-            Color targetFlash = new Color(telegraphFlashColor.r, telegraphFlashColor.g, telegraphFlashColor.b, _restBackgroundColor.a);
-            backgroundBadgeImage.color = Color.Lerp(_restBackgroundColor, targetFlash, pulse * 0.78f);
+            if (backgroundBadgeImage != null)
+            {
+                float tintWeight = t < 0.75f ? 1f : Mathf.Clamp01(1f - ((t - 0.75f) / 0.25f));
+                Color targetTint = new Color(telegraphFlashColor.r, telegraphFlashColor.g, telegraphFlashColor.b, _restBackgroundColor.a);
+                backgroundBadgeImage.color = Color.Lerp(_restBackgroundColor, targetTint, tintWeight * 0.22f);
+            }
+
+            if (iconImage != null)
+            {
+                iconImage.color = _restIconColor;
+            }
         }
-
-        if (iconImage != null)
+        else
         {
-            float minAlpha = Mathf.Clamp(telegraphMinIconAlpha, 0.1f, 1f);
-            Color c = _restIconColor;
-            c.a = Mathf.Lerp(_restIconColor.a, _restIconColor.a * minAlpha, pulse);
-            iconImage.color = c;
+            // 단일 피크 부드러운 펄스 (기존 telegraphBlinkCycles > 1 직렬화 잔재도 단일 피크로 강제 제한)
+            float pulse = Mathf.Sin(t * Mathf.PI);
+
+            if (backgroundBadgeImage != null)
+            {
+                Color targetFlash = new Color(telegraphFlashColor.r, telegraphFlashColor.g, telegraphFlashColor.b, _restBackgroundColor.a);
+                backgroundBadgeImage.color = Color.Lerp(_restBackgroundColor, targetFlash, pulse * 0.55f);
+            }
+
+            if (iconImage != null)
+            {
+                float minAlpha = Mathf.Clamp(telegraphMinIconAlpha, 0.1f, 1f);
+                Color c = _restIconColor;
+                c.a = Mathf.Lerp(_restIconColor.a, _restIconColor.a * minAlpha, pulse);
+                iconImage.color = c;
+            }
         }
     }
 

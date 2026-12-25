@@ -69,17 +69,23 @@ public sealed class RendererPulseHighlighter
         _renderers = renderers;
     }
 
+    private const float ReducedFlashingStaticFactor = 0.40f;
+
     public void BeginPulse(in PulseColorProfile profile, float initialPhase = 0.75f, bool applyImmediately = true)
     {
         _activeProfile = profile;
         _isActive = true;
         _elapsed = 0f;
 
-        float clampedPhase = Mathf.Clamp01(initialPhase);
+        float clampedPhase = GameFeelAccessibilitySettings.ReduceFlashing
+            ? ReducedFlashingStaticFactor
+            : Mathf.Clamp01(initialPhase);
         _phaseOffset = Mathf.Asin(Mathf.Clamp(2f * clampedPhase - 1f, -1f, 1f));
         _currentPulseFactor = clampedPhase;
         _lastAppliedTint = Color.Lerp(_activeProfile.minTintColor, _activeProfile.maxTintColor, clampedPhase);
-        _lastAppliedEmission = Color.Lerp(_activeProfile.minEmissionColor, _activeProfile.maxEmissionColor, clampedPhase);
+        _lastAppliedEmission = GameFeelAccessibilitySettings.ReduceFlashing
+            ? _activeProfile.minEmissionColor
+            : Color.Lerp(_activeProfile.minEmissionColor, _activeProfile.maxEmissionColor, clampedPhase);
 
         if (applyImmediately)
         {
@@ -98,13 +104,19 @@ public sealed class RendererPulseHighlighter
             return;
         }
 
-        ApplyPulseFactor(_currentPulseFactor);
+        ApplyPulseFactor(GameFeelAccessibilitySettings.ReduceFlashing ? ReducedFlashingStaticFactor : _currentPulseFactor);
     }
 
     public void Tick(float unscaledDeltaTime)
     {
         if (!_isActive)
         {
+            return;
+        }
+
+        if (GameFeelAccessibilitySettings.ReduceFlashing)
+        {
+            ApplyPulseFactor(ReducedFlashingStaticFactor);
             return;
         }
 
@@ -140,7 +152,9 @@ public sealed class RendererPulseHighlighter
     {
         _currentPulseFactor = pulse;
         _lastAppliedTint = Color.Lerp(_activeProfile.minTintColor, _activeProfile.maxTintColor, pulse);
-        _lastAppliedEmission = Color.Lerp(_activeProfile.minEmissionColor, _activeProfile.maxEmissionColor, pulse);
+        _lastAppliedEmission = GameFeelAccessibilitySettings.ReduceFlashing
+            ? _activeProfile.minEmissionColor
+            : Color.Lerp(_activeProfile.minEmissionColor, _activeProfile.maxEmissionColor, pulse);
 
         if (_propertyBlock == null)
         {

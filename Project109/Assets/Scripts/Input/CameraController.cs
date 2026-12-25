@@ -144,6 +144,7 @@ public class CameraController : MonoBehaviour
     {
         EnsureCameraBound();
         SubscribeInputEvents();
+        SubscribeAccessibilityEvents();
     }
 
     private void OnDisable()
@@ -152,6 +153,7 @@ public class CameraController : MonoBehaviour
         ClearShakeImmediate();
         CancelHitStopImmediate();
         UnsubscribeInputEvents();
+        UnsubscribeAccessibilityEvents();
     }
 
     private void OnDestroy()
@@ -160,11 +162,43 @@ public class CameraController : MonoBehaviour
         ClearShakeImmediate();
         CancelHitStopImmediate();
         UnsubscribeInputEvents();
+        UnsubscribeAccessibilityEvents();
         OnManualPanStarted = null;
 
         if (instance == this)
         {
             instance = null;
+        }
+    }
+
+    private void SubscribeAccessibilityEvents()
+    {
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged -= HandleShakeStrengthChanged;
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged += HandleShakeStrengthChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged -= HandleReduceCameraMotionChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged += HandleReduceCameraMotionChanged;
+    }
+
+    private void UnsubscribeAccessibilityEvents()
+    {
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged -= HandleShakeStrengthChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged -= HandleReduceCameraMotionChanged;
+    }
+
+    private void HandleShakeStrengthChanged(float strength)
+    {
+        if (strength <= 0.0001f)
+        {
+            ClearShakeImmediate();
+        }
+    }
+
+    private void HandleReduceCameraMotionChanged(bool reduceCameraMotion)
+    {
+        if (reduceCameraMotion)
+        {
+            ResetZoom(immediate: true);
+            StopFollow();
         }
     }
 
@@ -297,8 +331,9 @@ public class CameraController : MonoBehaviour
         Vector3 savedOffset = RemoveAppliedShakeOffset();
         Vector3 targetCamPos = ClampCameraPosition(CalculateCameraPositionForGroundTarget(worldPos));
         float effectiveDuration = duration > 0f ? duration : defaultFocusDuration;
+        bool effectiveImmediate = immediate || GameFeelAccessibilitySettings.ReduceCameraMotion;
 
-        if (immediate || effectiveDuration <= 0f)
+        if (effectiveImmediate || effectiveDuration <= 0f)
         {
             mainCamera.transform.position = targetCamPos;
             ReapplyShakeOffset(savedOffset);
@@ -328,6 +363,19 @@ public class CameraController : MonoBehaviour
 
         if (_isPanPressing && _hasExceededPanThreshold)
         {
+            return;
+        }
+
+        // 카메라 모션 감소 접근성 옵션 활성 시 연속 자동 추적을 억제합니다.
+        if (GameFeelAccessibilitySettings.ReduceCameraMotion)
+        {
+            if (snapImmediately && EnsureCameraBound())
+            {
+                Vector3 savedOffset = RemoveAppliedShakeOffset();
+                mainCamera.transform.position = ClampCameraPosition(CalculateCameraPositionForGroundTarget(target.position));
+                ReapplyShakeOffset(savedOffset);
+            }
+            StopFollow();
             return;
         }
 
@@ -399,6 +447,14 @@ public class CameraController : MonoBehaviour
             return;
         }
 
+        // 카메라 모션 감소 접근성 옵션 활성 시 자동 줌 오버라이드/줌 펀치를 억제합니다.
+        if (GameFeelAccessibilitySettings.ReduceCameraMotion)
+        {
+            _hasZoomOverride = false;
+            ApplyZoomToCameras(_baseZoomSize);
+            return;
+        }
+
         float upperBound = Mathf.Max(maxZoomSize, _baseZoomSize * 2f);
         float clamped = Mathf.Clamp(targetSize, minZoomSize, upperBound);
         _hasZoomOverride = true;
@@ -448,7 +504,7 @@ public class CameraController : MonoBehaviour
     /// </summary>
     public void AddTrauma(float amount)
     {
-        if (amount <= 0f || !EnsureCameraBound())
+        if (amount <= 0f || GameFeelAccessibilitySettings.ShakeStrength <= 0.0001f || !EnsureCameraBound())
         {
             return;
         }
@@ -469,7 +525,7 @@ public class CameraController : MonoBehaviour
     /// </summary>
     public void AddShake(float intensity, float duration)
     {
-        if (intensity <= 0f || duration <= 0f || !EnsureCameraBound())
+        if (intensity <= 0f || duration <= 0f || GameFeelAccessibilitySettings.ShakeStrength <= 0.0001f || !EnsureCameraBound())
         {
             return;
         }
@@ -755,7 +811,16 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        float magnitude = _trauma * _trauma * maxShakeIntensity;
+        float shakeStrength = GameFeelAccessibilitySettings.ShakeStrength;
+        if (shakeStrength <= 0.0001f)
+        {
+            _trauma = 0f;
+            _shakeTime = 0f;
+            _appliedShakeOffset = Vector3.zero;
+            return;
+        }
+
+        float magnitude = _trauma * _trauma * maxShakeIntensity * shakeStrength;
         float phase = (_shakeTime * shakeFrequency) + _shakeSeed;
 
         float offsetX = (Mathf.PerlinNoise(phase, 0.37f) * 2f - 1f) * magnitude;

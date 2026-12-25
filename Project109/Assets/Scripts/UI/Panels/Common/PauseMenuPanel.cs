@@ -24,7 +24,7 @@ public class PauseMenuPanel : UIPanelBase
     [SerializeField] private RectTransform windowFrameRect;
     [SerializeField] private Vector2 defaultWindowSize = new Vector2(460f, 520f);
     [SerializeField] private Vector2 inDungeonWindowSize = new Vector2(460f, 588f);
-    [SerializeField] private Vector2 settingsWindowSize = new Vector2(460f, 700f);
+    [SerializeField] private Vector2 settingsWindowSize = new Vector2(460f, 640f);
     [SerializeField] private Vector2 relicCompendiumWindowSize = new Vector2(1420f, 840f);
 
     [Header("Sub-View Containers")]
@@ -57,6 +57,15 @@ public class PauseMenuPanel : UIPanelBase
     [SerializeField] private TextMeshProUGUI tooltipStatusText;
     [SerializeField] private Toggle hotkeyHintToggle;
     [SerializeField] private TextMeshProUGUI hotkeyHintStatusText;
+    [SerializeField] private Slider shakeStrengthSlider;
+    [SerializeField] private TextMeshProUGUI shakeStrengthLabelText;
+    [SerializeField] private TextMeshProUGUI shakeStrengthValueText;
+    [SerializeField] private Toggle reduceFlashingToggle;
+    [SerializeField] private TextMeshProUGUI reduceFlashingLabelText;
+    [SerializeField] private TextMeshProUGUI reduceFlashingStatusText;
+    [SerializeField] private Toggle reduceCameraMotionToggle;
+    [SerializeField] private TextMeshProUGUI reduceCameraMotionLabelText;
+    [SerializeField] private TextMeshProUGUI reduceCameraMotionStatusText;
     [SerializeField] private Button settingsBackButton;
 
     [Header("Relic Compendium Controls")]
@@ -124,6 +133,7 @@ public class PauseMenuPanel : UIPanelBase
         }
 
         HotkeyHintSettings.ReloadFromPrefs();
+        GameFeelAccessibilitySettings.ReloadFromPrefs();
     }
 
     private void Awake()
@@ -143,10 +153,17 @@ public class PauseMenuPanel : UIPanelBase
         TooltipManager.OnTooltipEnabledChanged += HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged += HandleHotkeyHintSettingChanged;
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged -= HandleShakeStrengthSettingChanged;
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged += HandleShakeStrengthSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceFlashingChanged -= HandleReduceFlashingSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceFlashingChanged += HandleReduceFlashingSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged -= HandleReduceCameraMotionSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged += HandleReduceCameraMotionSettingChanged;
         GameSceneManager.OnSceneLocationChanged -= HandleSceneLocationChanged;
         GameSceneManager.OnSceneLocationChanged += HandleSceneLocationChanged;
         SyncTooltipSettingUI(TooltipManager.IsTooltipEnabled);
         SyncHotkeyHintSettingUI(HotkeyHintSettings.ShowHotkeyHints);
+        SyncAccessibilitySettingsUI();
         RefreshAbandonRunButtonVisibility();
     }
 
@@ -155,6 +172,9 @@ public class PauseMenuPanel : UIPanelBase
         base.OnDisable();
         TooltipManager.OnTooltipEnabledChanged -= HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged -= HandleShakeStrengthSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceFlashingChanged -= HandleReduceFlashingSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged -= HandleReduceCameraMotionSettingChanged;
         GameSceneManager.OnSceneLocationChanged -= HandleSceneLocationChanged;
         // 비정상 비활성화·씬 언로드 시에도 게임 시간이 0에 고착되지 않도록 복원합니다.
         RestoreGameTime(forceFallbackIfZero: false);
@@ -165,6 +185,9 @@ public class PauseMenuPanel : UIPanelBase
         RestoreGameTime(forceFallbackIfZero: false);
         TooltipManager.OnTooltipEnabledChanged -= HandleTooltipEnabledChanged;
         HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleHotkeyHintSettingChanged;
+        GameFeelAccessibilitySettings.OnShakeStrengthChanged -= HandleShakeStrengthSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceFlashingChanged -= HandleReduceFlashingSettingChanged;
+        GameFeelAccessibilitySettings.OnReduceCameraMotionChanged -= HandleReduceCameraMotionSettingChanged;
         GameSceneManager.OnSceneLocationChanged -= HandleSceneLocationChanged;
         UnbindListeners();
         UnbindRelicFilterSortListeners();
@@ -284,6 +307,21 @@ public class PauseMenuPanel : UIPanelBase
             hotkeyHintToggle.onValueChanged.RemoveListener(OnHotkeyHintToggleChanged);
             hotkeyHintToggle.onValueChanged.AddListener(OnHotkeyHintToggleChanged);
         }
+        if (shakeStrengthSlider != null)
+        {
+            shakeStrengthSlider.onValueChanged.RemoveListener(OnShakeStrengthChanged);
+            shakeStrengthSlider.onValueChanged.AddListener(OnShakeStrengthChanged);
+        }
+        if (reduceFlashingToggle != null)
+        {
+            reduceFlashingToggle.onValueChanged.RemoveListener(OnReduceFlashingToggleChanged);
+            reduceFlashingToggle.onValueChanged.AddListener(OnReduceFlashingToggleChanged);
+        }
+        if (reduceCameraMotionToggle != null)
+        {
+            reduceCameraMotionToggle.onValueChanged.RemoveListener(OnReduceCameraMotionToggleChanged);
+            reduceCameraMotionToggle.onValueChanged.AddListener(OnReduceCameraMotionToggleChanged);
+        }
 
         _listenersBound = true;
     }
@@ -310,6 +348,9 @@ public class PauseMenuPanel : UIPanelBase
         if (fullScreenToggle != null) fullScreenToggle.onValueChanged.RemoveListener(OnFullScreenToggleChanged);
         if (tooltipToggle != null) tooltipToggle.onValueChanged.RemoveListener(OnTooltipToggleChanged);
         if (hotkeyHintToggle != null) hotkeyHintToggle.onValueChanged.RemoveListener(OnHotkeyHintToggleChanged);
+        if (shakeStrengthSlider != null) shakeStrengthSlider.onValueChanged.RemoveListener(OnShakeStrengthChanged);
+        if (reduceFlashingToggle != null) reduceFlashingToggle.onValueChanged.RemoveListener(OnReduceFlashingToggleChanged);
+        if (reduceCameraMotionToggle != null) reduceCameraMotionToggle.onValueChanged.RemoveListener(OnReduceCameraMotionToggleChanged);
 
         _listenersBound = false;
     }
@@ -649,6 +690,8 @@ public class PauseMenuPanel : UIPanelBase
         }
 
         UpdateHotkeyHintStatusText(showHotkeyHints);
+        RefreshAccessibilitySettingLabels();
+        SyncAccessibilitySettingsUI();
         _isSyncingSettingsUI = false;
     }
 
@@ -818,6 +861,144 @@ public class PauseMenuPanel : UIPanelBase
         if (hotkeyHintStatusText != null)
         {
             hotkeyHintStatusText.text = isEnabled ? "ON" : "OFF";
+        }
+    }
+
+    private void OnShakeStrengthChanged(float value)
+    {
+        if (_isSyncingSettingsUI)
+        {
+            return;
+        }
+
+        float clamped = Mathf.Clamp01(value);
+        GameFeelAccessibilitySettings.SetShakeStrength(clamped, savePrefs: true);
+        UpdateShakeStrengthText(clamped);
+    }
+
+    private void OnReduceFlashingToggleChanged(bool isEnabled)
+    {
+        if (_isSyncingSettingsUI)
+        {
+            return;
+        }
+
+        GameFeelAccessibilitySettings.SetReduceFlashing(isEnabled, savePrefs: true);
+        UpdateReduceFlashingStatusText(isEnabled);
+    }
+
+    private void OnReduceCameraMotionToggleChanged(bool isEnabled)
+    {
+        if (_isSyncingSettingsUI)
+        {
+            return;
+        }
+
+        GameFeelAccessibilitySettings.SetReduceCameraMotion(isEnabled, savePrefs: true);
+        UpdateReduceCameraMotionStatusText(isEnabled);
+    }
+
+    private void HandleShakeStrengthSettingChanged(float strength)
+    {
+        bool prevSync = _isSyncingSettingsUI;
+        _isSyncingSettingsUI = true;
+        try
+        {
+            if (shakeStrengthSlider != null)
+            {
+                shakeStrengthSlider.minValue = 0f;
+                shakeStrengthSlider.maxValue = 1f;
+                shakeStrengthSlider.SetValueWithoutNotify(strength);
+            }
+            UpdateShakeStrengthText(strength);
+        }
+        finally
+        {
+            _isSyncingSettingsUI = prevSync;
+        }
+    }
+
+    private void HandleReduceFlashingSettingChanged(bool isEnabled)
+    {
+        bool prevSync = _isSyncingSettingsUI;
+        _isSyncingSettingsUI = true;
+        try
+        {
+            if (reduceFlashingToggle != null)
+            {
+                reduceFlashingToggle.SetIsOnWithoutNotify(isEnabled);
+            }
+            UpdateReduceFlashingStatusText(isEnabled);
+        }
+        finally
+        {
+            _isSyncingSettingsUI = prevSync;
+        }
+    }
+
+    private void HandleReduceCameraMotionSettingChanged(bool isEnabled)
+    {
+        bool prevSync = _isSyncingSettingsUI;
+        _isSyncingSettingsUI = true;
+        try
+        {
+            if (reduceCameraMotionToggle != null)
+            {
+                reduceCameraMotionToggle.SetIsOnWithoutNotify(isEnabled);
+            }
+            UpdateReduceCameraMotionStatusText(isEnabled);
+        }
+        finally
+        {
+            _isSyncingSettingsUI = prevSync;
+        }
+    }
+
+    private void SyncAccessibilitySettingsUI()
+    {
+        HandleShakeStrengthSettingChanged(GameFeelAccessibilitySettings.ShakeStrength);
+        HandleReduceFlashingSettingChanged(GameFeelAccessibilitySettings.ReduceFlashing);
+        HandleReduceCameraMotionSettingChanged(GameFeelAccessibilitySettings.ReduceCameraMotion);
+    }
+
+    private void RefreshAccessibilitySettingLabels()
+    {
+        if (shakeStrengthLabelText != null)
+        {
+            shakeStrengthLabelText.text = LocalizationManager.GetOrDefault("settings.shakeStrength", "화면 흔들림");
+        }
+        if (reduceFlashingLabelText != null)
+        {
+            reduceFlashingLabelText.text = LocalizationManager.GetOrDefault("settings.reduceFlashing", "플래시 감소");
+        }
+        if (reduceCameraMotionLabelText != null)
+        {
+            reduceCameraMotionLabelText.text = LocalizationManager.GetOrDefault("settings.reduceCameraMotion", "카메라 모션 감소");
+        }
+    }
+
+    private void UpdateShakeStrengthText(float strength)
+    {
+        if (shakeStrengthValueText != null)
+        {
+            int percent = Mathf.RoundToInt(Mathf.Clamp01(strength) * 100f);
+            shakeStrengthValueText.text = $"{percent}%";
+        }
+    }
+
+    private void UpdateReduceFlashingStatusText(bool isEnabled)
+    {
+        if (reduceFlashingStatusText != null)
+        {
+            reduceFlashingStatusText.text = isEnabled ? "ON" : "OFF";
+        }
+    }
+
+    private void UpdateReduceCameraMotionStatusText(bool isEnabled)
+    {
+        if (reduceCameraMotionStatusText != null)
+        {
+            reduceCameraMotionStatusText.text = isEnabled ? "ON" : "OFF";
         }
     }
 
@@ -1039,7 +1220,8 @@ public class PauseMenuPanel : UIPanelBase
         }
 
         if (masterVolumeSlider == null || bgmVolumeSlider == null || sfxVolumeSlider == null ||
-            fullScreenToggle == null || tooltipToggle == null || hotkeyHintToggle == null)
+            fullScreenToggle == null || tooltipToggle == null || hotkeyHintToggle == null ||
+            shakeStrengthSlider == null || reduceFlashingToggle == null || reduceCameraMotionToggle == null)
         {
             Debug.LogError("[PauseMenuPanel] 필수 설정 컨트롤 참조가 누락되었습니다. PauseMenuPanel.prefab 직렬화 슬롯을 확인하세요.", this);
         }
