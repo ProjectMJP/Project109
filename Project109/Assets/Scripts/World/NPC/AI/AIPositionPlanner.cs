@@ -33,96 +33,83 @@ public static class AIPositionPlanner
             return casterTile; // 이동 필요 없음
         }
 
-        // 2. 맵 전체 타일 중 타겟과의 거리가 카드의 사거리 내에 해당하는 빈 타일 탐색
+        // 2. 단일 다중 목표 탐색(Dijkstra)으로 시전자에서 도달 가능한 모든 타일의 비용·스텝 수를 1회 계산 (후보별 반복 A* 제거 및 0 B)
         List<List<Tile>> tileMap = gameMap.GetTileMap();
-        if (tileMap == null || tileMap.Count == 0) return null;
+        if (tileMap == null || tileMap.Count == 0 || tileMap[0].Count == 0) return null;
 
-        List<Tile> candidateTiles = new List<Tile>();
         int cols = tileMap.Count;
         int rows = tileMap[0].Count;
-        CharacterMove mover = caster != null ? caster.characterMove : null;
+        CharacterMove mover = caster.characterMove;
+        RoutePathfinding pathfinder = RoutePathfinding.Shared;
+        MoverCapability caps = mover != null ? mover.capabilities : MoverCapability.None;
+
+        if (!pathfinder.ComputeReachableCosts(casterTile, tileMap, caps, caster, DefaultHazardPenaltyCost))
+        {
+            return null;
+        }
+
+        // 3. 도달 가능하며 정지 가능한 타일 중 (1순위) 사거리 충족 최저 비용 타일, (2순위) 최근접 육각 거리 접근 타일 선정
+        Tile bestInRangeTile = null;
+        int bestInRangeCost = int.MaxValue;
+        int bestInRangeSteps = int.MaxValue;
+        int bestInRangeDist = int.MaxValue;
+
+        Tile bestApproachTile = casterTile;
+        int bestApproachDist = currentDist;
+        int bestApproachCost = 0;
+        int bestApproachSteps = 0;
 
         for (int c = 0; c < cols; c++)
         {
-            for (int r = 0; r < rows; r++)
+            List<Tile> col = tileMap[c];
+            if (col == null) continue;
+            int colCount = Mathf.Min(rows, col.Count);
+            for (int r = 0; r < colCount; r++)
             {
-                Tile tile = tileMap[c][r];
+                Tile tile = col[r];
                 if (tile == null) continue;
 
-                // 자기 타일이거나 진입 가능한 타일만 후보군
+                // 자기 타일이거나 정지 진입 가능한 타일만 후보군
                 if (tile != casterTile && !tile.CanEnter(mover))
                 {
                     continue;
                 }
 
-                int dist = Tile.GetDistance(tile, targetTile);
-                if (dist >= minRange && dist <= maxRange)
+                if (!pathfinder.TryGetReachableNodeInfo(c, r, out int pathCost, out int stepCount))
                 {
-                    candidateTiles.Add(tile);
+                    continue;
+                }
+
+                int distToTarget = Tile.GetDistance(tile, targetTile);
+                if (distToTarget >= minRange && distToTarget <= maxRange)
+                {
+                    if (pathCost < bestInRangeCost ||
+                        (pathCost == bestInRangeCost && stepCount < bestInRangeSteps) ||
+                        (pathCost == bestInRangeCost && stepCount == bestInRangeSteps && distToTarget < bestInRangeDist))
+                    {
+                        bestInRangeCost = pathCost;
+                        bestInRangeSteps = stepCount;
+                        bestInRangeDist = distToTarget;
+                        bestInRangeTile = tile;
+                    }
+                }
+                else
+                {
+                    // 사거리 타일이 모두 가로막혀 도달 불가능할 때 실제 경로가 존재하는 타일 중 목표와의 육각 거리가 최소인 타일로 접근
+                    if (distToTarget < bestApproachDist ||
+                        (distToTarget == bestApproachDist && pathCost < bestApproachCost) ||
+                        (distToTarget == bestApproachDist && pathCost == bestApproachCost && stepCount < bestApproachSteps))
+                    {
+                        bestApproachDist = distToTarget;
+                        bestApproachCost = pathCost;
+                        bestApproachSteps = stepCount;
+                        bestApproachTile = tile;
+                    }
                 }
             }
         }
 
-        if (candidateTiles.Count == 0)
-        {
-            return null; // 사거리를 만족할 수 있는 타일이 아예 없음
-        }
-
-        // 3. 시전자로부터의 맨해튼 거리 기준으로 오름차순 정렬 (가까운 타일부터 우선 탐색하여 프루닝 극대화)
-        candidateTiles.Sort((a, b) => Tile.GetDistance(casterTile, a).CompareTo(Tile.GetDistance(casterTile, b)));
-
-        Tile bestTile = null;
-        int lowestPathCost = int.MaxValue;
-        int shortestPathLength = int.MaxValue;
-        RoutePathfinding pathfinder = RoutePathfinding.Shared;
-        MoverCapability caps = mover != null ? mover.capabilities : MoverCapability.None;
-
-        foreach (var candidate in candidateTiles)
-        {
-            // 육각 거리의 기본 이동 비용 하한이 현재 최저 비용 이상이면 프루닝
-            int optimisticMinCost = RoutePathfinding.StepBaseCost * Tile.GetDistance(casterTile, candidate);
-            if (optimisticMinCost >= lowestPathCost)
-            {
-                continue;
-            }
-
-            pathfinder.TilePathfindingNonAlloc(
-                casterTile,
-                candidate,
-                tileMap,
-                _pathScratch,
-                caps,
-                caster,
-                DefaultHazardPenaltyCost,
-                out int pathCost);
-
-            if (_pathScratch.Count > 0)
-            {
-                if (pathCost < lowestPathCost || (pathCost == lowestPathCost && _pathScratch.Count < shortestPathLength))
-                {
-                    lowestPathCost = pathCost;
-                    shortestPathLength = _pathScratch.Count;
-                    bestTile = candidate;
-                }
-            }
-        }
-
-        // 4. 경로를 찾지 못했더라도 대상에게 가장 가까워지는 후보 타일로 보정 (일관된 그리드 맨해튼 거리 적용)
-        if (bestTile == null)
-        {
-            int minDistanceToTarget = int.MaxValue;
-            foreach (var candidate in candidateTiles)
-            {
-                int d = Tile.GetDistance(candidate, targetTile);
-                if (d < minDistanceToTarget)
-                {
-                    minDistanceToTarget = d;
-                    bestTile = candidate;
-                }
-            }
-        }
-
-        return bestTile;
+        return bestInRangeTile != null ? bestInRangeTile : bestApproachTile;
     }
 
     /// <summary>

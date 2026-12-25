@@ -1,5 +1,8 @@
 using NUnit.Framework;
 using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
 
 [TestFixture]
 public class PriorityQueueTests
@@ -71,5 +74,197 @@ public class PriorityQueueTests
 
         // Assert
         Assert.AreEqual(0, pq.Count);
+    }
+
+    private sealed class WeightedTestHazard : ITileHazard
+    {
+        public string HazardId { get; }
+        public Tile OccupiedTile { get; private set; }
+        public bool IsActive { get; private set; } = true;
+        public Character Owner => null;
+        public HazardTargetFaction TargetFaction => HazardTargetFaction.All;
+
+        public WeightedTestHazard(string hazardId = "WeightedTestHazard")
+        {
+            HazardId = hazardId;
+        }
+
+        public bool CanAffect(Character unit) => unit != null;
+        public void InitializeOnTile(Tile tile) => OccupiedTile = tile;
+        public void OnUnitEnter(Character unit) { }
+        public void OnUnitExit(Character unit) { }
+        public bool TryRefresh(ITileHazard incoming) => false;
+        public void Disarm() => IsActive = false;
+        public void Rearm() => IsActive = true;
+    }
+
+    private static List<List<Tile>> CreateGrid(int cols, int rows, List<UnityEngine.Object> cleanup)
+    {
+        GameObject root = new GameObject("PathfindingTestGrid");
+        cleanup.Add(root);
+
+        List<List<Tile>> grid = new List<List<Tile>>(cols);
+        for (int c = 0; c < cols; c++)
+        {
+            List<Tile> col = new List<Tile>(rows);
+            for (int r = 0; r < rows; r++)
+            {
+                GameObject tileGo = new GameObject($"Tile_{c}_{r}");
+                tileGo.transform.SetParent(root.transform);
+                Tile tile = tileGo.AddComponent<Tile>();
+                tile.SetCoord(c, r);
+                tile.terrainType = TerrainType.Walkable;
+                col.Add(tile);
+            }
+            grid.Add(col);
+        }
+        return grid;
+    }
+
+    private static Character CreateMover(string name, List<UnityEngine.Object> cleanup)
+    {
+        GameObject go = new GameObject(name);
+        cleanup.Add(go);
+        Character c = go.AddComponent<Character>();
+        MethodInfo awake = typeof(Character).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
+        awake?.Invoke(c, null);
+        c.faction = CharacterFaction.Enemy;
+        return c;
+    }
+
+    [Test]
+    public void RoutePathfinding_AStar_MatchesDijkstraCost_AcrossRandomWeightedHexGrids()
+    {
+        var cleanup = new List<UnityEngine.Object>();
+        try
+        {
+            const int cols = 8;
+            const int rows = 8;
+            const int penalty = 35;
+            var rng = new System.Random(161001);
+            var pathfinder = new RoutePathfinding();
+            var pathScratch = new List<Tile>(64);
+            Character mover = CreateMover("GridMover", cleanup);
+
+            int testedPairs = 0;
+            for (int trial = 0; trial < 25; trial++)
+            {
+                List<List<Tile>> grid = CreateGrid(cols, rows, cleanup);
+                for (int c = 0; c < cols; c++)
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        double roll = rng.NextDouble();
+                        if (roll < 0.22)
+                        {
+                            grid[c][r].terrainType = TerrainType.Wall;
+                        }
+                        else if (roll < 0.42)
+                        {
+                            grid[c][r].SetTrap(new WeightedTestHazard());
+                        }
+                    }
+                }
+
+                Tile start = grid[0][0];
+                start.terrainType = TerrainType.Walkable;
+                start.ClearTrap();
+
+                Assert.IsTrue(pathfinder.ComputeReachableCosts(start, grid, MoverCapability.None, mover, penalty));
+
+                for (int p = 0; p < 6; p++)
+                {
+                    int tc = rng.Next(cols);
+                    int tr = rng.Next(rows);
+                    Tile target = grid[tc][tr];
+                    if (target.terrainType != TerrainType.Walkable) continue;
+
+                    bool dijkstraReachable = pathfinder.TryGetReachableNodeInfo(tc, tr, out int dijkstraCost, out int dijkstraSteps);
+                    pathfinder.TilePathfindingNonAlloc(start, target, grid, pathScratch, MoverCapability.None, mover, penalty, out int aStarCost);
+
+                    if (!dijkstraReachable)
+                    {
+                        Assert.AreEqual(int.MaxValue, aStarCost, $"trial={trial}, target=({tc},{tr})는 도달 불가여야 합니다.");
+                        Assert.AreEqual(0, pathScratch.Count);
+                    }
+                    else
+                    {
+                        Assert.AreEqual(dijkstraCost, aStarCost, $"trial={trial}, target=({tc},{tr})에서 A*와 Dijkstra 비용이 일치해야 합니다.");
+                        Assert.AreEqual(dijkstraSteps, pathScratch.Count);
+
+                        // 실제 경로 유효성(연속 육각 인접, 벽 미통과, 비용 합 일치) 검증
+                        int manualCost = 0;
+                        Vector2Int prev = start.GetCoord();
+                        for (int i = 0; i < pathScratch.Count; i++)
+                        {
+                            Tile stepTile = pathScratch[i];
+                            Assert.AreEqual(TerrainType.Walkable, stepTile.terrainType);
+                            Vector2Int cur = stepTile.GetCoord();
+                            Assert.AreEqual(1, HexMath.Distance(prev.x, prev.y, cur.x, cur.y));
+                            manualCost += RoutePathfinding.StepBaseCost + (stepTile.occupyingTrap != null ? penalty : 0);
+                            prev = cur;
+                        }
+                        Assert.AreEqual(dijkstraCost, manualCost);
+                        if (pathScratch.Count > 0)
+                        {
+                            Assert.AreSame(target, pathScratch[pathScratch.Count - 1]);
+                        }
+                    }
+
+                    // ComputeReachableCosts 이후 TilePathfindingNonAlloc이 캐시를 덮어쓰므로 다음 쌍 전 재계산
+                    Assert.IsTrue(pathfinder.ComputeReachableCosts(start, grid, MoverCapability.None, mover, penalty));
+                    testedPairs++;
+                }
+            }
+
+            Assert.Greater(testedPairs, 50);
+        }
+        finally
+        {
+            for (int i = cleanup.Count - 1; i >= 0; i--)
+            {
+                if (cleanup[i] != null) UnityEngine.Object.DestroyImmediate(cleanup[i]);
+            }
+        }
+    }
+
+    [Test]
+    public void RoutePathfinding_HeapInvariant_HandlesMultipleCostRelaxationsWithoutCorruption()
+    {
+        var cleanup = new List<UnityEngine.Object>();
+        try
+        {
+            // (0,1) -> (3,1) 직진은 (1,1), (2,1)에 위험 타일 페널티(100씩)가 있는 고비용 경로.
+            // (0,1) -> (0,2) -> (1,2) -> (2,2) -> (3,2) -> (3,1) 우회 경로는 더 저렴함(비용 50 < 230).
+            List<List<Tile>> grid = CreateGrid(5, 4, cleanup);
+            Character mover = CreateMover("RelaxMover", cleanup);
+            grid[1][1].SetTrap(new WeightedTestHazard());
+            grid[2][1].SetTrap(new WeightedTestHazard());
+
+            // 1차 상단 행에는 더 높은 중첩 페널티(장판 포함)를 두어 다중 비용 갱신 유도
+            grid[1][0].SetTrap(new WeightedTestHazard("TopTrap"));
+            grid[1][0].AddOrRefreshZone(new WeightedTestHazard("TopZone"));
+
+            var pathfinder = new RoutePathfinding();
+            var aStarPath = new List<Tile>(16);
+            var dijkstraPath = new List<Tile>(16);
+
+            pathfinder.TilePathfindingNonAlloc(grid[0][1], grid[3][1], grid, aStarPath, MoverCapability.None, mover, 100, out int aStarCost);
+            Assert.IsTrue(pathfinder.ComputeReachableCosts(grid[0][1], grid, MoverCapability.None, mover, 100));
+            Assert.IsTrue(pathfinder.TryGetReachableNodeInfo(3, 1, out int dijkstraCost, out int dijkstraSteps));
+            pathfinder.RetraceComputedPathNonAlloc(grid[3][1], grid, dijkstraPath);
+
+            Assert.AreEqual(dijkstraCost, aStarCost);
+            Assert.AreEqual(dijkstraSteps, aStarPath.Count);
+            Assert.AreEqual(dijkstraSteps, dijkstraPath.Count);
+            Assert.Less(aStarCost, 100, "다중 비용 갱신 이후에도 위험 타일을 회피하는 최적 경로가 선택되어야 합니다.");
+        }
+        finally
+        {
+            for (int i = cleanup.Count - 1; i >= 0; i--)
+            {
+                if (cleanup[i] != null) UnityEngine.Object.DestroyImmediate(cleanup[i]);
+            }
+        }
     }
 }

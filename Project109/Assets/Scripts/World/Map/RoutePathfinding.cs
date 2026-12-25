@@ -12,6 +12,8 @@ public class TileNode : IComparable<TileNode>
 
     public int gCost;
     public int hCost;
+    public int stepCount;
+    public bool isClosed;
     public TileNode parentNode;
 
     public TileNode(bool nisWalkable, int nGridX, int nGridY, int nExtraEnterCost = 0)
@@ -24,9 +26,11 @@ public class TileNode : IComparable<TileNode>
         isWalkable = nisWalkable;
         gridX = nGridX;
         gridY = nGridY;
-        extraEnterCost = nExtraEnterCost;
-        gCost = 0;
+        extraEnterCost = Mathf.Max(0, nExtraEnterCost);
+        gCost = int.MaxValue;
         hCost = 0;
+        stepCount = int.MaxValue;
+        isClosed = false;
         parentNode = null;
     }
 
@@ -52,13 +56,44 @@ public class RoutePathfinding
     /// </summary>
     public static readonly RoutePathfinding Shared = new RoutePathfinding();
 
-    private readonly PriorityQueue<TileNode> _tileQueue = new PriorityQueue<TileNode>(64);
-    private readonly HashSet<TileNode> _openList = new HashSet<TileNode>();
-    private readonly HashSet<TileNode> _closeList = new HashSet<TileNode>();
+    /// <summary>
+    /// 큐 적재 시점의 비용 스냅샷을 보존해 in-place 힙 변조를 원천 차단하는 불변 우선순위 큐 엔트리입니다.
+    /// </summary>
+    private readonly struct PathQueueEntry : IComparable<PathQueueEntry>
+    {
+        public readonly TileNode Node;
+        public readonly int FCost;
+        public readonly int GCost;
+        public readonly int HCost;
+        public readonly int StepCount;
+
+        public PathQueueEntry(TileNode node, int fCost, int gCost, int hCost, int stepCount)
+        {
+            Node = node;
+            FCost = fCost;
+            GCost = gCost;
+            HCost = hCost;
+            StepCount = stepCount;
+        }
+
+        public int CompareTo(PathQueueEntry other)
+        {
+            int cmp = FCost.CompareTo(other.FCost);
+            if (cmp != 0) return cmp;
+            cmp = HCost.CompareTo(other.HCost);
+            if (cmp != 0) return cmp;
+            return StepCount.CompareTo(other.StepCount);
+        }
+    }
+
+    private readonly PriorityQueue<PathQueueEntry> _tileQueue = new PriorityQueue<PathQueueEntry>(64);
 
     private TileNode[,] _tileNodeMap;
     private int _allocatedCols = 0;
     private int _allocatedRows = 0;
+    private int _lastComputedCols = 0;
+    private int _lastComputedRows = 0;
+    private TileNode _lastStartNode;
 
     public List<Tile> TilePathfinding(Tile start, Tile target, List<List<Tile>> map, MoverCapability capabilities = MoverCapability.None)
     {
@@ -112,8 +147,9 @@ public class RoutePathfinding
         }
 
         _tileQueue.Clear();
-        _openList.Clear();
-        _closeList.Clear();
+        _lastComputedCols = 0;
+        _lastComputedRows = 0;
+        _lastStartNode = null;
 
         // 노드 맵 캐시 갱신 (무할당 재활용, 다른 유닛 점유 타일 차단 + 위험 타일 회피 페널티 적용)
         MakeTileNodeMap(map, capabilities, start, target, moverCharacter, hazardPenaltyCost);
@@ -130,18 +166,21 @@ public class RoutePathfinding
         TileNode startNode = _tileNodeMap[startCoord.x, startCoord.y];
         TileNode targetNode = _tileNodeMap[targetCoord.x, targetCoord.y];
 
-        _tileQueue.Enqueue(startNode);
-        _openList.Add(startNode);
+        startNode.gCost = 0;
+        startNode.hCost = GetDistanceToTileNode(startNode, targetNode);
+        startNode.stepCount = 0;
+        _tileQueue.Enqueue(new PathQueueEntry(startNode, startNode.hCost, 0, startNode.hCost, 0));
 
         while (_tileQueue.Count > 0)
         {
-            TileNode currentTile = _tileQueue.Dequeue();
-            if (_closeList.Contains(currentTile))
+            PathQueueEntry entry = _tileQueue.Dequeue();
+            TileNode currentTile = entry.Node;
+            if (currentTile.isClosed || entry.GCost > currentTile.gCost)
             {
                 continue;
             }
 
-            _closeList.Add(currentTile);
+            currentTile.isClosed = true;
 
             if (currentTile == targetNode)
             {
@@ -161,25 +200,154 @@ public class RoutePathfinding
                     continue;
 
                 TileNode neighbor = _tileNodeMap[x, y];
-                if (neighbor == null || !neighbor.isWalkable || _closeList.Contains(neighbor))
+                if (neighbor == null || !neighbor.isWalkable || neighbor.isClosed)
                     continue;
 
-                // 현재 탐색중인 타일이 이전에 계산된 코스트보다 더 적거나 열린 목록에 없는 경우
-                int newCurrentTileCost = currentTile.gCost + GetDistanceToTileNode(currentTile, neighbor) + neighbor.extraEnterCost;
-                if (newCurrentTileCost < neighbor.gCost || !_openList.Contains(neighbor))
+                // 인접 육각 타일 간 기본 비용은 StepBaseCost(10) + 진입 페널티(>= 0)
+                int newGCost = currentTile.gCost + StepBaseCost + neighbor.extraEnterCost;
+                int newStepCount = currentTile.stepCount + 1;
+                if (newGCost < neighbor.gCost || (newGCost == neighbor.gCost && newStepCount < neighbor.stepCount))
                 {
-                    neighbor.gCost = newCurrentTileCost;
+                    neighbor.gCost = newGCost;
                     neighbor.hCost = GetDistanceToTileNode(neighbor, targetNode);
+                    neighbor.stepCount = newStepCount;
                     neighbor.parentNode = currentTile;
 
-                    _tileQueue.Enqueue(neighbor);
-                    if (!_openList.Contains(neighbor))
-                    {
-                        _openList.Add(neighbor);
-                    }
+                    _tileQueue.Enqueue(new PathQueueEntry(neighbor, newGCost + neighbor.hCost, newGCost, neighbor.hCost, newStepCount));
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 시작 타일에서 도달 가능한 모든 타일까지의 최소 경로 비용 및 스텝 수를 단일 다중 목표 탐색(Dijkstra)으로 계산합니다.
+    /// 결과는 TryGetReachableNodeInfo 및 RetraceComputedPathNonAlloc으로 조회합니다.
+    /// </summary>
+    public bool ComputeReachableCosts(
+        Tile start,
+        List<List<Tile>> map,
+        MoverCapability capabilities = MoverCapability.None,
+        Character moverCharacter = null,
+        int hazardPenaltyCost = 0)
+    {
+        _lastComputedCols = 0;
+        _lastComputedRows = 0;
+        _lastStartNode = null;
+
+        if (start == null || map == null || map.Count == 0 || map[0].Count == 0)
+        {
+            return false;
+        }
+
+        Vector2Int startCoord = start.GetCoord();
+        int cols = map.Count;
+        int rows = map[0].Count;
+        if (startCoord.x < 0 || startCoord.x >= cols || startCoord.y < 0 || startCoord.y >= rows)
+        {
+            return false;
+        }
+
+        _tileQueue.Clear();
+        MakeTileNodeMap(map, capabilities, start, target: null, moverCharacter, hazardPenaltyCost);
+
+        TileNode startNode = _tileNodeMap[startCoord.x, startCoord.y];
+        startNode.gCost = 0;
+        startNode.hCost = 0;
+        startNode.stepCount = 0;
+        _tileQueue.Enqueue(new PathQueueEntry(startNode, 0, 0, 0, 0));
+
+        while (_tileQueue.Count > 0)
+        {
+            PathQueueEntry entry = _tileQueue.Dequeue();
+            TileNode currentTile = entry.Node;
+            if (currentTile.isClosed || entry.GCost > currentTile.gCost)
+            {
+                continue;
+            }
+
+            currentTile.isClosed = true;
+
+            for (int i = 0; i < HexMath.DirectionCount; i++)
+            {
+                HexMath.GetOddRNeighbor(currentTile.gridX, currentTile.gridY, i, out int x, out int y);
+                if (x >= cols || y >= rows || x < 0 || y < 0)
+                    continue;
+
+                TileNode neighbor = _tileNodeMap[x, y];
+                if (neighbor == null || !neighbor.isWalkable || neighbor.isClosed)
+                    continue;
+
+                int newGCost = currentTile.gCost + StepBaseCost + neighbor.extraEnterCost;
+                int newStepCount = currentTile.stepCount + 1;
+                if (newGCost < neighbor.gCost || (newGCost == neighbor.gCost && newStepCount < neighbor.stepCount))
+                {
+                    neighbor.gCost = newGCost;
+                    neighbor.hCost = 0;
+                    neighbor.stepCount = newStepCount;
+                    neighbor.parentNode = currentTile;
+                    _tileQueue.Enqueue(new PathQueueEntry(neighbor, newGCost, newGCost, 0, newStepCount));
+                }
+            }
+        }
+
+        _lastComputedCols = cols;
+        _lastComputedRows = rows;
+        _lastStartNode = startNode;
+        return true;
+    }
+
+    /// <summary>
+    /// 직전 ComputeReachableCosts 호출 결과에서 지정 좌표의 도달 가능 여부, 총 비용 및 스텝 수를 반환합니다.
+    /// </summary>
+    public bool TryGetReachableNodeInfo(int col, int row, out int pathCost, out int stepCount)
+    {
+        pathCost = int.MaxValue;
+        stepCount = int.MaxValue;
+
+        if (_lastStartNode == null || _tileNodeMap == null ||
+            col < 0 || col >= _lastComputedCols || row < 0 || row >= _lastComputedRows)
+        {
+            return false;
+        }
+
+        TileNode node = _tileNodeMap[col, row];
+        if (node == null || !node.isClosed || node.gCost >= int.MaxValue)
+        {
+            return false;
+        }
+
+        pathCost = node.gCost;
+        stepCount = node.stepCount;
+        return true;
+    }
+
+    /// <summary>
+    /// 직전 ComputeReachableCosts 호출 결과로부터 목표 타일까지의 최단 경로를 힙 할당 없이 역추적합니다.
+    /// </summary>
+    public void RetraceComputedPathNonAlloc(Tile target, List<List<Tile>> map, List<Tile> results)
+    {
+        if (results == null) return;
+        results.Clear();
+
+        if (_lastStartNode == null || target == null || map == null || map.Count == 0 || map[0].Count == 0)
+        {
+            return;
+        }
+
+        Vector2Int coord = target.GetCoord();
+        if (coord.x < 0 || coord.x >= _lastComputedCols || coord.y < 0 || coord.y >= _lastComputedRows ||
+            coord.x >= map.Count || coord.y >= map[0].Count)
+        {
+            return;
+        }
+
+        TileNode targetNode = _tileNodeMap[coord.x, coord.y];
+        if (targetNode == null || !targetNode.isClosed || targetNode.gCost >= int.MaxValue)
+        {
+            return;
+        }
+
+        RetracePathNonAlloc(_lastStartNode, targetNode, map, results);
     }
 
     private void RetracePathNonAlloc(TileNode startNode, TileNode endNode, List<List<Tile>> map, List<Tile> results)

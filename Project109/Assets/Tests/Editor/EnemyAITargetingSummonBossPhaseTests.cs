@@ -429,4 +429,80 @@ public class EnemyAITargetingSummonBossPhaseTests
 
         bm.ClearBattle();
     }
+
+    [Test]
+    public void AIPositionPlanner_WhenAllInRangeTilesBlocked_ApproachesClosestReachableTileInsteadOfStuck()
+    {
+        GameMap map = CreateHexMap(7, 5);
+        Character enemyChar = CreateCharacter("EnemyStuck", CharacterFaction.Enemy);
+        Character playerChar = CreateCharacter("PlayerWalled", CharacterFaction.Player);
+
+        PlaceOnTile(enemyChar, map.GetTile(0, 2));
+        PlaceOnTile(playerChar, map.GetTile(5, 2));
+
+        // 플레이어 (5,2) 주변 사거리 1인 모든 육각 인접 타일을 벽으로 봉쇄 -> 사거리 1 타일 도달 불가
+        for (int i = 0; i < HexMath.DirectionCount; i++)
+        {
+            HexMath.GetOddRNeighbor(5, 2, i, out int nx, out int ny);
+            Tile neighbor = map.GetTile(nx, ny);
+            if (neighbor != null)
+            {
+                neighbor.terrainType = TerrainType.Wall;
+            }
+        }
+
+        Card meleeCard = new Card(new CardData
+        {
+            cardName = "TestMelee1",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 1
+        }, enemyChar, null, -10);
+
+        Tile optimal = AIPositionPlanner.PlanOptimalPosition(enemyChar, playerChar, meleeCard, map);
+        Assert.IsNotNull(optimal);
+        Assert.AreNotEqual(map.GetTile(0, 2), optimal, "사거리 타일이 막혀 있어도 제자리에 굳지 않고 도달 가능한 최근접 타일로 접근해야 합니다.");
+
+        int startDist = Tile.GetDistance(map.GetTile(0, 2), map.GetTile(5, 2));
+        int destDist = Tile.GetDistance(optimal, map.GetTile(5, 2));
+        Assert.Less(destDist, startDist, "접근 폴백 타일은 시작 타일보다 목표에 더 가까워야 합니다.");
+        Assert.AreEqual(2, destDist, "사거리 1이 모두 벽이면 도달 가능한 최근접 거리는 2여야 합니다.");
+
+        Tile clamped = AIPositionPlanner.GetClampedMoveTarget(enemyChar, optimal, map, enemyChar.curMoveRange);
+        Assert.IsNotNull(clamped);
+        Assert.AreNotEqual(map.GetTile(0, 2), clamped, "이동력 예산 내에서 실제로 전진해야 합니다.");
+        Assert.Less(Tile.GetDistance(clamped, map.GetTile(5, 2)), startDist);
+    }
+
+    [Test]
+    public void AIPositionPlanner_SingleDijkstra_ChoosesDetourAroundHazardOverShorterHazardousPath()
+    {
+        GameMap map = CreateHexMap(5, 3);
+        Character enemyChar = CreateCharacter("EnemyDetour", CharacterFaction.Enemy);
+        Character playerChar = CreateCharacter("PlayerTarget", CharacterFaction.Player);
+
+        PlaceOnTile(enemyChar, map.GetTile(0, 1));
+        PlaceOnTile(playerChar, map.GetTile(4, 1));
+
+        // Enemy(0,1) -> Player(4,1), 사거리 1.
+        // 직선 (1,1), (2,1)에 함정 설치: (3,1)은 함정을 2번 밟는 경로가 최단이지만, 우회 경로(0,0->1,0->2,0->3,0->3,1 등)가 비용상 더 저렴함
+        map.GetTile(1, 1).SetTrap(new TestHazard("HazardA", playerChar, HazardTargetFaction.HostileOnly));
+        map.GetTile(2, 1).SetTrap(new TestHazard("HazardB", playerChar, HazardTargetFaction.HostileOnly));
+        map.GetTile(3, 1).SetTrap(new TestHazard("HazardC", playerChar, HazardTargetFaction.HostileOnly));
+
+        Card meleeCard = new Card(new CardData
+        {
+            cardName = "TestMeleeDetour",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 1
+        }, enemyChar, null, -11);
+
+        Tile optimal = AIPositionPlanner.PlanOptimalPosition(enemyChar, playerChar, meleeCard, map);
+        Assert.IsNotNull(optimal);
+        Assert.AreEqual(1, Tile.GetDistance(optimal, map.GetTile(4, 1)), "사거리 1을 만족하는 타일이어야 합니다.");
+        Assert.IsNull(optimal.occupyingTrap, "단일 Dijkstra는 위험 타일(3,1) 대신 안전한 사거리 1 타일을 우선 선택해야 합니다.");
+    }
 }

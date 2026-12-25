@@ -27,6 +27,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     private bool _ownsLuaTable;
     private readonly List<object> _luaEventProxies = new List<object>();
     private readonly Dictionary<string, Card> _cardPool = new Dictionary<string, Card>();
+    private readonly List<Vector2Int> _aoeCoordsScratch = new List<Vector2Int>(16);
+    private readonly HashSet<Vector2Int> _aoeCoordSetScratch = new HashSet<Vector2Int>();
 
     // 보스 다중 페이즈 상태 (HP 50% 강제 컷 없음 — 생존 시 배리어 직후 전환 + Intent 즉시 재설정)
     public int CurrentPhase { get; private set; } = 1;
@@ -398,11 +400,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, plannedCard, facing);
-                        HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
-                            ? new HashSet<Vector2Int>(aoeList)
-                            : new HashSet<Vector2Int> { targetPos };
-                        _targetQuery.CollectCharactersInCoordsNonAlloc(coords, TargetType.SingleAlly, targets);
+                        CollectTargetsInAoeCoords(
+                            gameMap, casterCoord, targetPos, plannedCard, facing, TargetType.SingleAlly,
+                            includeFallbackCoord: true, fallbackCoord: targetPos,
+                            alwaysIncludeExtraCoord: false, extraCoord: default,
+                            outputTargets: targets);
                     }
                     else if (chosenAlly != null && !chosenAlly.isDead)
                     {
@@ -422,10 +424,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null && effectiveAreas != null && effectiveAreas.Count > 0)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, plannedCard, facing);
-                        HashSet<Vector2Int> coordSet = aoeCoords != null ? new HashSet<Vector2Int>(aoeCoords) : new HashSet<Vector2Int>();
-                        coordSet.Add(casterCoord);
-                        _targetQuery.CollectCharactersInCoordsNonAlloc(coordSet, TargetType.SingleEnemy, targets);
+                        CollectTargetsInAoeCoords(
+                            gameMap, casterCoord, casterCoord, plannedCard, facing, TargetType.SingleEnemy,
+                            includeFallbackCoord: false, fallbackCoord: default,
+                            alwaysIncludeExtraCoord: true, extraCoord: casterCoord,
+                            outputTargets: targets);
                     }
                     else
                     {
@@ -444,11 +447,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeCoords = gameMap.CalculateCardAoECoords(casterCoord, casterCoord, plannedCard, facing);
-                        if (aoeCoords != null && aoeCoords.Count > 0)
-                        {
-                            _targetQuery.CollectCharactersInCoordsNonAlloc(new HashSet<Vector2Int>(aoeCoords), TargetType.SingleEnemy, targets);
-                        }
+                        CollectTargetsInAoeCoords(
+                            gameMap, casterCoord, casterCoord, plannedCard, facing, TargetType.SingleEnemy,
+                            includeFallbackCoord: false, fallbackCoord: default,
+                            alwaysIncludeExtraCoord: false, extraCoord: default,
+                            outputTargets: targets);
                     }
                     else if (primaryHostile != null && !primaryHostile.isDead)
                     {
@@ -470,11 +473,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, plannedCard, facing);
-                        HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
-                            ? new HashSet<Vector2Int>(aoeList)
-                            : new HashSet<Vector2Int> { targetPos };
-                        _targetQuery.CollectCharactersInCoordsNonAlloc(coords, TargetType.SingleEnemy, targets);
+                        CollectTargetsInAoeCoords(
+                            gameMap, casterCoord, targetPos, plannedCard, facing, TargetType.SingleEnemy,
+                            includeFallbackCoord: true, fallbackCoord: targetPos,
+                            alwaysIncludeExtraCoord: false, extraCoord: default,
+                            outputTargets: targets);
                     }
                     else if (primaryHostile != null && !primaryHostile.isDead)
                     {
@@ -528,11 +531,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (gameMap != null)
                     {
                         LookDirection facing = controlledCharacter.characterMove != null ? controlledCharacter.characterMove.facingDirection : LookDirection.East;
-                        List<Vector2Int> aoeList = gameMap.CalculateCardAoECoords(casterCoord, targetPos, plannedCard, facing);
-                        HashSet<Vector2Int> coords = (aoeList != null && aoeList.Count > 0)
-                            ? new HashSet<Vector2Int>(aoeList)
-                            : new HashSet<Vector2Int> { targetPos };
-                        _targetQuery.CollectCharactersInCoordsNonAlloc(coords, TargetType.SingleEnemy, targets);
+                        CollectTargetsInAoeCoords(
+                            gameMap, casterCoord, targetPos, plannedCard, facing, TargetType.SingleEnemy,
+                            includeFallbackCoord: true, fallbackCoord: targetPos,
+                            alwaysIncludeExtraCoord: false, extraCoord: default,
+                            outputTargets: targets);
                     }
                     else if (primaryHostile != null && !primaryHostile.isDead)
                     {
@@ -540,6 +543,51 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     }
                     return targets;
                 }
+        }
+    }
+
+    private void CollectTargetsInAoeCoords(
+        GameMap gameMap,
+        Vector2Int casterCoord,
+        Vector2Int targetPos,
+        Card plannedCard,
+        LookDirection facing,
+        TargetType collectTargetType,
+        bool includeFallbackCoord,
+        Vector2Int fallbackCoord,
+        bool alwaysIncludeExtraCoord,
+        Vector2Int extraCoord,
+        List<Character> outputTargets)
+    {
+        _aoeCoordsScratch.Clear();
+        _aoeCoordSetScratch.Clear();
+        try
+        {
+            gameMap.CalculateCardAoECoordsNonAlloc(casterCoord, targetPos, plannedCard, facing, _aoeCoordsScratch);
+            for (int i = 0; i < _aoeCoordsScratch.Count; i++)
+            {
+                _aoeCoordSetScratch.Add(_aoeCoordsScratch[i]);
+            }
+
+            if (includeFallbackCoord && _aoeCoordSetScratch.Count == 0)
+            {
+                _aoeCoordSetScratch.Add(fallbackCoord);
+            }
+
+            if (alwaysIncludeExtraCoord)
+            {
+                _aoeCoordSetScratch.Add(extraCoord);
+            }
+
+            if (_aoeCoordSetScratch.Count > 0)
+            {
+                _targetQuery.CollectCharactersInCoordsNonAlloc(_aoeCoordSetScratch, collectTargetType, outputTargets);
+            }
+        }
+        finally
+        {
+            _aoeCoordsScratch.Clear();
+            _aoeCoordSetScratch.Clear();
         }
     }
 
@@ -691,6 +739,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             card?.Dispose();
         }
         _cardPool.Clear();
+        _aoeCoordsScratch.Clear();
+        _aoeCoordSetScratch.Clear();
 
         if (_luaTable != null)
         {
