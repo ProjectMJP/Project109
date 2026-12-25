@@ -496,11 +496,17 @@ public class UIManager : MonoBehaviour
             case UILayerType.World:
                 return _worldLayerRect != null ? _worldLayerRect : (worldUILayer != null ? worldUILayer.transform as RectTransform : null);
             case UILayerType.Normal:
-                return _hudLayerRect != null ? _hudLayerRect : (normalUILayer != null ? normalUILayer.transform as RectTransform : null);
+                if (_hudLayerRect != null) return _hudLayerRect;
+                if (normalSafeAreaRoot != null) return normalSafeAreaRoot;
+                return normalUILayer != null ? normalUILayer.transform as RectTransform : null;
             case UILayerType.Top:
-                return _topLayerRect != null ? _topLayerRect : (topUILayer != null ? topUILayer.transform as RectTransform : null);
+                if (_topLayerRect != null) return _topLayerRect;
+                if (topSafeAreaRoot != null) return topSafeAreaRoot;
+                return topUILayer != null ? topUILayer.transform as RectTransform : null;
             case UILayerType.Popup:
-                return _popupLayerRect != null ? _popupLayerRect : (popupUILayer != null ? popupUILayer.transform as RectTransform : null);
+                if (_popupLayerRect != null) return _popupLayerRect;
+                if (popupSafeAreaRoot != null) return popupSafeAreaRoot;
+                return popupUILayer != null ? popupUILayer.transform as RectTransform : null;
             default:
                 return transform as RectTransform;
         }

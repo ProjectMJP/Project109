@@ -115,6 +115,39 @@ public class UIScalingSafeAreaAndLayoutTests
         Transform tooltip = uiManager.popupUILayer.transform.Find("TooltipContainer");
         Assert.IsNotNull(tooltip);
         Assert.Greater(tooltip.GetSiblingIndex(), uiManager.popupSafeAreaRoot.GetSiblingIndex());
+
+        // InitializeLayers 호출 전 폴백 경로에서도 SafeAreaRoot를 우선 반환하는지 검증
+        GameObject uiMgrInstanceGo = Object.Instantiate(uiManagerPrefab);
+        _createdObjects.Add(uiMgrInstanceGo);
+        UIManager uiMgrInstance = uiMgrInstanceGo.GetComponent<UIManager>();
+        Assert.AreSame(uiMgrInstance.normalSafeAreaRoot, uiMgrInstance.GetLayerContainer(UILayerType.Normal));
+        Assert.AreSame(uiMgrInstance.topSafeAreaRoot, uiMgrInstance.GetLayerContainer(UILayerType.Top));
+        Assert.AreSame(uiMgrInstance.popupSafeAreaRoot, uiMgrInstance.GetLayerContainer(UILayerType.Popup));
+    }
+
+    [Test]
+    public void SafeAreaFitter_UnderLiveCanvas_DoesNotClobberCustomSafeAreaOnDimensionChange()
+    {
+        GameObject canvasGo = new GameObject("TestLiveSafeAreaCanvas", typeof(RectTransform), typeof(Canvas));
+        _createdObjects.Add(canvasGo);
+        RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
+        canvasRt.sizeDelta = new Vector2(1920f, 1080f);
+
+        GameObject fitterGo = new GameObject("SafeAreaChild", typeof(RectTransform), typeof(SafeAreaFitter));
+        _createdObjects.Add(fitterGo);
+        fitterGo.transform.SetParent(canvasGo.transform, false);
+
+        RectTransform rt = fitterGo.GetComponent<RectTransform>();
+        SafeAreaFitter fitter = fitterGo.GetComponent<SafeAreaFitter>();
+
+        Rect customSafeArea = new Rect(120f, 44f, 1680f, 992f);
+        fitter.ApplySafeArea(customSafeArea, 1920, 1080);
+
+        Assert.AreEqual(120f / 1920f, rt.anchorMin.x, 0.0001f);
+        Assert.AreEqual(44f / 1080f, rt.anchorMin.y, 0.0001f);
+        Assert.AreEqual(1800f / 1920f, rt.anchorMax.x, 0.0001f);
+        Assert.AreEqual(1036f / 1080f, rt.anchorMax.y, 0.0001f);
+        Assert.AreEqual(customSafeArea, fitter.LastAppliedSafeArea);
     }
 
     [Test]
@@ -143,6 +176,30 @@ public class UIScalingSafeAreaAndLayoutTests
             LayoutGroup lg = sr.content.GetComponent<LayoutGroup>();
             Assert.IsNotNull(lg);
             Assert.GreaterOrEqual(lg.padding.bottom, UIStyleTokens.ScrollContentMinBottomPadding, $"{path} Content.padding.bottom");
+
+            if (path.Contains("EraseCardDeckCanvas") || path.Contains("RewardCardListCanvas"))
+            {
+                Assert.AreEqual(new Vector2(0.5f, 1f), sr.content.anchorMin, $"{path} Content.anchorMin must be top-center");
+                Assert.AreEqual(new Vector2(0.5f, 1f), sr.content.anchorMax, $"{path} Content.anchorMax must be top-center");
+
+                Transform footerBox = prefab.transform.Find("PromptFooterBox");
+                Assert.IsNotNull(footerBox, $"{path}/PromptFooterBox missing");
+                Assert.AreEqual(prefab.layer, footerBox.gameObject.layer, $"{path}/PromptFooterBox layer mismatch");
+                Assert.IsNotNull(footerBox.GetComponent<Outline>(), $"{path}/PromptFooterBox Outline missing");
+                UIStyledPanelSurface footerSurface = footerBox.GetComponent<UIStyledPanelSurface>();
+                Assert.IsNotNull(footerSurface, $"{path}/PromptFooterBox UIStyledPanelSurface missing");
+                SerializedObject footerSo = new SerializedObject(footerSurface);
+                Assert.IsNotNull(footerSo.FindProperty("borderOutline").objectReferenceValue, $"{path}/PromptFooterBox borderOutline not bound");
+
+                Transform cancelBtn = FindChildRecursive(prefab.transform, "CancelButton");
+                Assert.IsNotNull(cancelBtn, $"{path}/CancelButton missing");
+                Assert.IsNotNull(cancelBtn.GetComponent<Outline>(), $"{path}/CancelButton Outline missing");
+                Assert.IsNotNull(cancelBtn.GetComponent<UIButtonSoundEmitter>(), $"{path}/CancelButton UIButtonSoundEmitter missing");
+                UIStyledButton styledBtn = cancelBtn.GetComponent<UIStyledButton>();
+                Assert.IsNotNull(styledBtn, $"{path}/CancelButton UIStyledButton missing");
+                SerializedObject btnSo = new SerializedObject(styledBtn);
+                Assert.IsNotNull(btnSo.FindProperty("borderOutline").objectReferenceValue, $"{path}/CancelButton borderOutline not bound");
+            }
         }
 
         string[] scrollOnlyPrefabs =
@@ -259,12 +316,94 @@ public class UIScalingSafeAreaAndLayoutTests
                 if (path.Contains("BattleUIPanel") && !tmp.name.Equals("KeyText")) continue;
                 if (path.Contains("TopHUDPanel") && !tmp.transform.parent.name.Equals("SpeedToggleButton")) continue;
                 Assert.GreaterOrEqual(tmp.fontSize, UIStyleTokens.MinReadableFontSize, $"{path}/{tmp.name} fontSize too small");
+                SerializedObject tmpSo = new SerializedObject(tmp);
+                SerializedProperty baseProp = tmpSo.FindProperty("m_fontSizeBase");
+                if (baseProp != null)
+                {
+                    Assert.GreaterOrEqual(baseProp.floatValue, UIStyleTokens.MinReadableFontSize, $"{path}/{tmp.name} m_fontSizeBase too small");
+                }
                 if (tmp.enableAutoSizing)
                 {
                     Assert.GreaterOrEqual(tmp.fontSizeMin, 12f, $"{path}/{tmp.name} fontSizeMin too small");
                 }
             }
         }
+    }
+
+    [Test]
+    public void CombatHudPrefabs_ContainerAndLayoutElementDimensions_FitEnlargedChildren()
+    {
+        // 1. BattleSideUnitCardUI & BattleSideUnitHUDPanel 치수 불변식
+        GameObject sideCardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitCardUI.prefab");
+        Assert.IsNotNull(sideCardPrefab);
+        RectTransform sideCardRt = sideCardPrefab.GetComponent<RectTransform>();
+        LayoutElement sideCardLe = sideCardPrefab.GetComponent<LayoutElement>();
+        Assert.IsNotNull(sideCardRt);
+        Assert.IsNotNull(sideCardLe);
+        Assert.GreaterOrEqual(sideCardRt.sizeDelta.x, 280f);
+        Assert.GreaterOrEqual(sideCardRt.sizeDelta.y, 108f);
+        Assert.GreaterOrEqual(sideCardLe.preferredWidth, 280f);
+        Assert.GreaterOrEqual(sideCardLe.minHeight, 108f);
+        Assert.GreaterOrEqual(sideCardLe.preferredHeight, 108f);
+
+        Transform topBox = FindChildRecursive(sideCardPrefab.transform, "TopBox");
+        Assert.IsNotNull(topBox);
+        RectTransform topBoxRt = topBox.GetComponent<RectTransform>();
+        LayoutElement topBoxLe = topBox.GetComponent<LayoutElement>();
+        Assert.GreaterOrEqual(topBoxRt.sizeDelta.y, 66f);
+        Assert.GreaterOrEqual(topBoxLe.minHeight, 66f);
+        Assert.GreaterOrEqual(topBoxLe.preferredHeight, 66f);
+
+        Transform infoCol = FindChildRecursive(sideCardPrefab.transform, "InfoColumn");
+        Transform nameRow = FindChildRecursive(sideCardPrefab.transform, "NameRow");
+        Transform hpGauge = FindChildRecursive(sideCardPrefab.transform, "HealthGauge");
+        Transform spGauge = FindChildRecursive(sideCardPrefab.transform, "StaminaGauge");
+        Assert.IsNotNull(infoCol);
+        Assert.IsNotNull(nameRow);
+        Assert.IsNotNull(hpGauge);
+        Assert.IsNotNull(spGauge);
+        VerticalLayoutGroup infoVlg = infoCol.GetComponent<VerticalLayoutGroup>();
+        float infoRequiredHeight = nameRow.GetComponent<RectTransform>().sizeDelta.y
+            + hpGauge.GetComponent<RectTransform>().sizeDelta.y
+            + spGauge.GetComponent<RectTransform>().sizeDelta.y
+            + (infoVlg != null ? infoVlg.spacing * 2f : 0f);
+        Assert.LessOrEqual(infoRequiredHeight, topBoxLe.preferredHeight + 0.01f, "InfoColumn이 TopBox 높이를 초과합니다.");
+
+        GameObject sideHudPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitHUDPanel.prefab");
+        Assert.IsNotNull(sideHudPrefab);
+        Transform leftContainerTr = sideHudPrefab.transform.Find("LeftPlayerContainer");
+        Transform rightContainerTr = sideHudPrefab.transform.Find("RightEnemyContainer");
+        Assert.IsNotNull(leftContainerTr);
+        Assert.IsNotNull(rightContainerTr);
+        RectTransform leftContainer = leftContainerTr.GetComponent<RectTransform>();
+        RectTransform rightContainer = rightContainerTr.GetComponent<RectTransform>();
+        Assert.IsNotNull(leftContainer);
+        Assert.IsNotNull(rightContainer);
+        Assert.GreaterOrEqual(leftContainer.sizeDelta.x, sideCardLe.preferredWidth);
+        Assert.GreaterOrEqual(rightContainer.sizeDelta.x, sideCardLe.preferredWidth);
+
+        // 2. BattleTimelineSlotUI & BattleTimelinePanel 치수 불변식
+        GameObject slotPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleTimelineSlotUI.prefab");
+        GameObject timelinePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleTimelinePanel.prefab");
+        Assert.IsNotNull(slotPrefab);
+        Assert.IsNotNull(timelinePrefab);
+
+        RectTransform slotRt = slotPrefab.GetComponent<RectTransform>();
+        RectTransform timelineRt = timelinePrefab.GetComponent<RectTransform>();
+        Transform slotContainerTr = timelinePrefab.transform.Find("SlotContainer");
+        Assert.IsNotNull(slotContainerTr);
+        RectTransform slotContainerRt = slotContainerTr.GetComponent<RectTransform>();
+
+        float slotContainerHeight = timelineRt.sizeDelta.y + slotContainerRt.sizeDelta.y;
+        Assert.GreaterOrEqual(timelineRt.sizeDelta.y, 96f, "BattleTimelinePanel 높이가 96px 이상이어야 합니다.");
+        Assert.GreaterOrEqual(slotContainerHeight, slotRt.sizeDelta.y, "SlotContainer 높이가 슬롯 높이 이상이어야 합니다.");
+
+        BattleTimelinePanel timelinePanel = timelinePrefab.GetComponent<BattleTimelinePanel>();
+        Assert.IsNotNull(timelinePanel);
+        SerializedObject timelineSo = new SerializedObject(timelinePanel);
+        float slotSpacing = timelineSo.FindProperty("slotSpacing").floatValue;
+        Assert.GreaterOrEqual(slotSpacing, 84f, "BattleTimelinePanel.slotSpacing은 84px 이상이어야 합니다.");
+        Assert.Greater(slotSpacing, slotRt.sizeDelta.x, "BattleTimelinePanel.slotSpacing은 슬롯 폭보다 커야 수평 겹침을 방지합니다.");
     }
 
     private static void AssertCanvasScaler(Canvas canvas, string label)

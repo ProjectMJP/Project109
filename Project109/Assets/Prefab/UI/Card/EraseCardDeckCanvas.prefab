@@ -1004,7 +1004,8 @@ GameObject:
   - component: {fileID: 6576589656000954402}
   - component: {fileID: 223143864311709290}
   - component: {fileID: 8091541322534387917}
-  m_Layer: 0
+  - component: {fileID: 8689703789142953757}
+  m_Layer: 5
   m_Name: PromptFooterBox
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1083,7 +1084,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UIStyledPanelSurface
   surfaceRole: 0
   targetImage: {fileID: 223143864311709290}
-  borderOutline: {fileID: 0}
+  borderOutline: {fileID: 8689703789142953757}
   borderImage: {fileID: 0}
   useBorder: 1
   useAccentBorder: 0
@@ -1091,6 +1092,21 @@ MonoBehaviour:
   applyOnAwake: 1
   motionCanvasGroup: {fileID: 0}
   motionRectTransform: {fileID: 0}
+--- !u!114 &8689703789142953757
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7448028051221007572}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
+  m_EffectDistance: {x: 1, y: -1}
+  m_UseGraphicAlpha: 0
 --- !u!1 &7802812304111157730
 GameObject:
   m_ObjectHideFlags: 0

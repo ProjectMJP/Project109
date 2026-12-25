@@ -34,7 +34,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 16, y: -160}
-  m_SizeDelta: {x: 270, y: -360}
+  m_SizeDelta: {x: 280, y: -360}
   m_Pivot: {x: 0, y: 1}
 --- !u!114 &3853658390692770167
 MonoBehaviour:
@@ -96,7 +96,7 @@ RectTransform:
   m_AnchorMin: {x: 1, y: 0}
   m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: -16, y: -160}
-  m_SizeDelta: {x: 270, y: -360}
+  m_SizeDelta: {x: 280, y: -360}
   m_Pivot: {x: 1, y: 1}
 --- !u!114 &5164493265341438490
 MonoBehaviour:
@@ -176,6 +176,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BattleSideUnitHUDPanel
   uiLayerType: 2
   blockWorldInput: 0
+  playStandardOpenMotion: 0
+  motionCanvasGroup: {fileID: 0}
+  motionTargetRect: {fileID: 0}
   leftPlayerContainer: {fileID: 3739209911414845521}
   rightEnemyContainer: {fileID: 1784293766240003676}
   unitCardPrefab: {fileID: 1436072142078474619, guid: 0c703be4eae613d41b52b94566548bf9, type: 3}

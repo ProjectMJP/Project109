@@ -13,9 +13,6 @@ using UnityEngine.UI;
 /// </summary>
 public static class ApplyCard169UILayoutFixes
 {
-    private const string CommonBottomButtonPrefabPath = "Assets/Prefab/UI/Common/CommonBottomActionButton.prefab";
-    private const string CommonPromptFooterPrefabPath = "Assets/Prefab/UI/Common/CommonPromptFooterBox.prefab";
-
     [MenuItem("Tools/UI/Apply Card 169 UI Scaling & Layout Fixes")]
     public static void RunAll()
     {
@@ -258,6 +255,13 @@ public static class ApplyCard169UILayoutFixes
                 Transform content = FindChildRecursive(cardList, "Content");
                 if (content != null)
                 {
+                    RectTransform crt = content.GetComponent<RectTransform>();
+                    if (crt != null)
+                    {
+                        crt.anchorMin = new Vector2(0.5f, 1f);
+                        crt.anchorMax = new Vector2(0.5f, 1f);
+                        EditorUtility.SetDirty(crt);
+                    }
                     GridLayoutGroup grid = content.GetComponent<GridLayoutGroup>();
                     if (grid != null)
                     {
@@ -365,7 +369,7 @@ public static class ApplyCard169UILayoutFixes
 
     private static void FixCombatHudAndShopTinyFonts()
     {
-        // 1. BattleTimelineSlotUI.prefab
+        // 1. BattleTimelineSlotUI.prefab & BattleTimelinePanel.prefab
         EditPrefab("Assets/Prefab/UI/Battle/BattleTimelineSlotUI.prefab", root =>
         {
             RectTransform rootRt = root.GetComponent<RectTransform>();
@@ -385,15 +389,49 @@ public static class ApplyCard169UILayoutFixes
             EnsureMinSize(root.transform, "GhostBadge", 44f, 20f);
         });
 
-        // 2. BattleSideUnitCardUI.prefab
+        EditPrefab("Assets/Prefab/UI/Battle/BattleTimelinePanel.prefab", root =>
+        {
+            RectTransform rootRt = root.GetComponent<RectTransform>();
+            if (rootRt != null)
+            {
+                rootRt.sizeDelta = new Vector2(Mathf.Max(rootRt.sizeDelta.x, 760f), Mathf.Max(rootRt.sizeDelta.y, 96f));
+                EditorUtility.SetDirty(rootRt);
+            }
+
+            BattleTimelinePanel panel = root.GetComponent<BattleTimelinePanel>();
+            if (panel != null)
+            {
+                SerializedObject so = new SerializedObject(panel);
+                SerializedProperty spacingProp = so.FindProperty("slotSpacing");
+                if (spacingProp != null && spacingProp.floatValue < 86f)
+                {
+                    spacingProp.floatValue = 86f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(panel);
+                }
+            }
+        });
+
+        // 2. BattleSideUnitCardUI.prefab & BattleSideUnitHUDPanel.prefab
         EditPrefab("Assets/Prefab/UI/Battle/BattleSideUnitCardUI.prefab", root =>
         {
             RectTransform rootRt = root.GetComponent<RectTransform>();
             if (rootRt != null)
             {
-                rootRt.sizeDelta = new Vector2(Mathf.Max(rootRt.sizeDelta.x, 280f), Mathf.Max(rootRt.sizeDelta.y, 108f));
+                rootRt.sizeDelta = new Vector2(Mathf.Max(rootRt.sizeDelta.x, 280f), Mathf.Max(rootRt.sizeDelta.y, 112f));
+                EditorUtility.SetDirty(rootRt);
             }
 
+            LayoutElement rootLe = root.GetComponent<LayoutElement>();
+            if (rootLe != null)
+            {
+                rootLe.minHeight = Mathf.Max(rootLe.minHeight, 112f);
+                rootLe.preferredHeight = Mathf.Max(rootLe.preferredHeight, 112f);
+                rootLe.preferredWidth = Mathf.Max(rootLe.preferredWidth, 280f);
+                EditorUtility.SetDirty(rootLe);
+            }
+
+            EnsureMinHeightBySuffix(root.transform, "Background/TopBox", 68f);
             RaiseFontBySuffix(root.transform, "IntentBadge/IntentValueText", 14f, true, 12f, 14f);
             EnsureMinSizeBySuffix(root.transform, "PortraitBox/IntentBadge", 36f, 22f);
             RaiseFontBySuffix(root.transform, "HealthGauge/Text", 14f, true, 12f, 14f);
@@ -402,6 +440,31 @@ public static class ApplyCard169UILayoutFixes
             EnsureMinHeightBySuffix(root.transform, "InfoColumn/StaminaGauge", 18f);
             RaiseFontBySuffix(root.transform, "BackAttackTag/BackAttackTagText", 14f, true, 12f, 14f);
             EnsureMinHeightBySuffix(root.transform, "InfoColumn/NameRow", 22f);
+        });
+
+        EditPrefab("Assets/Prefab/UI/Battle/BattleSideUnitHUDPanel.prefab", root =>
+        {
+            Transform leftContainer = root.transform.Find("LeftPlayerContainer");
+            if (leftContainer != null)
+            {
+                RectTransform leftRt = leftContainer.GetComponent<RectTransform>();
+                if (leftRt != null && leftRt.sizeDelta.x < 280f)
+                {
+                    leftRt.sizeDelta = new Vector2(280f, leftRt.sizeDelta.y);
+                    EditorUtility.SetDirty(leftRt);
+                }
+            }
+
+            Transform rightContainer = root.transform.Find("RightEnemyContainer");
+            if (rightContainer != null)
+            {
+                RectTransform rightRt = rightContainer.GetComponent<RectTransform>();
+                if (rightRt != null && rightRt.sizeDelta.x < 280f)
+                {
+                    rightRt.sizeDelta = new Vector2(280f, rightRt.sizeDelta.y);
+                    EditorUtility.SetDirty(rightRt);
+                }
+            }
         });
 
         // 3. BattleUIPanel.prefab
@@ -497,6 +560,19 @@ public static class ApplyCard169UILayoutFixes
             EditorUtility.SetDirty(rt);
         }
 
+        Outline btnOutline = btnTransform.GetComponent<Outline>();
+        if (btnOutline == null)
+        {
+            btnOutline = btnTransform.gameObject.AddComponent<Outline>();
+        }
+        btnOutline.useGraphicAlpha = false;
+        EditorUtility.SetDirty(btnOutline);
+
+        if (btnTransform.GetComponent<UIButtonSoundEmitter>() == null)
+        {
+            btnTransform.gameObject.AddComponent<UIButtonSoundEmitter>();
+        }
+
         UIStyledButton styledBtn = btnTransform.GetComponent<UIStyledButton>();
         if (styledBtn == null)
         {
@@ -530,12 +606,14 @@ public static class ApplyCard169UILayoutFixes
         }
         else
         {
-            GameObject boxGo = new GameObject(boxName, typeof(RectTransform), typeof(Image), typeof(UIStyledPanelSurface));
+            GameObject boxGo = new GameObject(boxName, typeof(RectTransform), typeof(Image), typeof(Outline), typeof(UIStyledPanelSurface));
+            boxGo.layer = root.gameObject.layer;
             boxGo.transform.SetParent(root, false);
             boxRt = boxGo.GetComponent<RectTransform>();
             descTransform.SetParent(boxGo.transform, false);
         }
 
+        boxRt.gameObject.layer = root.gameObject.layer;
         boxRt.anchorMin = new Vector2(0.5f, 0f);
         boxRt.anchorMax = new Vector2(0.5f, 0f);
         boxRt.pivot = new Vector2(0.5f, 0f);
@@ -548,6 +626,14 @@ public static class ApplyCard169UILayoutFixes
             boxImg.raycastTarget = false;
             EditorUtility.SetDirty(boxImg);
         }
+
+        Outline boxOutline = boxRt.GetComponent<Outline>();
+        if (boxOutline == null)
+        {
+            boxOutline = boxRt.gameObject.AddComponent<Outline>();
+        }
+        boxOutline.useGraphicAlpha = false;
+        EditorUtility.SetDirty(boxOutline);
 
         UIStyledPanelSurface surface = boxRt.GetComponent<UIStyledPanelSurface>();
         if (surface == null)
@@ -615,13 +701,23 @@ public static class ApplyCard169UILayoutFixes
         TMP_Text tmp = t.GetComponent<TMP_Text>();
         if (tmp != null)
         {
+            // m_fontSizeBase를 목표 크기로 먼저 동기화한 뒤 auto-sizing을 설정하여
+            // 추후 auto-sizing 해제 시 과거 극소 폰트로 되돌아가는 회귀를 방지합니다.
+            tmp.enableAutoSizing = false;
+            tmp.fontSize = targetSize;
+            SerializedObject tmpSo = new SerializedObject(tmp);
+            SerializedProperty baseProp = tmpSo.FindProperty("m_fontSizeBase");
+            if (baseProp != null && baseProp.floatValue < targetSize)
+            {
+                baseProp.floatValue = targetSize;
+                tmpSo.ApplyModifiedPropertiesWithoutUndo();
+            }
             tmp.enableAutoSizing = enableAutoSize;
             if (enableAutoSize)
             {
                 tmp.fontSizeMin = minSize;
                 tmp.fontSizeMax = maxSize;
             }
-            tmp.fontSize = targetSize;
             EditorUtility.SetDirty(tmp);
         }
 
@@ -674,10 +770,23 @@ public static class ApplyCard169UILayoutFixes
                     EditorUtility.SetDirty(rt);
                 }
                 LayoutElement le = all[i].GetComponent<LayoutElement>();
-                if (le != null && le.preferredHeight > 0f && le.preferredHeight < minHeight)
+                if (le != null)
                 {
-                    le.preferredHeight = minHeight;
-                    EditorUtility.SetDirty(le);
+                    bool changed = false;
+                    if (le.minHeight > 0f && le.minHeight < minHeight)
+                    {
+                        le.minHeight = minHeight;
+                        changed = true;
+                    }
+                    if (le.preferredHeight > 0f && le.preferredHeight < minHeight)
+                    {
+                        le.preferredHeight = minHeight;
+                        changed = true;
+                    }
+                    if (changed)
+                    {
+                        EditorUtility.SetDirty(le);
+                    }
                 }
                 return;
             }

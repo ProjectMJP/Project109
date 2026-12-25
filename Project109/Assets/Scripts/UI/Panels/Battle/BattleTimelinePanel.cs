@@ -17,7 +17,7 @@ public class BattleTimelinePanel : UIPanelBase
     [Header("Timeline Layout Settings")]
     [SerializeField] private RectTransform slotContainer;
     [SerializeField] private BattleTimelineSlotUI slotPrefab;
-    [SerializeField] private float slotSpacing = 74f;
+    [SerializeField] private float slotSpacing = 86f;
     [SerializeField] private float slideDuration = 0.22f;
     [SerializeField] private Color predictedSlotHighlightColor = new Color(0.25f, 0.95f, 1f, 1f);
 
@@ -663,7 +663,7 @@ public class BattleTimelinePanel : UIPanelBase
         float containerWidth = slotContainer != null && slotContainer.rect.width > 0f
             ? slotContainer.rect.width - 16f
             : 720f;
-        float maxSpan = Mathf.Max(64f, containerWidth - 64f);
+        float maxSpan = Mathf.Max(76f, containerWidth - 76f);
         float requiredSpan = (count - 1) * slotSpacing;
         if (requiredSpan > maxSpan)
         {

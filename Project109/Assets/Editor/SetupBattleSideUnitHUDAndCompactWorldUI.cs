@@ -886,7 +886,7 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             rootRect.anchorMin = new Vector2(0.5f, 0.5f);
             rootRect.anchorMax = new Vector2(0.5f, 0.5f);
             rootRect.pivot = new Vector2(0.5f, 0.5f);
-            rootRect.sizeDelta = new Vector2(270f, 96f);
+            rootRect.sizeDelta = new Vector2(280f, 112f);
 
             // 루트 Image를 2px 팀 테두리 겸 전체 카드 포인터 호버 히트 영역으로 사용
             Image borderImg = root.GetComponent<Image>();
@@ -895,9 +895,9 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             borderImg.raycastTarget = true;
 
             LayoutElement rootLayout = root.GetComponent<LayoutElement>();
-            rootLayout.minHeight = 92f;
-            rootLayout.preferredHeight = 96f;
-            rootLayout.preferredWidth = 270f;
+            rootLayout.minHeight = 112f;
+            rootLayout.preferredHeight = 112f;
+            rootLayout.preferredWidth = 280f;
             rootLayout.flexibleWidth = 0f;
             rootLayout.flexibleHeight = 0f;
 
@@ -924,11 +924,11 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             GameObject topBox = new GameObject("TopBox", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             topBox.transform.SetParent(bgObj.transform, false);
             RectTransform topRect = topBox.GetComponent<RectTransform>();
-            topRect.sizeDelta = new Vector2(0f, 54f);
+            topRect.sizeDelta = new Vector2(0f, 68f);
 
             LayoutElement topLayoutElem = topBox.GetComponent<LayoutElement>();
-            topLayoutElem.minHeight = 54f;
-            topLayoutElem.preferredHeight = 54f;
+            topLayoutElem.minHeight = 68f;
+            topLayoutElem.preferredHeight = 68f;
 
             HorizontalLayoutGroup topHlg = topBox.GetComponent<HorizontalLayoutGroup>();
             topHlg.spacing = 8f;
@@ -974,7 +974,7 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             intentRect.anchorMax = new Vector2(1f, 1f);
             intentRect.pivot = new Vector2(1f, 1f);
             intentRect.anchoredPosition = new Vector2(2f, 2f);
-            intentRect.sizeDelta = new Vector2(26f, 18f);
+            intentRect.sizeDelta = new Vector2(36f, 22f);
 
             Image intentBg = intentBadgeObj.GetComponent<Image>();
             intentBg.sprite = squareSprite;
@@ -1013,7 +1013,10 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             TextMeshProUGUI intentValTmp = intentValObj.GetComponent<TextMeshProUGUI>();
             if (baseFont != null) intentValTmp.font = baseFont;
             intentValTmp.text = "6";
-            intentValTmp.fontSize = 10f;
+            intentValTmp.fontSize = 14f;
+            intentValTmp.enableAutoSizing = true;
+            intentValTmp.fontSizeMin = 12f;
+            intentValTmp.fontSizeMax = 14f;
             intentValTmp.fontStyle = FontStyles.Bold;
             intentValTmp.color = Color.white;
             intentValTmp.alignment = TextAlignmentOptions.Center;
@@ -1039,8 +1042,8 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
 
             GameObject nameRowObj = new GameObject("NameRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             nameRowObj.transform.SetParent(infoCol.transform, false);
-            nameRowObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 18f);
-            nameRowObj.GetComponent<LayoutElement>().preferredHeight = 18f;
+            nameRowObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 22f);
+            nameRowObj.GetComponent<LayoutElement>().preferredHeight = 22f;
 
             HorizontalLayoutGroup nameRowHlg = nameRowObj.GetComponent<HorizontalLayoutGroup>();
             nameRowHlg.spacing = 4f;
@@ -1095,7 +1098,10 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             TextMeshProUGUI backAttackTagTmp = backAttackTextObj.GetComponent<TextMeshProUGUI>();
             if (boldFont != null) backAttackTagTmp.font = boldFont;
             backAttackTagTmp.text = "BACK ATTACK";
-            backAttackTagTmp.fontSize = 9.5f;
+            backAttackTagTmp.fontSize = 14f;
+            backAttackTagTmp.enableAutoSizing = true;
+            backAttackTagTmp.fontSizeMin = 12f;
+            backAttackTagTmp.fontSizeMax = 14f;
             backAttackTagTmp.fontStyle = FontStyles.Bold;
             backAttackTagTmp.color = new Color(1f, 0.86f, 0.26f, 1f);
             backAttackTagTmp.alignment = TextAlignmentOptions.Center;
@@ -1104,8 +1110,8 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             backAttackTagTmp.raycastTarget = false;
             backAttackTagObj.SetActive(false);
 
-            GaugeUI healthGauge = CreateSideCardGauge(infoCol.transform, "HealthGauge", 16f, 11f, UIConstants.COLOR_HEALTH, baseFont, squareSprite, uiLayer);
-            GaugeUI staminaGauge = CreateSideCardGauge(infoCol.transform, "StaminaGauge", 14f, 10f, UIConstants.COLOR_STAMINA, baseFont, squareSprite, uiLayer);
+            GaugeUI healthGauge = CreateSideCardGauge(infoCol.transform, "HealthGauge", 20f, 14f, UIConstants.COLOR_HEALTH, baseFont, squareSprite, uiLayer);
+            GaugeUI staminaGauge = CreateSideCardGauge(infoCol.transform, "StaminaGauge", 18f, 14f, UIConstants.COLOR_STAMINA, baseFont, squareSprite, uiLayer);
 
             // 하단 이펙트 아이콘 행 (높이 26, 좌측 정렬)
             GameObject effectRowObj = new GameObject("EffectRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
@@ -1212,6 +1218,9 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
         if (baseFont != null) tmp.font = baseFont;
         tmp.text = "100 / 100";
         tmp.fontSize = fontSize;
+        tmp.enableAutoSizing = true;
+        tmp.fontSizeMin = 12f;
+        tmp.fontSizeMax = fontSize;
         tmp.fontStyle = FontStyles.Bold;
         tmp.color = Color.white;
         tmp.alignment = TextAlignmentOptions.Center;
@@ -1253,7 +1262,7 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             leftRect.anchorMax = new Vector2(0f, 1f);
             leftRect.pivot = new Vector2(0f, 1f);
             leftRect.offsetMin = new Vector2(16f, 200f);
-            leftRect.offsetMax = new Vector2(286f, -160f);
+            leftRect.offsetMax = new Vector2(296f, -160f);
 
             VerticalLayoutGroup leftVlg = leftObj.GetComponent<VerticalLayoutGroup>();
             leftVlg.spacing = 8f;
@@ -1270,7 +1279,7 @@ public static class SetupBattleSideUnitHUDAndCompactWorldUI
             rightRect.anchorMin = new Vector2(1f, 0f);
             rightRect.anchorMax = new Vector2(1f, 1f);
             rightRect.pivot = new Vector2(1f, 1f);
-            rightRect.offsetMin = new Vector2(-286f, 200f);
+            rightRect.offsetMin = new Vector2(-296f, 200f);
             rightRect.offsetMax = new Vector2(-16f, -160f);
 
             VerticalLayoutGroup rightVlg = rightObj.GetComponent<VerticalLayoutGroup>();

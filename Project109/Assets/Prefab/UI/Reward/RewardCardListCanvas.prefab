@@ -396,7 +396,8 @@ GameObject:
   - component: {fileID: 1208047314104705764}
   - component: {fileID: 658024280668863627}
   - component: {fileID: 4670711246884695453}
-  m_Layer: 0
+  - component: {fileID: 6483288432594686654}
+  m_Layer: 5
   m_Name: PromptFooterBox
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -475,7 +476,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UIStyledPanelSurface
   surfaceRole: 0
   targetImage: {fileID: 658024280668863627}
-  borderOutline: {fileID: 0}
+  borderOutline: {fileID: 6483288432594686654}
   borderImage: {fileID: 0}
   useBorder: 1
   useAccentBorder: 0
@@ -483,6 +484,21 @@ MonoBehaviour:
   applyOnAwake: 1
   motionCanvasGroup: {fileID: 0}
   motionRectTransform: {fileID: 0}
+--- !u!114 &6483288432594686654
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3763446892912528784}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
+  m_EffectDistance: {x: 1, y: -1}
+  m_UseGraphicAlpha: 0
 --- !u!1 &3802240878949146045
 GameObject:
   m_ObjectHideFlags: 0
@@ -752,7 +768,7 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 3045215541086039826}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0}
+  m_AnchorMin: {x: 0.5, y: 1}
   m_AnchorMax: {x: 0.5, y: 1}
   m_AnchoredPosition: {x: -602, y: -0.0009765625}
   m_SizeDelta: {x: 0, y: 0}
@@ -808,6 +824,8 @@ GameObject:
   - component: {fileID: 5003303106588330820}
   - component: {fileID: 5366283683497247358}
   - component: {fileID: 486139959504889744}
+  - component: {fileID: 9098990385943154803}
+  - component: {fileID: 3873404872484042616}
   m_Layer: 5
   m_Name: CancelButton
   m_TagString: Untagged
@@ -944,12 +962,42 @@ MonoBehaviour:
   variant: 0
   targetButton: {fileID: 5366283683497247358}
   backgroundImage: {fileID: 5003303106588330820}
-  borderOutline: {fileID: 0}
+  borderOutline: {fileID: 9098990385943154803}
   borderImage: {fileID: 0}
   labelText: {fileID: 2326467321305534678}
   labelTypography: 1
   enableScaleFeedback: 1
   applyOnAwake: 1
+--- !u!114 &9098990385943154803
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5539167540362143663}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.2901961, g: 0.26666668, b: 0.23137255, a: 1}
+  m_EffectDistance: {x: 1, y: -1}
+  m_UseGraphicAlpha: 0
+--- !u!114 &3873404872484042616
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5539167540362143663}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2628e5f9fed3b6946bd3039a9845cb54, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UIButtonSoundEmitter
+  sfxKey: sfx_ui_click
+  pitchVariance: 0.03
+  volumeScale: 1
 --- !u!1 &7344241880867840077
 GameObject:
   m_ObjectHideFlags: 0
