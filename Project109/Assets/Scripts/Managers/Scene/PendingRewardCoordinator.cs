@@ -122,7 +122,7 @@ public sealed class PendingRewardCoordinator
                     }
                     else if (currentExploreNode.encounterData.battleExtraRewardType == BattleExtraRewardType.Gold)
                     {
-                        totalGold += UnityEngine.Random.Range(100, 151);
+                        totalGold += RollRewardRange(100, 151);
                     }
                     break;
 
@@ -201,7 +201,7 @@ public sealed class PendingRewardCoordinator
                 {
                     int minVal = rewardConfig.minValue;
                     int maxVal = Mathf.Max(minVal, rewardConfig.maxValue);
-                    value = UnityEngine.Random.Range(minVal, maxVal + 1);
+                    value = RollRewardRange(minVal, maxVal + 1);
                 }
 
                 switch (rewardConfig.rewardType)
@@ -458,5 +458,24 @@ public sealed class PendingRewardCoordinator
                 GameItemRewardManager.instance.ResolveOrRollRelicChoicesForEntry(entry, entry.amount > 0 ? entry.amount : 3);
             }
         }
+    }
+
+    private int RollRewardRange(int minInclusive, int maxExclusive)
+    {
+        if (maxExclusive <= minInclusive) return minInclusive;
+
+        if (GameItemRewardManager.instance != null)
+        {
+            return GameItemRewardManager.instance.NextRewardRange(minInclusive, maxExclusive);
+        }
+
+        // GameItemRewardManager가 없는 단독 단위 테스트 환경에서도 전역 UnityEngine.Random 미오염 유지
+        ExploreNode currentNode = _getCurrentNode();
+        int fallbackSeed = currentNode != null && currentNode.encounterData != null && currentNode.encounterData.stageSeed != 0
+            ? currentNode.encounterData.stageSeed
+            : 1;
+        System.Random fallbackRng = new System.Random(
+            ExploreMapManager.DeriveSubSeed(fallbackSeed, unchecked(minInclusive ^ (maxExclusive << 8))));
+        return fallbackRng.Next(minInclusive, maxExclusive);
     }
 }

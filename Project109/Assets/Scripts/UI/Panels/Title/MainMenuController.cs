@@ -142,7 +142,7 @@ public class MainMenuController : MonoBehaviour
                 }
                 else if (loadStatus == SaveLoadStatus.Corrupted)
                 {
-                    slotTexts[i].text = $"슬롯 {slotIndex}\n[세이브 손상됨]\n(클릭 시 복구/초기화 선택)";
+                    slotTexts[i].text = $"슬롯 {slotIndex}\n[세이브 손상됨]\n(클릭 시 보존/초기화 선택)";
                 }
                 else if (loadStatus == SaveLoadStatus.NewerVersion)
                 {
@@ -166,6 +166,7 @@ public class MainMenuController : MonoBehaviour
         if (loadStatus == SaveLoadStatus.NewerVersion)
         {
             Debug.LogWarning($"[MainMenuController] 슬롯 {slotIndex}은 상위 버전 세이브여서 덮어쓰기 방지를 위해 진입을 차단했습니다.");
+            NotifyNewerVersionBlocked(slotIndex);
             return;
         }
 
@@ -181,6 +182,46 @@ public class MainMenuController : MonoBehaviour
         else
         {
             UnityEngine.SceneManagement.SceneManager.LoadScene(gameScenePath);
+        }
+    }
+
+    private void NotifyNewerVersionBlocked(int slotIndex)
+    {
+        if (UIManager.instance != null)
+        {
+            UIManager.instance.ShowConfirmDialog(
+                "상위 버전 세이브 감지",
+                $"슬롯 {slotIndex}의 세이브 파일은 현재 게임보다 최신 버전에서 저장되었습니다.\n게임을 최신 버전으로 업데이트한 뒤 다시 시도해주세요.",
+                onConfirm: null,
+                onCancel: null,
+                confirmLabel: "확인",
+                cancelLabel: "닫기");
+            return;
+        }
+
+        if (slotSelectionPanel != null)
+        {
+            RefreshSlotUI();
+            return;
+        }
+
+        // 슬롯 선택 패널이 없는 심플 모드에서도 사용자가 차단 사유를 인지할 수 있도록 시작 버튼 라벨로 피드백 표시
+        if (startButton != null)
+        {
+            const string blockedLabel = "상위 버전 세이브 (업데이트 필요)";
+            TMPro.TMP_Text tmpLabel = startButton.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (tmpLabel != null)
+            {
+                tmpLabel.text = blockedLabel;
+            }
+            else
+            {
+                Text legacyLabel = startButton.GetComponentInChildren<Text>(true);
+                if (legacyLabel != null)
+                {
+                    legacyLabel.text = blockedLabel;
+                }
+            }
         }
     }
 

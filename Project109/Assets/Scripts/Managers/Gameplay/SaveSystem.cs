@@ -135,6 +135,14 @@ public static class SaveSystem
                         data.beforeExploreNodeIndex = runManager.beforeExploreNode.index;
                     }
                 }
+                else
+                {
+                    data.runSeed = runManager.CurrentRunSeed;
+                }
+
+                data.rewardRollCount = GameItemRewardManager.instance != null
+                    ? Mathf.Max(0, GameItemRewardManager.instance.RewardRollCount)
+                    : 0;
 
                 data.pendingRewards = runManager.ExportPendingRewardsForSave();
                 data.activeShopState = runManager.ExportActiveShopStateForSave();
@@ -147,6 +155,7 @@ public static class SaveSystem
                 data.currentExploreMapFloor = 0;
                 data.exploreMapData = null;
                 data.runSeed = 0;
+                data.rewardRollCount = 0;
                 data.currentExploreNodeFloor = -1;
                 data.currentExploreNodeIndex = -1;
                 data.beforeExploreNodeFloor = -1;
@@ -253,7 +262,8 @@ public static class SaveSystem
 
     /// <summary>
     /// 임시 파일(.tmp)에 UTF-8로 기록 후 디스크 플러시(Flush(true))를 수행하고,
-    /// 기존 파일이 있으면 .bak 백업을 남기며 File.Replace로 원자적 교체합니다.
+    /// 기존 파일이 유효하면 .bak 백업을 남기며 File.Replace로 원자적 교체합니다.
+    /// 기존 주 파일이 손상된 경우 정상 .bak 백업을 손상 파일로 덮어쓰지 않으며,
     /// 예외 발생 시에도 원본 savePath를 절대 선삭제하지 않습니다.
     /// </summary>
     private static void WriteSaveFileAtomically(string savePath, string json)
@@ -278,7 +288,9 @@ public static class SaveSystem
 
             if (File.Exists(savePath))
             {
-                File.Replace(tempPath, savePath, backupPath, ignoreMetadataErrors: true);
+                // 손상된 구 주 파일이 정상 .bak 백업을 덮어쓰지 않도록 유효한 주 파일만 .bak으로 회전합니다.
+                string destinationBackupPath = ShouldRotatePrimaryToBackup(savePath) ? backupPath : null;
+                File.Replace(tempPath, savePath, destinationBackupPath, ignoreMetadataErrors: true);
             }
             else
             {
@@ -300,6 +312,23 @@ public static class SaveSystem
                 // 임시 파일 정리 실패는 원래 저장 예외를 덮지 않도록 무시
             }
             throw;
+        }
+    }
+
+    private static bool ShouldRotatePrimaryToBackup(string savePath)
+    {
+        try
+        {
+            string existingJson = File.ReadAllText(savePath, Utf8NoBom);
+            if (TryParseAndValidateSaveJson(existingJson, out _, out SaveLoadStatus status))
+            {
+                return true;
+            }
+            return status == SaveLoadStatus.NewerVersion;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -620,13 +649,43 @@ public static class SaveSystem
 
         if (player != null && GameSceneManager.instance != null && GameSceneManager.instance.player == player)
         {
-            TrySaveGame(null, slotIndex, out _);
-            TryLoadGameData(slotIndex, out RunSaveData savedData, forceReload: true);
-            return savedData;
+            if (TrySaveGame(null, slotIndex, out string saveError))
+            {
+                if (TryLoadGameData(slotIndex, out RunSaveData savedData, forceReload: true) && savedData != null)
+                {
+                    return savedData;
+                }
+            }
+            else
+            {
+                Debug.LogError($"[SaveSystem] 런 포기 후 은신처 세이브 저장 실패(슬롯 {slotIndex}): {saveError}");
+            }
+
+            // 저장에 실패한 경우 디스크의 구 고아 던전 세이브를 재로드하지 않고 정리된 은신처 상태를 안전 폴백으로 반환합니다.
+            return BuildSanitizedHideoutSaveData(sourceData, fallbackKitId);
         }
 
         // GameSceneManager 없이 단독 호출(예: 단위 테스트)된 경우에도 정리된 은신처 세이브를 디스크에 기록
-        var sanitized = new RunSaveData
+        RunSaveData sanitized = BuildSanitizedHideoutSaveData(sourceData, fallbackKitId);
+
+        string json = JsonUtility.ToJson(sanitized, true);
+        string savePath = GetSavePath(slotIndex);
+        try
+        {
+            WriteSaveFileAtomically(savePath, json);
+            _saveJsonCache[slotIndex] = json;
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[SaveSystem] 런 포기 후 은신처 세이브 저장 실패: {e.Message}");
+            OnSaveFailed?.Invoke(slotIndex, e.Message);
+        }
+        return sanitized;
+    }
+
+    private static RunSaveData BuildSanitizedHideoutSaveData(RunSaveData sourceData, string fallbackKitId)
+    {
+        return new RunSaveData
         {
             version = RunSaveData.CurrentVersion,
             isInDungeon = false,
@@ -649,20 +708,6 @@ public static class SaveSystem
                 ? new List<string>(ModLoader.Instance.LoadedModIds)
                 : new List<string> { "Core" }
         };
-
-        string json = JsonUtility.ToJson(sanitized, true);
-        string savePath = GetSavePath(slotIndex);
-        try
-        {
-            WriteSaveFileAtomically(savePath, json);
-            _saveJsonCache[slotIndex] = json;
-        }
-        catch (Exception e)
-        {
-            Debug.LogError($"[SaveSystem] 런 포기 후 은신처 세이브 저장 실패: {e.Message}");
-            OnSaveFailed?.Invoke(slotIndex, e.Message);
-        }
-        return sanitized;
     }
 
     /// <summary>
@@ -949,6 +994,7 @@ public static class SaveSystem
         if (data == null) return false;
         if (data.version < 0 || data.version > RunSaveData.CurrentVersion) return false;
         if (data.currentStageLevel < 0) return false;
+        if (data.rewardRollCount < 0) return false;
         if (data.playerGold < 0) return false;
         if (data.playerMemorySharp < 0) return false;
         if (float.IsNaN(data.playerCurHealth) || float.IsInfinity(data.playerCurHealth) || data.playerCurHealth < 0f) return false;
@@ -970,12 +1016,12 @@ public static class SaveSystem
     /// </summary>
     public static RunSaveData LoadGameData(int slotIndex, bool forceReload = false)
     {
-        if (TryLoadGameData(slotIndex, out RunSaveData data, forceReload))
+        if (TryLoadGameData(slotIndex, out RunSaveData data, out SaveLoadStatus status, forceReload))
         {
             return data;
         }
 
-        if (!File.Exists(GetSavePath(slotIndex)))
+        if (status == SaveLoadStatus.NotFound)
         {
             Debug.LogWarning($"[SaveSystem] 슬롯 {slotIndex}에 로드할 세이브 파일이 존재하지 않습니다.");
         }
@@ -987,15 +1033,15 @@ public static class SaveSystem
     /// </summary>
     public static bool RestoreSession(int slotIndex)
     {
-        if (!TryLoadGameData(slotIndex, out RunSaveData data))
+        if (!TryLoadGameData(slotIndex, out RunSaveData data, out SaveLoadStatus status))
         {
-            if (!File.Exists(GetSavePath(slotIndex)))
+            if (status == SaveLoadStatus.NotFound)
             {
                 Debug.LogWarning($"[SaveSystem] 슬롯 {slotIndex}에 로드할 세이브 데이터가 존재하지 않습니다.");
             }
             else
             {
-                Debug.LogError($"[SaveSystem] 슬롯 {slotIndex}의 세이브 데이터 역직렬화에 실패했습니다.");
+                Debug.LogError($"[SaveSystem] 슬롯 {slotIndex}의 세이브 데이터 로드에 실패했습니다. (상태: {status})");
             }
             return false;
         }
@@ -1238,7 +1284,7 @@ public static class SaveSystem
         runManager.CurrentRunSeed = restoredSeed;
         if (restoredSeed != 0 && GameItemRewardManager.instance != null)
         {
-            GameItemRewardManager.instance.SetRunSeed(restoredSeed);
+            GameItemRewardManager.instance.SetRunSeed(restoredSeed, Mathf.Max(0, data.rewardRollCount));
         }
 
         if (runManager.exploreMapManager != null)
@@ -1387,17 +1433,19 @@ public static class SaveSystem
         TryDeleteFile(GetTempPath(slotIndex), $"슬롯 {slotIndex} 임시(.tmp)");
     }
 
-    private static void TryDeleteFile(string path, string label)
+    private static bool TryDeleteFile(string path, string label)
     {
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) return true;
         try
         {
             File.Delete(path);
             Debug.Log($"[SaveSystem] {label} 파일이 성공적으로 삭제되었습니다: {path}");
+            return true;
         }
         catch (Exception e)
         {
             Debug.LogError($"[SaveSystem] {label} 파일 삭제 중 예외 발생: {e.Message}");
+            return false;
         }
     }
 
@@ -1407,20 +1455,43 @@ public static class SaveSystem
     public static void DeleteAllSaveFiles()
     {
         InvalidateAllCaches();
+        DeleteAllSaveFilesInDirectory(Application.persistentDataPath);
+    }
+
+    /// <summary>
+    /// 지정 디렉터리의 모든 세이브 슬롯 파일 및 백업(.bak)·임시(.tmp) 잔여 파일을 파일별 예외 격리 방식으로 일괄 삭제합니다.
+    /// </summary>
+    public static void DeleteAllSaveFilesInDirectory(string saveDir)
+    {
+        if (string.IsNullOrEmpty(saveDir) || !Directory.Exists(saveDir))
+        {
+            return;
+        }
+
         try
         {
-            string saveDir = Application.persistentDataPath;
             string[] patterns = { "save_*.json", "save_*.json.bak", "save_*.json.tmp" };
+            bool allDeleted = true;
             for (int p = 0; p < patterns.Length; p++)
             {
                 string[] files = Directory.GetFiles(saveDir, patterns[p]);
-                foreach (var file in files)
+                for (int i = 0; i < files.Length; i++)
                 {
-                    File.Delete(file);
-                    Debug.Log($"[SaveSystem] 세이브 관련 파일 삭제됨: {file}");
+                    if (!TryDeleteFile(files[i], "세이브 관련"))
+                    {
+                        allDeleted = false;
+                    }
                 }
             }
-            Debug.Log("[SaveSystem] 모든 세이브 데이터가 성공적으로 초기화되었습니다.");
+
+            if (allDeleted)
+            {
+                Debug.Log("[SaveSystem] 모든 세이브 데이터가 성공적으로 초기화되었습니다.");
+            }
+            else
+            {
+                Debug.LogWarning("[SaveSystem] 일부 세이브 관련 파일 삭제에 실패했습니다. 나머지 파일 정리는 완료되었습니다.");
+            }
         }
         catch (Exception e)
         {

@@ -931,6 +931,13 @@ public class ExploreMapManager
             reverseAdjacency[f] = new List<int>[nodes.Count];
             for (int n = 0; n < nodes.Count; n++)
             {
+                ExploreNode node = nodes[n];
+                if (node == null || node.floor != f || node.index != n)
+                {
+                    string actualCoord = node != null ? $"{node.floor},{node.index}" : "null";
+                    diagnosticError = $"({f},{n}) 위치의 노드가 null이거나 좌표({actualCoord})가 불일치합니다.";
+                    return false;
+                }
                 reverseAdjacency[f][n] = new List<int>();
             }
             totalNodes += nodes.Count;

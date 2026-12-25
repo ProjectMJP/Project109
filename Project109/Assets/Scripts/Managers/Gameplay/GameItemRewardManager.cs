@@ -34,26 +34,44 @@ public class GameItemRewardManager : MonoBehaviour
 
     /// <summary>현재 보상 추첨 RNG에 바인딩된 런 시드입니다.</summary>
     public int CurrentRewardSeed { get; private set; }
-    private System.Random _rewardRng;
 
     /// <summary>
-    /// 현재 런 시드를 기반으로 보상 추첨 전용 독립 System.Random 스트림을 초기화합니다.
+    /// 현재 런에서 누적 수행된 상위 보상 추첨 시퀀스 카운터입니다.
+    /// 중간 세이브·로드 시 복원하여 이전 층 보상 시퀀스가 반복되지 않도록 연속성을 보장합니다.
     /// </summary>
-    public void SetRunSeed(int runSeed)
+    public int RewardRollCount { get; private set; }
+
+    /// <summary>
+    /// 현재 런 시드와 누적 추첨 시퀀스 카운터를 바인딩합니다.
+    /// </summary>
+    public void SetRunSeed(int runSeed, int rewardRollCount = 0)
     {
         int effectiveSeed = runSeed != 0 ? runSeed : ExploreMapManager.GenerateNonZeroRunSeed();
         CurrentRewardSeed = effectiveSeed;
-        _rewardRng = new System.Random(ExploreMapManager.DeriveSubSeed(effectiveSeed, RewardStreamSalt));
+        RewardRollCount = Mathf.Max(0, rewardRollCount);
     }
 
     private System.Random ResolveRng(System.Random rngOverride)
     {
         if (rngOverride != null) return rngOverride;
-        if (_rewardRng == null)
+        if (CurrentRewardSeed == 0)
         {
             SetRunSeed(ExploreMapManager.GenerateNonZeroRunSeed());
         }
-        return _rewardRng;
+
+        int rollIndex = ++RewardRollCount;
+        int subSeed = ExploreMapManager.DeriveSubSeed(CurrentRewardSeed, unchecked(RewardStreamSalt + rollIndex));
+        return new System.Random(subSeed);
+    }
+
+    /// <summary>
+    /// 보상 골드·수치 범위 추첨을 위해 런 시드 파생 스트림에서 [minInclusive, maxExclusive) 범위의 정수를 반환합니다.
+    /// </summary>
+    public int NextRewardRange(int minInclusive, int maxExclusive, System.Random rngOverride = null)
+    {
+        if (maxExclusive <= minInclusive) return minInclusive;
+        System.Random rng = ResolveRng(rngOverride);
+        return rng.Next(minInclusive, maxExclusive);
     }
 
     // 초기화 시점 외부 주입 정적 데이터베이스 참조

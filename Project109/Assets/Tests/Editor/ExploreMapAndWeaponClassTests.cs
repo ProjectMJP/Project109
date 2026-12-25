@@ -659,4 +659,327 @@ public class ExploreMapAndWeaponClassTests
         while (pickerB.TryGetNext(out string b)) seqB2.Add(b);
         CollectionAssert.AreEqual(seqA2, seqB2);
     }
+
+    [Test]
+    public void SaveSystem_RunSeedAndRewardRollCount_RoundTripContinuesRewardSequenceWithoutRepeatingFloor1()
+    {
+        const int testRunSeed = 162998877;
+
+        var cardDb = new Dictionary<string, CardData>();
+        for (int i = 0; i < 20; i++)
+        {
+            string id = $"RoundTripCard_{i:D2}";
+            cardDb[id] = new CardData
+            {
+                cardName = id,
+                displayName = id,
+                rarity = CardRarity.Common,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            };
+        }
+
+        GameObject rewardGo = Track(new GameObject("RewardManager_SaveRoundTrip"));
+        GameItemRewardManager rewardManager = rewardGo.AddComponent<GameItemRewardManager>();
+        SetStaticSingleton<GameItemRewardManager>("instance", rewardManager);
+        rewardManager.InitializeDatabases(cardDb, new Dictionary<string, RelicData>(), new Dictionary<string, DropTableData>());
+
+        // 1. 세이브·로드 없이 연속 진행한 기준 시퀀스 계산 (1층 보상 + 2층 보상)
+        rewardManager.SetRunSeed(testRunSeed, 0);
+        List<CardData> refFloor1Cards = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
+        int refFloor1Gold = rewardManager.NextRewardRange(100, 151);
+        List<CardData> refFloor2Cards = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
+        int refFloor2Gold = rewardManager.NextRewardRange(100, 151);
+        Assert.AreEqual(4, rewardManager.RewardRollCount);
+
+        // 2. 실제 런 세션 구성 (GameSceneManager + Player + RunManager)
+        GameObject charGo = Track(new GameObject("TestPlayerChar_SaveSeed"));
+        Character character = charGo.AddComponent<Character>();
+        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+        Player player = new Player(character);
+
+        GameObject gsmGo = Track(new GameObject("TestGameSceneManager_SaveSeed"));
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        SetStaticSingleton<GameSceneManager>("instance", gsm);
+        gsm.player = player;
+        gsm.SetInDungeonState(true);
+
+        GameObject runGo = Track(new GameObject("TestRunManager_SaveSeed"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        SetStaticSingleton<RunManager>("instance", runManager);
+        runManager.PrepareNewRun(15, runSeedOverride: testRunSeed);
+
+        Assert.AreEqual(testRunSeed, runManager.CurrentRunSeed);
+        Assert.AreEqual(testRunSeed, rewardManager.CurrentRewardSeed);
+        Assert.AreEqual(0, rewardManager.RewardRollCount);
+
+        // 1층 보상 추첨
+        List<CardData> actualFloor1Cards = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
+        int actualFloor1Gold = rewardManager.NextRewardRange(100, 151);
+        Assert.AreEqual(2, rewardManager.RewardRollCount);
+        Assert.AreEqual(refFloor1Gold, actualFloor1Gold);
+        for (int i = 0; i < refFloor1Cards.Count; i++)
+        {
+            Assert.AreEqual(refFloor1Cards[i].cardName, actualFloor1Cards[i].cardName);
+        }
+
+        // 중간 세이브 저장 및 역직렬화 확인
+        Assert.IsTrue(SaveSystem.TrySaveGame(runManager, TestSaveSlot));
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded, forceReload: true));
+        Assert.AreEqual(testRunSeed, loaded.runSeed);
+        Assert.AreEqual(2, loaded.rewardRollCount);
+
+        // 시드/카운터를 임의 값으로 오염시킨 뒤 세이브 복원
+        rewardManager.SetRunSeed(123456, 0);
+        runManager.CurrentRunSeed = 0;
+        SaveSystem.RestoreRunData(loaded, runManager);
+
+        Assert.AreEqual(testRunSeed, runManager.CurrentRunSeed);
+        Assert.AreEqual(testRunSeed, rewardManager.CurrentRewardSeed);
+        Assert.AreEqual(2, rewardManager.RewardRollCount);
+
+        // 2층 보상 추첨: 세이브·로드 후에도 연속 기준 시퀀스(refFloor2)와 정확히 일치하고 1층 보상을 반복하지 않아야 함
+        List<CardData> actualFloor2Cards = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
+        int actualFloor2Gold = rewardManager.NextRewardRange(100, 151);
+        Assert.AreEqual(4, rewardManager.RewardRollCount);
+        Assert.AreEqual(refFloor2Gold, actualFloor2Gold);
+        for (int i = 0; i < refFloor2Cards.Count; i++)
+        {
+            Assert.AreEqual(refFloor2Cards[i].cardName, actualFloor2Cards[i].cardName);
+        }
+
+        bool identicalToFloor1 = actualFloor1Cards.Count == actualFloor2Cards.Count;
+        for (int i = 0; identicalToFloor1 && i < actualFloor1Cards.Count; i++)
+        {
+            if (actualFloor1Cards[i].cardName != actualFloor2Cards[i].cardName)
+            {
+                identicalToFloor1 = false;
+            }
+        }
+        Assert.IsFalse(identicalToFloor1, "중간 세이브·로드 후 보상 RNG가 0번 스텝으로 초기화되어 1층 카드 보상을 반복하면 안 됩니다.");
+
+        // PendingRewardCoordinator 골드 범위 추첨의 결정론 및 전역 UnityEngine.Random 비오염 검증
+        ExploreNode goldBattleNode = new ExploreNode(2, 0);
+        goldBattleNode.encounterData.encountType = EncountType.Battle;
+        goldBattleNode.encounterData.battleExtraRewardType = BattleExtraRewardType.Gold;
+        goldBattleNode.encounterData.stageSeed = 777111;
+
+        var sessionA = new PendingRewardSession();
+        var coordA = new PendingRewardCoordinator(() => sessionA, () => sessionA, () => goldBattleNode, null, null);
+        var sessionB = new PendingRewardSession();
+        var coordB = new PendingRewardCoordinator(() => sessionB, () => sessionB, () => goldBattleNode, null, null);
+
+        UnityEngine.Random.InitState(314159);
+        int expectedUnityNext = UnityEngine.Random.Range(0, 100000);
+
+        UnityEngine.Random.InitState(314159);
+        rewardManager.SetRunSeed(testRunSeed, 10);
+        coordA.PopulateBattleVictoryRewards();
+        int actualUnityNext = UnityEngine.Random.Range(0, 100000);
+        Assert.AreEqual(expectedUnityNext, actualUnityNext, "PendingRewardCoordinator 골드 추첨이 전역 UnityEngine.Random을 오염시키면 안 됩니다.");
+
+        rewardManager.SetRunSeed(testRunSeed, 10);
+        coordB.PopulateBattleVictoryRewards();
+        Assert.AreEqual(sessionA.entries[0].amount, sessionB.entries[0].amount, "동일 runSeed+rollCount에서 전투 추가 골드 보상이 동일하게 재현되어야 합니다.");
+    }
+
+    [Test]
+    public void DictionaryInsertionOrder_GameItemRewardManagerAndExploreMapManager_ProduceIdenticalResults()
+    {
+        const int testRunSeed = 162445566;
+
+        // 1. GameItemRewardManager: 정순 vs 역순 삽입 Dictionary 비교
+        var cardForward = new Dictionary<string, CardData>();
+        var cardReverse = new Dictionary<string, CardData>();
+        var relicForward = new Dictionary<string, RelicData>();
+        var relicReverse = new Dictionary<string, RelicData>();
+
+        for (int i = 0; i < 16; i++)
+        {
+            string cid = $"OrderCard_{i:D2}";
+            cardForward[cid] = new CardData
+            {
+                cardName = cid,
+                rarity = i % 2 == 0 ? CardRarity.Common : CardRarity.Uncommon,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            };
+
+            string rid = $"OrderRelic_{i:D2}";
+            RelicRarity rRarity = i < 4 ? RelicRarity.Boss : (i < 8 ? RelicRarity.Legendary : (i < 12 ? RelicRarity.Rare : RelicRarity.Common));
+            relicForward[rid] = new RelicData
+            {
+                relicName = rid,
+                rarity = rRarity,
+                obtainSource = rRarity == RelicRarity.Boss ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
+                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            };
+        }
+
+        for (int i = 15; i >= 0; i--)
+        {
+            string cid = $"OrderCard_{i:D2}";
+            cardReverse[cid] = cardForward[cid];
+            string rid = $"OrderRelic_{i:D2}";
+            relicReverse[rid] = relicForward[rid];
+        }
+
+        GameObject goFwd = Track(new GameObject("RewardMgr_OrderFwd"));
+        GameItemRewardManager mgrFwd = goFwd.AddComponent<GameItemRewardManager>();
+        mgrFwd.InitializeDatabases(cardForward, relicForward, new Dictionary<string, DropTableData>());
+        mgrFwd.SetRunSeed(testRunSeed, 0);
+
+        GameObject goRev = Track(new GameObject("RewardMgr_OrderRev"));
+        GameItemRewardManager mgrRev = goRev.AddComponent<GameItemRewardManager>();
+        mgrRev.InitializeDatabases(cardReverse, relicReverse, new Dictionary<string, DropTableData>());
+        mgrRev.SetRunSeed(testRunSeed, 0);
+
+        List<CardData> cardsFwd = mgrFwd.GetUniqueRandomCards("Default_Card_Table", 4);
+        List<CardData> cardsRev = mgrRev.GetUniqueRandomCards("Default_Card_Table", 4);
+        Assert.AreEqual(cardsFwd.Count, cardsRev.Count);
+        for (int i = 0; i < cardsFwd.Count; i++) Assert.AreEqual(cardsFwd[i].cardName, cardsRev[i].cardName);
+
+        List<RelicData> relicsFwd = mgrFwd.GetUniqueRandomRelics("Default_Relic_Table", 3);
+        List<RelicData> relicsRev = mgrRev.GetUniqueRandomRelics("Default_Relic_Table", 3);
+        Assert.AreEqual(relicsFwd.Count, relicsRev.Count);
+        for (int i = 0; i < relicsFwd.Count; i++) Assert.AreEqual(relicsFwd[i].relicName, relicsRev[i].relicName);
+
+        List<RelicData> bossFwd = mgrFwd.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+        List<RelicData> bossRev = mgrRev.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+        Assert.AreEqual(bossFwd.Count, bossRev.Count);
+        for (int i = 0; i < bossFwd.Count; i++) Assert.AreEqual(bossFwd[i].relicName, bossRev[i].relicName);
+
+        // 2. ExploreMapManager: ModLoader BattleDatabase/InteractableDatabase 정순 vs 역순 삽입 비교
+        ModLoader loader = ModLoader.Instance;
+        var backupBattles = new Dictionary<string, BattleData>(loader.BattleDatabase);
+        var backupInteractables = new Dictionary<string, InteractableData>(loader.InteractableDatabase);
+        try
+        {
+            var sampleBattles = new List<BattleData>();
+            for (int i = 0; i < 8; i++)
+            {
+                sampleBattles.Add(new BattleData
+                {
+                    battleId = $"OrderBattle_{i:D2}",
+                    battleLocation = "Temple",
+                    encountType = i < 6 ? "Battle" : (i == 6 ? "Elite" : "Boss"),
+                    battleAppearLevel = i < 3 ? 1 : (i < 6 ? 2 : 3)
+                });
+            }
+
+            var sampleEvents = new List<InteractableData>();
+            for (int i = 0; i < 6; i++)
+            {
+                sampleEvents.Add(new InteractableData
+                {
+                    interactableID = $"OrderEvent_{i:D2}",
+                    eventAppearLevels = new List<int> { 1 }
+                });
+            }
+
+            // 정순 삽입
+            loader.BattleDatabase.Clear();
+            loader.InteractableDatabase.Clear();
+            for (int i = 0; i < sampleBattles.Count; i++) loader.BattleDatabase[sampleBattles[i].ID] = sampleBattles[i];
+            for (int i = 0; i < sampleEvents.Count; i++) loader.InteractableDatabase[sampleEvents[i].ID] = sampleEvents[i];
+
+            ExploreMapManager mapFwd = new ExploreMapManager();
+            mapFwd.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+
+            // 역순 삽입
+            loader.BattleDatabase.Clear();
+            loader.InteractableDatabase.Clear();
+            for (int i = sampleBattles.Count - 1; i >= 0; i--) loader.BattleDatabase[sampleBattles[i].ID] = sampleBattles[i];
+            for (int i = sampleEvents.Count - 1; i >= 0; i--) loader.InteractableDatabase[sampleEvents[i].ID] = sampleEvents[i];
+
+            ExploreMapManager mapRev = new ExploreMapManager();
+            mapRev.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+
+            Assert.AreEqual(mapFwd.MapData.floors.Count, mapRev.MapData.floors.Count);
+            for (int f = 0; f < mapFwd.MapData.floors.Count; f++)
+            {
+                List<ExploreNode> nodesFwd = mapFwd.MapData.floors[f].nodes;
+                List<ExploreNode> nodesRev = mapRev.MapData.floors[f].nodes;
+                Assert.AreEqual(nodesFwd.Count, nodesRev.Count);
+                for (int n = 0; n < nodesFwd.Count; n++)
+                {
+                    Assert.AreEqual(nodesFwd[n].encounterData.battleDataId, nodesRev[n].encounterData.battleDataId);
+                    Assert.AreEqual(nodesFwd[n].encounterData.interactableDataId, nodesRev[n].encounterData.interactableDataId);
+                    Assert.AreEqual(nodesFwd[n].encounterData.stageSeed, nodesRev[n].encounterData.stageSeed);
+                }
+            }
+        }
+        finally
+        {
+            loader.BattleDatabase.Clear();
+            foreach (var kvp in backupBattles) loader.BattleDatabase[kvp.Key] = kvp.Value;
+            loader.InteractableDatabase.Clear();
+            foreach (var kvp in backupInteractables) loader.InteractableDatabase[kvp.Key] = kvp.Value;
+        }
+    }
+
+    [Test]
+    public void ExploreMapManager_ValidateGraphReachability_RejectsCorruptedOrDisconnectedGraphs()
+    {
+        ExploreMapData BuildValid3FloorMap()
+        {
+            var data = new ExploreMapData { runSeed = 1 };
+            var f0 = new ExploreFloorData();
+            var n00 = new ExploreNode(0, 0);
+            n00.nextNodeIndices.Add(0);
+            n00.nextNodeIndices.Add(1);
+            f0.nodes.Add(n00);
+
+            var f1 = new ExploreFloorData();
+            var n10 = new ExploreNode(1, 0);
+            n10.nextNodeIndices.Add(0);
+            var n11 = new ExploreNode(1, 1);
+            n11.nextNodeIndices.Add(0);
+            f1.nodes.Add(n10);
+            f1.nodes.Add(n11);
+
+            var f2 = new ExploreFloorData();
+            var n20 = new ExploreNode(2, 0);
+            f2.nodes.Add(n20);
+
+            data.floors.Add(f0);
+            data.floors.Add(f1);
+            data.floors.Add(f2);
+            return data;
+        }
+
+        // 정상 그래프 통과 확인
+        Assert.IsTrue(ExploreMapManager.ValidateGraphReachability(BuildValid3FloorMap(), out string okErr), okErr);
+
+        // 1. out-degree == 0 고립 노드 거부
+        ExploreMapData zeroOut = BuildValid3FloorMap();
+        zeroOut.floors[1].nodes[0].nextNodeIndices.Clear();
+        Assert.IsFalse(ExploreMapManager.ValidateGraphReachability(zeroOut, out string zeroOutErr));
+        Assert.IsFalse(string.IsNullOrEmpty(zeroOutErr));
+
+        // 2. in-degree == 0 고립 노드 거부
+        ExploreMapData zeroIn = BuildValid3FloorMap();
+        zeroIn.floors[0].nodes[0].nextNodeIndices.Remove(1);
+        Assert.IsFalse(ExploreMapManager.ValidateGraphReachability(zeroIn, out string zeroInErr));
+        Assert.IsFalse(string.IsNullOrEmpty(zeroInErr));
+
+        // 3. 잘못된 다음 노드 인덱스 거부
+        ExploreMapData badEdge = BuildValid3FloorMap();
+        badEdge.floors[0].nodes[0].nextNodeIndices.Add(99);
+        Assert.IsFalse(ExploreMapManager.ValidateGraphReachability(badEdge, out string badEdgeErr));
+        Assert.IsFalse(string.IsNullOrEmpty(badEdgeErr));
+
+        // 4. 잘못된 node.floor / node.index 좌표가 있어도 예외 대신 false 반환
+        ExploreMapData badCoord = BuildValid3FloorMap();
+        badCoord.floors[2].nodes[0].floor = 99;
+        badCoord.floors[2].nodes[0].index = 99;
+        Assert.IsFalse(ExploreMapManager.ValidateGraphReachability(badCoord, out string badCoordErr));
+        Assert.IsFalse(string.IsNullOrEmpty(badCoordErr));
+
+        // 5. 최상층 null 노드 포함 시 예외 대신 false 반환
+        ExploreMapData nullTop = BuildValid3FloorMap();
+        nullTop.floors[2].nodes[0] = null;
+        Assert.IsFalse(ExploreMapManager.ValidateGraphReachability(nullTop, out string nullTopErr));
+        Assert.IsFalse(string.IsNullOrEmpty(nullTopErr));
+    }
 }

@@ -142,6 +142,11 @@ public class ExploreMapUI : UIPanelBase
         if (mapManager.MapData == null || mapManager.MapData.floors == null || mapManager.MapData.floors.Count == 0)
         {
             mapManager.GenerateMap(mapLength, currentStageLevel);
+            RunManager.instance.CurrentRunSeed = mapManager.CurrentRunSeed;
+            if (GameItemRewardManager.instance != null)
+            {
+                GameItemRewardManager.instance.SetRunSeed(mapManager.CurrentRunSeed);
+            }
         }
 
         ExploreMapData mapData = mapManager.MapData;

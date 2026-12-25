@@ -120,6 +120,7 @@ public class RunSaveData
 
     public ExploreMapData exploreMapData; // 신규 맵 데이터 구조 저장용
     public int runSeed; // 런 전체 결정론 재현용 시드 (0이면 구버전 세이브)
+    public int rewardRollCount; // 런 내 누적 보상 추첨 시퀀스 카운터 (세이브·로드 시 RNG 스텝 연속성 유지)
 
     public int playerGold;
     public int playerMemorySharp;
