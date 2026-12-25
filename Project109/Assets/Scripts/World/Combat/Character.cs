@@ -1138,6 +1138,135 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
+    /// 공격 직전(BeforeDealDamage) 시전자 일회성 사전 보정(폭주기관차 돌진 주입, 이번 턴 다음 공격 고정 피해 보너스)을
+    /// 실제 피해 계산 및 프리뷰/인텐트 시뮬레이션에 동일 규칙으로 적용합니다.
+    /// </summary>
+    internal static void ApplyCasterAttackPreModifiers(
+        Character caster,
+        Character target,
+        ref DamageInfo info,
+        bool isReaction,
+        bool consumeFlags)
+    {
+        if (caster == null) return;
+        bool isHpLoss = (info.damageFlags & DamageFlag.HPLoss) != 0;
+        if (isHpLoss) return;
+
+        bool isPreview = (info.damageFlags & DamageFlag.Preview) != 0;
+        if (!isReaction && !ReferenceEquals(caster, target) && caster.pendingJuggernautChargeInjection)
+        {
+            info.damageFlags |= DamageFlag.Charge;
+            if (consumeFlags && !isPreview)
+            {
+                caster.pendingJuggernautChargeInjection = false;
+            }
+        }
+
+        if (caster.nextAttackFlatDamageBonusThisTurn > 0)
+        {
+            info.baseDamageAmount += caster.nextAttackFlatDamageBonusThisTurn;
+            if (consumeFlags && !isPreview)
+            {
+                caster.nextAttackFlatDamageBonusThisTurn = 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 확정된 총 정수 피해(totalDamage)를 실드 관통 비율·실드 배율·체력 배율에 따라 단일 지점에서 정수 분배합니다.
+    /// 배율이 모두 1.0이면 항상 shieldDamage + hpDamage == totalDamage 불변식을 보장합니다.
+    /// </summary>
+    public static void ResolveDamageDistribution(
+        int totalDamage,
+        float currentShield,
+        float pierceRatio,
+        float shieldMult,
+        float healthMult,
+        out float shieldDamage,
+        out float hpDamage,
+        out bool isShieldBroken)
+    {
+        shieldDamage = 0f;
+        hpDamage = 0f;
+        isShieldBroken = false;
+
+        if (totalDamage <= 0)
+        {
+            return;
+        }
+
+        pierceRatio = Mathf.Clamp01(pierceRatio);
+        shieldMult = Mathf.Max(0f, shieldMult);
+        healthMult = Mathf.Max(0f, healthMult);
+
+        if (pierceRatio >= 1f)
+        {
+            hpDamage = Mathf.Max(0, Mathf.RoundToInt(totalDamage * healthMult));
+            return;
+        }
+
+        float rawPierce = totalDamage * pierceRatio;
+        float rawShieldable = totalDamage - rawPierce;
+
+        if (currentShield <= 0f || rawShieldable <= 0f)
+        {
+            hpDamage = Mathf.Max(0, Mathf.RoundToInt(totalDamage * healthMult));
+            return;
+        }
+
+        if (shieldMult <= 0f)
+        {
+            hpDamage = Mathf.Max(0, Mathf.RoundToInt(rawPierce * healthMult));
+            return;
+        }
+
+        bool isUnitMultiplier = Mathf.Approximately(shieldMult, 1f) && Mathf.Approximately(healthMult, 1f);
+        if (isUnitMultiplier)
+        {
+            int nominalPierce = Mathf.Clamp(Mathf.RoundToInt(rawPierce), 0, totalDamage);
+            int effectiveShieldAttack = totalDamage - nominalPierce;
+
+            if (effectiveShieldAttack <= 0)
+            {
+                shieldDamage = 0f;
+                hpDamage = nominalPierce;
+            }
+            else if (effectiveShieldAttack < currentShield)
+            {
+                shieldDamage = effectiveShieldAttack;
+                hpDamage = nominalPierce;
+            }
+            else
+            {
+                isShieldBroken = true;
+                shieldDamage = currentShield;
+                hpDamage = Mathf.Max(0, Mathf.RoundToInt(totalDamage - currentShield));
+            }
+            return;
+        }
+
+        int scaledShieldAttack = Mathf.Max(0, Mathf.RoundToInt(rawShieldable * shieldMult));
+        if (scaledShieldAttack <= 0)
+        {
+            shieldDamage = 0f;
+            hpDamage = Mathf.Max(0, Mathf.RoundToInt(rawPierce * healthMult));
+        }
+        else if (scaledShieldAttack < currentShield)
+        {
+            shieldDamage = scaledShieldAttack;
+            hpDamage = Mathf.Max(0, Mathf.RoundToInt(rawPierce * healthMult));
+        }
+        else
+        {
+            isShieldBroken = true;
+            shieldDamage = currentShield;
+            float consumedRaw = currentShield / shieldMult;
+            float overflowRaw = Mathf.Max(0f, rawShieldable - consumedRaw);
+            hpDamage = Mathf.Max(0, Mathf.RoundToInt((rawPierce + overflowRaw) * healthMult));
+        }
+    }
+
+    /// <summary>
     /// 실제 피해 파이프라인을 1회 실행합니다. (CombatResolutionBarrier FIFO 반응 큐 드레인에서도 호출)
     /// </summary>
     internal DamageInfo ExecuteDamageImmediate(DamageInfo info, bool isReaction)
@@ -1170,23 +1299,7 @@ public class Character : MonoBehaviour, IDamageable
             // 1. 공격자의 "공격 직전" 발동 (ex. 힘(Strength) 버프를 통해 baseDamageAmount 증가)
             if (!suppressCasterEvents && info.caster != null)
             {
-                if (!isHpLoss && !isReaction && !ReferenceEquals(info.caster, this) &&
-                    info.caster.pendingJuggernautChargeInjection)
-                {
-                    info.damageFlags |= DamageFlag.Charge;
-                    if ((info.damageFlags & DamageFlag.Preview) == 0)
-                    {
-                        info.caster.pendingJuggernautChargeInjection = false;
-                    }
-                }
-                if (!isHpLoss && info.caster.nextAttackFlatDamageBonusThisTurn > 0)
-                {
-                    info.baseDamageAmount += info.caster.nextAttackFlatDamageBonusThisTurn;
-                    if ((info.damageFlags & DamageFlag.Preview) == 0)
-                    {
-                        info.caster.nextAttackFlatDamageBonusThisTurn = 0;
-                    }
-                }
+                ApplyCasterAttackPreModifiers(info.caster, this, ref info, isReaction, consumeFlags: true);
                 CombatEventDispatcher.DispatchBeforeDealDamage(info.caster.eventBus, ref info);
             }
 
@@ -1221,66 +1334,41 @@ public class Character : MonoBehaviour, IDamageable
             info.shieldDamageAmount = 0f;
             info.hpDamageAmount = 0f;
 
-            float shieldMult = Mathf.Max(0f, info.shieldMultiplier);
-            float healthMult = Mathf.Max(0f, info.healthMultiplier);
             float pierceRatio = (info.damageFlags & DamageFlag.IgnoreShield) != 0
                 ? 1f
                 : Mathf.Clamp01(info.shieldPierceRatio);
 
-            int pierceDamage = 0;
-            float overflowDamage = 0f;
+            ResolveDamageDistribution(
+                totalDamage,
+                shield,
+                pierceRatio,
+                info.shieldMultiplier,
+                info.healthMultiplier,
+                out float shieldDamage,
+                out float hpDamage,
+                out bool isShieldBroken);
 
-            if (pierceRatio >= 1f)
+            info.shieldDamageAmount = shieldDamage;
+            info.hpDamageAmount = hpDamage;
+
+            if (isShieldBroken)
             {
-                pierceDamage = totalDamage;
+                shield = 0f;
+                info.isShieldBroken = true;
+                OnCharacterShieldChanged?.Invoke(this);
+
+                // 실드 파괴 즉시 이벤트 발생
+                if (!suppressCasterEvents && info.caster != null)
+                    CombatEventDispatcher.DispatchBreakShield(info.caster.eventBus, info);
+
+                if (!suppressTargetEvents)
+                    CombatEventDispatcher.DispatchShieldBroken(this.eventBus, info);
             }
-            else
+            else if (shieldDamage > 0f)
             {
-                pierceDamage = pierceRatio > 0f ? Mathf.RoundToInt(totalDamage * pierceRatio) : 0;
-                int shieldableDamage = Mathf.Max(0, totalDamage - pierceDamage);
-
-                if (shield > 0f && shieldableDamage > 0)
-                {
-                    if (shieldMult > 0f)
-                    {
-                        int effectiveShieldAttack = Mathf.RoundToInt(shieldableDamage * shieldMult);
-                        if (effectiveShieldAttack < shield)
-                        {
-                            info.shieldDamageAmount = effectiveShieldAttack;
-                            shield -= effectiveShieldAttack;
-                            overflowDamage = 0f;
-                        }
-                        else
-                        {
-                            float absorbedShield = shield;
-                            info.shieldDamageAmount = absorbedShield;
-                            shield = 0f;
-                            info.isShieldBroken = true;
-                            OnCharacterShieldChanged?.Invoke(this);
-
-                            // 실드 파괴 즉시 이벤트 발생
-                            if (!suppressCasterEvents && info.caster != null)
-                                CombatEventDispatcher.DispatchBreakShield(info.caster.eventBus, info);
-
-                            if (!suppressTargetEvents)
-                                CombatEventDispatcher.DispatchShieldBroken(this.eventBus, info);
-
-                            float consumedByShield = absorbedShield / shieldMult;
-                            overflowDamage = Mathf.Max(0f, shieldableDamage - consumedByShield);
-                        }
-                    }
-                    else
-                    {
-                        overflowDamage = 0f;
-                    }
-                }
-                else
-                {
-                    overflowDamage = shieldableDamage;
-                }
+                shield = Mathf.Max(0f, shield - shieldDamage);
             }
 
-            info.hpDamageAmount = Mathf.Max(0, Mathf.RoundToInt((pierceDamage + overflowDamage) * healthMult));
             info.isBlocked = (info.shieldDamageAmount > 0f && info.hpDamageAmount <= 0f);
 
             // 실드로 막아낸 실제 피해량 누적 (응징의 일격 등 참조, Preview 제외)

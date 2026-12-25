@@ -997,7 +997,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         int estimatedValue = 0;
         if (isAttack)
         {
-            DamageInfo simInfo = new DamageInfo(controlledCharacter, hostileTarget, plannedCard.GetEffectiveValue("damage"), DamageFlag.Normal);
+            DamageFlag simFlags = DamageFlag.Preview;
+            if (Character.HasChargeKeyword(cardData) ||
+                (controlledCharacter.isJuggernautActive && Character.IsJuggernautChargeEligible(plannedCard)))
+            {
+                simFlags |= DamageFlag.Charge;
+            }
+            DamageInfo simInfo = new DamageInfo(controlledCharacter, hostileTarget, plannedCard.GetEffectiveValue("damage"), simFlags);
 
             // 이동 예정 타일(plannedMoveTile) 기준 CombatFacing 정후면 1.5x 시뮬레이션 (실제 TakeDamage Stage 0과 동일)
             Tile attackOriginTile = (requiresMove && moveTarget != null) ? moveTarget : currentTile;
@@ -1019,7 +1025,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     targetCoord,
                     out FacingOriginMode facingMode,
                     out Vector2Int resolvedOriginCoord,
-                    out LookDirection resolvedTravelDir);
+                    out LookDirection resolvedTravelDir,
+                    plannedCard.GetEffectiveEffectAreaList());
 
                 if (facingMode == FacingOriginMode.TravelDirection)
                 {
@@ -1036,6 +1043,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
 
                 CombatFacing.ApplyFacingToDamageInfo(hostileTarget, ref simInfo, out _, out _);
             }
+
+            Character.ApplyCasterAttackPreModifiers(controlledCharacter, hostileTarget, ref simInfo, isReaction: false, consumeFlags: false);
 
             if (controlledCharacter.eventBus != null)
             {

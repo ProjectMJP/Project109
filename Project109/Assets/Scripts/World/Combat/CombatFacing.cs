@@ -410,6 +410,8 @@ public static class CombatFacing
 
         ApplyFacingToDamageInfo(target, ref simInfo, out _, out _);
 
+        Character.ApplyCasterAttackPreModifiers(caster, target, ref simInfo, isReaction: false, consumeFlags: false);
+
         if (caster.eventBus != null)
         {
             CombatEventDispatcher.DispatchBeforeDealDamage(caster.eventBus, ref simInfo);

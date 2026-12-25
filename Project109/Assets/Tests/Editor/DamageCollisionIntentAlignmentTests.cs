@@ -10,6 +10,28 @@ using XLua;
 [TestFixture]
 public class DamageCollisionIntentAlignmentTests
 {
+    private sealed class StubChargeBonusListener : IOnBeforeDealDamage
+    {
+        private readonly float _bonus;
+        public bool SawPreviewFlag { get; private set; }
+        public int TriggerCount { get; private set; }
+
+        public StubChargeBonusListener(float bonus)
+        {
+            _bonus = bonus;
+        }
+
+        public void OnBeforeDealDamage(ref DamageInfo info)
+        {
+            TriggerCount++;
+            SawPreviewFlag = (info.damageFlags & DamageFlag.Preview) != 0;
+            if ((info.damageFlags & DamageFlag.Charge) != 0)
+            {
+                info.baseDamageAmount += _bonus;
+            }
+        }
+    }
+
     private sealed class StubStrengthListener : IOnBeforeDealDamage
     {
         private readonly float _bonus;
@@ -438,5 +460,158 @@ public class DamageCollisionIntentAlignmentTests
         player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
         controller.RefreshIntentState(isTurnStart: false);
         Assert.AreEqual(10, controller.CurrentIntent.estimatedValue, "정면 대치 시 Intent 예상 피해는 1.0x(10)여야 합니다.");
+    }
+
+    [Test]
+    public void DamagePreviewAndIntent_MatchActualDamage_WithFlatBonusAndJuggernautChargeWithoutConsuming()
+    {
+        GameMap map = CreateTestGameMap(7, 3);
+        Character caster = CreateTestCharacter("Caster", CharacterFaction.Player, map.GetTile(2, 1), maxHp: 100f, moveRange: 2);
+        Character target = CreateTestCharacter("Target", CharacterFaction.Enemy, map.GetTile(3, 1), maxHp: 200f, moveRange: 2);
+
+        caster.characterMove.SetFacingDirection(LookDirection.East, updateRotation: false);
+        target.characterMove.SetFacingDirection(LookDirection.East, updateRotation: false);
+
+        var chargeListener = new StubChargeBonusListener(4f);
+        var vulnListener = new StubVulnerableListener(1.5f);
+        caster.eventBus.Add<IOnBeforeDealDamage>(chargeListener);
+        target.eventBus.Add<IOnBeforeTakeDamage>(vulnListener);
+
+        caster.nextAttackFlatDamageBonusThisTurn = 6;
+        caster.pendingJuggernautChargeInjection = true;
+
+        CardData meleeData = new CardData
+        {
+            cardName = "test_preview_sync_strike",
+            displayName = "테스트 동기화 타격",
+            cardType = "Attack",
+            targetType = "Directional",
+            targetMinDistance = 1,
+            targetMaxDistance = 1,
+            baseValues = new Dictionary<string, float> { { "damage", 10f } }
+        };
+        Card card = new Card(meleeData, caster, null, -1);
+
+        // 1. TrySimulateCardDamagePreview: (10 + 6 + 4) * 1.5(정후면) * 1.5(취약) = 45, 플래그 미소비
+        bool simulated = CombatFacing.TrySimulateCardDamagePreview(caster, target, card, target.GetGridPosition(), out DamagePreviewInfo preview);
+        Assert.IsTrue(simulated);
+        Assert.IsTrue(preview.isValid);
+        Assert.AreEqual(45, preview.expectedDamage);
+        Assert.IsTrue(chargeListener.SawPreviewFlag, "프리뷰 시뮬레이션은 DamageFlag.Preview를 전달해야 합니다.");
+        Assert.AreEqual(6, caster.nextAttackFlatDamageBonusThisTurn, "프리뷰가 nextAttackFlatDamageBonusThisTurn을 소비하면 안 됩니다.");
+        Assert.IsTrue(caster.pendingJuggernautChargeInjection, "프리뷰가 pendingJuggernautChargeInjection을 소비하면 안 됩니다.");
+
+        // 2. 실제 TakeDamage와 완전 일치 및 소비 확인
+        DamageInfo actual = target.TakeDamage(new DamageInfo(caster, target, 10f, DamageFlag.Normal));
+        Assert.AreEqual(preview.expectedDamage, actual.finalDamageAmount, "프리뷰 예상 피해와 실제 확정 피해가 100% 일치해야 합니다.");
+        Assert.AreEqual(0, caster.nextAttackFlatDamageBonusThisTurn, "실제 공격 후 nextAttackFlatDamageBonusThisTurn이 소비되어야 합니다.");
+        Assert.IsFalse(caster.pendingJuggernautChargeInjection, "실제 공격 후 pendingJuggernautChargeInjection이 소비되어야 합니다.");
+
+        // 3. NPCUnitController.RefreshIntentState도 Preview 플래그와 사전 보정을 부작용 없이 동일 적용 (별도 맵에서 타깃 모호성 차단)
+        GameMap intentMap = CreateTestGameMap(5, 3);
+        Character enemy = CreateTestCharacter("IntentEnemy", CharacterFaction.Enemy, intentMap.GetTile(1, 1), maxHp: 100f, moveRange: 2);
+        Character hero = CreateTestCharacter("IntentHero", CharacterFaction.Player, intentMap.GetTile(2, 1), maxHp: 200f, moveRange: 2);
+        enemy.characterMove.SetFacingDirection(LookDirection.East, updateRotation: false);
+        hero.characterMove.SetFacingDirection(LookDirection.East, updateRotation: false);
+
+        var enemyChargeListener = new StubChargeBonusListener(4f);
+        var heroVulnListener = new StubVulnerableListener(1.5f);
+        enemy.eventBus.Add<IOnBeforeDealDamage>(enemyChargeListener);
+        hero.eventBus.Add<IOnBeforeTakeDamage>(heroVulnListener);
+        enemy.nextAttackFlatDamageBonusThisTurn = 6;
+        enemy.pendingJuggernautChargeInjection = true;
+
+        LuaEnv lua = EnsureLuaEnv();
+        object[] res = lua.DoString("return { ChooseCard = function(self, c) return 'test_preview_sync_strike' end }");
+        LuaTable aiProto = (LuaTable)res[0];
+        _createdLuaTables.Add(aiProto);
+
+        NPCUnitData unitData = new NPCUnitData
+        {
+            unitId = "test_intent_sync_enemy",
+            displayName = "인텐트 동기화 적",
+            luaPrototype = aiProto
+        };
+        NPCUnitController controller = new NPCUnitController(enemy, unitData, id => id == meleeData.ID ? meleeData : null);
+        _createdNpcControllers.Add(controller);
+
+        Assert.IsTrue(controller.CurrentIntent.isValid);
+        Assert.AreEqual(45, controller.CurrentIntent.estimatedValue);
+        Assert.IsTrue(enemyChargeListener.SawPreviewFlag, "RefreshIntentState는 DamageFlag.Preview를 전달해야 합니다.");
+        Assert.AreEqual(6, enemy.nextAttackFlatDamageBonusThisTurn, "RefreshIntentState가 보너스 피해를 소비하면 안 됩니다.");
+        Assert.IsTrue(enemy.pendingJuggernautChargeInjection, "RefreshIntentState가 돌진 주입 플래그를 소비하면 안 됩니다.");
+
+        DamageInfo enemyActual = hero.TakeDamage(new DamageInfo(enemy, hero, 10f, DamageFlag.Normal));
+        Assert.AreEqual(controller.CurrentIntent.estimatedValue, enemyActual.finalDamageAmount, "Intent 예고 피해와 실제 적 공격 피해가 일치해야 합니다.");
+    }
+
+    [Test]
+    public void TakeDamage_FractionalShieldPierceRatio_PreservesTotalDamageAndEliminatesDoubleRounding()
+    {
+        float[] pierceRatios = { 0.1f, 0.25f, 0.33f, 0.35f, 0.5f, 0.67f, 0.75f, 0.9f };
+        float[] shields = { 0f, 3f, 5f, 6f, 10f, 50f };
+
+        // 1. 배율 1.0 기준: shieldDamage + hpDamage == totalDamage 불변식 전수 스윕
+        for (int totalDmg = 1; totalDmg <= 30; totalDmg++)
+        {
+            for (int p = 0; p < pierceRatios.Length; p++)
+            {
+                for (int s = 0; s < shields.Length; s++)
+                {
+                    Character.ResolveDamageDistribution(
+                        totalDmg,
+                        shields[s],
+                        pierceRatios[p],
+                        shieldMult: 1f,
+                        healthMult: 1f,
+                        out float shieldDmg,
+                        out float hpDmg,
+                        out bool broken);
+
+                    Assert.AreEqual(
+                        totalDmg,
+                        shieldDmg + hpDmg,
+                        $"totalDmg={totalDmg}, pierce={pierceRatios[p]}, shield={shields[s]}에서 분배 합이 어긋났습니다.");
+                    if (shields[s] <= 0f)
+                    {
+                        Assert.IsFalse(broken);
+                        Assert.AreEqual(0f, shieldDmg);
+                    }
+                }
+            }
+        }
+
+        // 2. 비단위 배율: totalDamage=10, pierce=0.35, shield=10, shieldMult=1.5, healthMult=1.0
+        // 단일 반올림 RoundToInt(6.5 * 1.5) = 10 >= 10 -> 실드 파괴 + 관통 피해 4 보존
+        Character.ResolveDamageDistribution(
+            totalDamage: 10,
+            currentShield: 10f,
+            pierceRatio: 0.35f,
+            shieldMult: 1.5f,
+            healthMult: 1.0f,
+            out float nonUnitShieldDmg,
+            out float nonUnitHpDmg,
+            out bool nonUnitBroken);
+        Assert.IsTrue(nonUnitBroken, "단일 반올림 기준 effectiveShieldAttack(10)으로 실드가 파괴되어야 합니다.");
+        Assert.AreEqual(10f, nonUnitShieldDmg);
+        Assert.AreEqual(4f, nonUnitHpDmg, "실드 파괴 시 관통 피해 3.5 -> 반올림 4가 보존되어야 합니다.");
+
+        // 3. 경계 조건: totalDamage = 0
+        Character.ResolveDamageDistribution(0, 10f, 0.5f, 1f, 1f, out float zeroS, out float zeroH, out bool zeroBroken);
+        Assert.AreEqual(0f, zeroS);
+        Assert.AreEqual(0f, zeroH);
+        Assert.IsFalse(zeroBroken);
+
+        // 4. 경계 조건: shieldMult = 0 -> 실드 영역 피해 차단, 관통 피해만 적용
+        Character.ResolveDamageDistribution(10, 10f, 0.35f, 0f, 1f, out float smZeroS, out float smZeroH, out bool smZeroBroken);
+        Assert.AreEqual(0f, smZeroS);
+        Assert.AreEqual(4f, smZeroH);
+        Assert.IsFalse(smZeroBroken);
+
+        // 5. 경계 조건: totalDamage = 1, pierceRatio = 0.9 -> nominalPierce=1, effectiveShieldAttack=0 -> 실드 미파괴
+        Character.ResolveDamageDistribution(1, 5f, 0.9f, 1f, 1f, out float edgeS, out float edgeH, out bool edgeBroken);
+        Assert.AreEqual(0f, edgeS);
+        Assert.AreEqual(1f, edgeH);
+        Assert.IsFalse(edgeBroken);
     }
 }
