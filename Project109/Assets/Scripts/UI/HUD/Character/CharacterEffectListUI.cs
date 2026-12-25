@@ -6,7 +6,7 @@ using UnityEngine.UI;
 /// 캐릭터의 버프/디버프/중립(이펙트) 및 유닛 태그 요약을 월드 공간에 렌더링하고 위치를 추적하는 독립 View 컴포넌트입니다.
 /// 컴팩트 모드(useDotMode = true)에서는 툴팁 없는 소형 사각 테두리 방향 기호(▲/▼/-) 아이콘만 풀링하여 표시합니다.
 /// </summary>
-public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
+public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
 {
     public enum EffectSummarySymbolKind
     {
@@ -779,5 +779,15 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI
     public void Hide()
     {
         gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// 풀 반납 전 모든 이펙트·유닛 태그 항목과 타깃 참조를 초기화합니다.
+    /// </summary>
+    public void ResetForPool()
+    {
+        ClearAll();
+        targetTransform = null;
+        transform.localScale = Vector3.one;
     }
 }

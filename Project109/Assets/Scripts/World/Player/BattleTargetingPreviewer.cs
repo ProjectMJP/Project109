@@ -304,7 +304,7 @@ public class BattleTargetingPreviewer
     /// <summary>
     /// 모든 타깃팅 피격 예정 하이라이트(타임라인, 사이드 HUD, 3D 월드/WorldUI)와 호버 캐시를 초기화합니다.
     /// </summary>
-    private static bool InvokeTimelineTargetingPreview(IReadOnlyList<Character> targets, Card card)
+    public static bool InvokeTimelineTargetingPreview(IReadOnlyList<Character> targets, Card card)
     {
         int count = _timelinePreviewHandlers.Count;
         if (count == 0)

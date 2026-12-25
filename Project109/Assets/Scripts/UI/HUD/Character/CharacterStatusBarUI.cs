@@ -6,7 +6,7 @@ using UnityEngine;
 /// <summary>
 /// 캐릭터의 체력/방어막/스태미나 게이지(GaugeUI) 및 위치 추적을 전담하는 순수 상태바 View 컴포넌트입니다.
 /// </summary>
-public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI
+public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
 {
     private static readonly Vector2 DefaultDamagePreviewAnchoredPos = new Vector2(0f, 82f);
     private static readonly Vector2 DefaultFacingBadgeAnchoredPos = new Vector2(0f, 126f);
@@ -500,5 +500,19 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI
     {
         ClearDamagePreview();
         gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// 풀 반납 전 타깃 참조, 체력 캐시, 예상 피해 미리보기 및 스케일을 초기화합니다.
+    /// </summary>
+    public void ResetForPool()
+    {
+        ClearDamagePreview();
+        _hasCachedHealth = false;
+        _lastCurHealth = 0f;
+        _lastMaxHealth = 0f;
+        _lastShield = 0f;
+        targetTransform = null;
+        transform.localScale = Vector3.one;
     }
 }

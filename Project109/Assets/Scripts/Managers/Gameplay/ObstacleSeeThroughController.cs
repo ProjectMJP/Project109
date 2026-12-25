@@ -32,6 +32,7 @@ public class ObstacleSeeThroughController : MonoBehaviour
 
     private Vector3 _lastCameraPos;
     private Quaternion _lastCameraRot;
+    private StageManager _lastStageManager;
     private int _lastStageEtcCount = -1;
     private float _scanTimer;
     private bool _hasScannedOnce;
@@ -55,12 +56,16 @@ public class ObstacleSeeThroughController : MonoBehaviour
     {
         ResetAllOccludingImmediate();
         _obstacleByColliderCache.Clear();
+        _lastStageManager = null;
+        _lastStageEtcCount = -1;
     }
 
     private void OnDestroy()
     {
         ResetAllOccludingImmediate();
         _obstacleByColliderCache.Clear();
+        _lastStageManager = null;
+        _lastStageEtcCount = -1;
         _trackedTargets.Clear();
         _lastTargetPositions.Clear();
         _customTargets.Clear();
@@ -284,8 +289,14 @@ public class ObstacleSeeThroughController : MonoBehaviour
             return true;
         }
 
-        int stageEtcCount = (RunManager.instance != null && RunManager.instance.currentStage != null)
-            ? RunManager.instance.currentStage.currentSpawnEtcList.Count
+        StageManager currentStage = RunManager.instance != null ? RunManager.instance.currentStage : null;
+        if (!ReferenceEquals(currentStage, _lastStageManager))
+        {
+            return true;
+        }
+
+        int stageEtcCount = currentStage != null
+            ? currentStage.currentSpawnEtcList.Count
             : -1;
         if (stageEtcCount != _lastStageEtcCount)
         {
@@ -320,13 +331,15 @@ public class ObstacleSeeThroughController : MonoBehaviour
     {
         _lastCameraPos = targetCamera.transform.position;
         _lastCameraRot = targetCamera.transform.rotation;
-        int currStageEtcCount = (RunManager.instance != null && RunManager.instance.currentStage != null)
-            ? RunManager.instance.currentStage.currentSpawnEtcList.Count
+        StageManager currentStage = RunManager.instance != null ? RunManager.instance.currentStage : null;
+        int currStageEtcCount = currentStage != null
+            ? currentStage.currentSpawnEtcList.Count
             : -1;
-        if (currStageEtcCount != _lastStageEtcCount)
+        if (!ReferenceEquals(currentStage, _lastStageManager) || currStageEtcCount != _lastStageEtcCount)
         {
             _obstacleByColliderCache.Clear();
         }
+        _lastStageManager = currentStage;
         _lastStageEtcCount = currStageEtcCount;
 
         _lastTargetPositions.Clear();

@@ -117,11 +117,6 @@ public static class EffectAreaShapeGenerator
         }
     }
 
-    private static void FillHexCone(Vector2Int mapSize, int targetX, int targetY, int radius, List<Vector2Int> results)
-    {
-        FillHexCone(mapSize, targetX, targetY, radius, LookDirection.East, results);
-    }
-
     private static void FillHexCone(Vector2Int mapSize, int targetX, int targetY, int radius, LookDirection facing, List<Vector2Int> results)
     {
         if (radius <= 0) return;
@@ -214,7 +209,7 @@ public static class EffectAreaShapeGenerator
         for (int i = 0; i < pattern.Count; i++)
         {
             string entry = pattern[i];
-            if (string.IsNullOrEmpty(entry)) continue;
+            if (string.IsNullOrWhiteSpace(entry)) continue;
 
             int commaIdx = entry.IndexOf(',');
             if (commaIdx > 0 && commaIdx < entry.Length - 1 &&
@@ -549,31 +544,5 @@ public static class EffectAreaShapeGenerator
         List<Vector2Int> results = new List<Vector2Int>();
         GetPatternWithRotationNonAlloc(mapSize, anchorCoord, pattern, facing, results);
         return results;
-    }
-
-    private static List<Vector2Int> ParsePatternOffsets(List<string> pattern)
-    {
-        List<Vector2Int> offsets = new List<Vector2Int>();
-        if (pattern == null || pattern.Count == 0) return offsets;
-
-        for (int i = 0; i < pattern.Count; i++)
-        {
-            string entry = pattern[i];
-            if (string.IsNullOrWhiteSpace(entry)) continue;
-
-            string[] parts = entry.Split(',');
-            if (parts.Length == 2 &&
-                int.TryParse(parts[0].Trim(), out int dq) &&
-                int.TryParse(parts[1].Trim(), out int dr))
-            {
-                offsets.Add(new Vector2Int(dq, dr));
-            }
-            else
-            {
-                Debug.LogWarning($"[EffectAreaShapeGenerator] Invalid Axial pattern offset '{entry}'. Expected 'dq, dr' integer pair.");
-            }
-        }
-
-        return offsets;
     }
 }

@@ -10,7 +10,7 @@ using UnityEngine.UI;
 /// 적 유닛의 머리 위에 다음 턴 행동 예고(Intent) 아이콘과 예상 수치를 표시하고,
 /// 마우스 오버 시 L2 상세 툴팁과 예상 공격 범위 하이라이트, 일반 모드 좌클릭 시 해당 유닛 방향 회전을 제공하는 월드 UI View 컴포넌트입니다.
 /// </summary>
-public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
+public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
 {
     [Header("Target & Position Settings")]
     [SerializeField] private Transform targetTransform;
@@ -58,6 +58,7 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
     public float TelegraphPunchScale => Mathf.Max(1.0f, telegraphPunchScale);
 
     public Transform TargetTransform => targetTransform;
+    public EnemyIntentInfo CurrentIntent => _currentIntent;
     public Vector3 WorldOffset
     {
         get => worldOffset;
@@ -179,6 +180,23 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IPointerEnterHan
         StopTelegraph(restoreVisuals: true);
         ClearHoverVisuals();
         gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// 풀 반납 전 예고 연출, 호버 상태, 인텐트 스냅샷 및 타깃 참조를 초기화합니다.
+    /// </summary>
+    public void ResetForPool()
+    {
+        StopTelegraph(restoreVisuals: true);
+        ClearHoverVisuals();
+        _currentIntent = default;
+        _targetCharacter = null;
+        targetTransform = null;
+        if (valueText != null)
+        {
+            valueText.gameObject.SetActive(false);
+        }
+        transform.localScale = _hasCapturedRestScale ? _restScale : Vector3.one;
     }
 
     /// <summary>

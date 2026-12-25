@@ -41,6 +41,11 @@ public class CombatHotpathZeroAllocAndGuardrailTests
         CharacterEffectListUI.ReleaseFallbackSymbolSprites();
         BattleUnitPortraitProvider.ReleaseProceduralEmblems();
 
+        CombatVFXServiceLocator.ClearAllActive();
+        CombatVFXServiceLocator.Register(null);
+        MethodInfo resetVfx = typeof(CombatVFXManager).GetMethod("ResetStaticState", BindingFlags.Static | BindingFlags.NonPublic);
+        resetVfx?.Invoke(null, null);
+
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {
             if (_createdObjects[i] != null)
@@ -316,17 +321,13 @@ public class CombatHotpathZeroAllocAndGuardrailTests
         owner.effectManager.AddEffect(owner, duplicateEffect, 1, 5f);
 
         BattleTargetingPreviewer.OnTimelineTargetingPreviewRequested += DummyTimelineHandler;
-        MethodInfo invokeMethod = typeof(BattleTargetingPreviewer).GetMethod(
-            "InvokeTimelineTargetingPreview",
-            BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.IsNotNull(invokeMethod);
 
         List<Character> targets = new List<Character> { owner };
-        object[] args = { targets, null };
-        invokeMethod.Invoke(null, args);
+        // Warmup
+        BattleTargetingPreviewer.InvokeTimelineTargetingPreview(targets, null);
 
         long beforeDispatch = GC.GetAllocatedBytesForCurrentThread();
-        bool handled = (bool)invokeMethod.Invoke(null, args);
+        bool handled = BattleTargetingPreviewer.InvokeTimelineTargetingPreview(targets, null);
         long afterDispatch = GC.GetAllocatedBytesForCurrentThread();
 
         long beforeEffectOnly = GC.GetAllocatedBytesForCurrentThread();
@@ -335,7 +336,7 @@ public class CombatHotpathZeroAllocAndGuardrailTests
 
         Assert.IsFalse(handled);
         Assert.AreEqual(0L, afterEffectOnly - beforeEffectOnly, "EffectManager.AddEffect 중첩 스택 갱신은 0 B 할당이어야 합니다.");
-        Assert.LessOrEqual(afterDispatch - beforeDispatch, 64L, "BattleTargetingPreviewer 이벤트 디스패치는 GetInvocationList 배열 할당 없이 동작해야 합니다.");
+        Assert.AreEqual(0L, afterDispatch - beforeDispatch, "BattleTargetingPreviewer 이벤트 디스패치는 GetInvocationList 배열 할당 없이 0 B여야 합니다.");
     }
 
     [Test]
@@ -436,5 +437,213 @@ public class CombatHotpathZeroAllocAndGuardrailTests
         Character.EnableCombatDamageAuditLog = true;
         LogAssert.Expect(LogType.Log, new Regex(@"\[CombatAudit\]"));
         defender.TakeDamage(new DamageInfo(attacker, defender, 5f, DamageFlag.Normal));
+    }
+
+    [Test]
+    public void BattleSideUnitCardUI_UnbindAndRebindWithSameIntentAndPreview_RestoresBadgeAndPreviewText()
+    {
+        GameObject cardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitCardUI.prefab");
+        Assert.IsNotNull(cardPrefab, "BattleSideUnitCardUI 프리팹을 찾을 수 없습니다.");
+
+        GameObject cardGo = Track(UnityEngine.Object.Instantiate(cardPrefab));
+        BattleSideUnitCardUI card = cardGo.GetComponent<BattleSideUnitCardUI>();
+        Assert.IsNotNull(card);
+        InvokePrivateMethod(card, "Awake");
+
+        FieldInfo intentBadgeField = typeof(BattleSideUnitCardUI).GetField("intentBadgeObj", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(intentBadgeField);
+        GameObject intentBadgeObj = intentBadgeField.GetValue(card) as GameObject;
+        Assert.IsNotNull(intentBadgeObj, "BattleSideUnitCardUI 프리팹에 intentBadgeObj가 바인딩되어 있어야 합니다.");
+
+        Character enemyA = CreateTestCharacter("EnemyA_Reuse", maxHp: 50f);
+        enemyA.faction = CharacterFaction.Enemy;
+        Character enemyB = CreateTestCharacter("EnemyB_Reuse", maxHp: 50f);
+        enemyB.faction = CharacterFaction.Enemy;
+
+        EnemyIntentInfo sharedIntent = new EnemyIntentInfo
+        {
+            isValid = true,
+            intentType = EnemyIntentType.Attack,
+            estimatedValue = 12
+        };
+        DamagePreviewInfo sharedPreview = new DamagePreviewInfo
+        {
+            isValid = true,
+            expectedDamage = 10,
+            facingRelation = FacingHitRelation.DirectFront,
+            facingMultiplier = 1f
+        };
+
+        enemyA.UpdateIntent(in sharedIntent);
+        enemyA.UpdateDamagePreview(in sharedPreview);
+        enemyB.UpdateIntent(in sharedIntent);
+        enemyB.UpdateDamagePreview(in sharedPreview);
+
+        ICharacterController ctrlA = new DummyController { controlledCharacter = enemyA };
+        ICharacterController ctrlB = new DummyController { controlledCharacter = enemyB };
+
+        // 1차 바인딩: 인텐트 배지 및 피해 미리보기 텍스트 활성화 확인
+        card.Bind(ctrlA, isPlayerSide: false);
+        Assert.IsTrue(intentBadgeObj.activeSelf, "1차 바인딩 시 적 인텐트 배지가 표시되어야 합니다.");
+        Assert.AreEqual("50 → 40 (-10)", card.HealthDisplayText);
+
+        // Unbind 후 배지 숨김 확인
+        card.Unbind();
+        Assert.IsFalse(intentBadgeObj.activeSelf, "Unbind 시 적 인텐트 배지가 숨겨져야 합니다.");
+
+        // 2차 재바인딩(동일 인텐트 값·동일 피해 미리보기 수치): 캐시 초기화로 배지 및 텍스트가 정상 복원되어야 함
+        card.Bind(ctrlB, isPlayerSide: false);
+        Assert.IsTrue(intentBadgeObj.activeSelf, "Unbind 후 동일 인텐트 값을 가진 다른 적에게 재바인딩해도 인텐트 배지가 표시되어야 합니다.");
+        Assert.AreEqual("50 → 40 (-10)", card.HealthDisplayText, "Unbind 후 동일 수치 피해 미리보기가 정상 표시되어야 합니다.");
+    }
+
+    [Test]
+    public void BattleManager_InitBattle_PrewarmsCombatVFXCorePresetsOnFirstBattle()
+    {
+        GameObject vfxGo = Track(new GameObject("CombatVFX_FirstBattlePrewarm"));
+        CombatVFXManager vfx = vfxGo.AddComponent<CombatVFXManager>();
+        InvokePrivateMethod(vfx, "Awake");
+        Assert.AreSame(vfx, CombatVFXServiceLocator.Current);
+        Assert.AreEqual(0, vfx.PooledCount, "전투 개시 전 초기 풀은 비어 있어야 합니다.");
+
+        BattleManager bm = new BattleManager();
+        try
+        {
+            Character player = CreateTestCharacter("Player_VfxPrewarm");
+            player.faction = CharacterFaction.Player;
+            Character enemy = CreateTestCharacter("Enemy_VfxPrewarm");
+            enemy.faction = CharacterFaction.Enemy;
+
+            bm.InitBattle(
+                new List<ICharacterController> { new DummyController { controlledCharacter = player } },
+                new List<ICharacterController> { new DummyController { controlledCharacter = enemy } });
+
+            Assert.Greater(vfx.PooledCount, 0, "첫 전투 InitBattle 직후 핵심 CombatVFX 프리셋이 프리워밍되어야 합니다.");
+            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPreset.Slash), 2);
+            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPreset.HitImpact), 2);
+            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPreset.DeathBurst), 2);
+        }
+        finally
+        {
+            bm.Dispose();
+        }
+    }
+
+    [Test]
+    public void WorldUIRenderController_ReleaseWorldUI_GuardsDuplicateReturn_ResetsPoolableState_AndSkipsInactiveChildrenInSort()
+    {
+        GameObject rootGo = Track(new GameObject("WorldUIController_TestRoot"));
+        GameObject worldLayerGo = Track(new GameObject("WorldUILayer", typeof(RectTransform), typeof(Canvas)));
+        worldLayerGo.transform.SetParent(rootGo.transform, false);
+        Canvas worldCanvas = worldLayerGo.GetComponent<Canvas>();
+        worldCanvas.renderMode = RenderMode.WorldSpace;
+
+        GameObject depthLayerGo = Track(new GameObject("WorldDepthUILayer", typeof(RectTransform), typeof(Canvas)));
+        depthLayerGo.transform.SetParent(rootGo.transform, false);
+        Canvas depthCanvas = depthLayerGo.GetComponent<Canvas>();
+        depthCanvas.renderMode = RenderMode.WorldSpace;
+
+        GameObject camGo = Track(new GameObject("WorldUISortCam", typeof(Camera)));
+        camGo.transform.rotation = Quaternion.Euler(30f, 30f, 0f);
+        Camera cam = camGo.GetComponent<Camera>();
+        cam.orthographic = true;
+
+        WorldUIRenderController controller = new WorldUIRenderController(
+            () => worldCanvas,
+            () => depthCanvas,
+            () => worldCanvas.transform as RectTransform,
+            () => rootGo.transform,
+            rootGo);
+
+        try
+        {
+            GameObject statusPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterStatusBarUI.prefab");
+            GameObject effectPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterEffectListUI.prefab");
+            GameObject intentPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterIntentUI.prefab");
+            Assert.IsNotNull(statusPrefab);
+            Assert.IsNotNull(effectPrefab);
+            Assert.IsNotNull(intentPrefab);
+
+            CharacterStatusBarUI statusBar = Track(UnityEngine.Object.Instantiate(statusPrefab, worldLayerGo.transform)).GetComponent<CharacterStatusBarUI>();
+            CharacterEffectListUI effectList = Track(UnityEngine.Object.Instantiate(effectPrefab, worldLayerGo.transform)).GetComponent<CharacterEffectListUI>();
+            CharacterIntentUI intentUI = Track(UnityEngine.Object.Instantiate(intentPrefab, worldLayerGo.transform)).GetComponent<CharacterIntentUI>();
+            InvokePrivateMethod(statusBar, "Awake");
+            InvokePrivateMethod(effectList, "Awake");
+            InvokePrivateMethod(intentUI, "Awake");
+
+            Transform dummyTarget = Track(new GameObject("WorldUIDummyTarget")).transform;
+            statusBar.SetTarget(dummyTarget, Vector3.up);
+            statusBar.UpdateHealth(50f, 100f, 10f);
+            DamagePreviewInfo preview = new DamagePreviewInfo
+            {
+                isValid = true,
+                expectedDamage = 15,
+                facingRelation = FacingHitRelation.DirectBack,
+                facingMultiplier = 1.5f
+            };
+            statusBar.SetDamagePreview(in preview);
+            Assert.IsTrue(statusBar.IsDamagePreviewVisible);
+
+            effectList.SetTarget(dummyTarget, Vector3.up);
+            Effect eff = new Effect(new EffectData { effectName = "PoolResetBuff", effectType = EffectType.Buff }, null);
+            effectList.AddEffect(eff);
+            Assert.AreEqual(1, effectList.ActiveEffectCount);
+
+            intentUI.SetTarget(dummyTarget, Vector3.up);
+            EnemyIntentInfo intent = new EnemyIntentInfo
+            {
+                isValid = true,
+                intentType = EnemyIntentType.Attack,
+                estimatedValue = 9
+            };
+            intentUI.SetIntent(in intent);
+            Assert.IsTrue(intentUI.CurrentIntent.isValid);
+
+            controller.RegisterManagedWorldUI(statusBar, "CharacterStatusBarUI");
+            controller.RegisterManagedWorldUI(effectList, "CharacterEffectListUI");
+            controller.RegisterManagedWorldUI(intentUI, "CharacterIntentUI");
+
+            // 1. 중복 반환 가드 및 상태바 초기화 검증
+            controller.ReleaseWorldUI(statusBar);
+            controller.ReleaseWorldUI(statusBar);
+            Assert.AreEqual(1, controller.PooledCount, "동일 월드 UI 중복 반환은 1회만 풀에 적재되어야 합니다.");
+            Assert.IsFalse(statusBar.gameObject.activeSelf);
+            Assert.IsNull(statusBar.TargetTransform);
+            Assert.IsFalse(statusBar.IsDamagePreviewVisible, "풀 반납 시 상태바 피해 미리보기가 초기화되어야 합니다.");
+
+            // 2. 이펙트 목록·인텐트 UI 상태 초기화 검증
+            controller.ReleaseWorldUI(effectList);
+            controller.ReleaseWorldUI(intentUI);
+            Assert.AreEqual(3, controller.PooledCount);
+            Assert.AreEqual(0, effectList.ActiveEffectCount, "풀 반납 시 이펙트 목록이 비워져야 합니다.");
+            Assert.IsNull(effectList.TargetTransform);
+            Assert.IsFalse(intentUI.CurrentIntent.isValid, "풀 반납 시 인텐트 스냅샷이 초기화되어야 합니다.");
+            Assert.IsNull(intentUI.TargetTransform);
+
+            // 3. 비활성 풀링 자식은 SortWorldUILayersByRotatedDepth 정렬 대상에서 제외되어야 함
+            Transform farTarget = Track(new GameObject("FarTarget_Sort")).transform;
+            farTarget.position = new Vector3(5f, 0f, 5f);
+            Transform nearTarget = Track(new GameObject("NearTarget_Sort")).transform;
+            nearTarget.position = new Vector3(0f, 0f, 0f);
+
+            CharacterStatusBarUI nearActive = Track(UnityEngine.Object.Instantiate(statusPrefab, worldLayerGo.transform)).GetComponent<CharacterStatusBarUI>();
+            CharacterStatusBarUI farActive = Track(UnityEngine.Object.Instantiate(statusPrefab, worldLayerGo.transform)).GetComponent<CharacterStatusBarUI>();
+            nearActive.SetTarget(nearTarget, Vector3.zero);
+            farActive.SetTarget(farTarget, Vector3.zero);
+            controller.RegisterWorldUIMeta(nearActive, 1);
+            controller.RegisterWorldUIMeta(farActive, 1);
+
+            // 비활성 풀 자식을 의도적으로 최상단(0번)으로 배치한 뒤 정렬 수행
+            statusBar.transform.SetAsFirstSibling();
+            controller.SortWorldUILayersByRotatedDepth(cam);
+
+            Assert.AreEqual(0, farActive.transform.GetSiblingIndex(), "먼 활성 월드 UI가 0번에 배치되어야 합니다.");
+            Assert.AreEqual(1, nearActive.transform.GetSiblingIndex(), "가까운 활성 월드 UI가 1번에 배치되어야 합니다.");
+            Assert.GreaterOrEqual(statusBar.transform.GetSiblingIndex(), 2, "비활성 풀 자식은 활성 정렬 구간(0..1)에 끼어들지 않아야 합니다.");
+        }
+        finally
+        {
+            controller.Dispose();
+        }
     }
 }

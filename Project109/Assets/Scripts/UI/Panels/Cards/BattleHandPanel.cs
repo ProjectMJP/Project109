@@ -917,7 +917,6 @@ public class BattleHandPanel : UIPanelBase
                 float delay = drawStaggerIndex * drawStaggerInterval;
                 drawStaggerIndex++;
 
-                HandCardEntry capturedEntry = entry;
                 Vector2 fromPos = rect.anchoredPosition;
                 Vector3 fromScale = rect.localScale;
                 Quaternion fromRot = rect.localRotation;
@@ -1215,7 +1214,6 @@ public class BattleHandPanel : UIPanelBase
         Quaternion targetRot = Quaternion.Euler(0f, 0f, discardEndRotationZ);
         float delay = Mathf.Min(discardIndex * discardStaggerInterval, maxDiscardStagger);
 
-        HandCardEntry capturedEntry = entry;
         var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, discardDuration)
             .WithEase(Ease.OutCubic);
         var scaleBuilder = LMotion.Create(rect.localScale, targetScale, discardDuration)

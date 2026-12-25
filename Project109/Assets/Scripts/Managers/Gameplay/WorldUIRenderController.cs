@@ -5,6 +5,14 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
+/// 월드 UI 풀 반납 전 내부 상태(바인딩·미리보기·이펙트·인텐트 등)를 초기화하는 인터페이스입니다.
+/// </summary>
+public interface IWorldUIPoolable
+{
+    void ResetForPool();
+}
+
+/// <summary>
 /// 월드 공간 UI(WorldUILayer / WorldDepthUILayer)의 생성·해제, URP 장애물 깊이 초기화 패스 주입,
 /// Overlay/DepthTest 레이어 전환 및 카메라 회전 기반 Y-Order 깊이 정렬을 전담하는 컨트롤러입니다.
 /// </summary>
@@ -118,6 +126,21 @@ public sealed class WorldUIRenderController : IDisposable
             followUI = uiComponent as IWorldFollowUI,
             typeOrder = typeOrder
         };
+    }
+
+    public void RegisterManagedWorldUI(Component uiComponent, string prefabKey)
+    {
+        if (uiComponent == null || uiComponent.transform == null || string.IsNullOrEmpty(prefabKey))
+        {
+            return;
+        }
+
+        _worldUIPrefabKeys[uiComponent] = prefabKey;
+        RegisterWorldUIMeta(uiComponent, ResolveWorldUITypeOrder(uiComponent));
+        if (!_activeWorldUIs.Contains(uiComponent))
+        {
+            _activeWorldUIs.Add(uiComponent);
+        }
     }
 
     private void OnBeginCameraRendering(ScriptableRenderContext context, Camera cam)
@@ -249,7 +272,7 @@ public sealed class WorldUIRenderController : IDisposable
         for (int i = 0; i < childCount; i++)
         {
             Transform child = layerTransform.GetChild(i);
-            if (child == null)
+            if (child == null || !child.gameObject.activeSelf || _pooledTransforms.Contains(child))
             {
                 continue;
             }
@@ -534,7 +557,13 @@ public sealed class WorldUIRenderController : IDisposable
     {
         if (uiComponent == null || uiComponent.gameObject == null) return;
 
-        if (Application.isPlaying && _worldUIPrefabKeys.TryGetValue(uiComponent, out string prefabKey))
+        // 이미 풀에 반납된 인스턴스의 중복 반환을 차단하여 스택 오염 방지
+        if (_pooledTransforms.Contains(uiComponent.transform))
+        {
+            return;
+        }
+
+        if (_worldUIPrefabKeys.TryGetValue(uiComponent, out string prefabKey))
         {
             if (!_worldUIPools.TryGetValue(prefabKey, out Stack<Component> pool))
             {
@@ -544,8 +573,11 @@ public sealed class WorldUIRenderController : IDisposable
 
             if (pool.Count < MaxPoolPerPrefabKey)
             {
-                IWorldFollowUI followUI = uiComponent as IWorldFollowUI;
-                if (followUI != null)
+                if (uiComponent is IWorldUIPoolable poolable)
+                {
+                    poolable.ResetForPool();
+                }
+                else if (uiComponent is IWorldFollowUI followUI)
                 {
                     followUI.SetTarget(null, null);
                 }
@@ -556,6 +588,10 @@ public sealed class WorldUIRenderController : IDisposable
             }
         }
 
+        if (uiComponent is IWorldUIPoolable destroyPoolable)
+        {
+            destroyPoolable.ResetForPool();
+        }
         _worldUIPrefabKeys.Remove(uiComponent);
         _pooledTransforms.Remove(uiComponent.transform);
         DestroyGameObjectSafe(uiComponent.gameObject);

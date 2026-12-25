@@ -158,6 +158,11 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         _boundCharacter = null;
         _isCurrentTurn = false;
         _isHighlighted = false;
+        _hasCachedPreviewText = false;
+        _hasCachedIntent = false;
+        _cachedIntentValid = false;
+        _cachedIntentType = EnemyIntentType.None;
+        _cachedIntentValue = 0;
 
         if (highlightFrameObj != null)
         {
