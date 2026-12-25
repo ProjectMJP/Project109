@@ -37,6 +37,9 @@ function effect:OnAfterTakeDamage(damageInfo)
     if dmg <= 0 then return end
 
     local reflectedDmgInfo = EventStructs.DamageInfo(target, attacker, dmg, EventStructs.DamageFlag.Reflected)
+    if DamageTypes ~= nil then
+        reflectedDmgInfo.damageTypeID = DamageTypes.GetId("Reflected")
+    end
     attacker:TakeDamage(reflectedDmgInfo)
 
     -- 가시철조망(BarbedWire) 활성 시 반사 피해 적중 대상에게 출혈 2 부여

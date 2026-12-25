@@ -1115,11 +1115,11 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             {
                 CombatEventDispatcher.DispatchBeforeDealDamage(controlledCharacter.eventBus, ref simInfo);
             }
-            if (hostileTarget != null && hostileTarget.eventBus != null)
+            if (hostileTarget != null)
             {
-                CombatEventDispatcher.DispatchBeforeTakeDamage(hostileTarget.eventBus, ref simInfo);
+                hostileTarget.EvaluateDamageImmunityAndBeforeTakeDamage(ref simInfo, suppressTargetEvents: false);
             }
-            estimatedValue = Mathf.Max(0, Mathf.RoundToInt(simInfo.baseDamageAmount * simInfo.damageMultiplier));
+            estimatedValue = Character.ComputeFinalDamage(in simInfo);
         }
         else if (hasShield)
         {

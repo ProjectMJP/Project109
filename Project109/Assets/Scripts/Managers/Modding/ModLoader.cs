@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using EventStructs;
 using UnityEngine;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -130,6 +131,7 @@ public class ModLoader
         DropTableDatabase.Clear();
         KeywordDatabase.Clear();
         LocalizationManager.Clear();
+        DamageTypeRegistry.ResetToCoreDefaults();
         _loadedModIds.Clear();
 
         // 1. 바닐라(Core) 모드 로딩
@@ -224,6 +226,15 @@ public class ModLoader
         if (!Directory.Exists(modDir)) return;
 
         Debug.Log($"[ModLoader] 모드 폴더 탐색 중: {modDir}");
+
+        // [피해 유형(DamageTypes) 레지스트리 등록]
+        // Core -> 유저 모드 오름차순으로 YAML/DamageTypes/*.yaml을 결정론적 등록합니다.
+        string modId = isCoreMod ? DamageTypeRegistry.CoreModId : Path.GetFileName(modDir);
+        string damageTypesPath = Path.Combine(modDir, "YAML", "DamageTypes");
+        if (Directory.Exists(damageTypesPath))
+        {
+            LoadDamageTypesFromPath(damageTypesPath, modId);
+        }
 
         // [루아 스크립트 경로 등록]
         // 모드가 가진 Scripts 폴더를 LuaManager에 검색 경로로 등록합니다.
@@ -387,6 +398,42 @@ public class ModLoader
             catch (System.Exception e)
             {
                 Debug.LogError($"[ModLoader] YAML 파싱 에러 ({file}):\n{e.Message}");
+            }
+        }
+    }
+
+    private void LoadDamageTypesFromPath(string damageTypesPath, string modId)
+    {
+        string[] yamlFiles = Directory.GetFiles(damageTypesPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
+
+        foreach (string file in yamlFiles)
+        {
+            try
+            {
+                string yamlContent = File.ReadAllText(file);
+                DamageTypeData data = _yamlDeserializer.Deserialize<DamageTypeData>(yamlContent);
+                if (data == null) continue;
+
+                if (!string.IsNullOrWhiteSpace(data.damageTypeId))
+                {
+                    DamageTypeRegistry.RegisterForMod(modId, data.damageTypeId);
+                }
+
+                if (data.damageTypes != null)
+                {
+                    for (int i = 0; i < data.damageTypes.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(data.damageTypes[i]))
+                        {
+                            DamageTypeRegistry.RegisterForMod(modId, data.damageTypes[i]);
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[ModLoader] 피해 유형 YAML 파싱 에러 ({file}):\n{e.Message}");
             }
         }
     }

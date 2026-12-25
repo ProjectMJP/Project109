@@ -17,6 +17,7 @@
     <type fullname="RolledUpgradeChoice" preserve="all"/>
     <type fullname="CardUpgradeOptionData" preserve="all"/>
     <type fullname="CharacterStat" preserve="all"/>
+    <type fullname="DamageTypeData" preserve="all"/>
     <type fullname="DialogueData" preserve="all"/>
     <type fullname="DialogueNode" preserve="all"/>
     <type fullname="ChoiceData" preserve="all"/>
@@ -56,6 +57,7 @@
     <type fullname="CharacterFaction" preserve="all"/>
     <type fullname="EnemyIntentType" preserve="all"/>
     <type fullname="EnemyIntentInfo" preserve="all"/>
+    <type fullname="EventPriority" preserve="all"/>
     <type fullname="StatModifierTarget" preserve="all"/>
     <type fullname="StatModifierOp" preserve="all"/>
     <type fullname="StatModifierLifetime" preserve="all"/>

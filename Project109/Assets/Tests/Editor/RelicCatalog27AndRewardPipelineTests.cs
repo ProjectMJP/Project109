@@ -381,4 +381,190 @@ public class RelicCatalog27AndRewardPipelineTests
         Assert.IsNotNull(so.FindProperty("relicSpawnTransform").objectReferenceValue, "relicSpawnTransform 슬롯이 바인딩되어야 합니다.");
         Assert.IsNotNull(so.FindProperty("closeButton").objectReferenceValue, "closeButton 슬롯이 바인딩되어야 합니다.");
     }
+
+    // =========================================================================
+    // 5. [163] 전 유물 장착 -> 해제 스탯·플래그 원복 불변식 및 직접 변이 6종 회귀 검증
+    // =========================================================================
+    private struct RelicRoundtripSnapshot
+    {
+        public float maxHealth;
+        public float maxStamina;
+        public float staminaRegen;
+        public int moveRange;
+        public int statModifierCount;
+        public int immunityCount;
+        public float collisionWallBonus;
+        public int fullUnitCollisionCount;
+        public int reflectedShieldDoubleCount;
+        public int frenzyConsumeBonus;
+        public int baseDrawCount;
+        public int battleMapLockBypassCount;
+        public bool canBypassBattleMapLock;
+        public int rewardCardCount;
+        public int rewardRelicCount;
+        public int upgradeChoiceCount;
+        public int bonusUpgradeRerollCount;
+        public int mapFloorCheckLength;
+
+        public static RelicRoundtripSnapshot Capture(Player player)
+        {
+            Character ch = player.character;
+            PlayerStat ps = player.playerStat;
+            return new RelicRoundtripSnapshot
+            {
+                maxHealth = ch.curCharacterStat.maxHealth,
+                maxStamina = ch.curCharacterStat.maxStamina,
+                staminaRegen = ch.curCharacterStat.staminaRegenPerSecond,
+                moveRange = ch.curCharacterStat.moveRange,
+                statModifierCount = ch.StatModifiers.Count,
+                immunityCount = ch.DamageTypeImmunities.Count,
+                collisionWallBonus = ch.collisionWallDamageRatioBonus,
+                fullUnitCollisionCount = ch.fullUnitCollisionDamageCount,
+                reflectedShieldDoubleCount = ch.reflectedShieldDoubleCount,
+                frenzyConsumeBonus = ch.frenzyConsumeNextAttackBonus,
+                baseDrawCount = ps.BaseDrawCount,
+                battleMapLockBypassCount = ps.BattleMapLockBypassCount,
+                canBypassBattleMapLock = ps.CanBypassBattleMapLock,
+                rewardCardCount = ps.RewardCardCount,
+                rewardRelicCount = ps.RewardRelicCount,
+                upgradeChoiceCount = ps.UpgradeChoiceCount,
+                bonusUpgradeRerollCount = ps.BonusUpgradeRerollCount,
+                mapFloorCheckLength = ps.MapFloorCheckLength
+            };
+        }
+
+        public void AssertMatches(RelicRoundtripSnapshot actual, string context)
+        {
+            Assert.AreEqual(maxHealth, actual.maxHealth, 0.001f, $"{context}: maxHealth 원복 불일치");
+            Assert.AreEqual(maxStamina, actual.maxStamina, 0.001f, $"{context}: maxStamina 원복 불일치");
+            Assert.AreEqual(staminaRegen, actual.staminaRegen, 0.001f, $"{context}: staminaRegen 원복 불일치");
+            Assert.AreEqual(moveRange, actual.moveRange, $"{context}: moveRange 원복 불일치");
+            Assert.AreEqual(statModifierCount, actual.statModifierCount, $"{context}: StatModifiers 잔존 누수");
+            Assert.AreEqual(immunityCount, actual.immunityCount, $"{context}: DamageTypeImmunities 잔존 누수");
+            Assert.AreEqual(collisionWallBonus, actual.collisionWallBonus, 0.0001f, $"{context}: collisionWallDamageRatioBonus 원복 불일치");
+            Assert.AreEqual(fullUnitCollisionCount, actual.fullUnitCollisionCount, $"{context}: fullUnitCollisionDamageCount 원복 불일치");
+            Assert.AreEqual(reflectedShieldDoubleCount, actual.reflectedShieldDoubleCount, $"{context}: reflectedShieldDoubleCount 원복 불일치");
+            Assert.AreEqual(frenzyConsumeBonus, actual.frenzyConsumeBonus, $"{context}: frenzyConsumeNextAttackBonus 원복 불일치");
+            Assert.AreEqual(baseDrawCount, actual.baseDrawCount, $"{context}: BaseDrawCount 원복 불일치");
+            Assert.AreEqual(battleMapLockBypassCount, actual.battleMapLockBypassCount, $"{context}: BattleMapLockBypassCount 원복 불일치");
+            Assert.AreEqual(canBypassBattleMapLock, actual.canBypassBattleMapLock, $"{context}: CanBypassBattleMapLock 원복 불일치");
+            Assert.AreEqual(rewardCardCount, actual.rewardCardCount, $"{context}: RewardCardCount 원복 불일치");
+            Assert.AreEqual(rewardRelicCount, actual.rewardRelicCount, $"{context}: RewardRelicCount 원복 불일치");
+            Assert.AreEqual(upgradeChoiceCount, actual.upgradeChoiceCount, $"{context}: UpgradeChoiceCount 원복 불일치");
+            Assert.AreEqual(bonusUpgradeRerollCount, actual.bonusUpgradeRerollCount, $"{context}: BonusUpgradeRerollCount 원복 불일치");
+            Assert.AreEqual(mapFloorCheckLength, actual.mapFloorCheckLength, $"{context}: MapFloorCheckLength 원복 불일치");
+        }
+    }
+
+    [Test]
+    public void AllCoreRelics_EquipAndUnequipRoundtrip_RestoresAllStatsAndFlagsExactly()
+    {
+        List<string> allRelicIds = new List<string>(ModLoader.Instance.RelicDatabase.Keys);
+        allRelicIds.Sort(StringComparer.Ordinal);
+        Assert.GreaterOrEqual(allRelicIds.Count, 27, "Core 모드의 모든 유물이 로드되어야 합니다.");
+
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        RelicRoundtripSnapshot baseline = RelicRoundtripSnapshot.Capture(player);
+
+        // 1. 개별 유물 1종씩 장착 -> 해제 원복 불변식 전수 검증
+        for (int i = 0; i < allRelicIds.Count; i++)
+        {
+            string relicId = allRelicIds[i];
+            Relic added = player.AddRelic(relicId);
+            Assert.IsNotNull(added, $"유물 '{relicId}' 장착 실패");
+
+            player.relicManager.RemoveRelic(relicId);
+            RelicRoundtripSnapshot afterSingle = RelicRoundtripSnapshot.Capture(player);
+            baseline.AssertMatches(afterSingle, $"단독 장착/해제 [{relicId}]");
+        }
+
+        // 2. 전 유물 동시 장착 -> 역순 일괄 해제 원복 불변식 검증
+        for (int i = 0; i < allRelicIds.Count; i++)
+        {
+            Assert.IsNotNull(player.AddRelic(allRelicIds[i]), $"동시 장착 실패 [{allRelicIds[i]}]");
+        }
+
+        for (int i = allRelicIds.Count - 1; i >= 0; i--)
+        {
+            player.relicManager.RemoveRelic(allRelicIds[i]);
+        }
+
+        Assert.AreEqual(0, player.relicManager.GetRelics().Count);
+        RelicRoundtripSnapshot afterBatch = RelicRoundtripSnapshot.Capture(player);
+        baseline.AssertMatches(afterBatch, "전 유물 동시 장착 후 역순 해제");
+    }
+
+    [Test]
+    public void DirectMutationSixRelics_AsymmetricRemoveAndClampingAccumulation_HaveZeroDrift()
+    {
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        Character ch = player.character;
+        PlayerStat ps = player.playerStat;
+        RelicRoundtripSnapshot baseline = RelicRoundtripSnapshot.Capture(player);
+
+        // 1. 유물 6종 중복 장착 -> 1개씩 순차 해제 및 중복 Dispose(비대칭 제거) 검증
+        string[] sixRelics =
+        {
+            "무거운 왕관",
+            "가시 연마기",
+            "거인의 건틀릿",
+            "도미노 쐐기",
+            "피에 굶주린 검",
+            "테스트 통행증"
+        };
+
+        List<Relic> firstInstances = new List<Relic>();
+        for (int i = 0; i < sixRelics.Length; i++)
+        {
+            firstInstances.Add(player.AddRelic(sixRelics[i]));
+            Assert.IsNotNull(player.AddRelic(sixRelics[i]), $"중복 장착 실패 [{sixRelics[i]}]");
+        }
+
+        Assert.AreEqual(7, ps.BaseDrawCount, "무거운 왕관 2개 장착 시 BaseDrawCount는 5 + 2 = 7이어야 합니다.");
+        Assert.AreEqual(2, ch.reflectedShieldDoubleCount);
+        Assert.AreEqual(0.5f, ch.collisionWallDamageRatioBonus, 0.0001f);
+        Assert.AreEqual(2, ch.fullUnitCollisionDamageCount);
+        Assert.AreEqual(12, ch.frenzyConsumeNextAttackBonus);
+        Assert.AreEqual(2, ps.BattleMapLockBypassCount);
+
+        // 첫 번째 사본만 제거 -> 두 번째 사본 효과 정확히 유지
+        for (int i = 0; i < sixRelics.Length; i++)
+        {
+            player.relicManager.RemoveRelic(sixRelics[i]);
+            // 이미 해제된 인스턴스 중복 Dispose 호출 시에도 추가 차감(드리프트)이 없어야 함
+            firstInstances[i].Dispose();
+        }
+
+        Assert.AreEqual(6, ps.BaseDrawCount);
+        Assert.AreEqual(1, ch.reflectedShieldDoubleCount);
+        Assert.AreEqual(0.25f, ch.collisionWallDamageRatioBonus, 0.0001f);
+        Assert.AreEqual(1, ch.fullUnitCollisionDamageCount);
+        Assert.AreEqual(6, ch.frenzyConsumeNextAttackBonus);
+        Assert.AreEqual(1, ps.BattleMapLockBypassCount);
+
+        // 두 번째 사본 제거 -> 기준선 정확 복구
+        for (int i = 0; i < sixRelics.Length; i++)
+        {
+            player.relicManager.RemoveRelic(sixRelics[i]);
+        }
+        baseline.AssertMatches(RelicRoundtripSnapshot.Capture(player), "유물 6종 중복 장착 후 단계별 해제");
+
+        // 2. 하한 클램핑 누적 시나리오 (BaseDrawCount 하한 1 클램핑 + 무거운 왕관 +1)
+        player.AddRelic("무거운 왕관");
+        ps.SetBaseDrawCountModifier("Test_DrawPenalty", -10);
+        Assert.AreEqual(1, ps.BaseDrawCount, "큰 패널티 적용 시 BaseDrawCount는 하한 1로 클램핑되어야 합니다.");
+        ps.RemoveBaseDrawCountModifier("Test_DrawPenalty");
+        Assert.AreEqual(6, ps.BaseDrawCount, "패널티 제거 시 하한 클램핑 오차 없이 무거운 왕관 보너스(6)가 복원되어야 합니다.");
+        player.relicManager.RemoveRelic("무거운 왕관");
+        Assert.AreEqual(5, ps.BaseDrawCount, "무거운 왕관 해제 시 기본값(5)으로 정확히 원복되어야 합니다.");
+
+        // 3. ResetSessionDefaults() 후 ClearRelics() 비대칭 순서 (StarterKitService.ApplyStarterKit 경로)
+        player.AddRelic("무거운 왕관");
+        player.AddRelic("테스트 통행증");
+        ps.ResetSessionDefaults();
+        player.relicManager.ClearRelics();
+        Assert.AreEqual(5, ps.BaseDrawCount, "ResetSessionDefaults 이후 ClearRelics가 BaseDrawCount를 4로 깎아서는 안 됩니다.");
+        Assert.AreEqual(0, ps.BattleMapLockBypassCount);
+        baseline.AssertMatches(RelicRoundtripSnapshot.Capture(player), "ResetSessionDefaults 후 ClearRelics 비대칭 경로");
+    }
 }

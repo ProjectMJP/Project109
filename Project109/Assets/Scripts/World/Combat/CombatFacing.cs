@@ -417,12 +417,9 @@ public static class CombatFacing
             CombatEventDispatcher.DispatchBeforeDealDamage(caster.eventBus, ref simInfo);
         }
 
-        if (target.eventBus != null)
-        {
-            CombatEventDispatcher.DispatchBeforeTakeDamage(target.eventBus, ref simInfo);
-        }
+        target.EvaluateDamageImmunityAndBeforeTakeDamage(ref simInfo, suppressTargetEvents: false);
 
-        int finalDamage = Mathf.Max(0, Mathf.RoundToInt(simInfo.baseDamageAmount * simInfo.damageMultiplier));
+        int finalDamage = Character.ComputeFinalDamage(in simInfo);
         preview = new DamagePreviewInfo
         {
             isValid = true,

@@ -93,6 +93,8 @@ public static class GenConfig
         typeof(CharacterFaction),
         typeof(HazardTargetFaction),
         typeof(EventStructs.DefaultDamageTypeID),
+        typeof(EventStructs.DamageTypeRegistry),
+        typeof(EventPriority),
 
         // Collections
         typeof(List<CardData>),
@@ -132,6 +134,7 @@ public static class GenConfig
         typeof(CharacterFaction),
         typeof(HazardTargetFaction),
         typeof(EventStructs.DefaultDamageTypeID),
+        typeof(EventPriority),
         typeof(EncountType),
         typeof(CardUpgradeTier),
     };

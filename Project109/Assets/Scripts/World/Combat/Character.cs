@@ -212,17 +212,267 @@ public class Character : MonoBehaviour, IDamageable
         return true;
     }
 
-    /// <summary>기본 벽 충돌 피해 배율(0.5f)에 가산되는 보너스입니다 (거인의 건틀릿 +0.25f).</summary>
-    public float collisionWallDamageRatioBonus = 0f;
+    private readonly Dictionary<string, float> _collisionWallDamageRatioBonuses = new Dictionary<string, float>(StringComparer.Ordinal);
+    private float _collisionWallDamageRatioBonusSum = 0f;
+    private float _manualCollisionWallDamageRatioBonus = 0f;
 
-    /// <summary>유닛 간 충돌 시 피해를 절반으로 나누지 않고 벽 충돌과 동일한 정량 피해를 양쪽에 적용하는 활성 카운트입니다 (도미노 쐐기).</summary>
-    public int fullUnitCollisionDamageCount = 0;
+    /// <summary>기본 벽 충돌 피해 배율(0.5f)에 가산되는 보너스입니다 (거인의 건틀릿 +0.25f, sourceId 집계).</summary>
+    public float collisionWallDamageRatioBonus
+    {
+        get => Mathf.Max(0f, _manualCollisionWallDamageRatioBonus + _collisionWallDamageRatioBonusSum);
+        set => _manualCollisionWallDamageRatioBonus = value;
+    }
 
-    /// <summary>가시 등 반사 피해(DamageFlag.Reflected)가 적 방어도에 2배 피해를 적용하는 활성 카운트입니다 (가시 연마기).</summary>
-    public int reflectedShieldDoubleCount = 0;
+    public void SetCollisionWallDamageRatioBonus(string sourceId, float bonus)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return;
+        _collisionWallDamageRatioBonuses[sourceId] = bonus;
+        RecalculateCollisionWallDamageRatioBonusSum();
+    }
 
-    /// <summary>광분(Frenzy) 1스택 소모 시 이번 턴 다음 직접 공격에 가산되는 기본 피해량입니다 (피에 굶주린 검 +6).</summary>
-    public int frenzyConsumeNextAttackBonus = 0;
+    public bool RemoveCollisionWallDamageRatioBonus(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return false;
+        if (_collisionWallDamageRatioBonuses.Remove(sourceId))
+        {
+            RecalculateCollisionWallDamageRatioBonusSum();
+            return true;
+        }
+        return false;
+    }
+
+    private void RecalculateCollisionWallDamageRatioBonusSum()
+    {
+        float sum = 0f;
+        foreach (float bonus in _collisionWallDamageRatioBonuses.Values)
+        {
+            sum += bonus;
+        }
+        _collisionWallDamageRatioBonusSum = sum;
+    }
+
+    private readonly HashSet<string> _fullUnitCollisionDamageSources = new HashSet<string>(StringComparer.Ordinal);
+    private int _manualFullUnitCollisionDamageCount = 0;
+
+    /// <summary>유닛 간 충돌 시 피해를 절반으로 나누지 않고 벽 충돌과 동일한 정량 피해를 양쪽에 적용하는 활성 카운트입니다 (도미노 쐐기, sourceId 집계).</summary>
+    public int fullUnitCollisionDamageCount
+    {
+        get => Mathf.Max(0, _manualFullUnitCollisionDamageCount + _fullUnitCollisionDamageSources.Count);
+        set => _manualFullUnitCollisionDamageCount = Mathf.Max(0, value);
+    }
+
+    public void AddFullUnitCollisionDamageSource(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return;
+        _fullUnitCollisionDamageSources.Add(sourceId);
+    }
+
+    public bool RemoveFullUnitCollisionDamageSource(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return false;
+        return _fullUnitCollisionDamageSources.Remove(sourceId);
+    }
+
+    private readonly HashSet<string> _reflectedShieldDoubleSources = new HashSet<string>(StringComparer.Ordinal);
+    private int _manualReflectedShieldDoubleCount = 0;
+
+    /// <summary>가시 등 반사 피해(DamageFlag.Reflected)가 적 방어도에 2배 피해를 적용하는 활성 카운트입니다 (가시 연마기, sourceId 집계).</summary>
+    public int reflectedShieldDoubleCount
+    {
+        get => Mathf.Max(0, _manualReflectedShieldDoubleCount + _reflectedShieldDoubleSources.Count);
+        set => _manualReflectedShieldDoubleCount = Mathf.Max(0, value);
+    }
+
+    public void AddReflectedShieldDoubleSource(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return;
+        _reflectedShieldDoubleSources.Add(sourceId);
+    }
+
+    public bool RemoveReflectedShieldDoubleSource(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return false;
+        return _reflectedShieldDoubleSources.Remove(sourceId);
+    }
+
+    private readonly Dictionary<string, int> _frenzyConsumeNextAttackBonuses = new Dictionary<string, int>(StringComparer.Ordinal);
+    private int _frenzyConsumeNextAttackBonusSum = 0;
+    private int _manualFrenzyConsumeNextAttackBonus = 0;
+
+    /// <summary>광분(Frenzy) 1스택 소모 시 이번 턴 다음 직접 공격에 가산되는 기본 피해량입니다 (피에 굶주린 검 +6, sourceId 집계).</summary>
+    public int frenzyConsumeNextAttackBonus
+    {
+        get => Mathf.Max(0, _manualFrenzyConsumeNextAttackBonus + _frenzyConsumeNextAttackBonusSum);
+        set => _manualFrenzyConsumeNextAttackBonus = Mathf.Max(0, value);
+    }
+
+    public void SetFrenzyConsumeNextAttackBonus(string sourceId, int bonus)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return;
+        _frenzyConsumeNextAttackBonuses[sourceId] = bonus;
+        RecalculateFrenzyConsumeNextAttackBonusSum();
+    }
+
+    public bool RemoveFrenzyConsumeNextAttackBonus(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return false;
+        if (_frenzyConsumeNextAttackBonuses.Remove(sourceId))
+        {
+            RecalculateFrenzyConsumeNextAttackBonusSum();
+            return true;
+        }
+        return false;
+    }
+
+    private void RecalculateFrenzyConsumeNextAttackBonusSum()
+    {
+        int sum = 0;
+        foreach (int bonus in _frenzyConsumeNextAttackBonuses.Values)
+        {
+            sum += bonus;
+        }
+        _frenzyConsumeNextAttackBonusSum = sum;
+    }
+
+    /// <summary>
+    /// sourceId 기반 상시 피해 유형 면역 엔트리입니다.
+    /// </summary>
+    public struct DamageTypeImmunityEntry
+    {
+        public string sourceId;
+        public int damageTypeID;
+        public bool isBattleScoped;
+    }
+
+    private readonly List<DamageTypeImmunityEntry> _damageTypeImmunities = new List<DamageTypeImmunityEntry>();
+    public IReadOnlyList<DamageTypeImmunityEntry> DamageTypeImmunities => _damageTypeImmunities;
+
+    /// <summary>
+    /// 지정한 sourceId로 특정 피해 유형 ID(DamageTypeRegistry)에 대한 상시 면역을 등록합니다.
+    /// HPLoss(NoTargetEvents) 피해에도 동일하게 적용됩니다.
+    /// </summary>
+    public void AddDamageTypeImmunity(string sourceId, int damageTypeID, bool isBattleScoped = false)
+    {
+        if (string.IsNullOrEmpty(sourceId) || damageTypeID < 0) return;
+
+        for (int i = 0; i < _damageTypeImmunities.Count; i++)
+        {
+            DamageTypeImmunityEntry existing = _damageTypeImmunities[i];
+            if (existing.sourceId == sourceId && existing.damageTypeID == damageTypeID)
+            {
+                existing.isBattleScoped = isBattleScoped;
+                _damageTypeImmunities[i] = existing;
+                return;
+            }
+        }
+
+        _damageTypeImmunities.Add(new DamageTypeImmunityEntry
+        {
+            sourceId = sourceId,
+            damageTypeID = damageTypeID,
+            isBattleScoped = isBattleScoped
+        });
+    }
+
+    /// <summary>
+    /// 지정한 sourceId로 피해 유형 이름(DamageTypeRegistry 키)에 대한 상시 면역을 등록합니다.
+    /// </summary>
+    public void AddDamageTypeImmunity(string sourceId, string damageTypeName, bool isBattleScoped = false)
+    {
+        int id = DamageTypeRegistry.GetId(damageTypeName);
+        if (id >= 0)
+        {
+            AddDamageTypeImmunity(sourceId, id, isBattleScoped);
+        }
+    }
+
+    /// <summary>
+    /// 지정한 sourceId로 등록된 모든 피해 유형 면역을 제거합니다.
+    /// </summary>
+    public bool RemoveDamageTypeImmunity(string sourceId)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return false;
+
+        bool removed = false;
+        for (int i = _damageTypeImmunities.Count - 1; i >= 0; i--)
+        {
+            if (_damageTypeImmunities[i].sourceId == sourceId)
+            {
+                _damageTypeImmunities.RemoveAt(i);
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// 지정한 sourceId와 특정 피해 유형 ID에 해당하는 면역만 제거합니다.
+    /// </summary>
+    public bool RemoveDamageTypeImmunity(string sourceId, int damageTypeID)
+    {
+        if (string.IsNullOrEmpty(sourceId) || damageTypeID < 0) return false;
+
+        bool removed = false;
+        for (int i = _damageTypeImmunities.Count - 1; i >= 0; i--)
+        {
+            if (_damageTypeImmunities[i].sourceId == sourceId && _damageTypeImmunities[i].damageTypeID == damageTypeID)
+            {
+                _damageTypeImmunities.RemoveAt(i);
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// 지정한 sourceId와 피해 유형 이름에 해당하는 면역만 제거합니다.
+    /// </summary>
+    public bool RemoveDamageTypeImmunity(string sourceId, string damageTypeName)
+    {
+        int id = DamageTypeRegistry.GetId(damageTypeName);
+        if (id < 0) return false;
+        return RemoveDamageTypeImmunity(sourceId, id);
+    }
+
+    /// <summary>
+    /// 현재 캐릭터가 지정한 피해 유형 ID에 면역인지 여부를 무할당으로 판정합니다.
+    /// </summary>
+    public bool IsImmuneToDamageType(int damageTypeID)
+    {
+        if (damageTypeID < 0 || _damageTypeImmunities.Count == 0) return false;
+
+        for (int i = 0; i < _damageTypeImmunities.Count; i++)
+        {
+            if (_damageTypeImmunities[i].damageTypeID == damageTypeID)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 현재 캐릭터가 지정한 피해 유형 이름(DamageTypeRegistry 키)에 면역인지 여부를 판정합니다.
+    /// </summary>
+    public bool IsImmuneToDamageType(string damageTypeName)
+    {
+        int id = DamageTypeRegistry.GetId(damageTypeName);
+        return id >= 0 && IsImmuneToDamageType(id);
+    }
+
+    /// <summary>
+    /// 전투 한정(isBattleScoped = true)으로 등록된 피해 유형 면역을 일괄 정리합니다.
+    /// </summary>
+    public void ClearBattleDamageTypeImmunities()
+    {
+        for (int i = _damageTypeImmunities.Count - 1; i >= 0; i--)
+        {
+            if (_damageTypeImmunities[i].isBattleScoped)
+            {
+                _damageTypeImmunities.RemoveAt(i);
+            }
+        }
+    }
 
     /// <summary>이번 턴 다음 직접 공격 1회에 가산 후 소비되는 누적 보너스 피해량입니다.</summary>
     public int nextAttackFlatDamageBonusThisTurn = 0;
@@ -1090,6 +1340,7 @@ public class Character : MonoBehaviour, IDamageable
 
         ClearBattleStatModifiers();
         ClearBattleEffectDurationModifiers();
+        ClearBattleDamageTypeImmunities();
 
         characterMove?.StopMoving();
 
@@ -1114,6 +1365,65 @@ public class Character : MonoBehaviour, IDamageable
 
     public const float WallCollisionDamageRatio = 0.5f;
     public const float UnitCollisionDamageRatio = 0.25f;
+
+    /// <summary>
+    /// 곱연산 피해 배율(damageMultiplier)의 전역 최소 하한입니다.
+    /// 완전 면역(0배)은 배율 중첩으로 허용하지 않고 DamageFlag.Cancel 또는 상시 면역 세트로만 처리하며, 상한은 오픈합니다.
+    /// </summary>
+    public const float MinDamageMultiplier = 0.25f;
+
+    /// <summary>
+    /// Cancel 플래그 및 damageMultiplier 최소 하한(MinDamageMultiplier, 상한 오픈)을 적용해 최종 정수 피해를 산출합니다.
+    /// 실제 피해 적용·플레이어 호버 프리뷰·적 인텐트 예측이 모두 이 단일 공식을 공유합니다.
+    /// </summary>
+    public static int ComputeFinalDamage(in DamageInfo info)
+    {
+        if ((info.damageFlags & DamageFlag.Cancel) != 0)
+        {
+            return 0;
+        }
+
+        float effectiveMultiplier = Mathf.Max(MinDamageMultiplier, info.damageMultiplier);
+        return Mathf.Max(0, Mathf.RoundToInt(info.baseDamageAmount * effectiveMultiplier));
+    }
+
+    /// <summary>
+    /// 피격자의 상시 면역 세트 및 EventPriority.SystemImmunity 티어(HPLoss/NoTargetEvents 포함)를 먼저 평가한 뒤,
+    /// 취소되지 않았고 suppressTargetEvents가 꺼져 있을 때만 나머지 방어 직전 훅을 실행합니다.
+    /// 피해가 Cancel되어 무효화되었으면 true를 반환합니다.
+    /// </summary>
+    internal bool EvaluateDamageImmunityAndBeforeTakeDamage(ref DamageInfo info, bool suppressTargetEvents)
+    {
+        if ((info.damageFlags & DamageFlag.Cancel) != 0)
+        {
+            return true;
+        }
+
+        if (IsImmuneToDamageType(info.damageTypeID))
+        {
+            info.damageFlags |= DamageFlag.Cancel;
+            return true;
+        }
+
+        // Stage 2a: HPLoss/NoTargetEvents 피해도 SystemImmunity 티어는 반드시 통과한다.
+        CombatEventDispatcher.DispatchBeforeTakeDamageUpToPriority(this.eventBus, ref info, EventPriority.SystemImmunity);
+        if ((info.damageFlags & DamageFlag.Cancel) != 0)
+        {
+            return true;
+        }
+
+        // Stage 2b: 일반 피격 이벤트 (StatusEffect -> PassiveRelic -> OneShotTrigger, 도중 Cancel 시 즉시 중단)
+        if (!suppressTargetEvents)
+        {
+            CombatEventDispatcher.DispatchBeforeTakeDamageAfterPriority(this.eventBus, ref info, EventPriority.SystemImmunity);
+            if ((info.damageFlags & DamageFlag.Cancel) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     void IDamageable.TakeDamage(DamageInfo info)
     {
@@ -1310,18 +1620,24 @@ public class Character : MonoBehaviour, IDamageable
                 info.shieldMultiplier *= 2f;
             }
 
-            // 2. 피격자의 "방어 직전" 효과 발동 (ex. 데미지 경감, 회피 처리 등)
-            if (!suppressTargetEvents)
-                CombatEventDispatcher.DispatchBeforeTakeDamage(this.eventBus, ref info);
-
-            // 회피되었는지 체크 (도입 미정으로 주석 처리)
-            // if (info.isDodged) return info;
+            // 2. 피격자의 면역 판정(상시 면역 세트 + SystemImmunity 티어: HPLoss 포함) 및 방어 직전 효과 발동
+            if (EvaluateDamageImmunityAndBeforeTakeDamage(ref info, suppressTargetEvents))
+            {
+                info.finalDamageAmount = 0f;
+                info.shieldDamageAmount = 0f;
+                info.hpDamageAmount = 0f;
+                info.isBlocked = false;
+                info.isShieldBroken = false;
+                info.isFatal = false;
+                return info;
+            }
 
             float initialShield = shield;
             float initialHealth = curHealth;
 
-            // 3. 최종 피해 정수 확정 및 실드 관통/실드 배율/체력 배율 분배 적용
-            int totalDamage = Mathf.Max(0, Mathf.RoundToInt(info.baseDamageAmount * info.damageMultiplier));
+            // 3. 배율 최소 하한(완전 면역 0배 비허용·상한 오픈) 반영 후 최종 피해 정수 확정 및 분배 적용
+            info.damageMultiplier = Mathf.Max(MinDamageMultiplier, info.damageMultiplier);
+            int totalDamage = ComputeFinalDamage(in info);
             info.finalDamageAmount = totalDamage;
 
             if (!isReaction && !isReflected && !isCollision && !isHpLoss && !suppressCasterEvents &&
@@ -1469,7 +1785,7 @@ public class Character : MonoBehaviour, IDamageable
                     {
                         CombatResolutionBarrier.EnqueueDamageReaction(
                             this,
-                            new DamageInfo(info.caster, this, wallCollisionDmg, DamageFlag.Collision));
+                            new DamageInfo(info.caster, this, wallCollisionDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
                     }
 
                     int selfBacklashDmg = Mathf.RoundToInt(wallCollisionDmg * 0.5f);
@@ -1905,7 +2221,7 @@ public class Character : MonoBehaviour, IDamageable
         Effect bleed = effectManager.GetEffect("Bleeding");
         if (bleed == null || bleed.currentStack <= 0) return false;
 
-        TakeDamage(new DamageInfo(bleed.caster, this, bleed.currentStack, DamageFlag.HPLoss));
+        TakeDamage(new DamageInfo(bleed.caster, this, bleed.currentStack, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
         return true;
     }
 
@@ -1957,10 +2273,10 @@ public class Character : MonoBehaviour, IDamageable
         int wallDmg = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride, collisionCaster);
         if (wallDmg <= 0 || isDead)
         {
-            return new DamageInfo(collisionCaster, this, 0, DamageFlag.Collision);
+            return new DamageInfo(collisionCaster, this, 0, DamageFlag.Collision, DamageTypeRegistry.CollisionId);
         }
 
-        return TakeDamage(new DamageInfo(collisionCaster, this, wallDmg, DamageFlag.Collision));
+        return TakeDamage(new DamageInfo(collisionCaster, this, wallDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
     }
 
     /// <summary>
@@ -2137,11 +2453,11 @@ public class Character : MonoBehaviour, IDamageable
 
                             if (selfUnitDmg > 0 && !isDead)
                             {
-                                TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision));
+                                TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
                             }
                             if (otherUnitDmg > 0 && !collidedUnit.isDead)
                             {
-                                collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision));
+                                collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
                             }
                         }
                         else
@@ -2151,11 +2467,11 @@ public class Character : MonoBehaviour, IDamageable
                             {
                                 if (!isDead)
                                 {
-                                    TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision));
+                                    TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
                                 }
                                 if (collidedDestructible != null && !collidedDestructible.isDead)
                                 {
-                                    collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision));
+                                    collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
                                 }
                             }
                         }

@@ -34,6 +34,9 @@ function effect:OnTick()
     local dmg = self.base.currentStack
     if dmg > 0 then
         local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, dmg, EventStructs.DamageFlag.HPLoss)
+        if DamageTypes ~= nil then
+            dmgInfo.damageTypeID = DamageTypes.GetId("Poison")
+        end
         target:TakeDamage(dmgInfo)
     end
 end

@@ -65,6 +65,12 @@ namespace EventStructs
             this.facingDamageMultiplier = 1.0f;
         }
 
+        public DamageInfo(Character caster, Character target, float baseAmount, DamageFlag flags, int damageTypeID)
+            : this(caster, target, baseAmount, flags)
+        {
+            this.damageTypeID = damageTypeID;
+        }
+
         /// <summary>광역(AoE) 중심점 등 특정 원점 좌표 기준 방향 판정을 지정합니다.</summary>
         public void SetOriginCoord(Vector2Int originCoord)
         {

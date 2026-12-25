@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using CardTypes;
 using NUnit.Framework;
 using UnityEngine;
 using EventStructs;
@@ -30,8 +33,9 @@ public class CombatPipelineTests
     {
         if (_testGo != null)
         {
-            Object.DestroyImmediate(_testGo);
+            UnityEngine.Object.DestroyImmediate(_testGo);
         }
+        DamageTypeRegistry.ResetToCoreDefaults();
     }
 
     [Test]
@@ -316,5 +320,293 @@ public class CombatPipelineTests
 
         // Assert: 기본 moveRange(2)로 복원
         Assert.AreEqual(2, _character.curMoveRange);
+    }
+
+    private sealed class FixedMultiplierTakeDamageListener : IOnBeforeTakeDamage
+    {
+        private readonly float _mult;
+        public int TriggerCount { get; private set; }
+
+        public FixedMultiplierTakeDamageListener(float mult)
+        {
+            _mult = mult;
+        }
+
+        public void OnBeforeTakeDamage(ref DamageInfo info)
+        {
+            TriggerCount++;
+            info.damageMultiplier *= _mult;
+        }
+    }
+
+    private sealed class CancelByDamageTypeTakeDamageListener : IOnBeforeTakeDamage
+    {
+        private readonly int _targetDamageTypeId;
+        public int TriggerCount { get; private set; }
+
+        public CancelByDamageTypeTakeDamageListener(int targetDamageTypeId)
+        {
+            _targetDamageTypeId = targetDamageTypeId;
+        }
+
+        public void OnBeforeTakeDamage(ref DamageInfo info)
+        {
+            TriggerCount++;
+            if (_targetDamageTypeId < 0 || info.damageTypeID == _targetDamageTypeId)
+            {
+                info.damageFlags |= DamageFlag.Cancel;
+            }
+        }
+    }
+
+    private sealed class OneShotDamageListener : IOnBeforeTakeDamage
+    {
+        public bool Consumed { get; private set; }
+        public int TriggerCount { get; private set; }
+
+        public void OnBeforeTakeDamage(ref DamageInfo info)
+        {
+            TriggerCount++;
+            Consumed = true;
+            info.damageMultiplier *= 0.5f;
+        }
+    }
+
+    [Test]
+    public void DamageTypeRegistry_BidirectionalMapping_UserModNamespaceOrder_AndLuaHelper()
+    {
+        // 1. Core 기본 피해 유형 고정 ID 양방향 매핑 검증
+        DamageTypeRegistry.ResetToCoreDefaults();
+        Assert.AreEqual(DamageTypeRegistry.NormalId, DamageTypeRegistry.GetId("Normal"));
+        Assert.AreEqual(DamageTypeRegistry.MagicId, DamageTypeRegistry.GetId("Magic"));
+        Assert.AreEqual(DamageTypeRegistry.BleedingId, DamageTypeRegistry.GetId("Bleeding"));
+        Assert.AreEqual(DamageTypeRegistry.BleedingId, DamageTypeRegistry.GetId("Core:Bleeding"));
+        Assert.AreEqual(DamageTypeRegistry.PoisonId, DamageTypeRegistry.GetId("Poison"));
+        Assert.AreEqual(DamageTypeRegistry.BurnId, DamageTypeRegistry.GetId("Burn"));
+        Assert.AreEqual(DamageTypeRegistry.CollisionId, DamageTypeRegistry.GetId("Collision"));
+        Assert.AreEqual(DamageTypeRegistry.ReflectedId, DamageTypeRegistry.GetId("Reflected"));
+        Assert.AreEqual("Bleeding", DamageTypeRegistry.GetName(DamageTypeRegistry.BleedingId));
+        Assert.AreEqual(DamageTypeRegistry.InvalidId, DamageTypeRegistry.GetId("UnregisteredType"));
+        Assert.AreEqual(string.Empty, DamageTypeRegistry.GetName(9999));
+
+        // 2. 다중 유저 모드 오름차순 적재 및 "modId:type" 네임스페이스 충돌 방지 검증
+        string tempModsRoot = Path.Combine(Path.GetTempPath(), "P109_DamageTypesTest_" + Guid.NewGuid().ToString("N"));
+        GameObject luaGo = null;
+        LuaManager luaMgr = null;
+        try
+        {
+            string modADir = Path.Combine(tempModsRoot, "AlphaMod", "YAML", "DamageTypes");
+            string modBDir = Path.Combine(tempModsRoot, "BetaMod", "YAML", "DamageTypes");
+            Directory.CreateDirectory(modADir);
+            Directory.CreateDirectory(modBDir);
+
+            File.WriteAllText(Path.Combine(modADir, "types.yaml"), "damageTypes:\n  - Frost\n  - Lightning\n");
+            File.WriteAllText(Path.Combine(modBDir, "types.yaml"), "damageTypeId: Frost\n");
+
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            luaGo = new GameObject("TestLuaManager_DamageTypes");
+            luaMgr = luaGo.AddComponent<LuaManager>();
+            typeof(LuaManager).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(luaMgr, null);
+
+            ModLoader.Instance.LoadAllMods();
+            ModLoader.Instance.LoadUserModsFromRoot(tempModsRoot);
+
+            int alphaFrostId = DamageTypeRegistry.GetId("AlphaMod:Frost");
+            int alphaLightningId = DamageTypeRegistry.GetId("AlphaMod:Lightning");
+            int betaFrostId = DamageTypeRegistry.GetId("BetaMod:Frost");
+
+            Assert.Greater(alphaFrostId, DamageTypeRegistry.ReflectedId);
+            Assert.AreEqual(alphaFrostId + 1, alphaLightningId, "동일 모드 YAML 내 선언 순서를 보존해야 합니다.");
+            Assert.AreEqual(alphaLightningId + 1, betaFrostId, "AlphaMod -> BetaMod 오름차순으로 결정론적 ID가 부여되어야 합니다.");
+            Assert.AreNotEqual(alphaFrostId, betaFrostId, "다중 모드 동명 유형은 modId:type 네임스페이스로 충돌이 방지되어야 합니다.");
+            Assert.AreEqual("AlphaMod:Frost", DamageTypeRegistry.GetName(alphaFrostId));
+            Assert.AreEqual("BetaMod:Frost", DamageTypeRegistry.GetName(betaFrostId));
+
+            // 3. Lua 샌드박스 DamageTypes 헬퍼 노출 검증
+            object[] luaResult = luaMgr.luaEnv.DoString(@"
+                return DamageTypes.GetId('Bleeding'), DamageTypes.GetName(DamageTypes.GetId('AlphaMod:Frost')), DamageTypes.GetId('BetaMod:Frost')
+            ");
+            Assert.AreEqual(DamageTypeRegistry.BleedingId, Convert.ToInt32(luaResult[0]));
+            Assert.AreEqual("AlphaMod:Frost", Convert.ToString(luaResult[1]));
+            Assert.AreEqual(betaFrostId, Convert.ToInt32(luaResult[2]));
+        }
+        finally
+        {
+            if (luaMgr != null) luaMgr.Dispose();
+            if (luaGo != null) UnityEngine.Object.DestroyImmediate(luaGo);
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            if (Directory.Exists(tempModsRoot))
+            {
+                Directory.Delete(tempModsRoot, true);
+            }
+        }
+    }
+
+    [Test]
+    public void DamageMultiplier_EnforcesMinimumFloor_DisallowsZeroImmunity_AndKeepsUpperCapOpen()
+    {
+        // 1. damageMultiplier = 0f / 음수 / 극소값 -> MinDamageMultiplier 하한 적용 (0배 완전 면역 비허용)
+        var zeroMultInfo = new DamageInfo(null, _character, 20f, DamageFlag.Normal);
+        zeroMultInfo.damageMultiplier = 0f;
+        DamageInfo zeroResult = _character.TakeDamage(zeroMultInfo);
+        int expectedMinDmg = Mathf.RoundToInt(20f * Character.MinDamageMultiplier);
+        Assert.AreEqual(Character.MinDamageMultiplier, zeroResult.damageMultiplier, 0.0001f);
+        Assert.AreEqual(expectedMinDmg, zeroResult.finalDamageAmount, 0.001f, "배율 0은 MinDamageMultiplier로 클램핑되어야 합니다.");
+        Assert.AreEqual(100f - expectedMinDmg, _character.curHealth, 0.001f);
+
+        // 2. 다중 감쇠 리스너 중첩 (0.1 * 0.1 = 0.01 < MinDamageMultiplier)도 동일 하한 적용
+        _character.curHealth = 100f;
+        var heavyMitigation = new FixedMultiplierTakeDamageListener(0.05f);
+        _character.eventBus.Add<IOnBeforeTakeDamage>(heavyMitigation, EventPriority.StatusEffect);
+
+        DamageInfo stackedResult = _character.TakeDamage(new DamageInfo(null, _character, 40f, DamageFlag.Normal));
+        int expectedStacked = Mathf.RoundToInt(40f * Character.MinDamageMultiplier);
+        Assert.AreEqual(expectedStacked, stackedResult.finalDamageAmount, 0.001f);
+
+        // 3. 프리뷰(TrySimulateCardDamagePreview)도 동일한 MinDamageMultiplier 하한을 공유해야 함
+        GameObject casterGo = new GameObject("TestCaster_CapPreview");
+        try
+        {
+            Character caster = casterGo.AddComponent<Character>();
+            typeof(Character).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(caster, null);
+            caster.faction = CharacterFaction.Player;
+            caster.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 120f, staminaRegenPerSecond = 40f, moveRange = 3 });
+
+            var cardData = new CardData
+            {
+                cardName = "PreviewCapStrike",
+                cardType = "Attack",
+                targetType = "Directional",
+                parsedTargetType = TargetType.Directional,
+                baseValues = new Dictionary<string, float> { { "damage", 40f } }
+            };
+            var card = new Card(cardData, caster, null, 1, false);
+
+            bool ok = CombatFacing.TrySimulateCardDamagePreview(caster, _character, card, Vector2Int.zero, out DamagePreviewInfo preview);
+            Assert.IsTrue(ok);
+            Assert.AreEqual(expectedStacked, preview.expectedDamage, "프리뷰 예상 피해도 실제 파이프라인과 동일한 MinDamageMultiplier 하한을 적용해야 합니다.");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(casterGo);
+            _character.eventBus.Remove<IOnBeforeTakeDamage>(heavyMitigation);
+        }
+
+        // 4. 상한 오픈 검증: 10배 배율 정상 적용
+        _character.curHealth = 500f;
+        _character.InitializeStat(new CharacterStat { maxHealth = 500f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveRange = 2 });
+        var highMultInfo = new DamageInfo(null, _character, 20f, DamageFlag.Normal);
+        highMultInfo.damageMultiplier = 10f;
+        DamageInfo highResult = _character.TakeDamage(highMultInfo);
+        Assert.AreEqual(200f, highResult.finalDamageAmount, 0.001f, "damageMultiplier 상한은 오픈되어야 합니다.");
+        Assert.AreEqual(300f, _character.curHealth, 0.001f);
+    }
+
+    [Test]
+    public void DamageFlagCancel_AndPersistentImmunity_BlockHPLossBleedingAndPreserveOneShotTriggers()
+    {
+        bool hitVisualFired = false;
+        _character.OnCharacterHitVisual += (_, __) => hitVisualFired = true;
+
+        // 1. 상시 면역 세트: sourceId 기반 중복 등록/부분 해제 및 HPLoss(Bleeding) 차단 검증
+        _character.AddDamageTypeImmunity("Source_A", "Bleeding");
+        _character.AddDamageTypeImmunity("Source_B", DamageTypeRegistry.BleedingId);
+        Assert.IsTrue(_character.IsImmuneToDamageType("Bleeding"));
+
+        DamageInfo bleedBlocked = _character.TakeDamage(new DamageInfo(null, _character, 15f, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        Assert.IsTrue(bleedBlocked.HasFlag(DamageFlag.Cancel), "출혈 상시 면역 시 HPLoss 출혈 피해가 DamageFlag.Cancel로 차단되어야 합니다.");
+        Assert.AreEqual(0f, bleedBlocked.finalDamageAmount);
+        Assert.AreEqual(100f, _character.curHealth);
+        Assert.IsFalse(hitVisualFired, "Cancel된 피해는 피격 비주얼 이벤트를 발행하면 안 됩니다.");
+
+        // 다른 피해 유형(Poison)은 정상 적용
+        DamageInfo poisonHit = _character.TakeDamage(new DamageInfo(null, _character, 10f, DamageFlag.HPLoss, DamageTypeRegistry.PoisonId));
+        Assert.IsFalse(poisonHit.HasFlag(DamageFlag.Cancel));
+        Assert.AreEqual(10f, poisonHit.hpDamageAmount);
+        Assert.AreEqual(90f, _character.curHealth);
+
+        // Source_A만 제거해도 Source_B가 남아 출혈 면역 유지
+        Assert.IsTrue(_character.RemoveDamageTypeImmunity("Source_A"));
+        Assert.IsTrue(_character.IsImmuneToDamageType(DamageTypeRegistry.BleedingId));
+        DamageInfo stillBlocked = _character.TakeDamage(new DamageInfo(null, _character, 12f, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        Assert.IsTrue(stillBlocked.HasFlag(DamageFlag.Cancel));
+        Assert.AreEqual(90f, _character.curHealth);
+
+        // Source_B까지 제거하면 출혈 피해 정상 적용
+        Assert.IsTrue(_character.RemoveDamageTypeImmunity("Source_B", "Bleeding"));
+        Assert.IsFalse(_character.IsImmuneToDamageType("Bleeding"));
+        DamageInfo bleedApplied = _character.TakeDamage(new DamageInfo(null, _character, 12f, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        Assert.IsFalse(bleedApplied.HasFlag(DamageFlag.Cancel));
+        Assert.AreEqual(78f, _character.curHealth);
+
+        // 2. HPLoss(NoTargetEvents) 피해가 SystemImmunity 티어는 통과하고 하위 티어는 우회하는지 검증
+        var statusListener = new FixedMultiplierTakeDamageListener(1.5f);
+        var oneShotListener = new OneShotDamageListener();
+        var sysPoisonImmunity = new CancelByDamageTypeTakeDamageListener(DamageTypeRegistry.PoisonId);
+
+        _character.eventBus.Add<IOnBeforeTakeDamage>(statusListener, EventPriority.StatusEffect);
+        _character.eventBus.Add<IOnBeforeTakeDamage>(oneShotListener, EventPriority.OneShotTrigger);
+        _character.eventBus.Add<IOnBeforeTakeDamage>(sysPoisonImmunity, EventPriority.SystemImmunity);
+
+        // HPLoss Poison -> SystemImmunity가 Cancel, Status/OneShot 미호출
+        DamageInfo hpLossPoison = _character.TakeDamage(new DamageInfo(null, _character, 20f, DamageFlag.HPLoss, DamageTypeRegistry.PoisonId));
+        Assert.IsTrue(hpLossPoison.HasFlag(DamageFlag.Cancel));
+        Assert.AreEqual(1, sysPoisonImmunity.TriggerCount);
+        Assert.AreEqual(0, statusListener.TriggerCount, "HPLoss(NoTargetEvents) 피해는 StatusEffect 티어를 실행하면 안 됩니다.");
+        Assert.IsFalse(oneShotListener.Consumed, "HPLoss(NoTargetEvents) 피해는 OneShotTrigger를 소모하면 안 됩니다.");
+        Assert.AreEqual(78f, _character.curHealth);
+
+        // 3. 일반 피해에서도 상위 SystemImmunity가 Cancel 설정 시 하위 StatusEffect/OneShotTrigger 미호출·미소모 검증
+        var sysNormalImmunity = new CancelByDamageTypeTakeDamageListener(DamageTypeRegistry.NormalId);
+        _character.eventBus.Add<IOnBeforeTakeDamage>(sysNormalImmunity, EventPriority.SystemImmunity);
+
+        DamageInfo normalCanceled = _character.TakeDamage(new DamageInfo(null, _character, 30f, DamageFlag.Normal, DamageTypeRegistry.NormalId));
+        Assert.IsTrue(normalCanceled.HasFlag(DamageFlag.Cancel));
+        Assert.AreEqual(0f, normalCanceled.finalDamageAmount);
+        Assert.AreEqual(0, statusListener.TriggerCount, "상위 티어에서 Cancel되면 하위 StatusEffect 리스너는 실행되지 않아야 합니다.");
+        Assert.IsFalse(oneShotListener.Consumed, "상위 티어에서 Cancel되면 하위 1회성 트리거는 소모되지 않아야 합니다.");
+        Assert.AreEqual(78f, _character.curHealth);
+    }
+
+    [Test]
+    public void BleedingLuaEffect_RespectsPersistentDamageTypeImmunity()
+    {
+        GameObject luaGo = null;
+        LuaManager luaMgr = null;
+        try
+        {
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            luaGo = new GameObject("TestLuaManager_BleedImmunity");
+            luaMgr = luaGo.AddComponent<LuaManager>();
+            typeof(LuaManager).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(luaMgr, null);
+            ModLoader.Instance.LoadAllMods();
+
+            _character.TakeEffect(_character, "Bleeding", 6, 3f);
+            Assert.AreEqual(6, _character.GetEffectStack("Bleeding"));
+
+            // 출혈 상시 면역 부여 후 Bleeding.lua의 OnMoveStep 및 OnAfterUseCard 경로가 모두 차단되는지 확인
+            _character.AddDamageTypeImmunity("UnitTag_Undead", "Bleeding");
+            Effect bleed = _character.effectManager.GetEffect("Bleeding");
+            Assert.IsNotNull(bleed);
+
+            bleed.OnMoveStep();
+            Assert.AreEqual(100f, _character.curHealth, "출혈 상시 면역 상태에서 Bleeding.lua OnMoveStep 피해가 차단되어야 합니다.");
+
+            CombatEventDispatcher.DispatchAfterUseCard(_character.eventBus, new CardInfo(_character, null));
+            Assert.AreEqual(100f, _character.curHealth, "출혈 상시 면역 상태에서 Bleeding.lua OnAfterUseCard 피해가 차단되어야 합니다.");
+
+            // 면역 해제 후에는 정상적으로 출혈 6 피해가 적용되어야 함
+            _character.RemoveDamageTypeImmunity("UnitTag_Undead");
+            bleed.OnMoveStep();
+            Assert.AreEqual(94f, _character.curHealth, "면역 해제 후 Bleeding.lua 출혈 6 피해가 정상 적용되어야 합니다.");
+        }
+        finally
+        {
+            _character.effectManager?.ClearAllEffects(true);
+            _character.eventBus?.Clear();
+            if (luaMgr != null) luaMgr.Dispose();
+            if (luaGo != null) UnityEngine.Object.DestroyImmediate(luaGo);
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+        }
     }
 }

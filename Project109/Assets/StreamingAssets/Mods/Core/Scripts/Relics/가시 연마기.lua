@@ -1,17 +1,27 @@
 local relic = {}
 
+local function resolveSourceId(self, relicBase)
+    if self.sourceId ~= nil then return self.sourceId end
+    if relicBase ~= nil and relicBase.ModifierSourceId ~= nil then
+        return relicBase.ModifierSourceId
+    end
+    return "Relic_ThornSharpener"
+end
+
 function relic:OnInit(relicBase, owner)
     self.base = relicBase
     self.owner = owner
+    self.sourceId = resolveSourceId(self, relicBase)
     if owner ~= nil and owner.character ~= nil then
-        owner.character.reflectedShieldDoubleCount = owner.character.reflectedShieldDoubleCount + 1
+        owner.character:AddReflectedShieldDoubleSource(self.sourceId)
     end
 end
 
 function relic:OnRemoved(relicBase, owner)
     local targetOwner = owner or self.owner
+    local sourceId = resolveSourceId(self, relicBase)
     if targetOwner ~= nil and targetOwner.character ~= nil then
-        targetOwner.character.reflectedShieldDoubleCount = math.max(0, targetOwner.character.reflectedShieldDoubleCount - 1)
+        targetOwner.character:RemoveReflectedShieldDoubleSource(sourceId)
     end
 end
 

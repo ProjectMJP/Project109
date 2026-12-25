@@ -5,9 +5,17 @@ using XLua;
 
 public class Relic : IDescribable, ILuaOwnedResource
 {
+    private static int _nextRuntimeId = 1;
+
+    public int RuntimeId { get; private set; }
     public RelicData Data { get; private set; }
     public int Counter { get; set; }
     public bool IsRestoredFromSave { get; private set; }
+
+    /// <summary>
+    /// 이 유물 인스턴스에 고유한 모디파이어 소스 식별자입니다. (중복 장착·비대칭 해제 시 sourceId 충돌 방지)
+    /// </summary>
+    public string ModifierSourceId => $"Relic_{Data?.relicName ?? "Unknown"}_{RuntimeId}";
 
     private readonly Player owner;
     private LuaTable luaLogic;
@@ -24,6 +32,7 @@ public class Relic : IDescribable, ILuaOwnedResource
         bool isRestoredFromSave = false,
         int restoredCounter = 0)
     {
+        this.RuntimeId = _nextRuntimeId++;
         this.Data = data;
         this.owner = owner;
         this.luaLogic = luaLogic;

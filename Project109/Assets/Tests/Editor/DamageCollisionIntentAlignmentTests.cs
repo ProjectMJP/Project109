@@ -272,11 +272,14 @@ public class DamageCollisionIntentAlignmentTests
         Assert.AreEqual(0f, negBaseInfo.finalDamageAmount);
         Assert.AreEqual(79f, target.curHealth);
 
+        // [163] 음수 배율은 체력 회복/증가 및 0배 완전 면역을 금지하고 Character.MinDamageMultiplier 하한을 적용
         DamageInfo negMultInfo = new DamageInfo(null, target, 20f, DamageFlag.Normal);
         negMultInfo.damageMultiplier = -2f;
         negMultInfo = target.TakeDamage(negMultInfo);
-        Assert.AreEqual(0f, negMultInfo.finalDamageAmount);
-        Assert.AreEqual(79f, target.curHealth);
+        int expectedMinDamage = Mathf.RoundToInt(20f * Character.MinDamageMultiplier);
+        Assert.AreEqual(Character.MinDamageMultiplier, negMultInfo.damageMultiplier, 0.0001f);
+        Assert.AreEqual(expectedMinDamage, negMultInfo.finalDamageAmount);
+        Assert.AreEqual(79f - expectedMinDamage, target.curHealth);
     }
 
     [Test]

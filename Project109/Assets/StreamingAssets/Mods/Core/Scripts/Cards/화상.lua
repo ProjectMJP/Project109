@@ -13,6 +13,9 @@ function card:OnTurnEndInHand(cardBase, caster, battleDeck)
     if caster ~= nil and not caster.isDead then
         local dmg = self.base:GetEffectiveValue("damage")
         local dmgInfo = EventStructs.DamageInfo(caster, caster, dmg, EventStructs.DamageFlag.NoEvents)
+        if DamageTypes ~= nil then
+            dmgInfo.damageTypeID = DamageTypes.GetId("Burn")
+        end
         dmgInfo:SetIgnoreFacing()
         caster:TakeDamage(dmgInfo)
     end

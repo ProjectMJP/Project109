@@ -56,6 +56,23 @@ public class EventBus<TEventBase>
     }
 
     /// <summary>
+    /// 등록된 리스너와 각 리스너의 우선순위 배열을 함께 반환합니다. (힙 할당 없음)
+    /// </summary>
+    public bool TryGetListenersWithPriorities<T>(out List<T> listeners, out List<int> priorities) where T : TEventBase
+    {
+        var type = typeof(T);
+        if (_listeners.TryGetValue(type, out var list) && _priorities.TryGetValue(type, out var prioList))
+        {
+            listeners = (List<T>)list;
+            priorities = prioList;
+            return listeners.Count > 0;
+        }
+        listeners = null;
+        priorities = null;
+        return false;
+    }
+
+    /// <summary>
     /// 지정한 우선순위 티어에 맞춰 리스너를 정렬 삽입합니다.
     /// 역순 디스패치(Count - 1 -> 0) 시 낮은 우선순위 값(상위 티어)이 먼저 실행되고,
     /// 동일 티어 내에서는 먼저 등록된 항목이 먼저 실행(FIFO)되도록 내림차순으로 유지합니다.
