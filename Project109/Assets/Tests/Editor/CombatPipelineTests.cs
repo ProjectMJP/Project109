@@ -35,7 +35,7 @@ public class CombatPipelineTests
         {
             UnityEngine.Object.DestroyImmediate(_testGo);
         }
-        DamageTypeRegistry.ResetToCoreDefaults();
+        DamageTypeRegistry.Reset();
     }
 
     [Test]
@@ -375,21 +375,14 @@ public class CombatPipelineTests
     [Test]
     public void DamageTypeRegistry_BidirectionalMapping_UserModNamespaceOrder_AndLuaHelper()
     {
-        // 1. Core 기본 피해 유형 고정 ID 양방향 매핑 검증
-        DamageTypeRegistry.ResetToCoreDefaults();
+        // 1. Reset 직후에는 엔진 최소 기본값("Normal" = 0)만 예약되고 Core 유형은 C#에 하드코딩되지 않아야 함
+        DamageTypeRegistry.Reset();
         Assert.AreEqual(DamageTypeRegistry.NormalId, DamageTypeRegistry.GetId("Normal"));
-        Assert.AreEqual(DamageTypeRegistry.MagicId, DamageTypeRegistry.GetId("Magic"));
-        Assert.AreEqual(DamageTypeRegistry.BleedingId, DamageTypeRegistry.GetId("Bleeding"));
-        Assert.AreEqual(DamageTypeRegistry.BleedingId, DamageTypeRegistry.GetId("Core:Bleeding"));
-        Assert.AreEqual(DamageTypeRegistry.PoisonId, DamageTypeRegistry.GetId("Poison"));
-        Assert.AreEqual(DamageTypeRegistry.BurnId, DamageTypeRegistry.GetId("Burn"));
-        Assert.AreEqual(DamageTypeRegistry.CollisionId, DamageTypeRegistry.GetId("Collision"));
-        Assert.AreEqual(DamageTypeRegistry.ReflectedId, DamageTypeRegistry.GetId("Reflected"));
-        Assert.AreEqual("Bleeding", DamageTypeRegistry.GetName(DamageTypeRegistry.BleedingId));
+        Assert.AreEqual(DamageTypeRegistry.InvalidId, DamageTypeRegistry.GetId("Bleeding"), "Core 피해 유형은 C# 하드코딩이 아닌 Core 모드 YAML 적재로 등록되어야 합니다.");
         Assert.AreEqual(DamageTypeRegistry.InvalidId, DamageTypeRegistry.GetId("UnregisteredType"));
         Assert.AreEqual(string.Empty, DamageTypeRegistry.GetName(9999));
 
-        // 2. 다중 유저 모드 오름차순 적재 및 "modId:type" 네임스페이스 충돌 방지 검증
+        // 2. Core 모드 YAML/DamageTypes 적재 + 다중 유저 모드 오름차순 적재 및 "modId:type" 네임스페이스 충돌 방지 검증
         string tempModsRoot = Path.Combine(Path.GetTempPath(), "P109_DamageTypesTest_" + Guid.NewGuid().ToString("N"));
         GameObject luaGo = null;
         LuaManager luaMgr = null;
@@ -411,11 +404,29 @@ public class CombatPipelineTests
             ModLoader.Instance.LoadAllMods();
             ModLoader.Instance.LoadUserModsFromRoot(tempModsRoot);
 
+            int normalId = DamageTypeRegistry.GetId("Normal");
+            int magicId = DamageTypeRegistry.GetId("Magic");
+            int bleedingId = DamageTypeRegistry.GetId("Bleeding");
+            int poisonId = DamageTypeRegistry.GetId("Poison");
+            int burnId = DamageTypeRegistry.GetId("Burn");
+            int collisionId = DamageTypeRegistry.GetId("Collision");
+            int reflectedId = DamageTypeRegistry.GetId("Reflected");
+
+            Assert.AreEqual(DamageTypeRegistry.NormalId, normalId);
+            Assert.Greater(magicId, normalId);
+            Assert.AreEqual(bleedingId, DamageTypeRegistry.GetId("Core:Bleeding"));
+            Assert.Greater(bleedingId, 0);
+            Assert.Greater(poisonId, 0);
+            Assert.Greater(burnId, 0);
+            Assert.Greater(collisionId, 0);
+            Assert.Greater(reflectedId, 0);
+            Assert.AreEqual("Bleeding", DamageTypeRegistry.GetName(bleedingId));
+
             int alphaFrostId = DamageTypeRegistry.GetId("AlphaMod:Frost");
             int alphaLightningId = DamageTypeRegistry.GetId("AlphaMod:Lightning");
             int betaFrostId = DamageTypeRegistry.GetId("BetaMod:Frost");
 
-            Assert.Greater(alphaFrostId, DamageTypeRegistry.ReflectedId);
+            Assert.Greater(alphaFrostId, reflectedId);
             Assert.AreEqual(alphaFrostId + 1, alphaLightningId, "동일 모드 YAML 내 선언 순서를 보존해야 합니다.");
             Assert.AreEqual(alphaLightningId + 1, betaFrostId, "AlphaMod -> BetaMod 오름차순으로 결정론적 ID가 부여되어야 합니다.");
             Assert.AreNotEqual(alphaFrostId, betaFrostId, "다중 모드 동명 유형은 modId:type 네임스페이스로 충돌이 방지되어야 합니다.");
@@ -426,7 +437,7 @@ public class CombatPipelineTests
             object[] luaResult = luaMgr.luaEnv.DoString(@"
                 return DamageTypes.GetId('Bleeding'), DamageTypes.GetName(DamageTypes.GetId('AlphaMod:Frost')), DamageTypes.GetId('BetaMod:Frost')
             ");
-            Assert.AreEqual(DamageTypeRegistry.BleedingId, Convert.ToInt32(luaResult[0]));
+            Assert.AreEqual(bleedingId, Convert.ToInt32(luaResult[0]));
             Assert.AreEqual("AlphaMod:Frost", Convert.ToString(luaResult[1]));
             Assert.AreEqual(betaFrostId, Convert.ToInt32(luaResult[2]));
         }
@@ -505,51 +516,60 @@ public class CombatPipelineTests
     [Test]
     public void DamageFlagCancel_AndPersistentImmunity_BlockHPLossBleedingAndPreserveOneShotTriggers()
     {
+        DamageTypeRegistry.Reset();
+        ModLoader.LoadDamageTypesFromPath(
+            Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "DamageTypes"),
+            DamageTypeRegistry.CoreModId);
+        int bleedingId = DamageTypeRegistry.GetId("Bleeding");
+        int poisonId = DamageTypeRegistry.GetId("Poison");
+        Assert.Greater(bleedingId, 0);
+        Assert.Greater(poisonId, 0);
+
         bool hitVisualFired = false;
         _character.OnCharacterHitVisual += (_, __) => hitVisualFired = true;
 
         // 1. 상시 면역 세트: sourceId 기반 중복 등록/부분 해제 및 HPLoss(Bleeding) 차단 검증
         _character.AddDamageTypeImmunity("Source_A", "Bleeding");
-        _character.AddDamageTypeImmunity("Source_B", DamageTypeRegistry.BleedingId);
+        _character.AddDamageTypeImmunity("Source_B", bleedingId);
         Assert.IsTrue(_character.IsImmuneToDamageType("Bleeding"));
 
-        DamageInfo bleedBlocked = _character.TakeDamage(new DamageInfo(null, _character, 15f, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        DamageInfo bleedBlocked = _character.TakeDamage(new DamageInfo(null, _character, 15f, DamageFlag.HPLoss, bleedingId));
         Assert.IsTrue(bleedBlocked.HasFlag(DamageFlag.Cancel), "출혈 상시 면역 시 HPLoss 출혈 피해가 DamageFlag.Cancel로 차단되어야 합니다.");
         Assert.AreEqual(0f, bleedBlocked.finalDamageAmount);
         Assert.AreEqual(100f, _character.curHealth);
         Assert.IsFalse(hitVisualFired, "Cancel된 피해는 피격 비주얼 이벤트를 발행하면 안 됩니다.");
 
         // 다른 피해 유형(Poison)은 정상 적용
-        DamageInfo poisonHit = _character.TakeDamage(new DamageInfo(null, _character, 10f, DamageFlag.HPLoss, DamageTypeRegistry.PoisonId));
+        DamageInfo poisonHit = _character.TakeDamage(new DamageInfo(null, _character, 10f, DamageFlag.HPLoss, poisonId));
         Assert.IsFalse(poisonHit.HasFlag(DamageFlag.Cancel));
         Assert.AreEqual(10f, poisonHit.hpDamageAmount);
         Assert.AreEqual(90f, _character.curHealth);
 
         // Source_A만 제거해도 Source_B가 남아 출혈 면역 유지
         Assert.IsTrue(_character.RemoveDamageTypeImmunity("Source_A"));
-        Assert.IsTrue(_character.IsImmuneToDamageType(DamageTypeRegistry.BleedingId));
-        DamageInfo stillBlocked = _character.TakeDamage(new DamageInfo(null, _character, 12f, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        Assert.IsTrue(_character.IsImmuneToDamageType(bleedingId));
+        DamageInfo stillBlocked = _character.TakeDamage(new DamageInfo(null, _character, 12f, DamageFlag.HPLoss, bleedingId));
         Assert.IsTrue(stillBlocked.HasFlag(DamageFlag.Cancel));
         Assert.AreEqual(90f, _character.curHealth);
 
         // Source_B까지 제거하면 출혈 피해 정상 적용
         Assert.IsTrue(_character.RemoveDamageTypeImmunity("Source_B", "Bleeding"));
         Assert.IsFalse(_character.IsImmuneToDamageType("Bleeding"));
-        DamageInfo bleedApplied = _character.TakeDamage(new DamageInfo(null, _character, 12f, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        DamageInfo bleedApplied = _character.TakeDamage(new DamageInfo(null, _character, 12f, DamageFlag.HPLoss, bleedingId));
         Assert.IsFalse(bleedApplied.HasFlag(DamageFlag.Cancel));
         Assert.AreEqual(78f, _character.curHealth);
 
         // 2. HPLoss(NoTargetEvents) 피해가 SystemImmunity 티어는 통과하고 하위 티어는 우회하는지 검증
         var statusListener = new FixedMultiplierTakeDamageListener(1.5f);
         var oneShotListener = new OneShotDamageListener();
-        var sysPoisonImmunity = new CancelByDamageTypeTakeDamageListener(DamageTypeRegistry.PoisonId);
+        var sysPoisonImmunity = new CancelByDamageTypeTakeDamageListener(poisonId);
 
         _character.eventBus.Add<IOnBeforeTakeDamage>(statusListener, EventPriority.StatusEffect);
         _character.eventBus.Add<IOnBeforeTakeDamage>(oneShotListener, EventPriority.OneShotTrigger);
         _character.eventBus.Add<IOnBeforeTakeDamage>(sysPoisonImmunity, EventPriority.SystemImmunity);
 
         // HPLoss Poison -> SystemImmunity가 Cancel, Status/OneShot 미호출
-        DamageInfo hpLossPoison = _character.TakeDamage(new DamageInfo(null, _character, 20f, DamageFlag.HPLoss, DamageTypeRegistry.PoisonId));
+        DamageInfo hpLossPoison = _character.TakeDamage(new DamageInfo(null, _character, 20f, DamageFlag.HPLoss, poisonId));
         Assert.IsTrue(hpLossPoison.HasFlag(DamageFlag.Cancel));
         Assert.AreEqual(1, sysPoisonImmunity.TriggerCount);
         Assert.AreEqual(0, statusListener.TriggerCount, "HPLoss(NoTargetEvents) 피해는 StatusEffect 티어를 실행하면 안 됩니다.");

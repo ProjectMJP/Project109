@@ -131,7 +131,7 @@ public class ModLoader
         DropTableDatabase.Clear();
         KeywordDatabase.Clear();
         LocalizationManager.Clear();
-        DamageTypeRegistry.ResetToCoreDefaults();
+        DamageTypeRegistry.Reset();
         _loadedModIds.Clear();
 
         // 1. 바닐라(Core) 모드 로딩
@@ -402,8 +402,17 @@ public class ModLoader
         }
     }
 
-    private void LoadDamageTypesFromPath(string damageTypesPath, string modId)
+    /// <summary>
+    /// 지정한 YAML/DamageTypes 디렉터리에서 모든 *.yaml 파일을 알파벳 오름차순으로 읽어
+    /// DamageTypeRegistry에 등록합니다.
+    /// </summary>
+    public static void LoadDamageTypesFromPath(string damageTypesPath, string modId)
     {
+        if (string.IsNullOrEmpty(damageTypesPath) || !Directory.Exists(damageTypesPath))
+        {
+            return;
+        }
+
         string[] yamlFiles = Directory.GetFiles(damageTypesPath, "*.yaml", SearchOption.AllDirectories);
         Array.Sort(yamlFiles, StringComparer.Ordinal);
 

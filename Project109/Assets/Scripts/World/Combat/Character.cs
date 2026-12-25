@@ -1785,7 +1785,7 @@ public class Character : MonoBehaviour, IDamageable
                     {
                         CombatResolutionBarrier.EnqueueDamageReaction(
                             this,
-                            new DamageInfo(info.caster, this, wallCollisionDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
+                            new DamageInfo(info.caster, this, wallCollisionDmg, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision")));
                     }
 
                     int selfBacklashDmg = Mathf.RoundToInt(wallCollisionDmg * 0.5f);
@@ -2221,7 +2221,7 @@ public class Character : MonoBehaviour, IDamageable
         Effect bleed = effectManager.GetEffect("Bleeding");
         if (bleed == null || bleed.currentStack <= 0) return false;
 
-        TakeDamage(new DamageInfo(bleed.caster, this, bleed.currentStack, DamageFlag.HPLoss, DamageTypeRegistry.BleedingId));
+        TakeDamage(new DamageInfo(bleed.caster, this, bleed.currentStack, DamageFlag.HPLoss, DamageTypeRegistry.GetOrRegister("Bleeding")));
         return true;
     }
 
@@ -2273,10 +2273,10 @@ public class Character : MonoBehaviour, IDamageable
         int wallDmg = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride, collisionCaster);
         if (wallDmg <= 0 || isDead)
         {
-            return new DamageInfo(collisionCaster, this, 0, DamageFlag.Collision, DamageTypeRegistry.CollisionId);
+            return new DamageInfo(collisionCaster, this, 0, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision"));
         }
 
-        return TakeDamage(new DamageInfo(collisionCaster, this, wallDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
+        return TakeDamage(new DamageInfo(collisionCaster, this, wallDmg, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision")));
     }
 
     /// <summary>
@@ -2453,11 +2453,11 @@ public class Character : MonoBehaviour, IDamageable
 
                             if (selfUnitDmg > 0 && !isDead)
                             {
-                                TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
+                                TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision")));
                             }
                             if (otherUnitDmg > 0 && !collidedUnit.isDead)
                             {
-                                collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
+                                collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision")));
                             }
                         }
                         else
@@ -2467,11 +2467,11 @@ public class Character : MonoBehaviour, IDamageable
                             {
                                 if (!isDead)
                                 {
-                                    TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
+                                    TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision")));
                                 }
                                 if (collidedDestructible != null && !collidedDestructible.isDead)
                                 {
-                                    collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision, DamageTypeRegistry.CollisionId));
+                                    collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision, DamageTypeRegistry.GetOrRegister("Collision")));
                                 }
                             }
                         }

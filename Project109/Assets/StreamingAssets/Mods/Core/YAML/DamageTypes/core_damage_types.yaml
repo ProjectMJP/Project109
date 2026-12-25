@@ -1,0 +1,11 @@
+# Core 모드 기본 피해 유형 정의 (SSOT)
+# ModLoader가 Core -> 유저 모드(알파벳 오름차순) 순으로 적재하며 결정론적 정수 ID를 부여합니다.
+# 유저 모드는 자체 YAML/DamageTypes/*.yaml에 키를 선언하면 "modId:typeName"으로 자동 등록됩니다.
+damageTypes:
+  - Normal
+  - Magic
+  - Bleeding
+  - Poison
+  - Burn
+  - Collision
+  - Reflected

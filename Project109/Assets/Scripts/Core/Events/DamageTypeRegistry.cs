@@ -6,8 +6,9 @@ namespace EventStructs
 {
     /// <summary>
     /// 전투 피해 유형의 문자열 키와 정수 ID(DamageInfo.damageTypeID) 간 양방향 매핑을 관리하는 전역 레지스트리입니다.
-    /// - ModLoader 적재 시 Core 기본 유형(0~6)을 고정 순서로 선등록한 뒤, 유저 모드를 폴더명 오름차순으로 등록해
-    ///   동일 모드 구성에서 결정론적 int ID를 보장합니다.
+    /// - 엔진 구조체(DamageInfo)의 기본값 0("Normal")만 최소 불변식으로 예약하며,
+    ///   Core 모드 기본 피해 유형과 유저 모드 커스텀 피해 유형은 모두 각 모드의 YAML/DamageTypes/*.yaml에서
+    ///   Core -> 유저 모드(폴더명 오름차순) 순으로 결정론적 등록됩니다.
     /// - 유저 모드 피해 유형은 "modId:type" 네임스페이스 키로 등록해 다중 모드 간 충돌을 방지합니다.
     /// </summary>
     public static class DamageTypeRegistry
@@ -16,47 +17,29 @@ namespace EventStructs
         public const string CoreModId = "Core";
 
         public const string NormalKey = "Normal";
-        public const string MagicKey = "Magic";
-        public const string BleedingKey = "Bleeding";
-        public const string PoisonKey = "Poison";
-        public const string BurnKey = "Burn";
-        public const string CollisionKey = "Collision";
-        public const string ReflectedKey = "Reflected";
-
         public const int NormalId = 0;
-        public const int MagicId = 1;
-        public const int BleedingId = 2;
-        public const int PoisonId = 3;
-        public const int BurnId = 4;
-        public const int CollisionId = 5;
-        public const int ReflectedId = 6;
 
         private static readonly Dictionary<string, int> _keyToId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private static readonly List<string> _idToKey = new List<string>(16);
 
         static DamageTypeRegistry()
         {
-            ResetToCoreDefaults();
+            Reset();
         }
 
         public static int Count => _idToKey.Count;
 
         /// <summary>
-        /// 레지스트리를 초기화하고 Core 기본 피해 유형 7종을 결정론적 고정 ID(0~6)로 재등록합니다.
+        /// 레지스트리를 초기화하고 DamageInfo 기본값(0 = "Normal")만 예약합니다.
+        /// Core 및 유저 모드의 나머지 피해 유형은 ModLoader가 YAML/DamageTypes/*.yaml에서 순차 등록합니다.
         /// </summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void ResetToCoreDefaults()
+        public static void Reset()
         {
             _keyToId.Clear();
             _idToKey.Clear();
 
-            Register(NormalKey);    // 0
-            Register(MagicKey);     // 1
-            Register(BleedingKey);  // 2
-            Register(PoisonKey);    // 3
-            Register(BurnKey);      // 4
-            Register(CollisionKey); // 5
-            Register(ReflectedKey); // 6
+            Register(NormalKey); // 0 (DamageInfo 구조체 기본값)
         }
 
         /// <summary>
