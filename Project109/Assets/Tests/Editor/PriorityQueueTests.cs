@@ -267,4 +267,132 @@ public class PriorityQueueTests
             }
         }
     }
+
+    [Test]
+    public void RoutePathfinding_EqualCostDifferentStepPaths_AStarMatchesOptimalCost_AndDijkstraRetraceMatchesMinSteps()
+    {
+        var cleanup = new List<UnityEngine.Object>();
+        try
+        {
+            // 동비용(140)·상이 스텝(4칸 위험 경유 vs 14칸 무위험 우회) 육각 격자 구성
+            const int cols = 8;
+            const int rows = 6;
+            const int penalty = AIPositionPlanner.DefaultHazardPenaltyCost;
+
+            GameObject mapGo = new GameObject("EqualCostTestMap");
+            cleanup.Add(mapGo);
+            GameMap gameMap = mapGo.AddComponent<GameMap>();
+            gameMap.mapColumn = cols;
+            gameMap.mapRow = rows;
+
+            List<List<Tile>> grid = CreateGrid(cols, rows, cleanup);
+            for (int c = 0; c < cols; c++)
+            {
+                for (int r = 0; r < rows; r++)
+                {
+                    grid[c][r].ownerMap = gameMap;
+                    grid[c][r].terrainType = TerrainType.Wall;
+                }
+            }
+
+            FieldInfo tileMapField = typeof(GameMap).GetField("tileMap", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(tileMapField);
+            tileMapField.SetValue(gameMap, grid);
+
+            Tile OpenAxial(int q, int r)
+            {
+                Vector2Int oddR = HexMath.AxialToOddR(q, r);
+                Tile tile = grid[oddR.x][oddR.y];
+                tile.terrainType = TerrainType.Walkable;
+                return tile;
+            }
+
+            // Start(0,4) -> Target(3,4)
+            Tile start = OpenAxial(0, 4);
+            Tile target = OpenAxial(3, 4);
+            Tile playerTile = OpenAxial(4, 4);
+
+            // Path A (4스텝, A1에 페널티 100 -> 총 비용 40 + 100 = 140)
+            Tile a1 = OpenAxial(0, 5);
+            OpenAxial(1, 5);
+            OpenAxial(2, 5);
+            a1.SetTrap(new WeightedTestHazard("EqualCostHazard"));
+
+            // Path B (14스텝 무위험 우회 -> 총 비용 14 * 10 = 140)
+            OpenAxial(0, 3);
+            OpenAxial(0, 2);
+            OpenAxial(0, 1);
+            OpenAxial(1, 0);
+            OpenAxial(2, 0);
+            OpenAxial(3, 0);
+            OpenAxial(4, 0);
+            OpenAxial(5, 0);
+            OpenAxial(6, 0);
+            OpenAxial(6, 1);
+            OpenAxial(5, 2);
+            OpenAxial(4, 2);
+            OpenAxial(3, 3);
+
+            Character enemy = CreateMover("EqualCostEnemy", cleanup);
+            enemy.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveRange = 4 });
+            enemy.characterMove.SetCurrentTile(start);
+            start.occupyingCharacter = enemy;
+
+            Character player = CreateMover("EqualCostPlayer", cleanup);
+            player.faction = CharacterFaction.Player;
+            player.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveRange = 4 });
+            player.characterMove.SetCurrentTile(playerTile);
+            playerTile.occupyingCharacter = player;
+
+            var pathfinder = new RoutePathfinding();
+            var aStarPath = new List<Tile>(16);
+            var dijkstraPath = new List<Tile>(16);
+
+            // 1. A* 최소 비용(gCost == 140) 일치 검증
+            pathfinder.TilePathfindingNonAlloc(start, target, grid, aStarPath, MoverCapability.None, enemy, penalty, out int aStarCost);
+            Assert.AreEqual(140, aStarCost, "동비용·상이 스텝 경로에서도 A*는 최적 총 비용(140)을 보장해야 합니다.");
+            Assert.AreEqual(14, aStarPath.Count, "HCost 타이브레이크로 A*가 14스텝 동비용 경로를 선택하는 경계 조건이어야 합니다.");
+
+            // 2. Dijkstra + RetraceComputedPathNonAlloc 최소 스텝(4스텝) 일치 검증
+            Assert.IsTrue(pathfinder.ComputeReachableCosts(start, grid, MoverCapability.None, enemy, penalty));
+            Vector2Int targetCoord = target.GetCoord();
+            Assert.IsTrue(pathfinder.TryGetReachableNodeInfo(targetCoord.x, targetCoord.y, out int dijkstraCost, out int dijkstraSteps));
+            Assert.AreEqual(aStarCost, dijkstraCost, "A*와 Dijkstra의 최적 비용이 일치해야 합니다.");
+            Assert.AreEqual(4, dijkstraSteps, "Dijkstra는 동비용 경로 중 최소 스텝(4스텝)을 선택해야 합니다.");
+
+            pathfinder.RetraceComputedPathNonAlloc(target, grid, dijkstraPath);
+            Assert.AreEqual(dijkstraSteps, dijkstraPath.Count, "RetraceComputedPathNonAlloc은 최소 스텝 경로를 그대로 복원해야 합니다.");
+            Assert.AreSame(a1, dijkstraPath[0]);
+            Assert.AreSame(target, dijkstraPath[dijkstraPath.Count - 1]);
+
+            // 3. TryRetraceComputedPathNonAlloc 1회 소비(consumeCache: true) 검증
+            var cachedPath = new List<Tile>(16);
+            Assert.IsTrue(pathfinder.TryRetraceComputedPathNonAlloc(start, target, grid, cachedPath, MoverCapability.None, enemy, penalty, consumeCache: true));
+            Assert.AreEqual(4, cachedPath.Count);
+            Assert.IsFalse(pathfinder.TryRetraceComputedPathNonAlloc(start, target, grid, cachedPath, MoverCapability.None, enemy, penalty, consumeCache: false));
+
+            // 4. AIPositionPlanner.PlanOptimalPosition 직후 GetClampedMoveTarget이 Dijkstra 캐시를 재사용해 4스텝 내 목적지 도달
+            Card meleeCard = new Card(new CardData
+            {
+                cardName = "EqualCostMelee",
+                cardType = "Attack",
+                targetType = "SingleEnemy",
+                targetMinDistance = 1,
+                targetMaxDistance = 1
+            }, enemy, null, -21);
+
+            Tile optimal = AIPositionPlanner.PlanOptimalPosition(enemy, player, meleeCard, gameMap);
+            Assert.AreSame(target, optimal);
+
+            Tile clamped = AIPositionPlanner.GetClampedMoveTarget(enemy, optimal, gameMap, moveRangeOverride: 4);
+            Assert.AreSame(target, clamped, "PlanOptimalPosition 직후 GetClampedMoveTarget은 Dijkstra 최소 스텝(4칸) 캐시를 활용해 목적지에 도달해야 합니다.");
+        }
+        finally
+        {
+            for (int i = cleanup.Count - 1; i >= 0; i--)
+            {
+                if (cleanup[i] != null) UnityEngine.Object.DestroyImmediate(cleanup[i]);
+            }
+        }
+    }
 }

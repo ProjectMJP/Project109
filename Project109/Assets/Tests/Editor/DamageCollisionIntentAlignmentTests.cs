@@ -88,6 +88,22 @@ public class DamageCollisionIntentAlignmentTests
         }
     }
 
+    private sealed class StubShieldBreakListener : IOnBreakShield, IOnShieldBroken
+    {
+        public int BreakShieldCount { get; private set; }
+        public int ShieldBrokenCount { get; private set; }
+
+        public void OnBreakShield(DamageInfo info)
+        {
+            BreakShieldCount++;
+        }
+
+        public void OnShieldBroken(DamageInfo info)
+        {
+            ShieldBrokenCount++;
+        }
+    }
+
     private readonly List<UnityEngine.Object> _createdObjects = new List<UnityEngine.Object>();
     private readonly List<LuaTable> _createdLuaTables = new List<LuaTable>();
     private readonly List<NPCUnitController> _createdNpcControllers = new List<NPCUnitController>();
@@ -613,5 +629,61 @@ public class DamageCollisionIntentAlignmentTests
         Assert.AreEqual(0f, edgeS);
         Assert.AreEqual(1f, edgeH);
         Assert.IsFalse(edgeBroken);
+    }
+
+    [Test]
+    public void TakeDamage_FractionalShieldPierceRatio_IntegratesShieldBreakAndHpDamage()
+    {
+        Character caster = CreateTestCharacter("Caster", CharacterFaction.Player, maxHp: 100f);
+        Character target = CreateTestCharacter("Target", CharacterFaction.Enemy, maxHp: 100f);
+
+        var shieldBreakListener = new StubShieldBreakListener();
+        caster.eventBus.Add<IOnBreakShield>(shieldBreakListener);
+        target.eventBus.Add<IOnShieldBroken>(shieldBreakListener);
+
+        // 1. 비단위 실드 배율 + 소수점 관통 통합 경로: totalDamage=10, shield=10, pierce=0.35, shieldMult=1.5
+        // 단일 반올림 RoundToInt(6.5 * 1.5) = 10 >= 10 -> 실드 파괴 이벤트 발행 + 관통 피해 4 HP 반영
+        target.TakeShield(new ShieldInfo(target, target, 10f, 1));
+        DamageInfo breakHit = new DamageInfo(caster, target, 10f, DamageFlag.Normal)
+        {
+            shieldPierceRatio = 0.35f,
+            shieldMultiplier = 1.5f,
+            healthMultiplier = 1.0f
+        };
+        breakHit.SetIgnoreFacing();
+        breakHit = target.TakeDamage(breakHit);
+
+        Assert.AreEqual(10f, breakHit.finalDamageAmount);
+        Assert.AreEqual(10f, breakHit.shieldDamageAmount);
+        Assert.AreEqual(4f, breakHit.hpDamageAmount);
+        Assert.IsTrue(breakHit.isShieldBroken, "TakeDamage 통합 경로에서 단일 반올림 기준으로 실드가 파괴되어야 합니다.");
+        Assert.IsFalse(breakHit.isBlocked);
+        Assert.AreEqual(0f, target.shield);
+        Assert.AreEqual(96f, target.curHealth);
+        Assert.AreEqual(1, shieldBreakListener.BreakShieldCount, "공격자 BreakShield 이벤트가 1회 발행되어야 합니다.");
+        Assert.AreEqual(1, shieldBreakListener.ShieldBrokenCount, "피격자 ShieldBroken 이벤트가 1회 발행되어야 합니다.");
+
+        // 2. 단위 배율(1.0/1.0) + 소수점 관통 미파괴 통합 경로: totalDamage=10, shield=10, pierce=0.35
+        // nominalPierce=4, effectiveShieldAttack=6 -> shieldDamage(6) + hpDamage(4) == totalDamage(10)
+        target.TakeShield(new ShieldInfo(target, target, 10f, 1));
+        DamageInfo unitHit = new DamageInfo(caster, target, 10f, DamageFlag.Normal)
+        {
+            shieldPierceRatio = 0.35f,
+            shieldMultiplier = 1.0f,
+            healthMultiplier = 1.0f
+        };
+        unitHit.SetIgnoreFacing();
+        unitHit = target.TakeDamage(unitHit);
+
+        Assert.AreEqual(10f, unitHit.finalDamageAmount);
+        Assert.AreEqual(6f, unitHit.shieldDamageAmount);
+        Assert.AreEqual(4f, unitHit.hpDamageAmount);
+        Assert.AreEqual(unitHit.finalDamageAmount, unitHit.shieldDamageAmount + unitHit.hpDamageAmount);
+        Assert.IsFalse(unitHit.isShieldBroken);
+        Assert.IsFalse(unitHit.isBlocked);
+        Assert.AreEqual(4f, target.shield);
+        Assert.AreEqual(92f, target.curHealth);
+        Assert.AreEqual(1, shieldBreakListener.BreakShieldCount);
+        Assert.AreEqual(1, shieldBreakListener.ShieldBrokenCount);
     }
 }

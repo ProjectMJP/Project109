@@ -94,6 +94,23 @@ public class RoutePathfinding
     private int _lastComputedCols = 0;
     private int _lastComputedRows = 0;
     private TileNode _lastStartNode;
+    private int _lastStartTileId = 0;
+    private int _lastMoverId = 0;
+    private MoverCapability _lastCapabilities = MoverCapability.None;
+    private int _lastHazardPenaltyCost = 0;
+    private bool _hasComputedCache = false;
+
+    private void InvalidateComputedCache()
+    {
+        _lastComputedCols = 0;
+        _lastComputedRows = 0;
+        _lastStartNode = null;
+        _lastStartTileId = 0;
+        _lastMoverId = 0;
+        _lastCapabilities = MoverCapability.None;
+        _lastHazardPenaltyCost = 0;
+        _hasComputedCache = false;
+    }
 
     public List<Tile> TilePathfinding(Tile start, Tile target, List<List<Tile>> map, MoverCapability capabilities = MoverCapability.None)
     {
@@ -147,9 +164,7 @@ public class RoutePathfinding
         }
 
         _tileQueue.Clear();
-        _lastComputedCols = 0;
-        _lastComputedRows = 0;
-        _lastStartNode = null;
+        InvalidateComputedCache();
 
         // 노드 맵 캐시 갱신 (무할당 재활용, 다른 유닛 점유 타일 차단 + 위험 타일 회피 페널티 적용)
         MakeTileNodeMap(map, capabilities, start, target, moverCharacter, hazardPenaltyCost);
@@ -230,11 +245,9 @@ public class RoutePathfinding
         Character moverCharacter = null,
         int hazardPenaltyCost = 0)
     {
-        _lastComputedCols = 0;
-        _lastComputedRows = 0;
-        _lastStartNode = null;
+        InvalidateComputedCache();
 
-        if (start == null || map == null || map.Count == 0 || map[0].Count == 0)
+        if (start == null || map == null || map.Count == 0 || map[0] == null || map[0].Count == 0)
         {
             return false;
         }
@@ -293,6 +306,11 @@ public class RoutePathfinding
         _lastComputedCols = cols;
         _lastComputedRows = rows;
         _lastStartNode = startNode;
+        _lastStartTileId = start.GetInstanceID();
+        _lastMoverId = moverCharacter != null ? moverCharacter.GetInstanceID() : 0;
+        _lastCapabilities = capabilities;
+        _lastHazardPenaltyCost = hazardPenaltyCost;
+        _hasComputedCache = true;
         return true;
     }
 
@@ -348,6 +366,81 @@ public class RoutePathfinding
         }
 
         RetracePathNonAlloc(_lastStartNode, targetNode, map, results);
+    }
+
+    /// <summary>
+    /// 직전 ComputeReachableCosts 호출이 동일한 탐색 조건(시작 타일·맵 크기·이동 능력·이동자·위험 페널티)으로 계산되었고
+    /// 목표 타일이 도달 가능한 경우, 재탐색 없이 Dijkstra 최단(최소 비용·최소 스텝) 경로를 힙 할당 없이 역추적합니다.
+    /// </summary>
+    public bool TryRetraceComputedPathNonAlloc(
+        Tile start,
+        Tile target,
+        List<List<Tile>> map,
+        List<Tile> results,
+        MoverCapability capabilities,
+        Character moverCharacter,
+        int hazardPenaltyCost,
+        bool consumeCache = false)
+    {
+        if (results == null) return false;
+        results.Clear();
+
+        if (!_hasComputedCache || _lastStartNode == null || _tileNodeMap == null ||
+            start == null || target == null ||
+            map == null || map.Count == 0 || map[0] == null || map[0].Count == 0)
+        {
+            return false;
+        }
+
+        if (map.Count != _lastComputedCols || map[0].Count != _lastComputedRows)
+        {
+            return false;
+        }
+
+        if (start.GetInstanceID() != _lastStartTileId ||
+            capabilities != _lastCapabilities ||
+            hazardPenaltyCost != _lastHazardPenaltyCost)
+        {
+            return false;
+        }
+
+        int moverId = moverCharacter != null ? moverCharacter.GetInstanceID() : 0;
+        if (moverId != _lastMoverId)
+        {
+            return false;
+        }
+
+        Vector2Int startCoord = start.GetCoord();
+        if (startCoord.x != _lastStartNode.gridX || startCoord.y != _lastStartNode.gridY)
+        {
+            return false;
+        }
+
+        Vector2Int targetCoord = target.GetCoord();
+        if (targetCoord.x < 0 || targetCoord.x >= _lastComputedCols ||
+            targetCoord.y < 0 || targetCoord.y >= _lastComputedRows)
+        {
+            return false;
+        }
+
+        List<Tile> targetCol = map[targetCoord.x];
+        if (targetCol == null || targetCoord.y >= targetCol.Count || targetCol[targetCoord.y] != target)
+        {
+            return false;
+        }
+
+        TileNode targetNode = _tileNodeMap[targetCoord.x, targetCoord.y];
+        if (targetNode == null || !targetNode.isClosed || targetNode.gCost >= int.MaxValue)
+        {
+            return false;
+        }
+
+        RetracePathNonAlloc(_lastStartNode, targetNode, map, results);
+        if (consumeCache)
+        {
+            InvalidateComputedCache();
+        }
+        return true;
     }
 
     private void RetracePathNonAlloc(TileNode startNode, TileNode endNode, List<List<Tile>> map, List<Tile> results)

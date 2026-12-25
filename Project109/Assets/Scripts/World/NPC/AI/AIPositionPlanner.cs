@@ -131,7 +131,19 @@ public static class AIPositionPlanner
         RoutePathfinding pathfinder = RoutePathfinding.Shared;
         
         MoverCapability caps = (caster != null && caster.characterMove != null) ? caster.characterMove.capabilities : MoverCapability.None;
-        pathfinder.TilePathfindingNonAlloc(currentTile, finalDestination, tileMap, _pathScratch, caps, caster, DefaultHazardPenaltyCost, out _);
+        // 직전 PlanOptimalPosition의 동일 조건 Dijkstra 캐시가 유효하면 재탐색 없이 최소 비용·최소 스텝 경로를 그대로 역추적
+        if (!pathfinder.TryRetraceComputedPathNonAlloc(
+            currentTile,
+            finalDestination,
+            tileMap,
+            _pathScratch,
+            caps,
+            caster,
+            DefaultHazardPenaltyCost,
+            consumeCache: true))
+        {
+            pathfinder.TilePathfindingNonAlloc(currentTile, finalDestination, tileMap, _pathScratch, caps, caster, DefaultHazardPenaltyCost, out _);
+        }
         if (_pathScratch.Count == 0) return currentTile;
 
         // 이동 사거리 한도로 경로 자르기
