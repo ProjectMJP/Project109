@@ -186,9 +186,12 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
     private void LateUpdate()
     {
+        // 에셋 캐시 초기 로딩이 진행 중일 때는 프리팹 미준비 상태이므로 재시도 횟수를 소모하지 않고 대기한다.
+        bool isAssetCacheStillLoading = AssetCacheManager.instance != null && !AssetCacheManager.instance.isLoadComplete;
+
         // UIManager 타이밍 지연 대응: 뷰가 아직 생성되지 않은 경우 상한 내에서만 재시도
         bool needsIntentView = character != null && character.faction == CharacterFaction.Enemy && intentUI == null;
-        if ((statusBarUI == null || needsIntentView) && !_viewRequestExhausted && UIManager.instance != null)
+        if (!isAssetCacheStillLoading && (statusBarUI == null || needsIntentView) && !_viewRequestExhausted && UIManager.instance != null)
         {
             bool hadStatusBarBefore = statusBarUI != null;
             _viewRequestRetryCount++;
@@ -424,7 +427,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     {
         if (!_isBattleActive || character == null || character.isDead) return;
 
-        if (intentUI == null && character.faction == CharacterFaction.Enemy && UIManager.instance != null)
+        if (intentUI == null && !_viewRequestExhausted && character.faction == CharacterFaction.Enemy && UIManager.instance != null)
         {
             RequestViewsFromUIManager();
         }

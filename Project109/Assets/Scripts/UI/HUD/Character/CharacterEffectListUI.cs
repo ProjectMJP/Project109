@@ -256,22 +256,6 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI, IWorldUIPool
     }
 
     /// <summary>
-    /// 활성화된 모든 이펙트 아이콘의 남은 지속시간 쿨다운 링을 갱신합니다. (도트 모드에서는 즉시 반환하여 0 할당)
-    /// </summary>
-    public void RefreshDurations()
-    {
-        if (useDotMode) return;
-
-        for (int i = 0; i < activeEffectItems.Count; i++)
-        {
-            if (activeEffectItems[i] != null)
-            {
-                activeEffectItems[i].RefreshCooldownGauge();
-            }
-        }
-    }
-
-    /// <summary>
     /// 지속시간이 실제 변동된 특정 이펙트 아이콘의 쿨다운 링만 갱신합니다. (도트 모드에서는 즉시 반환하여 0 할당)
     /// </summary>
     public void RefreshEffectDuration(Effect effect)

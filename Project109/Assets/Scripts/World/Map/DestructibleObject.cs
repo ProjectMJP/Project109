@@ -317,7 +317,8 @@ public class DestructibleObject : MonoBehaviour, IDamageable
             _lastBrightFlashTime = now;
         }
 
-        _flashDurationCurrent = BaseHitFlashDuration;
+        float speed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+        _flashDurationCurrent = Mathf.Max(0.05f, BaseHitFlashDuration / speed);
         _flashElapsedForTest = 0f;
         _isFlashActive = true;
 

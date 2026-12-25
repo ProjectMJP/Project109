@@ -197,6 +197,12 @@ public class CameraController : MonoBehaviour
     {
         if (reduceCameraMotion)
         {
+            if (CurrentMode == CameraControlMode.Focusing && EnsureCameraBound())
+            {
+                RemoveAppliedShakeOffset();
+                mainCamera.transform.position = _focusTargetPos;
+                CurrentMode = CameraControlMode.Free;
+            }
             ResetZoom(immediate: true);
             StopFollow();
         }

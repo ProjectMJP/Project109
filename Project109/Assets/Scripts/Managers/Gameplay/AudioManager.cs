@@ -148,7 +148,7 @@ public class AudioManager : MonoBehaviour, IAudioService
     private readonly Dictionary<string, float> _sfxCooldownOverrides = new Dictionary<string, float>(StringComparer.Ordinal)
     {
         { AudioCueKeys.SFX_CARD_HOVER, 0.06f },
-        { AudioCueKeys.SFX_CARD_DRAW, 0.045f },
+        { AudioCueKeys.SFX_CARD_DRAW, 0.03f },
         { AudioCueKeys.SFX_CARD_DISCARD, 0.045f },
         { AudioCueKeys.SFX_CARD_EXHAUST, 0.05f },
         { AudioCueKeys.SFX_COMBAT_HIT, 0.05f },
@@ -663,6 +663,7 @@ public class AudioManager : MonoBehaviour, IAudioService
         EnsureAudioSourcesInitialized();
 
         string effectiveKey = !string.IsNullOrEmpty(throttleKey) ? throttleKey : clip.name;
+        string effectiveResolvedKey = !string.IsNullOrEmpty(resolvedKey) ? resolvedKey : effectiveKey;
         float now = ClockProviderForTest != null ? ClockProviderForTest() : Time.unscaledTime;
         float cooldown = GetSfxCooldown(effectiveKey);
 
@@ -674,6 +675,21 @@ public class AudioManager : MonoBehaviour, IAudioService
             }
         }
 
+        // 폴백으로 다른 키의 클립을 공유 재생하는 경우, 대상 resolvedKey의 쿨다운도 함께 확인하여
+        // 동일 프레임에 동일 클립이 2회 중첩 재생(예: SFX_CARD_PLAY 직후 SFX_CARD_EXHAUST 폴백)되는 현상을 차단한다.
+        bool hasDistinctResolvedKey = !string.Equals(effectiveResolvedKey, effectiveKey, StringComparison.Ordinal);
+        if (hasDistinctResolvedKey)
+        {
+            float resolvedCooldown = GetSfxCooldown(effectiveResolvedKey);
+            if (resolvedCooldown > 0f && _lastSfxPlayedTime.TryGetValue(effectiveResolvedKey, out float lastResolvedTime))
+            {
+                if ((now - lastResolvedTime) < resolvedCooldown)
+                {
+                    return false;
+                }
+            }
+        }
+
         AudioSource source = AcquireSfxSource();
         if (source == null)
         {
@@ -681,8 +697,12 @@ public class AudioManager : MonoBehaviour, IAudioService
         }
 
         _lastSfxPlayedTime[effectiveKey] = now;
+        if (hasDistinctResolvedKey)
+        {
+            _lastSfxPlayedTime[effectiveResolvedKey] = now;
+        }
         _lastPlayedSfxKey = effectiveKey;
-        _lastResolvedSfxKey = !string.IsNullOrEmpty(resolvedKey) ? resolvedKey : effectiveKey;
+        _lastResolvedSfxKey = effectiveResolvedKey;
 
         float lo = Mathf.Clamp(Mathf.Min(minPitch, maxPitch), 0.5f, 2.0f);
         float hi = Mathf.Clamp(Mathf.Max(minPitch, maxPitch), 0.5f, 2.0f);

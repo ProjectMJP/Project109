@@ -1022,11 +1022,12 @@ public class BattleHandPanel : UIPanelBase
             else if (isZoomed)
             {
                 // 현재 호버 확대 중인 카드는 CardUI가 수평 슬라이드 및 확대 상태를 유지하도록 간섭하지 않음
-                CancelEntryHandles(entry);
+                // (진입 중 예약된 드로우 SFX 지연 핸들은 유지하여 오디오 누락 방지)
+                CancelEntryHandles(entry, cancelSfxDelay: false);
             }
             else
             {
-                CancelEntryHandles(entry);
+                CancelEntryHandles(entry, cancelSfxDelay: false);
                 if (entry.cardUI != null)
                 {
                     // OnPointerExit 복귀 트윈과 레이아웃 슬라이드 트윈이 동시에 위치를 덮어쓰지 않도록 차단
@@ -1575,7 +1576,7 @@ public class BattleHandPanel : UIPanelBase
         PlayStaggeredDrawSfx();
     }
 
-    private void CancelEntryHandles(HandCardEntry entry)
+    private void CancelEntryHandles(HandCardEntry entry, bool cancelSfxDelay = true)
     {
         if (entry == null) return;
 
@@ -1583,13 +1584,16 @@ public class BattleHandPanel : UIPanelBase
         if (entry.scaleHandle.IsActive()) entry.scaleHandle.TryCancel();
         if (entry.rotHandle.IsActive()) entry.rotHandle.TryCancel();
         if (entry.alphaHandle.IsActive()) entry.alphaHandle.TryCancel();
-        if (entry.sfxDelayHandle.IsActive()) entry.sfxDelayHandle.TryCancel();
+        if (cancelSfxDelay && entry.sfxDelayHandle.IsActive()) entry.sfxDelayHandle.TryCancel();
 
         entry.posHandle = MotionHandle.None;
         entry.scaleHandle = MotionHandle.None;
         entry.rotHandle = MotionHandle.None;
         entry.alphaHandle = MotionHandle.None;
-        entry.sfxDelayHandle = MotionHandle.None;
+        if (cancelSfxDelay)
+        {
+            entry.sfxDelayHandle = MotionHandle.None;
+        }
     }
 
     private HandCardEntry RentEntry()

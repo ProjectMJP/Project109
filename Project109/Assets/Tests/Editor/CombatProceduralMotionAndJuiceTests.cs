@@ -1062,6 +1062,13 @@ public class CombatProceduralMotionAndJuiceTests
 
             controller.FocusOnPosition(targetGo.transform.position, duration: 1.0f, immediate: false);
             Assert.AreEqual(CameraControlMode.Free, controller.CurrentMode, "ReduceCameraMotion 활성 시 FocusOnPosition은 스무스 스윕 대신 즉시 정착해야 합니다.");
+
+            // 진행 중이던 Focusing 스윕 도중 ReduceCameraMotion을 켜면 즉시 목표 좌표로 스냅하고 Free 전환
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(false, savePrefs: false);
+            controller.FocusOnPosition(new Vector3(-5f, 0f, -3f), duration: 1.0f, immediate: false);
+            Assert.AreEqual(CameraControlMode.Focusing, controller.CurrentMode);
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(true, savePrefs: false);
+            Assert.AreEqual(CameraControlMode.Free, controller.CurrentMode, "진행 중 Focusing 스윕은 ReduceCameraMotion ON 시 즉시 스냅 종료되어야 합니다.");
         }
         finally
         {
@@ -1223,6 +1230,13 @@ public class CombatProceduralMotionAndJuiceTests
         audioClock += 0.1f;
         Assert.IsTrue(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_EXHAUST));
         Assert.AreEqual(AudioCueKeys.SFX_CARD_PLAY, audioMgr.LastResolvedSfxKey);
+
+        // 동일 프레임에 SFX_CARD_PLAY 직후 폴백 대상이 같은 SFX_CARD_EXHAUST를 호출하면 중첩 차단되어야 함
+        audioClock += 0.1f;
+        Assert.IsTrue(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_PLAY));
+        Assert.IsFalse(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_EXHAUST), "동일 프레임 폴백 resolvedKey 중첩 재생이 차단되어야 합니다.");
+        audioClock += 0.1f;
+        Assert.IsTrue(audioMgr.PlaySFX(AudioCueKeys.SFX_CARD_EXHAUST));
 
         InvokePrivateMethod(audioMgr, "OnDestroy");
         SetStaticPrivateField(typeof(AudioManager), "_instance", null);

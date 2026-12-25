@@ -46,6 +46,7 @@ public static class EditorTestResetUtility
 
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
         GameFeelAccessibilitySettings.ResetToDefaults(savePrefs: false);
+        UIDragInputGuard.ClearAll();
         TimeScaleCoordinator.ResetAll();
     }
 
