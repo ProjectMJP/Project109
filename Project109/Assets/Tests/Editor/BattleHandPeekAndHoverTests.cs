@@ -504,4 +504,118 @@ public class BattleHandPeekAndHoverTests
 
         handPanel.UnbindBattleDeck();
     }
+
+    [Test]
+    public void BattleUIPanel_OnClose_ClearsBattleHandPanelBeforeDeactivation_AndPrefabBindsFacingLockIndicator()
+    {
+        var (canvas, _) = CreateTestCanvas("HandCloseLifecycleCanvas");
+        BattleUIPanel battleUI = InstantiateBattleUIPanel(canvas);
+        BattleHandPanel handPanel = battleUI.HandPanel;
+
+        // 1. 정적 배치된 BattleFacingLockIndicator 프리팹 바인딩 검증
+        Assert.IsNotNull(battleUI.FacingLockIndicator, "BattleUIPanel.prefab에 BattleFacingLockIndicator가 정적 바인딩되어야 합니다.");
+        Assert.AreEqual(0, battleUI.FacingLockIndicator.gameObject.layer, "BattleFacingLockIndicator는 월드 LineRenderer 렌더링을 위해 Default(0) 레이어여야 합니다.");
+        Assert.IsNotNull(battleUI.FacingLockIndicator.GetComponent<LineRenderer>(), "BattleFacingLockIndicator에 LineRenderer가 정적 부착되어야 합니다.");
+
+        // 2. BattleUIPanel.OnClose() 호출 시 SetActive(false) 이전에 BattleHandPanel 손패가 선행 정리되어야 함
+        Card card1 = CreateTestCard("종료정리카드1", 1);
+        Card card2 = CreateTestCard("종료정리카드2", 1);
+        CardUI card1UI = InstantiateActionCardUI(handPanel.contentTransform, "CloseCard1");
+        CardUI card2UI = InstantiateActionCardUI(handPanel.contentTransform, "CloseCard2");
+        RegisterCardsInHandPanel(handPanel, (card1, card1UI), (card2, card2UI));
+
+        IList activeList = GetPrivateField<IList>(handPanel, "activeCardUIs");
+        IDictionary entryMap = GetPrivateField<IDictionary>(handPanel, "_activeEntryMap");
+        Assert.AreEqual(2, activeList.Count);
+        Assert.AreEqual(2, entryMap.Count);
+
+        battleUI.OnClose();
+        Assert.IsTrue(battleUI.gameObject.activeSelf, "OnClose() 시점에는 아직 부모가 활성 상태여야 합니다.");
+        Assert.AreEqual(0, activeList.Count, "BattleUIPanel.OnClose()에서 BattleHandPanel 손패 풀 반환이 선행 완료되어야 합니다.");
+        Assert.AreEqual(0, entryMap.Count);
+
+        // 이후 SetActive(false) / OnDisable() 호출 시 추가 오류 없이 멱등 종료
+        battleUI.gameObject.SetActive(false);
+        InvokePrivateMethod(handPanel, "OnDisable");
+        InvokePrivateMethod(battleUI, "OnDisable");
+        Assert.AreEqual(0, activeList.Count);
+
+        // 3. OnClose() 없이 비정상 OnDisable()만 호출되어도 안전 폴백(allowPoolReturn: false)으로 정리되어야 함
+        battleUI.gameObject.SetActive(true);
+        InvokePrivateMethod(battleUI, "OnEnable");
+        InvokePrivateMethod(handPanel, "OnEnable");
+
+        Card card3 = CreateTestCard("폴백카드", 1);
+        CardUI card3UI = InstantiateActionCardUI(handPanel.contentTransform, "FallbackCard3");
+        RegisterCardsInHandPanel(handPanel, (card3, card3UI));
+        Assert.AreEqual(1, activeList.Count);
+
+        handPanel.gameObject.SetActive(false);
+        InvokePrivateMethod(handPanel, "OnDisable");
+        Assert.AreEqual(0, activeList.Count);
+        Assert.AreEqual(0, entryMap.Count);
+    }
+
+    [Test]
+    public void CardUI_EscapeDuringDrag_CancelsDragViaInputEvent_AndBlocksPauseMenuOpen()
+    {
+        UIDragInputGuard.ClearAll();
+
+        GameObject inputGo = Track(new GameObject("[TestInputForDragEsc]"));
+        PlayerInputController inputCtrl = inputGo.AddComponent<PlayerInputController>();
+        SetStaticField<PlayerInputController>("_instance", inputCtrl);
+        SetStaticField<PlayerInputController>("_isShuttingDown", false);
+
+        GameObject gsmGo = Track(new GameObject("[TestGSMForDragEsc]"));
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        SetStaticAutoProperty<GameSceneManager>("instance", gsm);
+
+        GameObject uiPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/UIManager.prefab");
+        Assert.IsNotNull(uiPrefab);
+        GameObject uiGo = Track(UnityEngine.Object.Instantiate(uiPrefab));
+        UIManager uiManager = uiGo.GetComponent<UIManager>();
+        InvokePrivateMethod(uiManager, "Awake");
+        InvokePrivateMethod(uiManager, "OnEnable");
+
+        GameObject pausePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
+        Assert.IsNotNull(pausePrefab);
+        GameObject pauseGo = Track(UnityEngine.Object.Instantiate(pausePrefab, uiManager.popupUILayer.transform, false));
+        PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
+        InvokePrivateMethod(pausePanel, "Awake");
+        pausePanel.gameObject.SetActive(false);
+
+        var cachedPanels = GetPrivateField<Dictionary<string, UIPanelBase>>(uiManager, "_cachedPanels");
+        cachedPanels[UIConstants.PANEL_PAUSE_MENU] = pausePanel;
+
+        var (canvas, eventSystem) = CreateTestCanvas("DragEscCanvas");
+        CardUI cardUI = InstantiateActionCardUI(canvas.transform, "DragEscCardUI");
+        cardUI.usePlayGesture = true;
+        cardUI.enableZoom = true;
+        cardUI.SetHandSlot(new Vector2(0f, -105f), Vector3.one, 0);
+
+        PointerEventData pointerData = new PointerEventData(eventSystem)
+        {
+            button = PointerEventData.InputButton.Left
+        };
+
+        // 1. 카드 드래그 시작 -> UIDragInputGuard 활성 및 OnCancelEvent 구독 확인
+        cardUI.OnBeginDrag(pointerData);
+        Assert.IsTrue(cardUI.IsDragging);
+        Assert.IsTrue(UIDragInputGuard.IsAnyUIDragging);
+
+        // 2. 드래그 중 ESC 발행 -> 드래그만 취소되고 ConsumeCancel 소비, PauseMenuPanel은 열리지 않아야 함
+        bool consumed = inputCtrl.ProcessEscapeCancel();
+        Assert.IsTrue(consumed, "카드 드래그 중 ESC 입력은 CardUI가 ConsumeCancel()로 소비해야 합니다.");
+        Assert.IsFalse(cardUI.IsDragging, "ESC 입력으로 카드 드래그가 취소되어야 합니다.");
+        Assert.IsFalse(UIDragInputGuard.IsAnyUIDragging);
+        Assert.IsTrue(UIDragInputGuard.WasDragCanceledThisFrame);
+        Assert.IsFalse(pausePanel.gameObject.activeSelf, "카드 드래그 취소 ESC와 동시에 PauseMenuPanel이 열리면 안 됩니다.");
+
+        // 3. 동일 프레임의 추가 ESC 호출도 WasDragCanceledThisFrame 가드로 차단되어야 함
+        inputCtrl.ProcessEscapeCancel();
+        Assert.IsFalse(pausePanel.gameObject.activeSelf);
+
+        UIDragInputGuard.ClearAll();
+        SetStaticAutoProperty<GameSceneManager>("instance", null);
+    }
 }

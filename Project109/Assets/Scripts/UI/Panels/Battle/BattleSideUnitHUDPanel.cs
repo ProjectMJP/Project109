@@ -323,27 +323,6 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         {
             RebuildRoster();
         }
-
-        RefreshEffectDurations();
-    }
-
-    private void RefreshEffectDurations()
-    {
-        for (int i = 0; i < _activeLeftCards.Count; i++)
-        {
-            if (_activeLeftCards[i] != null)
-            {
-                _activeLeftCards[i].RefreshEffectDurations();
-            }
-        }
-
-        for (int i = 0; i < _activeRightCards.Count; i++)
-        {
-            if (_activeRightCards[i] != null)
-            {
-                _activeRightCards[i].RefreshEffectDurations();
-            }
-        }
     }
 
     private void RebuildTeamCards(

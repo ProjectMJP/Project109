@@ -30,12 +30,12 @@ public class BattleUIPanel : UIPanelBase
 
     [Header("Facing Lock Indicator")]
     [SerializeField] private BattleFacingLockIndicator facingLockIndicator;
-    private bool _ownsRuntimeFacingLockIndicator;
 
     [Header("Tile Hover Hint")]
     [SerializeField] private BattleTileHoverHintUI tileHoverHintUI;
 
     public BattleHandPanel HandPanel => battleHandPanel;
+    public BattleFacingLockIndicator FacingLockIndicator => facingLockIndicator;
     public BattleTileHoverHintUI TileHoverHintUI => tileHoverHintUI;
     public UnityEngine.UI.Button EndTurnButton => endTurnButton;
     public GameObject StaminaBadgeContainer => staminaBadgeContainer;
@@ -87,6 +87,15 @@ public class BattleUIPanel : UIPanelBase
         if (tileHoverHintUI != null)
         {
             tileHoverHintUI.Hide();
+        }
+
+        if (facingLockIndicator == null)
+        {
+            Debug.LogWarning("[BattleUIPanel] facingLockIndicator가 바인딩되지 않았습니다! BattleUIPanel 프리팹 설정을 확인하세요.", this);
+        }
+        else
+        {
+            facingLockIndicator.Hide();
         }
 
         if (endTurnButton == null)
@@ -178,6 +187,27 @@ public class BattleUIPanel : UIPanelBase
         RefreshPlayerStaminaDisplay(force: true);
     }
 
+    public override void OnClose()
+    {
+        // 자식 BattleHandPanel의 카드 UI 풀 반환(SetParent)은 부모 SetActive(false) 이전에 선행 수행
+        if (battleHandPanel != null)
+        {
+            battleHandPanel.OnClose();
+        }
+
+        _isEndTurnHovered = false;
+        HandleTargetingStateChanged(null);
+        HandleFacingLockStateChanged(default);
+        HandleTileHoverHintChanged(default);
+
+        if (BattleTimelinePanel.Instance != null)
+        {
+            BattleTimelinePanel.Instance.SetEndTurnHoverPreview(false);
+        }
+
+        base.OnClose();
+    }
+
     protected override void OnDisable()
     {
         base.OnDisable();
@@ -221,20 +251,6 @@ public class BattleUIPanel : UIPanelBase
         if (_boundCharacter != null)
         {
             _boundCharacter.OnCharacterStaminaChanged -= HandlePlayerStaminaChanged;
-        }
-
-        if (_ownsRuntimeFacingLockIndicator && facingLockIndicator != null)
-        {
-            if (Application.isPlaying)
-            {
-                Destroy(facingLockIndicator.gameObject);
-            }
-            else
-            {
-                DestroyImmediate(facingLockIndicator.gameObject);
-            }
-            facingLockIndicator = null;
-            _ownsRuntimeFacingLockIndicator = false;
         }
     }
 
@@ -287,20 +303,15 @@ public class BattleUIPanel : UIPanelBase
 
     private void HandleFacingLockStateChanged(FacingLockState state)
     {
-        if (!state.IsLocked || !BattleFacingLockIndicator.IsEnabled)
+        if (facingLockIndicator == null)
         {
-            if (facingLockIndicator != null)
-            {
-                facingLockIndicator.Hide();
-            }
             return;
         }
 
-        if (facingLockIndicator == null)
+        if (!state.IsLocked || !BattleFacingLockIndicator.IsEnabled)
         {
-            GameObject indicatorObj = new GameObject("[BattleFacingLockIndicator]");
-            facingLockIndicator = indicatorObj.AddComponent<BattleFacingLockIndicator>();
-            _ownsRuntimeFacingLockIndicator = true;
+            facingLockIndicator.Hide();
+            return;
         }
 
         facingLockIndicator.ApplyState(state);

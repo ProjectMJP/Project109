@@ -914,6 +914,129 @@ public class BattleSideHUDAndTooltipTests
         }
     }
 
+    [Test]
+    public void EffectManager_OnEffectDurationChanged_DrivesSideHUDAndWorldEffectCooldownUpdates_WithoutLateUpdatePolling()
+    {
+        GameObject sideCardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitCardUI.prefab");
+        GameObject effectListPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterEffectListUI.prefab");
+        GameObject statusBarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterStatusBarUI.prefab");
+        Assert.IsNotNull(sideCardPrefab);
+        Assert.IsNotNull(effectListPrefab);
+        Assert.IsNotNull(statusBarPrefab);
+
+        Canvas canvas = CreateTestCanvas("EffectDurationEventCanvas");
+
+        Character enemyChar = CreateCharacter("DurationEnemy", CharacterFaction.Enemy, 80f, 100f);
+        Effect timedEffect = CreateTestEffect("DurationBurn", "화상", EffectType.Debuff, stack: 2, duration: 4f);
+        enemyChar.effectManager.AddEffect(enemyChar, timedEffect, 2, 4f);
+
+        EffectData turnData = new EffectData
+        {
+            effectName = "TurnShield",
+            displayName = "방어 태세",
+            effectType = EffectType.Buff,
+            clockType = EffectClockType.Turn,
+            isPermanent = false,
+            maxStack = 99
+        };
+        Effect turnEffect = new Effect(turnData, null);
+        enemyChar.effectManager.AddEffect(enemyChar, turnEffect, 2, 0f);
+
+        // 1. BattleSideUnitCardUI 이벤트 구동 바인딩
+        BattleSideUnitCardUI sideCard = Track(UnityEngine.Object.Instantiate(sideCardPrefab, canvas.transform, false)).GetComponent<BattleSideUnitCardUI>();
+        InvokePrivateMethod(sideCard, "Awake");
+        sideCard.Bind(new StubCharacterController(enemyChar), isPlayerSide: false);
+        Assert.AreEqual(2, sideCard.ActiveEffectItems.Count);
+        Image sideDurationFill = GetPrivateField<Image>(sideCard.ActiveEffectItems[0], "durationFillImage");
+        Assert.IsNotNull(sideDurationFill);
+        Assert.AreEqual(1f, sideDurationFill.fillAmount, 0.001f);
+
+        // 2. CharacterUIController + 비도트 모드 CharacterEffectListUI 이벤트 구동 바인딩
+        CharacterUIController uiCtrl = enemyChar.gameObject.AddComponent<CharacterUIController>();
+        InvokePrivateMethod(uiCtrl, "Awake");
+        CharacterStatusBarUI statusBar = Track(UnityEngine.Object.Instantiate(statusBarPrefab, canvas.transform, false)).GetComponent<CharacterStatusBarUI>();
+        CharacterEffectListUI effectList = Track(UnityEngine.Object.Instantiate(effectListPrefab, canvas.transform, false)).GetComponent<CharacterEffectListUI>();
+        SetPrivateField(effectList, "useDotMode", false);
+        InvokePrivateMethod(effectList, "Awake");
+        BindCharacterWorldViews(uiCtrl, statusBar, effectList, null);
+        uiCtrl.RefreshAll();
+
+        var legacyItems = GetPrivateField<List<CharacterEffectItemUI>>(effectList, "activeEffectItems");
+        Assert.AreEqual(2, legacyItems.Count);
+        Image worldDurationFill = GetPrivateField<Image>(legacyItems[0], "durationFillImage");
+        Assert.IsNotNull(worldDurationFill);
+        Assert.AreEqual(1f, worldDurationFill.fillAmount, 0.001f);
+
+        // 3. OnEffectDurationChanged 이벤트 카운트 및 Tick(0f) 무시 확인
+        int durationChangedCount = 0;
+        Effect lastChangedEffect = null;
+        enemyChar.effectManager.OnEffectDurationChanged += eff =>
+        {
+            durationChangedCount++;
+            lastChangedEffect = eff;
+        };
+
+        enemyChar.effectManager.Tick(0f);
+        Assert.AreEqual(0, durationChangedCount, "deltaTime == 0f이면 OnEffectDurationChanged가 발행되지 않아야 합니다.");
+
+        // 4. Tick(1f) 호출 시 LateUpdate 폴링 없이 양쪽 HUD의 쿨다운 게이지가 즉시 0.75로 갱신되어야 함
+        enemyChar.effectManager.Tick(1f);
+        Assert.AreEqual(1, durationChangedCount, "시간형 이펙트 실변동 시 OnEffectDurationChanged가 1회 발행되어야 합니다.");
+        Assert.AreSame(timedEffect, lastChangedEffect);
+        Assert.AreEqual(0.75f, sideDurationFill.fillAmount, 0.001f, "BattleSideUnitCardUI가 OnEffectDurationChanged 이벤트로 쿨다운 게이지를 즉시 갱신해야 합니다.");
+        Assert.AreEqual(0.75f, worldDurationFill.fillAmount, 0.001f, "CharacterUIController가 OnEffectDurationChanged 이벤트로 쿨다운 게이지를 즉시 갱신해야 합니다.");
+
+        sideCard.Unbind();
+    }
+
+    [Test]
+    public void CharacterUIController_ViewCreationFailure_StopsRetryingAfterMaxRetries()
+    {
+        GameObject uiPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/UIManager.prefab");
+        Assert.IsNotNull(uiPrefab);
+
+        GameObject uiGo = Track(UnityEngine.Object.Instantiate(uiPrefab));
+        UIManager uiManager = uiGo.GetComponent<UIManager>();
+        InvokePrivateMethod(uiManager, "Awake");
+
+        PropertyInfo cacheProp = typeof(AssetCacheManager).GetProperty("instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        object prevCache = cacheProp?.GetValue(null);
+        cacheProp?.SetValue(null, null);
+
+        try
+        {
+            Character enemyChar = CreateCharacter("MissingViewEnemy", CharacterFaction.Enemy, 50f, 100f);
+            CharacterUIController uiCtrl = enemyChar.gameObject.AddComponent<CharacterUIController>();
+            InvokePrivateMethod(uiCtrl, "Awake");
+
+            // AssetCacheManager가 없으므로 매 재시도마다 CreateWorldUI 실패 에러 로그 발생 (상한 횟수만큼만)
+            for (int i = 0; i < CharacterUIController.MaxViewRequestRetries; i++)
+            {
+                UnityEngine.TestTools.LogAssert.Expect(LogType.Error, $"[WorldUIRenderController] 필수 프리팹({UIConstants.PREFAB_CHARACTER_STATUS_BAR})이 AssetCacheManager에 로드되지 않았습니다.");
+                UnityEngine.TestTools.LogAssert.Expect(LogType.Error, $"[WorldUIRenderController] 필수 프리팹({UIConstants.PREFAB_CHARACTER_EFFECT_LIST})이 AssetCacheManager에 로드되지 않았습니다.");
+                UnityEngine.TestTools.LogAssert.Expect(LogType.Error, $"[WorldUIRenderController] 필수 프리팹({UIConstants.PREFAB_CHARACTER_INTENT})이 AssetCacheManager에 로드되지 않았습니다.");
+            }
+            UnityEngine.TestTools.LogAssert.Expect(
+                LogType.Error,
+                $"[CharacterUIController] 월드 UI 뷰 생성 재시도 상한({CharacterUIController.MaxViewRequestRetries}회)에 도달하여 자동 재시도를 중단합니다. ({enemyChar.name})");
+
+            // 상한 + 5회 LateUpdate 호출
+            for (int i = 0; i < CharacterUIController.MaxViewRequestRetries + 5; i++)
+            {
+                InvokePrivateMethod(uiCtrl, "LateUpdate");
+            }
+
+            Assert.IsTrue(uiCtrl.IsViewRequestExhausted, "재시도 상한 도달 후 자동 재시도가 중단되어야 합니다.");
+            Assert.AreEqual(CharacterUIController.MaxViewRequestRetries, uiCtrl.ViewRequestRetryCount, "재시도 횟수는 상한을 초과하지 않아야 합니다.");
+        }
+        finally
+        {
+            cacheProp?.SetValue(null, prevCache);
+            PropertyInfo uiProp = typeof(UIManager).GetProperty("instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            uiProp?.SetValue(null, null);
+        }
+    }
+
     private static void BindCharacterWorldViews(
         CharacterUIController ctrl,
         CharacterStatusBarUI statusBar,

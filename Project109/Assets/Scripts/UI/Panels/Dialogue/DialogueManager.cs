@@ -116,7 +116,6 @@ public class DialogueManager : MonoBehaviour
         dialogueUI = opened;
         dialogueUI.OnAdvanceRequested -= HandleAdvanceRequested;
         dialogueUI.OnAdvanceRequested += HandleAdvanceRequested;
-        dialogueUI.gameObject.SetActive(false);
     }
 
     public InteractableObject ActiveInteractable { get; private set; }

@@ -143,6 +143,22 @@ public class PlayerInputController : MonoBehaviour
         WasCancelConsumed = true;
     }
 
+    /// <summary>
+    /// ESC 전역 취소 입력을 이벤트 버스로 발행합니다.
+    /// </summary>
+    public bool ProcessEscapeCancel()
+    {
+        WasWorldInputBlockedOnCancel = IsWorldInputBlocked;
+        IsEscapeCancel = true;
+        WasCancelConsumed = false;
+        OnCancelEvent?.Invoke();
+        bool consumed = WasCancelConsumed;
+        WasWorldInputBlockedOnCancel = false;
+        IsEscapeCancel = false;
+        WasCancelConsumed = false;
+        return consumed;
+    }
+
     private void Update()
     {
         if (isClickPending)
@@ -163,13 +179,7 @@ public class PlayerInputController : MonoBehaviour
 
         if (isEscapePressed)
         {
-            WasWorldInputBlockedOnCancel = IsWorldInputBlocked;
-            IsEscapeCancel = true;
-            WasCancelConsumed = false;
-            OnCancelEvent?.Invoke();
-            WasWorldInputBlockedOnCancel = false;
-            IsEscapeCancel = false;
-            WasCancelConsumed = false;
+            ProcessEscapeCancel();
         }
         else if (isRightPressedThisFrame)
         {

@@ -20,6 +20,8 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     [Header("Targeting Highlight")]
     [SerializeField] private GameObject targetingHighlightRingObj;
 
+    public const int MaxViewRequestRetries = 3;
+
     private CharacterStatusBarUI statusBarUI;
     private CharacterEffectListUI effectListUI;
     private CharacterIntentUI intentUI;
@@ -28,6 +30,8 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     private bool _isTimelineHighlighted = false;
     private bool _isTargetingHighlighted = false;
     private bool _hasDamagePreview = false;
+    private int _viewRequestRetryCount = 0;
+    private bool _viewRequestExhausted = false;
     private Renderer[] _cachedRenderers;
     private readonly RendererPulseHighlighter _targetingHighlighter = new RendererPulseHighlighter();
     private CharacterHitFeedback _hitFeedback;
@@ -81,6 +85,8 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     public CharacterIntentUI IntentUI => intentUI;
     public bool IsTargetingHighlighted => _isTargetingHighlighted;
     public RendererPulseHighlighter TargetingHighlighter => _targetingHighlighter;
+    public int ViewRequestRetryCount => _viewRequestRetryCount;
+    public bool IsViewRequestExhausted => _viewRequestExhausted;
 
     /// <summary>
     /// 테스트 및 외부 수동 프레임 갱신에서 타깃팅 점멸 하이라이트를 지정한 시간만큼 진행합니다.
@@ -180,12 +186,27 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
     private void LateUpdate()
     {
-        // UIManager 타이밍 지연 대응: 뷰가 아직 생성되지 않은 경우 재시도
+        // UIManager 타이밍 지연 대응: 뷰가 아직 생성되지 않은 경우 상한 내에서만 재시도
         bool needsIntentView = character != null && character.faction == CharacterFaction.Enemy && intentUI == null;
-        if ((statusBarUI == null || needsIntentView) && UIManager.instance != null)
+        if ((statusBarUI == null || needsIntentView) && !_viewRequestExhausted && UIManager.instance != null)
         {
+            bool hadStatusBarBefore = statusBarUI != null;
+            _viewRequestRetryCount++;
             RequestViewsFromUIManager();
-            if (statusBarUI != null)
+
+            bool stillMissing = statusBarUI == null ||
+                                (character != null && character.faction == CharacterFaction.Enemy && intentUI == null);
+            if (!stillMissing)
+            {
+                _viewRequestRetryCount = 0;
+            }
+            else if (_viewRequestRetryCount >= MaxViewRequestRetries)
+            {
+                _viewRequestExhausted = true;
+                Debug.LogError($"[CharacterUIController] 월드 UI 뷰 생성 재시도 상한({MaxViewRequestRetries}회)에 도달하여 자동 재시도를 중단합니다. ({name})", this);
+            }
+
+            if (!hadStatusBarBefore && statusBarUI != null)
             {
                 if (_isBattleActive)
                 {
@@ -196,12 +217,6 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
                     HideUI();
                 }
             }
-        }
-
-        // 버프/디버프 쿨다운 게이지 링 갱신 (전투 활성 상태에서만 갱신)
-        if (effectListUI != null && _isBattleActive)
-        {
-            effectListUI.RefreshDurations();
         }
 
         if (_isTargetingHighlighted && !IsHitFlashActive())
@@ -305,6 +320,9 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
             character.effectManager.OnEffectRemoved -= OnEffectRemoved;
             character.effectManager.OnEffectRemoved += OnEffectRemoved;
+
+            character.effectManager.OnEffectDurationChanged -= OnEffectDurationChanged;
+            character.effectManager.OnEffectDurationChanged += OnEffectDurationChanged;
         }
 
         if (!_isEventBusRegistered && character.eventBus != null)
@@ -337,6 +355,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             character.effectManager.OnEffectAdded -= OnEffectAdded;
             character.effectManager.OnEffectStacked -= OnEffectStacked;
             character.effectManager.OnEffectRemoved -= OnEffectRemoved;
+            character.effectManager.OnEffectDurationChanged -= OnEffectDurationChanged;
         }
 
         if (_isEventBusRegistered && character.eventBus != null)
@@ -496,6 +515,13 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         }
     }
 
+    private void OnEffectDurationChanged(Effect effect)
+    {
+        if (!_isBattleActive || effectListUI == null || effect == null) return;
+
+        effectListUI.RefreshEffectDuration(effect);
+    }
+
     #endregion
 
     #region Public Controls
@@ -580,7 +606,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     {
         _isBattleActive = true;
         bool missingIntentView = character != null && character.faction == CharacterFaction.Enemy && intentUI == null;
-        if ((statusBarUI == null || effectListUI == null || missingIntentView) && UIManager.instance != null)
+        if (!_viewRequestExhausted && (statusBarUI == null || effectListUI == null || missingIntentView) && UIManager.instance != null)
         {
             RequestViewsFromUIManager();
         }

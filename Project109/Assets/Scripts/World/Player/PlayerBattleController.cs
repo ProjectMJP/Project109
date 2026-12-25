@@ -1196,6 +1196,14 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     /// </summary>
     private void HandleCancelInput()
     {
+        // 카드 등 UI 드래그 진행 중이거나 동일 프레임에 드래그/취소가 소비된 경우 전투 취소 개입 차단
+        if (UIDragInputGuard.IsAnyUIDragging ||
+            UIDragInputGuard.WasDragCanceledThisFrame ||
+            (PlayerInputController.HasInstance && PlayerInputController.instance.WasCancelConsumed))
+        {
+            return;
+        }
+
         bool isEscapeCancel = PlayerInputController.HasInstance && PlayerInputController.instance.IsEscapeCancel;
 
         if (PlayerInputController.instance != null &&

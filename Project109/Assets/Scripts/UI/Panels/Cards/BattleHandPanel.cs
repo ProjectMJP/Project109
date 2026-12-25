@@ -160,6 +160,24 @@ public class BattleHandPanel : UIPanelBase
         RefreshAllCardPlayability();
     }
 
+    public override void OnClose()
+    {
+        HotkeyHintSettings.OnShowHotkeyHintsChanged -= HandleShowHotkeyHintsChanged;
+
+        CancelFeedbackMotions();
+        if (unplayableFeedbackRect != null)
+        {
+            unplayableFeedbackRect.gameObject.SetActive(false);
+        }
+
+        UnbindBattleController();
+        UnbindBattleDeck();
+        _targetingCard = null;
+        // 부모 SetActive(false) 이전에 SetParent를 수반하는 풀 반환을 선행 완료
+        ClearHandUI(allowPoolReturn: true);
+        base.OnClose();
+    }
+
     protected override void OnDisable()
     {
         base.OnDisable();
@@ -175,7 +193,8 @@ public class BattleHandPanel : UIPanelBase
         UnbindBattleController();
         UnbindBattleDeck();
         _targetingCard = null;
-        ClearHandUI();
+        // OnDisable() 중에는 Transform.SetParent() 풀 반환을 금지하고 비정상 비활성화 폴백 정리만 수행
+        ClearHandUI(allowPoolReturn: false);
     }
 
     private void HandleShowHotkeyHintsChanged(bool show)
@@ -1393,7 +1412,7 @@ public class BattleHandPanel : UIPanelBase
         return null;
     }
 
-    private void ClearHandUI()
+    private void ClearHandUI(bool allowPoolReturn = true)
     {
         _targetingCard = null;
 
@@ -1407,7 +1426,7 @@ public class BattleHandPanel : UIPanelBase
             if (!entry.isReturnedToPool && entry.cardObj != null)
             {
                 entry.isReturnedToPool = true;
-                ReturnCardObjectToPool(entry.cardObj, entry.cardUI);
+                ReturnCardObjectToPool(entry.cardObj, entry.cardUI, allowPoolReturn);
             }
             RecycleEntry(entry);
         }
@@ -1423,7 +1442,7 @@ public class BattleHandPanel : UIPanelBase
             if (!entry.isReturnedToPool && entry.cardObj != null)
             {
                 entry.isReturnedToPool = true;
-                ReturnCardObjectToPool(entry.cardObj, entry.cardUI);
+                ReturnCardObjectToPool(entry.cardObj, entry.cardUI, allowPoolReturn);
             }
             RecycleEntry(entry);
         }
@@ -1437,7 +1456,7 @@ public class BattleHandPanel : UIPanelBase
         _pendingCastAnimationCards.Clear();
     }
 
-    private void ReturnCardObjectToPool(GameObject cardObj, CardUI cardUI)
+    private void ReturnCardObjectToPool(GameObject cardObj, CardUI cardUI, bool allowPoolReturn = true)
     {
         if (cardUI != null)
         {
@@ -1451,7 +1470,7 @@ public class BattleHandPanel : UIPanelBase
             cardUI.usePlayGesture = false;
         }
 
-        if (ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
+        if (allowPoolReturn && ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
         {
             // ObjectPoolManager.OnReturnCardUIToPool()이 ResetForPool()의 단일 소유자
             ObjectPoolManager.instance.ReturnCardUI(cardObj);
@@ -1553,6 +1572,6 @@ public class BattleHandPanel : UIPanelBase
         UnbindBattleController();
         UnbindBattleDeck();
         _targetingCard = null;
-        ClearHandUI();
+        ClearHandUI(allowPoolReturn: false);
     }
 }

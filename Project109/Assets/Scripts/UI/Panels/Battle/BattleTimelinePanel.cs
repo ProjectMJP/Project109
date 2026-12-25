@@ -461,15 +461,21 @@ public class BattleTimelinePanel : UIPanelBase
 
     private void SubscribePointerHoverEvents()
     {
-        if (_isPointerHoverSubscribed || !PlayerInputController.HasInstance)
+        if (_isPointerHoverSubscribed)
         {
             return;
         }
 
-        PlayerInputController.instance.OnWorldPointerHoverEvent -= HandleWorldPointerHover;
-        PlayerInputController.instance.OnWorldPointerHoverEvent += HandleWorldPointerHover;
-        PlayerInputController.instance.OnPointerHoverExitEvent -= HandleWorldPointerHoverExit;
-        PlayerInputController.instance.OnPointerHoverExitEvent += HandleWorldPointerHoverExit;
+        PlayerInputController input = PlayerInputController.instance;
+        if (input == null)
+        {
+            return;
+        }
+
+        input.OnWorldPointerHoverEvent -= HandleWorldPointerHover;
+        input.OnWorldPointerHoverEvent += HandleWorldPointerHover;
+        input.OnPointerHoverExitEvent -= HandleWorldPointerHoverExit;
+        input.OnPointerHoverExitEvent += HandleWorldPointerHoverExit;
         _isPointerHoverSubscribed = true;
     }
 

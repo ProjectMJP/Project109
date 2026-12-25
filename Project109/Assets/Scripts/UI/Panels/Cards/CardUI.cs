@@ -84,6 +84,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
     private bool _isDragging = false;
     private bool _dragCanceled = false;
+    private bool _isDragCancelSubscribed = false;
     private float _lastClickUnscaledTime = -10f;
     private Canvas _cachedRootCanvas;
     private Graphic _hoverRaycastGraphic;
@@ -216,10 +217,12 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             }
             _activeCardDragCount = _activeDraggingCards.Count;
             UIDragInputGuard.BeginDrag(this);
+            SubscribeDragCancelEvent();
             return;
         }
 
         _isDragging = false;
+        UnsubscribeDragCancelEvent();
         if (this == null)
         {
             PruneDeadDraggingCards();
@@ -231,6 +234,45 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         PruneDeadDraggingCards();
         _activeCardDragCount = _activeDraggingCards.Count;
         UIDragInputGuard.EndDrag(this);
+    }
+
+    private void SubscribeDragCancelEvent()
+    {
+        if (_isDragCancelSubscribed) return;
+
+        // PlayMode에서는 지연 초기화를 허용하고, EditMode 단위 테스트에서는 테스트가 생성한 인스턴스가 있을 때만 구독하여 씬 오염 방지
+        PlayerInputController input = Application.isPlaying
+            ? PlayerInputController.instance
+            : (PlayerInputController.HasInstance ? PlayerInputController.instance : null);
+        if (input != null)
+        {
+            input.OnCancelEvent -= HandleDragCancelEvent;
+            input.OnCancelEvent += HandleDragCancelEvent;
+            _isDragCancelSubscribed = true;
+        }
+    }
+
+    private void UnsubscribeDragCancelEvent()
+    {
+        if (!_isDragCancelSubscribed) return;
+
+        if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.OnCancelEvent -= HandleDragCancelEvent;
+        }
+        _isDragCancelSubscribed = false;
+    }
+
+    private void HandleDragCancelEvent()
+    {
+        if (!_isDragging || _dragCanceled) return;
+
+        if (PlayerInputController.HasInstance)
+        {
+            PlayerInputController.instance.ConsumeCancel();
+        }
+
+        CancelDrag();
     }
 
     public RectTransform CachedRectTransform
@@ -323,11 +365,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     {
         if (!_isDragging || _dragCanceled) return;
 
-        bool cancelPressed =
-            (Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame) ||
-            (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame);
-
-        if (cancelPressed)
+        // 우클릭 드래그 취소 (ESC 취소는 PlayerInputController.OnCancelEvent 단일 파이프라인으로 통합 처리)
+        if (Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
         {
             CancelDrag();
         }

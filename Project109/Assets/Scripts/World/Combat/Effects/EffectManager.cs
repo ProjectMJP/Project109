@@ -7,6 +7,7 @@ public class EffectManager : IDisposable
     public event Action<Effect> OnEffectAdded;
     public event Action<Effect> OnEffectStacked;
     public event Action<Effect> OnEffectRemoved;
+    public event Action<Effect> OnEffectDurationChanged;
 
     private readonly List<Effect> effects = new();
     private readonly Character target;
@@ -124,6 +125,8 @@ public class EffectManager : IDisposable
 
     public void Tick(float deltaTime)
     {
+        if (deltaTime <= 0f) return;
+
         for (int i = effects.Count - 1; i >= 0; i--)
         {
             if (i >= effects.Count) continue;
@@ -147,6 +150,7 @@ public class EffectManager : IDisposable
             if (currentIndex < 0) continue;
             i = currentIndex;
 
+            float previousDuration = current.currentDuration;
             current.currentDuration -= effectiveDt;
             if (current.currentDuration <= 0f)
             {
@@ -168,6 +172,10 @@ public class EffectManager : IDisposable
                     }
                 }
             }
+            else if (current.currentDuration != previousDuration)
+            {
+                OnEffectDurationChanged?.Invoke(current);
+            }
         }
     }
 
@@ -187,6 +195,7 @@ public class EffectManager : IDisposable
         OnEffectAdded = null;
         OnEffectStacked = null;
         OnEffectRemoved = null;
+        OnEffectDurationChanged = null;
         ClearAllEffects(true);
     }
 }

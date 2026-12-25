@@ -272,6 +272,20 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI, IWorldUIPool
     }
 
     /// <summary>
+    /// 지속시간이 실제 변동된 특정 이펙트 아이콘의 쿨다운 링만 갱신합니다. (도트 모드에서는 즉시 반환하여 0 할당)
+    /// </summary>
+    public void RefreshEffectDuration(Effect effect)
+    {
+        if (useDotMode || effect == null) return;
+
+        CharacterEffectItemUI item = FindLegacyItem(effect);
+        if (item != null)
+        {
+            item.RefreshCooldownGauge();
+        }
+    }
+
+    /// <summary>
     /// 캐릭터에 부착된 활성 유닛 태그(UnitTag) 목록을 현재 UI에 동기화합니다.
     /// 도트 모드에서는 UnitTag 시맨틱 컬러 비차단 도트로, 아이콘 모드에서는 TooltipTrigger가 포함된 항목으로 표시합니다.
     /// </summary>

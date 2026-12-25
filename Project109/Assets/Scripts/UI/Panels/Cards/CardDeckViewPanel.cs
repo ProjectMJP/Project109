@@ -48,6 +48,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     private bool _isMasterDeckMode = false;
     private bool _isCompendiumMode = false;
     private bool _filterSortListenersBound = false;
+    private Player _registeredPlayer;
     private CardDetailPanel _cardDetailHandler;
 
     private CompendiumClassFilter _classFilter = CompendiumClassFilter.All;
@@ -91,11 +92,6 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         }
 
         UpdateConfirmButtonUI();
-
-        // 플레이어 이벤트 버스 등록
-        RegisterPlayerEvents();
-
-        gameObject.SetActive(false);
     }
 
     private void ResolveComponentReferences()
@@ -109,25 +105,41 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     private void RegisterPlayerEvents()
     {
         var p = GetPlayer();
+        if (ReferenceEquals(_registeredPlayer, p) && _registeredPlayer != null)
+        {
+            return;
+        }
+
+        UnregisterPlayerEvents();
+
         if (p != null && p.eventBus != null)
         {
             p.eventBus.Add<IOnAddCard>(this);
             p.eventBus.Add<IOnRemoveCard>(this);
             p.eventBus.Add<IOnCardUpgrade>(this);
             p.eventBus.Add<IOnCardsRefreshed>(this);
+            _registeredPlayer = p;
         }
     }
 
     private void UnregisterPlayerEvents()
     {
-        var p = GetPlayer();
-        if (p != null && p.eventBus != null)
+        var targetPlayer = _registeredPlayer != null ? _registeredPlayer : GetPlayer();
+        _registeredPlayer = null;
+
+        if (targetPlayer != null && targetPlayer.eventBus != null)
         {
-            p.eventBus.Remove<IOnAddCard>(this);
-            p.eventBus.Remove<IOnRemoveCard>(this);
-            p.eventBus.Remove<IOnCardUpgrade>(this);
-            p.eventBus.Remove<IOnCardsRefreshed>(this);
+            targetPlayer.eventBus.Remove<IOnAddCard>(this);
+            targetPlayer.eventBus.Remove<IOnRemoveCard>(this);
+            targetPlayer.eventBus.Remove<IOnCardUpgrade>(this);
+            targetPlayer.eventBus.Remove<IOnCardsRefreshed>(this);
         }
+    }
+
+    public override void OnOpen()
+    {
+        base.OnOpen();
+        RegisterPlayerEvents();
     }
 
     protected override void OnEnable()
@@ -135,11 +147,19 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         base.OnEnable();
     }
 
+    protected override void OnDisable()
+    {
+        UnregisterPlayerEvents();
+        // OnDisable() 중 SetParent 풀 반환 금지: 비정상 비활성화 폴백 정리만 수행
+        ClearAllCardUIs(allowPoolReturn: false);
+        base.OnDisable();
+    }
+
     private void OnDestroy()
     {
         UnbindFilterSortListeners();
         UnregisterPlayerEvents();
-        ClearAllCardUIs();
+        ClearAllCardUIs(allowPoolReturn: false);
     }
 
     #region Public Open APIs
@@ -219,6 +239,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
         ValidateRequiredReferences();
         BindFilterSortListeners();
+        RegisterPlayerEvents();
         ResetFilterAndSortState();
         UpdateFilterSortControlBarUI();
 
@@ -420,7 +441,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     #region Card UI Lifecycle & Pooling
 
-    private void ClearAllCardUIs()
+    private void ClearAllCardUIs(bool allowPoolReturn = true)
     {
         foreach (GameObject cardUIObject in activeCardUIs.Values)
         {
@@ -433,12 +454,16 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
                     cardUI.bIsCardHighlight = false;
                 }
 
-                if (ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
+                if (allowPoolReturn && ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
                 {
                     ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
                 }
                 else
                 {
+                    if (cardUI != null)
+                    {
+                        cardUI.ResetForPool();
+                    }
                     DestroyOrImmediate(cardUIObject);
                 }
             }
@@ -695,7 +720,8 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         _isCompendiumMode = false;
 
         UpdateConfirmButtonUI();
-        ClearAllCardUIs();
+        UnregisterPlayerEvents();
+        ClearAllCardUIs(allowPoolReturn: true);
 
         base.OnClose();
         cancelCallback?.Invoke();

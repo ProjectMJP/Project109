@@ -220,21 +220,6 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         RebuildEffects();
     }
 
-    /// <summary>
-    /// 매 프레임 활성 이펙트 아이콘의 지속시간 쿨다운 게이지를 갱신합니다. (GC 무할당)
-    /// </summary>
-    public void RefreshEffectDurations()
-    {
-        for (int i = 0; i < _activeEffectItems.Count; i++)
-        {
-            CharacterEffectItemUI item = _activeEffectItems[i];
-            if (item != null)
-            {
-                item.RefreshCooldownGauge();
-            }
-        }
-    }
-
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (_boundCharacter == null) return;
@@ -329,6 +314,9 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
             _boundCharacter.effectManager.OnEffectRemoved -= HandleEffectRemoved;
             _boundCharacter.effectManager.OnEffectRemoved += HandleEffectRemoved;
+
+            _boundCharacter.effectManager.OnEffectDurationChanged -= HandleEffectDurationChanged;
+            _boundCharacter.effectManager.OnEffectDurationChanged += HandleEffectDurationChanged;
         }
 
         _isSubscribed = true;
@@ -353,6 +341,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
             _boundCharacter.effectManager.OnEffectAdded -= HandleEffectAdded;
             _boundCharacter.effectManager.OnEffectStacked -= HandleEffectStacked;
             _boundCharacter.effectManager.OnEffectRemoved -= HandleEffectRemoved;
+            _boundCharacter.effectManager.OnEffectDurationChanged -= HandleEffectDurationChanged;
         }
 
         _isSubscribed = false;
@@ -425,6 +414,17 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
                 ReturnEffectItemToPool(item);
                 return;
             }
+        }
+    }
+
+    private void HandleEffectDurationChanged(Effect effect)
+    {
+        if (effect == null) return;
+
+        CharacterEffectItemUI existing = FindActiveEffectItem(effect);
+        if (existing != null)
+        {
+            existing.RefreshCooldownGauge();
         }
     }
 

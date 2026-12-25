@@ -37,7 +37,8 @@ public class CardMasteryUpgradePanel : UIPanelBase
     public override void OnClose()
     {
         CancelStaggerMotions();
-        ClearChoiceItems();
+        // 부모 SetActive(false)/Destroy 이전에 미리보기 카드 풀 반환(SetParent) 선행 수행
+        ClearChoiceItems(allowPoolReturn: true);
         base.OnClose();
     }
 
@@ -48,14 +49,15 @@ public class CardMasteryUpgradePanel : UIPanelBase
             rerollButton.onClick.RemoveListener(OnRerollButtonClicked);
         }
         CancelStaggerMotions();
-        ClearChoiceItems();
+        // OnDisable() 중 SetParent 풀 반환 금지: 비정상 비활성화 시 안전 폴백 정리만 수행
+        ClearChoiceItems(allowPoolReturn: false);
         base.OnDisable();
     }
 
     private void OnDestroy()
     {
         CancelStaggerMotions();
-        ClearChoiceItems();
+        ClearChoiceItems(allowPoolReturn: false);
     }
 
     /// <summary>
@@ -112,7 +114,7 @@ public class CardMasteryUpgradePanel : UIPanelBase
         TryRerollChoices();
     }
 
-    private void ClearChoiceItems()
+    private void ClearChoiceItems(bool allowPoolReturn = true)
     {
         if (contentTransform == null)
         {
@@ -126,7 +128,7 @@ public class CardMasteryUpgradePanel : UIPanelBase
 
             if (child.TryGetComponent<MasteryChoiceItem>(out MasteryChoiceItem choiceHandler))
             {
-                choiceHandler.ClearPreview();
+                choiceHandler.ClearPreview(allowPoolReturn);
             }
 
             if (Application.isPlaying)

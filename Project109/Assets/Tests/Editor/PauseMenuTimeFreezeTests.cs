@@ -695,6 +695,100 @@ public class PauseMenuTimeFreezeTests
         }
     }
 
+    [Test]
+    public void PauseMenuPanel_EscCancel_ReturnsSubViewsToMainFirst_ThenClosesOnSecondEsc()
+    {
+        UIManager uiManager = CreateTestUIManager();
+        PauseMenuPanel pausePanel = CreatePauseMenuFromPrefab(uiManager.popupUILayer.transform);
+        pausePanel.gameObject.SetActive(false);
+
+        var cachedPanels = GetPrivateField<Dictionary<string, UIPanelBase>>(uiManager, "_cachedPanels");
+        cachedPanels[UIConstants.PANEL_PAUSE_MENU] = pausePanel;
+
+        GameObject mainGroup = GetPrivateField<GameObject>(pausePanel, "mainMenuGroup");
+        GameObject settingsGroup = GetPrivateField<GameObject>(pausePanel, "settingsGroup");
+        GameObject relicGroup = GetPrivateField<GameObject>(pausePanel, "relicCompendiumGroup");
+
+        // 1. 설정 서브 뷰 진입 -> 1차 ESC로 메인 복귀(패널·일시정지 유지), 2차 ESC로 닫기
+        uiManager.OpenPauseMenu();
+        Assert.IsTrue(pausePanel.gameObject.activeInHierarchy);
+        Assert.IsFalse(pausePanel.IsSubViewOpen);
+
+        InvokePrivateMethod(pausePanel, "OnSettingsClicked");
+        Assert.IsTrue(pausePanel.IsSubViewOpen);
+        Assert.IsTrue(settingsGroup.activeSelf);
+        Assert.IsFalse(mainGroup.activeSelf);
+
+        uiManager.CloseTopPopup();
+        Assert.IsTrue(pausePanel.gameObject.activeInHierarchy, "설정 서브 뷰에서 1차 ESC는 일시정지 메뉴를 닫지 않고 메인 뷰로 복귀해야 합니다.");
+        Assert.IsFalse(pausePanel.IsSubViewOpen);
+        Assert.IsTrue(mainGroup.activeSelf);
+        Assert.IsFalse(settingsGroup.activeSelf);
+        Assert.AreEqual(0f, Time.timeScale, 0.0001f);
+
+        uiManager.CloseTopPopup();
+        Assert.IsFalse(pausePanel.gameObject.activeInHierarchy, "메인 뷰에서 2차 ESC는 일시정지 메뉴를 닫아야 합니다.");
+        Assert.AreEqual(1f, Time.timeScale, 0.0001f);
+
+        // 2. 유물 도감 서브 뷰 진입 -> 1차 ESC로 메인 복귀, 2차 ESC로 닫기
+        uiManager.OpenPauseMenu();
+        InvokePrivateMethod(pausePanel, "OnRelicCompendiumClicked");
+        Assert.IsTrue(pausePanel.IsSubViewOpen);
+        Assert.IsTrue(relicGroup.activeSelf);
+
+        uiManager.CloseTopPopup();
+        Assert.IsTrue(pausePanel.gameObject.activeInHierarchy, "유물 도감 서브 뷰에서 1차 ESC는 메인 뷰로 복귀해야 합니다.");
+        Assert.IsFalse(pausePanel.IsSubViewOpen);
+        Assert.IsTrue(mainGroup.activeSelf);
+        Assert.IsFalse(relicGroup.activeSelf);
+        Assert.AreEqual(0f, Time.timeScale, 0.0001f);
+
+        uiManager.CloseTopPopup();
+        Assert.IsFalse(pausePanel.gameObject.activeInHierarchy);
+        Assert.AreEqual(1f, Time.timeScale, 0.0001f);
+
+        CompendiumCatalogService.InvalidateCache();
+    }
+
+    [Test]
+    public void CardDeckViewPanel_AwakeDoesNotDeactivate_AndEventSubscriptionFollowsOpenCloseLifecycle()
+    {
+        Character playerChar = CreateCharacter("DeckLifecyclePlayer", CharacterFaction.Player, 100f, 20f);
+        Player player = new Player(playerChar);
+        GameObject gsmGo = Track(new GameObject("[TestGSMForDeckLifecycle]"));
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        gsm.player = player;
+        SetStaticAutoProperty<GameSceneManager>("instance", gsm);
+
+        try
+        {
+            GameObject deckPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Card/CardDeckCanvas.prefab");
+            Assert.IsNotNull(deckPrefab, "CardDeckCanvas.prefab을 찾을 수 없습니다.");
+
+            GameObject deckGo = Track(UnityEngine.Object.Instantiate(deckPrefab));
+            deckGo.SetActive(true);
+            CardDeckViewPanel deckPanel = deckGo.GetComponent<CardDeckViewPanel>();
+            Assert.IsNotNull(deckPanel);
+
+            // Awake()가 강제 SetActive(false)를 호출하거나 Player 이벤트를 조기 등록하지 않아야 함
+            InvokePrivateMethod(deckPanel, "Awake");
+            Assert.IsTrue(deckGo.activeSelf, "CardDeckViewPanel.Awake()는 gameObject.SetActive(false)를 호출하지 않아야 합니다.");
+            Assert.IsNull(GetPrivateField<Player>(deckPanel, "_registeredPlayer"), "Awake() 단계에서는 플레이어 이벤트를 선등록하지 않아야 합니다.");
+
+            // OnOpen() 시 플레이어 이벤트 구독
+            deckPanel.OnOpen();
+            Assert.AreSame(player, GetPrivateField<Player>(deckPanel, "_registeredPlayer"), "OnOpen()에서 플레이어 이벤트를 구독해야 합니다.");
+
+            // OnClose() 시 플레이어 이벤트 구독 해제
+            deckPanel.OnClose();
+            Assert.IsNull(GetPrivateField<Player>(deckPanel, "_registeredPlayer"), "OnClose()에서 플레이어 이벤트 구독을 해제해야 합니다.");
+        }
+        finally
+        {
+            player.Dispose();
+        }
+    }
+
     private static T GetPrivateField<T>(object target, string fieldName)
     {
         FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);

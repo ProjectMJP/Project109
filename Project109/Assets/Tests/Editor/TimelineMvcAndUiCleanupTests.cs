@@ -249,4 +249,48 @@ public class TimelineMvcAndUiCleanupTests
         LogAssert.Expect(LogType.Error, "[ShopPanel] 상점 정보가 연결되지 않았습니다. (PurchaseRelic)");
         purchaseRelic.Invoke(panel, new object[] { new RelicData { relicName = "DummyRelic" }, 0 });
     }
+
+    [Test]
+    public void BattleTimelinePanel_SubscribePointerHoverEvents_AllowsLazyInputInitialization()
+    {
+        EditorTestResetUtility.ResetTransientSingletons();
+        PlayerInputController existing = Object.FindFirstObjectByType<PlayerInputController>();
+        if (existing != null)
+        {
+            Object.DestroyImmediate(existing.gameObject);
+        }
+        Assert.IsFalse(PlayerInputController.HasInstance);
+
+        GameObject timelinePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleTimelinePanel.prefab");
+        Assert.IsNotNull(timelinePrefab, "BattleTimelinePanel.prefab을 찾을 수 없습니다.");
+
+        GameObject panelGo = Track(Object.Instantiate(timelinePrefab));
+        BattleTimelinePanel panel = panelGo.GetComponent<BattleTimelinePanel>();
+        Assert.IsNotNull(panel);
+
+        try
+        {
+            MethodInfo awakeMethod = typeof(BattleTimelinePanel).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo onEnableMethod = typeof(BattleTimelinePanel).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo onDisableMethod = typeof(BattleTimelinePanel).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo subscribedField = typeof(BattleTimelinePanel).GetField("_isPointerHoverSubscribed", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            awakeMethod.Invoke(panel, null);
+            onEnableMethod.Invoke(panel, null);
+
+            Assert.IsTrue(PlayerInputController.HasInstance, "BattleTimelinePanel.OnEnable()은 !HasInstance로 조기 반환하지 않고 PlayerInputController 지연 초기화를 허용해야 합니다.");
+            Assert.IsTrue((bool)subscribedField.GetValue(panel), "월드 포인터 호버 이벤트가 정상 구독되어야 합니다.");
+
+            onDisableMethod.Invoke(panel, null);
+            Assert.IsFalse((bool)subscribedField.GetValue(panel), "OnDisable()에서 월드 포인터 호버 이벤트가 구독 해제되어야 합니다.");
+        }
+        finally
+        {
+            if (PlayerInputController.HasInstance)
+            {
+                Object.DestroyImmediate(PlayerInputController.instance.gameObject);
+            }
+            EditorTestResetUtility.ResetTransientSingletons();
+        }
+    }
 }

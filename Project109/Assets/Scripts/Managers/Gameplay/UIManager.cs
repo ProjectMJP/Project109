@@ -252,6 +252,14 @@ public class UIManager : MonoBehaviour
             return;
         }
 
+        // 0순위: 카드 등 UI 드래그 진행 중이거나 동일 프레임에 드래그/취소가 이미 소비된 경우 팝업 닫기·일시정지 오픈 차단
+        if (UIDragInputGuard.IsAnyUIDragging ||
+            UIDragInputGuard.WasDragCanceledThisFrame ||
+            (PlayerInputController.HasInstance && PlayerInputController.instance.WasCancelConsumed))
+        {
+            return;
+        }
+
         // 1순위: 현재 열린 팝업/모달 스택 최상위 패널 닫기
         if (TryHandleTopPopupCancel())
         {

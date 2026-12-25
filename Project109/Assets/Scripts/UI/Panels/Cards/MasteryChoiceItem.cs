@@ -29,7 +29,7 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     private void OnDestroy()
     {
-        ClearPreview();
+        ClearPreview(allowPoolReturn: false);
     }
 
     public void SetUpgradeChoice(
@@ -137,10 +137,11 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
     }
 
     /// <summary>
-    /// 미리보기용 CardUI를 풀에 반환하고 임시 복제 Card의 Lua 리소스를 해제합니다.
+    /// 미리보기용 CardUI를 풀에 반환(또는 비활성화/파괴 폴백 정리)하고 임시 복제 Card의 Lua 리소스를 해제합니다.
     /// </summary>
-    public void ClearPreview()
+    public void ClearPreview(bool allowPoolReturn = true)
     {
+        CardUI cachedCardUI = _previewCardUI;
         if (_previewCardUI != null)
         {
             _previewCardUI.OnCardClick.RemoveAllListeners();
@@ -151,7 +152,7 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
         if (_previewCardUIObject != null)
         {
             GameObject toRelease = _previewCardUIObject;
-            bool returnToPool = _previewCardFromPool;
+            bool returnToPool = allowPoolReturn && _previewCardFromPool;
             _previewCardUIObject = null;
             _previewCardFromPool = false;
 
@@ -159,13 +160,21 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
             {
                 ObjectPoolManager.instance.ReturnCardUI(toRelease);
             }
-            else if (Application.isPlaying)
-            {
-                Destroy(toRelease);
-            }
             else
             {
-                DestroyImmediate(toRelease);
+                if (cachedCardUI != null)
+                {
+                    cachedCardUI.ResetForPool();
+                }
+
+                if (Application.isPlaying)
+                {
+                    Destroy(toRelease);
+                }
+                else
+                {
+                    DestroyImmediate(toRelease);
+                }
             }
         }
 

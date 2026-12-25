@@ -85,6 +85,7 @@ public class PauseMenuPanel : UIPanelBase
     private bool _isTransitioning;
     private bool _isSyncingSettingsUI;
     private bool _isTimePaused;
+    private ViewMode _currentViewMode = ViewMode.Main;
     private Vector2 _currentDesiredWindowSize;
 
     private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
@@ -103,6 +104,7 @@ public class PauseMenuPanel : UIPanelBase
 
     public override bool CanCloseByCancel => true;
     public override bool DestroyOnClose => false;
+    public bool IsSubViewOpen => _currentViewMode != ViewMode.Main;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void ApplySavedSettingsOnStartup()
@@ -233,6 +235,17 @@ public class PauseMenuPanel : UIPanelBase
         RestoreGameTime(forceFallbackIfZero: true);
     }
 
+    public override void OnCancelInput()
+    {
+        if (_currentViewMode != ViewMode.Main)
+        {
+            OnBackToMainClicked();
+            return;
+        }
+
+        base.OnCancelInput();
+    }
+
     private void BindListeners()
     {
         if (_listenersBound)
@@ -303,6 +316,7 @@ public class PauseMenuPanel : UIPanelBase
 
     private void SwitchViewMode(ViewMode mode)
     {
+        _currentViewMode = mode;
         if (mainMenuGroup != null) mainMenuGroup.SetActive(mode == ViewMode.Main);
         if (settingsGroup != null) settingsGroup.SetActive(mode == ViewMode.Settings);
         if (relicCompendiumGroup != null) relicCompendiumGroup.SetActive(mode == ViewMode.RelicCompendium);
@@ -388,11 +402,7 @@ public class PauseMenuPanel : UIPanelBase
 
         _openedDeckPanel = deckPanel;
         deckPanel.uiLayerType = UILayerType.Popup;
-
-        if (!deckPanel.gameObject.activeSelf)
-        {
-            UIManager.instance.PushActiveUIPanel(deckPanel);
-        }
+        UIManager.instance.PushActiveUIPanel(deckPanel);
 
         deckPanel.OpenCompendium("카드 도감", compendiumCards, onCancel: RestoreOpenedDeckPanelIfClosed);
     }
