@@ -182,10 +182,13 @@ public static class EncounterSpawnResolver
             return selected;
         }
 
-        // 2. 결정론적 셔플 (stageSeed != 0일 때만 전용 Salt 서브시드 사용)
-        if (stageSeed != 0 && remainingPool.Count > 1)
+        // 2. 결정론적 셔플 (stageSeed == 0이면 battleId/encountType/floor 기반 폴백 시드를 사용하여 전역 UnityEngine.Random 미오염)
+        if (remainingPool.Count > 1)
         {
-            remainingPool.Shuffle(new Random(DeriveSubSeed(stageSeed, EnemyCompositionSeedSalt)));
+            int effectiveSeed = stageSeed != 0
+                ? stageSeed
+                : ComputeFallbackSeed(battleData.ID, encountType, floor);
+            remainingPool.Shuffle(new Random(DeriveSubSeed(effectiveSeed, EnemyCompositionSeedSalt)));
         }
 
         // 각 후보의 코스트 캐싱
@@ -265,6 +268,29 @@ public static class EncounterSpawnResolver
             sum += candidates[i];
         }
         return sum;
+    }
+
+    /// <summary>
+    /// stageSeed가 0(미지정)일 때 전역 RNG 대신 사용할 안정적인 결정론적 폴백 시드를 계산합니다.
+    /// </summary>
+    public static int ComputeFallbackSeed(string battleId, EncountType encountType, int floor)
+    {
+        unchecked
+        {
+            uint hash = 2166136261u;
+            if (!string.IsNullOrEmpty(battleId))
+            {
+                for (int i = 0; i < battleId.Length; i++)
+                {
+                    hash ^= battleId[i];
+                    hash *= 16777619u;
+                }
+            }
+            hash = (hash ^ (uint)encountType) * 16777619u;
+            hash = (hash ^ (uint)floor) * 16777619u;
+            int masked = (int)(hash & 0x7FFFFFFFu);
+            return masked == 0 ? 1 : masked;
+        }
     }
 
     private static int DeriveSubSeed(int baseSeed, int salt)

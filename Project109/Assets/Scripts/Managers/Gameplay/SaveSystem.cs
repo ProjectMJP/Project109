@@ -119,6 +119,9 @@ public static class SaveSystem
                 if (runManager.exploreMapManager != null)
                 {
                     data.exploreMapData = runManager.exploreMapManager.MapData;
+                    data.runSeed = runManager.CurrentRunSeed != 0
+                        ? runManager.CurrentRunSeed
+                        : (data.exploreMapData != null ? data.exploreMapData.runSeed : 0);
 
                     if (runManager.currentExploreNode != null)
                     {
@@ -143,6 +146,7 @@ public static class SaveSystem
                 data.currentStageLevel = 1;
                 data.currentExploreMapFloor = 0;
                 data.exploreMapData = null;
+                data.runSeed = 0;
                 data.currentExploreNodeFloor = -1;
                 data.currentExploreNodeIndex = -1;
                 data.beforeExploreNodeFloor = -1;
@@ -1227,6 +1231,15 @@ public static class SaveSystem
         }
 
         runManager.currentExploreMapFloor = data.currentExploreMapFloor;
+
+        int restoredSeed = data.runSeed != 0
+            ? data.runSeed
+            : (data.exploreMapData != null ? data.exploreMapData.runSeed : 0);
+        runManager.CurrentRunSeed = restoredSeed;
+        if (restoredSeed != 0 && GameItemRewardManager.instance != null)
+        {
+            GameItemRewardManager.instance.SetRunSeed(restoredSeed);
+        }
 
         if (runManager.exploreMapManager != null)
         {

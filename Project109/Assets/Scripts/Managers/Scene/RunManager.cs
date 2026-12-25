@@ -80,6 +80,7 @@ public class RunManager : MonoBehaviour
     public string currentMapName = "Temple";
     public int currentStageLevel = 1;
     public int currentExploreMapFloor = 0;
+    public int CurrentRunSeed { get; set; }
     [System.NonSerialized] public ExploreNode currentExploreNode;
     [System.NonSerialized] public ExploreNode beforeExploreNode;
 
@@ -280,6 +281,7 @@ public class RunManager : MonoBehaviour
         currentMapName = "Temple";
         currentStageLevel = 1;
         currentExploreMapFloor = 0;
+        CurrentRunSeed = 0;
         currentExploreNode = null;
         beforeExploreNode = null;
 
@@ -318,7 +320,7 @@ public class RunManager : MonoBehaviour
     /// <summary>
     /// 은신처에서 새 던전 런으로 출격할 때 이전 런 잔재를 완전히 파기하고 신규 시드로 새 탐험 맵을 생성합니다. (이중 안전망)
     /// </summary>
-    public void PrepareNewRun(int mapLength = 15)
+    public void PrepareNewRun(int mapLength = 15, int? runSeedOverride = null)
     {
         ResetRunProgress();
 
@@ -327,7 +329,17 @@ public class RunManager : MonoBehaviour
             exploreMapManager = new ExploreMapManager();
         }
 
-        exploreMapManager.GenerateMap(mapLength, currentStageLevel);
+        int resolvedSeed = (runSeedOverride.HasValue && runSeedOverride.Value != 0)
+            ? runSeedOverride.Value
+            : ExploreMapManager.GenerateNonZeroRunSeed();
+        CurrentRunSeed = resolvedSeed;
+
+        exploreMapManager.GenerateMap(mapLength, currentStageLevel, runSeedOverride: CurrentRunSeed);
+
+        if (GameItemRewardManager.instance != null)
+        {
+            GameItemRewardManager.instance.SetRunSeed(CurrentRunSeed);
+        }
 
         ExploreMapData mapData = exploreMapManager.MapData;
         if (mapData != null && mapData.floors != null && mapData.floors.Count > 0 &&
@@ -347,9 +359,9 @@ public class RunManager : MonoBehaviour
     /// 새 던전 런을 초기화하고 0층 시작 방(축복 제단 포함)을 즉시 스테이지에 로드합니다.
     /// 세이브 복원 경로(ResumeRunAfterLoad)와 동일하게 현재 노드의 맵·플레이어·NPC 스폰을 보장합니다.
     /// </summary>
-    public void StartNewRun(int mapLength = 15)
+    public void StartNewRun(int mapLength = 15, int? runSeedOverride = null)
     {
-        PrepareNewRun(mapLength);
+        PrepareNewRun(mapLength, runSeedOverride);
         EnsurePlayerInstancesInitialized();
 
         if (currentExploreNode != null)

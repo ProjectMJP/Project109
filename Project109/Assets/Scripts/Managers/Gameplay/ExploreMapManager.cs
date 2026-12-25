@@ -1,13 +1,75 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 public class ExploreMapManager
 {
     public ExploreMapData MapData { get; private set; }
+    public int CurrentRunSeed { get; private set; }
+
+    private const int LayoutRngSalt = 1;
+    private const int NodeTypeRngSalt = 2;
+    private const int EventRngSalt = 3;
+    private const int ExtraRewardRngSalt = 4;
+    private const int TruthKeyRngSalt = 5;
+    private const int BattlePoolRngSalt = 6;
+    private const int StageSeedRngSalt = 7;
+    private const int LinkRngSalt = 8;
+    private const int RevealRngSalt = 9;
+    private const int BattleFallbackRngSalt = 10;
 
     private RandomItemPicker<BattleData> battleItemPicker;
     private RandomItemPicker<InteractableData> eventItemPicker;
+    private System.Random _revealRng;
     private int _cachedBattleListCount = 0;
+
+    /// <summary>
+    /// 전역 UnityEngine.Random을 오염시키지 않는 비영(Non-Zero) 런 시드를 생성합니다.
+    /// </summary>
+    public static int GenerateNonZeroRunSeed()
+    {
+        unchecked
+        {
+            int raw = Guid.NewGuid().GetHashCode() ^ Environment.TickCount;
+            return DeriveSubSeed(raw, 0x517CC1B7);
+        }
+    }
+
+    /// <summary>
+    /// 런 시드와 도메인 Salt를 혼합해 독립 서브스트림용 비영 양의 정수 시드를 파생합니다.
+    /// </summary>
+    internal static int DeriveSubSeed(int baseSeed, int salt)
+    {
+        unchecked
+        {
+            uint x = (uint)baseSeed ^ ((uint)salt * 0x9E3779B9u);
+            x ^= x >> 16;
+            x *= 0x85EBCA6Bu;
+            x ^= x >> 13;
+            x *= 0xC2B2AE35u;
+            x ^= x >> 16;
+            int masked = (int)(x & 0x7FFFFFFFu);
+            return masked == 0 ? 1 : masked;
+        }
+    }
+
+    private static void SortBattlesByIdOrdinal(List<BattleData> list)
+    {
+        if (list == null || list.Count <= 1) return;
+        list.Sort((a, b) => string.Compare(
+            a != null ? a.ID : string.Empty,
+            b != null ? b.ID : string.Empty,
+            StringComparison.Ordinal));
+    }
+
+    private static void SortInteractablesByIdOrdinal(List<InteractableData> list)
+    {
+        if (list == null || list.Count <= 1) return;
+        list.Sort((a, b) => string.Compare(
+            a != null ? a.ID : string.Empty,
+            b != null ? b.ID : string.Empty,
+            StringComparison.Ordinal));
+    }
 
     [Header("Map Setting")]
     public int StoreNumber = 1;
@@ -19,23 +81,26 @@ public class ExploreMapManager
 
     public ExploreMapManager()
     {
-        EnsureBattleItemPicker();
     }
 
-    private void EnsureBattleItemPicker()
+    private void EnsureBattleItemPicker(System.Random rng = null)
     {
         if (ModLoader.Instance != null && ModLoader.Instance.BattleDatabase != null)
         {
             int battleCount = ModLoader.Instance.BattleDatabase.Count;
-            if (battleItemPicker == null || (_cachedBattleListCount == 0 && battleCount > 0))
+            if (battleItemPicker == null || rng != null || (_cachedBattleListCount == 0 && battleCount > 0))
             {
-                battleItemPicker = new RandomItemPicker<BattleData>(new List<BattleData>(ModLoader.Instance.BattleDatabase.Values));
+                List<BattleData> sortedBattles = new List<BattleData>(ModLoader.Instance.BattleDatabase.Values);
+                SortBattlesByIdOrdinal(sortedBattles);
+                System.Random effectiveRng = rng ?? new System.Random(DeriveSubSeed(CurrentRunSeed != 0 ? CurrentRunSeed : 1, BattleFallbackRngSalt));
+                battleItemPicker = new RandomItemPicker<BattleData>(sortedBattles, effectiveRng);
                 _cachedBattleListCount = battleCount;
             }
         }
-        else if (battleItemPicker == null)
+        else if (battleItemPicker == null || rng != null)
         {
-            battleItemPicker = new RandomItemPicker<BattleData>(new List<BattleData>());
+            System.Random effectiveRng = rng ?? new System.Random(DeriveSubSeed(CurrentRunSeed != 0 ? CurrentRunSeed : 1, BattleFallbackRngSalt));
+            battleItemPicker = new RandomItemPicker<BattleData>(new List<BattleData>(), effectiveRng);
             _cachedBattleListCount = 0;
         }
     }
@@ -44,9 +109,28 @@ public class ExploreMapManager
         int mapLength,
         int currentMapFloor,
         LocationType locationType = LocationType.Temple,
-        bool? enableTruthKeysOverride = null)
+        bool? enableTruthKeysOverride = null,
+        int? runSeedOverride = null)
     {
-        MapData = new ExploreMapData();
+        int resolvedRunSeed = (runSeedOverride.HasValue && runSeedOverride.Value != 0)
+            ? runSeedOverride.Value
+            : GenerateNonZeroRunSeed();
+        CurrentRunSeed = resolvedRunSeed;
+
+        System.Random layoutRng = new System.Random(DeriveSubSeed(resolvedRunSeed, LayoutRngSalt));
+        System.Random nodeTypeRng = new System.Random(DeriveSubSeed(resolvedRunSeed, NodeTypeRngSalt));
+        System.Random eventRng = new System.Random(DeriveSubSeed(resolvedRunSeed, EventRngSalt));
+        System.Random extraRewardRng = new System.Random(DeriveSubSeed(resolvedRunSeed, ExtraRewardRngSalt));
+        System.Random truthKeyRng = new System.Random(DeriveSubSeed(resolvedRunSeed, TruthKeyRngSalt));
+        System.Random battlePoolRng = new System.Random(DeriveSubSeed(resolvedRunSeed, BattlePoolRngSalt));
+        System.Random stageSeedRng = new System.Random(DeriveSubSeed(resolvedRunSeed, StageSeedRngSalt));
+        System.Random linkRng = new System.Random(DeriveSubSeed(resolvedRunSeed, LinkRngSalt));
+        _revealRng = new System.Random(DeriveSubSeed(resolvedRunSeed, RevealRngSalt));
+
+        MapData = new ExploreMapData
+        {
+            runSeed = resolvedRunSeed
+        };
 
         if (GameSceneManager.instance != null &&
             GameSceneManager.instance.player != null &&
@@ -63,11 +147,13 @@ public class ExploreMapManager
         {
             List<InteractableData> candidates = ModLoader.Instance.GetRandomInteractablesForFloor(currentMapFloor);
             List<InteractableData> secretPool = FilterSecretEventPool(candidates);
-            eventItemPicker = new RandomItemPicker<InteractableData>(secretPool.Count > 0 ? secretPool : candidates);
+            List<InteractableData> finalEventPool = secretPool.Count > 0 ? secretPool : candidates;
+            SortInteractablesByIdOrdinal(finalEventPool);
+            eventItemPicker = new RandomItemPicker<InteractableData>(finalEventPool, eventRng);
         }
         else
         {
-            eventItemPicker = new RandomItemPicker<InteractableData>(new List<InteractableData>());
+            eventItemPicker = new RandomItemPicker<InteractableData>(new List<InteractableData>(), eventRng);
         }
 
         List<List<ExploreNode>> exploreNodeListInSection = new List<List<ExploreNode>>();
@@ -109,7 +195,7 @@ public class ExploreMapManager
             }
             else
             {
-                int createNodeCount = Random.Range(3, 5);
+                int createNodeCount = layoutRng.Next(3, 5);
                 for (int nIdx = 0; nIdx < createNodeCount; nIdx++)
                 {
                     ExploreNode node = new ExploreNode(index, nIdx);
@@ -144,7 +230,7 @@ public class ExploreMapManager
             // 천리안 노드
             if (sectionIdx == 0 && exploreNodeListInSection[sectionIdx].Count > 0)
             {
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Battle;
@@ -162,7 +248,7 @@ public class ExploreMapManager
             for (int i = 0; i < BoxNumber; i++)
             {
                 if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 2);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 2, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.SecretBox;
@@ -176,7 +262,7 @@ public class ExploreMapManager
             {
                 if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
                 int startIdx = (sectionIdx == 0) ? (exploreNodeListInSection[sectionIdx].Count / 3) : 0;
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], startIdx);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], startIdx, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Elite;
@@ -188,7 +274,7 @@ public class ExploreMapManager
             for (int i = 0; i < ForgeNumber; i++)
             {
                 if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Forge;
@@ -201,7 +287,7 @@ public class ExploreMapManager
             for (int i = 0; i < RestoreNumber; i++)
             {
                 if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], exploreNodeListInSection[sectionIdx].Count / 3, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Restore;
@@ -214,7 +300,7 @@ public class ExploreMapManager
             for (int i = 0; i < StoreNumber; i++)
             {
                 if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], 0);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], 0, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Store;
@@ -227,7 +313,7 @@ public class ExploreMapManager
             for (int i = 0; i < SecretNumber; i++)
             {
                 if (exploreNodeListInSection[sectionIdx].Count == 0) continue;
-                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], 0);
+                currentNode = PickAvailableBattleNode(exploreNodeListInSection[sectionIdx], 0, nodeTypeRng);
                 if (currentNode != null)
                 {
                     currentNode.encounterData.encountType = EncountType.Secret;
@@ -262,7 +348,7 @@ public class ExploreMapManager
                     ExploreNode node = floorData.nodes[j];
                     if (node != null && node.encounterData.encountType == EncountType.Battle && !node.isNodeChanged)
                     {
-                        int randomVal = Random.Range(0, 3);
+                        int randomVal = extraRewardRng.Next(0, 3);
                         BattleExtraRewardType rewardType = BattleExtraRewardType.Card;
                         if (randomVal == 1) rewardType = BattleExtraRewardType.Relic;
                         else if (randomVal == 2) rewardType = BattleExtraRewardType.Gold;
@@ -280,12 +366,12 @@ public class ExploreMapManager
                GameSceneManager.instance.player.AreTruthKeysUnlocked());
         if (enableTruthKeys)
         {
-            AssignTruthKeyNodes(mapLength);
+            AssignTruthKeyNodes(mapLength, truthKeyRng);
         }
 
-        SetBattleNodeData();
-        SetStageVariationData();
-        LinkNodes();
+        SetBattleNodeData(battlePoolRng);
+        SetStageVariationData(stageSeedRng);
+        LinkNodes(linkRng);
         InitializeNodeVisibility(mapLength);
     }
 
@@ -293,7 +379,7 @@ public class ExploreMapManager
     /// 진엔딩 열쇠 기믹이 활성화된 런에서 에메랄드(강화 엘리트) 및 사파이어(보물 상자) 열쇠 노드를 지정하고
     /// 안개 시야를 관통하는 전역 마커 플래그(bypassFogOfWar)를 설정합니다.
     /// </summary>
-    public void AssignTruthKeyNodes(int mapLength)
+    public void AssignTruthKeyNodes(int mapLength, System.Random rng = null)
     {
         if (MapData == null || MapData.floors == null || MapData.floors.Count == 0)
         {
@@ -330,11 +416,13 @@ public class ExploreMapManager
             }
         }
 
+        System.Random effectiveRng = rng ?? new System.Random(DeriveSubSeed(CurrentRunSeed != 0 ? CurrentRunSeed : 1, TruthKeyRngSalt));
+
         // 1. 에메랄드 열쇠: 후반 구간(8~12층) 강화 엘리트 우선, 없으면 전체 엘리트 중 선택
         List<ExploreNode> emeraldCandidates = upperElites.Count > 0 ? upperElites : allElites;
         if (emeraldCandidates.Count > 0)
         {
-            ExploreNode emeraldNode = emeraldCandidates[Random.Range(0, emeraldCandidates.Count)];
+            ExploreNode emeraldNode = emeraldCandidates[effectiveRng.Next(0, emeraldCandidates.Count)];
             emeraldNode.truthKeyType = TruthKeyType.Emerald;
             emeraldNode.bypassFogOfWar = true;
         }
@@ -342,7 +430,7 @@ public class ExploreMapManager
         // 2. 사파이어 열쇠: 보물 상자 노드 중 선택
         if (allSecretBoxes.Count > 0)
         {
-            ExploreNode sapphireNode = allSecretBoxes[Random.Range(0, allSecretBoxes.Count)];
+            ExploreNode sapphireNode = allSecretBoxes[effectiveRng.Next(0, allSecretBoxes.Count)];
             sapphireNode.truthKeyType = TruthKeyType.Sapphire;
             sapphireNode.bypassFogOfWar = true;
         }
@@ -352,7 +440,7 @@ public class ExploreMapManager
     /// 섹션 내에서 아직 변경되지 않은 일반 전투 노드를 안전하게 탐색하여 반환합니다.
     /// 층별 전투/비전투 편중을 방지해 15층 기준 경로 평균 전투 비중이 6~7회에 수렴하도록 분산 배치합니다.
     /// </summary>
-    private ExploreNode PickAvailableBattleNode(List<ExploreNode> sectionNodes, int startIndex, int maxAttempts = 100)
+    private ExploreNode PickAvailableBattleNode(List<ExploreNode> sectionNodes, int startIndex, System.Random rng)
     {
         if (sectionNodes == null || sectionNodes.Count == 0) return null;
         startIndex = Mathf.Clamp(startIndex, 0, sectionNodes.Count - 1);
@@ -411,19 +499,20 @@ public class ExploreMapManager
             }
         }
 
-        return topFloorCandidates[Random.Range(0, topFloorCandidates.Count)];
+        return topFloorCandidates[rng.Next(0, topFloorCandidates.Count)];
     }
 
-    private void SetBattleNodeData()
+    private void SetBattleNodeData(System.Random rng)
     {
         if (MapData == null || MapData.floors == null) return;
-        EnsureBattleItemPicker();
+        EnsureBattleItemPicker(rng);
 
         List<BattleData> allBattles = (ModLoader.Instance != null && ModLoader.Instance.BattleDatabase != null)
             ? new List<BattleData>(ModLoader.Instance.BattleDatabase.Values)
             : new List<BattleData>();
+        SortBattlesByIdOrdinal(allBattles);
 
-        Dictionary<string, RandomItemPicker<BattleData>> poolPickers = new Dictionary<string, RandomItemPicker<BattleData>>();
+        Dictionary<string, RandomItemPicker<BattleData>> poolPickers = new Dictionary<string, RandomItemPicker<BattleData>>(StringComparer.Ordinal);
 
         for (int i = 0; i < MapData.floors.Count; i++)
         {
@@ -448,7 +537,8 @@ public class ExploreMapManager
                 if (!poolPickers.TryGetValue(poolKey, out RandomItemPicker<BattleData> picker))
                 {
                     List<BattleData> filtered = FilterBattlePool(allBattles, locationKey, enc.encountType, node.floor);
-                    picker = new RandomItemPicker<BattleData>(filtered);
+                    SortBattlesByIdOrdinal(filtered);
+                    picker = new RandomItemPicker<BattleData>(filtered, rng);
                     poolPickers[poolKey] = picker;
                 }
 
@@ -559,7 +649,7 @@ public class ExploreMapManager
     /// 탐험 맵 내 모든 노드에 스테이지 스폰 시드(stageSeed)와 맵 에셋 ID(mapDataId)를 사전 배정하여
     /// 세이브·로드 시 맵 구성 및 유닛 초기 배치가 일관되게 유지되도록 합니다.
     /// </summary>
-    private void SetStageVariationData()
+    private void SetStageVariationData(System.Random stageSeedRng)
     {
         if (MapData == null || MapData.floors == null) return;
 
@@ -576,7 +666,7 @@ public class ExploreMapManager
                 EncounterData enc = node.encounterData;
                 if (enc.stageSeed == 0)
                 {
-                    enc.stageSeed = StageManager.GenerateRandomStageSeed();
+                    enc.stageSeed = stageSeedRng.Next(1, int.MaxValue);
                 }
 
                 if (string.IsNullOrEmpty(enc.mapDataId))
@@ -606,7 +696,7 @@ public class ExploreMapManager
         }
     }
 
-    private void LinkNodes()
+    private void LinkNodes(System.Random linkRng)
     {
         if (MapData == null || MapData.floors == null) return;
 
@@ -645,7 +735,7 @@ public class ExploreMapManager
             {
                 int currentNodeCount = 0;
                 int nextNodeCount = 0;
-                int randomNodeNumber = Random.Range(0, currentFloorNodes.Count);
+                int randomNodeNumber = linkRng.Next(0, currentFloorNodes.Count);
 
                 while (currentNodeCount < currentFloorNodes.Count && nextNodeCount < nextFloorNodes.Count)
                 {
@@ -662,7 +752,7 @@ public class ExploreMapManager
                     
                     if (nextNodeCount + 1 < nextFloorNodes.Count)
                     {
-                        if (Random.Range(0, 10) % 2 == 0 || currentNodeCount == 0 || currentNodeCount == currentFloorNodes.Count - 1)
+                        if (linkRng.Next(0, 10) % 2 == 0 || currentNodeCount == 0 || currentNodeCount == currentFloorNodes.Count - 1)
                         {
                             AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount + 1);
                             nextNodeCount++;
@@ -690,7 +780,7 @@ public class ExploreMapManager
                 int currentNodeCount = 0;
                 int nextNodeCount = 0;
                 bool recentlyIgnoreNode = false;
-                int randomNodeNumber = Random.Range(0, nextFloorNodes.Count);
+                int randomNodeNumber = linkRng.Next(0, nextFloorNodes.Count);
 
                 while (currentNodeCount < currentFloorNodes.Count && nextNodeCount < nextFloorNodes.Count)
                 {
@@ -719,7 +809,7 @@ public class ExploreMapManager
 
                     if (nextNodeCount + 1 < nextFloorNodes.Count)
                     {
-                        if (Random.Range(0, 10) % 2 == 0 || recentlyIgnoreNode || currentNodeCount == 0 || currentNodeCount == currentFloorNodes.Count - 1)
+                        if (linkRng.Next(0, 10) % 2 == 0 || recentlyIgnoreNode || currentNodeCount == 0 || currentNodeCount == currentFloorNodes.Count - 1)
                         {
                             AddUniqueNextNodeIndex(currentFloorNodes[currentNodeCount], nextNodeCount + 1);
                             nextNodeCount++;
@@ -744,6 +834,197 @@ public class ExploreMapManager
                 }
             }
         }
+
+        EnsureAllFloorNodesLinked();
+        if (!ValidateGraphReachability(MapData, out string diagnosticError))
+        {
+            Debug.LogError($"[ExploreMapManager] 탐험 맵 그래프 도달성 검증 실패 (runSeed={CurrentRunSeed}): {diagnosticError}");
+        }
+    }
+
+    /// <summary>
+    /// 인접 층 사이에서 out-degree=0 또는 in-degree=0 고립 노드가 남지 않도록 비례 인덱스로 최소 간선을 보정합니다.
+    /// </summary>
+    private void EnsureAllFloorNodesLinked()
+    {
+        if (MapData == null || MapData.floors == null) return;
+
+        for (int f = 0; f < MapData.floors.Count - 1; f++)
+        {
+            List<ExploreNode> curNodes = MapData.floors[f] != null ? MapData.floors[f].nodes : null;
+            List<ExploreNode> nextNodes = MapData.floors[f + 1] != null ? MapData.floors[f + 1].nodes : null;
+            if (curNodes == null || nextNodes == null || curNodes.Count == 0 || nextNodes.Count == 0)
+            {
+                continue;
+            }
+
+            bool[] hasIncoming = new bool[nextNodes.Count];
+            for (int i = 0; i < curNodes.Count; i++)
+            {
+                ExploreNode node = curNodes[i];
+                if (node == null) continue;
+                if (node.nextNodeIndices == null)
+                {
+                    node.nextNodeIndices = new List<int>();
+                }
+
+                if (node.nextNodeIndices.Count == 0)
+                {
+                    int mappedNext = Mathf.Clamp(
+                        Mathf.RoundToInt(((float)i / Mathf.Max(1, curNodes.Count - 1)) * (nextNodes.Count - 1)),
+                        0,
+                        nextNodes.Count - 1);
+                    AddUniqueNextNodeIndex(node, mappedNext);
+                }
+
+                for (int k = 0; k < node.nextNodeIndices.Count; k++)
+                {
+                    int nextIdx = node.nextNodeIndices[k];
+                    if (nextIdx >= 0 && nextIdx < nextNodes.Count)
+                    {
+                        hasIncoming[nextIdx] = true;
+                    }
+                }
+            }
+
+            for (int m = 0; m < nextNodes.Count; m++)
+            {
+                if (!hasIncoming[m])
+                {
+                    int mappedPrev = Mathf.Clamp(
+                        Mathf.RoundToInt(((float)m / Mathf.Max(1, nextNodes.Count - 1)) * (curNodes.Count - 1)),
+                        0,
+                        curNodes.Count - 1);
+                    AddUniqueNextNodeIndex(curNodes[mappedPrev], m);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 탐험 맵 DAG의 in-degree/out-degree 무결성 및 0층→전 노드 정방향 BFS·최상층→전 노드 역방향 BFS 도달성을 검증합니다.
+    /// </summary>
+    public static bool ValidateGraphReachability(ExploreMapData mapData, out string diagnosticError)
+    {
+        diagnosticError = null;
+        if (mapData == null || mapData.floors == null || mapData.floors.Count == 0)
+        {
+            diagnosticError = "맵 데이터가 비어 있습니다.";
+            return false;
+        }
+
+        int floorCount = mapData.floors.Count;
+        int totalNodes = 0;
+        var inDegrees = new int[floorCount][];
+        var reverseAdjacency = new List<int>[floorCount][];
+
+        for (int f = 0; f < floorCount; f++)
+        {
+            List<ExploreNode> nodes = mapData.floors[f] != null ? mapData.floors[f].nodes : null;
+            if (nodes == null || nodes.Count == 0)
+            {
+                diagnosticError = $"{f}층에 노드가 없습니다.";
+                return false;
+            }
+
+            inDegrees[f] = new int[nodes.Count];
+            reverseAdjacency[f] = new List<int>[nodes.Count];
+            for (int n = 0; n < nodes.Count; n++)
+            {
+                reverseAdjacency[f][n] = new List<int>();
+            }
+            totalNodes += nodes.Count;
+        }
+
+        for (int f = 0; f < floorCount - 1; f++)
+        {
+            List<ExploreNode> curNodes = mapData.floors[f].nodes;
+            int nextCount = mapData.floors[f + 1].nodes.Count;
+            for (int i = 0; i < curNodes.Count; i++)
+            {
+                ExploreNode node = curNodes[i];
+                if (node == null || node.nextNodeIndices == null || node.nextNodeIndices.Count == 0)
+                {
+                    diagnosticError = $"({f},{i}) 노드의 out-degree가 0입니다.";
+                    return false;
+                }
+
+                for (int k = 0; k < node.nextNodeIndices.Count; k++)
+                {
+                    int nextIdx = node.nextNodeIndices[k];
+                    if (nextIdx < 0 || nextIdx >= nextCount)
+                    {
+                        diagnosticError = $"({f},{i}) 노드가 유효하지 않은 다음 노드 인덱스({nextIdx})를 가리킵니다.";
+                        return false;
+                    }
+
+                    inDegrees[f + 1][nextIdx]++;
+                    reverseAdjacency[f + 1][nextIdx].Add(i);
+                }
+            }
+        }
+
+        for (int f = 1; f < floorCount; f++)
+        {
+            for (int n = 0; n < inDegrees[f].Length; n++)
+            {
+                if (inDegrees[f][n] <= 0)
+                {
+                    diagnosticError = $"({f},{n}) 노드의 in-degree가 0입니다.";
+                    return false;
+                }
+            }
+        }
+
+        ExploreNode startNode = mapData.floors[0].nodes[0];
+        if (startNode == null)
+        {
+            diagnosticError = "0층 시작 노드(0,0)가 null입니다.";
+            return false;
+        }
+
+        var forwardReachable = new HashSet<ExploreNode>();
+        CollectReachableNodes(mapData, startNode, forwardReachable);
+        if (forwardReachable.Count != totalNodes)
+        {
+            diagnosticError = $"정방향 BFS 도달 노드 수({forwardReachable.Count})가 전체 노드 수({totalNodes})와 일치하지 않습니다.";
+            return false;
+        }
+
+        var backwardReachable = new HashSet<ExploreNode>();
+        var queue = new Queue<ExploreNode>();
+        List<ExploreNode> topNodes = mapData.floors[floorCount - 1].nodes;
+        for (int n = 0; n < topNodes.Count; n++)
+        {
+            if (topNodes[n] != null && backwardReachable.Add(topNodes[n]))
+            {
+                queue.Enqueue(topNodes[n]);
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            ExploreNode node = queue.Dequeue();
+            if (node.floor <= 0) continue;
+
+            List<int> prevIndices = reverseAdjacency[node.floor][node.index];
+            for (int i = 0; i < prevIndices.Count; i++)
+            {
+                ExploreNode prevNode = mapData.floors[node.floor - 1].nodes[prevIndices[i]];
+                if (prevNode != null && backwardReachable.Add(prevNode))
+                {
+                    queue.Enqueue(prevNode);
+                }
+            }
+        }
+
+        if (backwardReachable.Count != totalNodes)
+        {
+            diagnosticError = $"역방향 BFS(최상층 도달 가능) 노드 수({backwardReachable.Count})가 전체 노드 수({totalNodes})와 일치하지 않습니다.";
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -866,7 +1147,11 @@ public class ExploreMapManager
 
         if (hiddenNodes.Count > 0)
         {
-            int randIdx = Random.Range(0, hiddenNodes.Count);
+            if (_revealRng == null)
+            {
+                _revealRng = new System.Random(DeriveSubSeed(CurrentRunSeed != 0 ? CurrentRunSeed : GenerateNonZeroRunSeed(), RevealRngSalt));
+            }
+            int randIdx = _revealRng.Next(0, hiddenNodes.Count);
             hiddenNodes[randIdx].isRevealed = true;
         }
     }
@@ -941,6 +1226,10 @@ public class ExploreMapManager
     public void RestoreMapData(ExploreMapData data)
     {
         MapData = data;
+        CurrentRunSeed = data != null ? data.runSeed : 0;
+        _revealRng = CurrentRunSeed != 0
+            ? new System.Random(DeriveSubSeed(CurrentRunSeed, RevealRngSalt))
+            : null;
     }
 
     private static readonly HashSet<string> NonRandomSecretInteractableIds = new HashSet<string>(System.StringComparer.Ordinal)
@@ -974,6 +1263,8 @@ public class ExploreMapManager
     public void ClearMap()
     {
         MapData = null;
+        CurrentRunSeed = 0;
+        _revealRng = null;
     }
 }
 

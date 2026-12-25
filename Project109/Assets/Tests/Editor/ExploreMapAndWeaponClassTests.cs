@@ -513,4 +513,150 @@ public class ExploreMapAndWeaponClassTests
         Assert.IsNotNull(field, $"필드 '{fieldName}'를 찾을 수 없습니다.");
         return field.GetValue(target) as T;
     }
+
+    [Test]
+    public void ExploreMapManager_200SeedSweep_AllNodesReachableAndValidGraph()
+    {
+        ExploreMapManager manager = new ExploreMapManager();
+        for (int seed = 1; seed <= 250; seed++)
+        {
+            manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: seed);
+            Assert.AreEqual(seed, manager.CurrentRunSeed);
+            Assert.AreEqual(seed, manager.MapData.runSeed);
+            Assert.IsTrue(
+                ExploreMapManager.ValidateGraphReachability(manager.MapData, out string diagnosticError),
+                $"runSeed={seed} 그래프 도달성 검증 실패: {diagnosticError}");
+
+            for (int f = 0; f < manager.MapData.floors.Count; f++)
+            {
+                List<ExploreNode> nodes = manager.MapData.floors[f].nodes;
+                for (int n = 0; n < nodes.Count; n++)
+                {
+                    Assert.AreNotEqual(0, nodes[n].encounterData.stageSeed, $"runSeed={seed}, ({f},{n}) stageSeed가 0입니다.");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public void ExploreMapManager_SameRunSeed_ReproducesIdenticalMapAndDoesNotPolluteUnityRandom()
+    {
+        const int testRunSeed = 16202026;
+        UnityEngine.Random.InitState(98765);
+        int expectedUnityNext = UnityEngine.Random.Range(0, 100000);
+
+        UnityEngine.Random.InitState(98765);
+        ExploreMapManager managerA = new ExploreMapManager();
+        managerA.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+        int actualUnityNext = UnityEngine.Random.Range(0, 100000);
+
+        Assert.AreEqual(expectedUnityNext, actualUnityNext, "ExploreMapManager.GenerateMap이 전역 UnityEngine.Random 상태를 오염시키면 안 됩니다.");
+
+        ExploreMapManager managerB = new ExploreMapManager();
+        managerB.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+
+        Assert.AreEqual(managerA.MapData.floors.Count, managerB.MapData.floors.Count);
+        for (int f = 0; f < managerA.MapData.floors.Count; f++)
+        {
+            List<ExploreNode> nodesA = managerA.MapData.floors[f].nodes;
+            List<ExploreNode> nodesB = managerB.MapData.floors[f].nodes;
+            Assert.AreEqual(nodesA.Count, nodesB.Count, $"{f}층 노드 수가 동일해야 합니다.");
+
+            for (int n = 0; n < nodesA.Count; n++)
+            {
+                ExploreNode a = nodesA[n];
+                ExploreNode b = nodesB[n];
+                Assert.AreEqual(a.encounterData.encountType, b.encounterData.encountType);
+                Assert.AreEqual(a.encounterData.extraEncountType, b.encounterData.extraEncountType);
+                Assert.AreEqual(a.encounterData.battleExtraRewardType, b.encounterData.battleExtraRewardType);
+                Assert.AreEqual(a.encounterData.battleDataId, b.encounterData.battleDataId);
+                Assert.AreEqual(a.encounterData.interactableDataId, b.encounterData.interactableDataId);
+                Assert.AreEqual(a.encounterData.stageSeed, b.encounterData.stageSeed);
+                Assert.AreEqual(a.truthKeyType, b.truthKeyType);
+                CollectionAssert.AreEqual(a.nextNodeIndices, b.nextNodeIndices);
+            }
+        }
+    }
+
+    [Test]
+    public void GameItemRewardManager_SameRunSeed_ReproducesCardRelicAndBossRewardsWithoutUnityRandomPollution()
+    {
+        var cardDb = new Dictionary<string, CardData>();
+        for (int i = 0; i < 12; i++)
+        {
+            string id = $"TestCard_{i:D2}";
+            cardDb[id] = new CardData
+            {
+                cardName = id,
+                displayName = id,
+                rarity = i % 3 == 0 ? CardRarity.Uncommon : CardRarity.Common,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            };
+        }
+
+        var relicDb = new Dictionary<string, RelicData>();
+        for (int i = 0; i < 12; i++)
+        {
+            string id = $"TestRelic_{i:D2}";
+            RelicRarity rarity = i < 4 ? RelicRarity.Boss : (i < 7 ? RelicRarity.Legendary : (i < 10 ? RelicRarity.Rare : RelicRarity.Common));
+            relicDb[id] = new RelicData
+            {
+                relicName = id,
+                displayName = id,
+                rarity = rarity,
+                obtainSource = rarity == RelicRarity.Boss ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
+                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            };
+        }
+
+        GameObject go = Track(new GameObject("RewardManagerDeterminism"));
+        GameItemRewardManager rewardManager = go.AddComponent<GameItemRewardManager>();
+        rewardManager.InitializeDatabases(cardDb, relicDb, new Dictionary<string, DropTableData>());
+
+        UnityEngine.Random.InitState(54321);
+        int expectedUnityNext = UnityEngine.Random.Range(0, 100000);
+
+        UnityEngine.Random.InitState(54321);
+        rewardManager.SetRunSeed(777888999);
+        List<CardData> cardsA = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
+        List<RelicData> relicsA = rewardManager.GetUniqueRandomRelics("Default_Relic_Table", 3);
+        List<RelicData> bossA = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+        int actualUnityNext = UnityEngine.Random.Range(0, 100000);
+        Assert.AreEqual(expectedUnityNext, actualUnityNext, "보상 추첨이 전역 UnityEngine.Random을 오염시키면 안 됩니다.");
+
+        rewardManager.SetRunSeed(777888999);
+        List<CardData> cardsB = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
+        List<RelicData> relicsB = rewardManager.GetUniqueRandomRelics("Default_Relic_Table", 3);
+        List<RelicData> bossB = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+
+        Assert.AreEqual(cardsA.Count, cardsB.Count);
+        for (int i = 0; i < cardsA.Count; i++) Assert.AreEqual(cardsA[i].cardName, cardsB[i].cardName);
+        Assert.AreEqual(relicsA.Count, relicsB.Count);
+        for (int i = 0; i < relicsA.Count; i++) Assert.AreEqual(relicsA[i].relicName, relicsB[i].relicName);
+        Assert.AreEqual(bossA.Count, bossB.Count);
+        for (int i = 0; i < bossA.Count; i++) Assert.AreEqual(bossA[i].relicName, bossB[i].relicName);
+    }
+
+    [Test]
+    public void RandomItemPicker_SeededRngOverload_IsDeterministicAcrossReset()
+    {
+        var items = new List<string> { "A", "B", "C", "D", "E", "F", "G" };
+        var pickerA = new RandomItemPicker<string>(items, new System.Random(162001));
+        var pickerB = new RandomItemPicker<string>(items, new System.Random(162001));
+
+        var seqA1 = new List<string>();
+        var seqB1 = new List<string>();
+        while (pickerA.TryGetNext(out string a)) seqA1.Add(a);
+        while (pickerB.TryGetNext(out string b)) seqB1.Add(b);
+        CollectionAssert.AreEqual(seqA1, seqB1);
+
+        pickerA.Reset();
+        pickerB.Reset();
+        var seqA2 = new List<string>();
+        var seqB2 = new List<string>();
+        while (pickerA.TryGetNext(out string a)) seqA2.Add(a);
+        while (pickerB.TryGetNext(out string b)) seqB2.Add(b);
+        CollectionAssert.AreEqual(seqA2, seqB2);
+    }
 }

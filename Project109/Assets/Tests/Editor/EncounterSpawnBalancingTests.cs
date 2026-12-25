@@ -190,4 +190,35 @@ public class EncounterSpawnBalancingTests
         List<string> all = EncounterSpawnResolver.ResolveSpawnList(unconstrained, EncountType.Battle, floor: -1, stageSeed: 0, db);
         CollectionAssert.AreEqual(unconstrained.monsterNames, all);
     }
+
+    [Test]
+    public void StageSeedZero_UsesDeterministicFallbackSeedWithoutUnityRandomPollution()
+    {
+        BattleData pool = new BattleData
+        {
+            battleId = "Act1_FallbackSeed_Check",
+            encountType = "Battle",
+            monsterNames = new List<string>
+            {
+                "OblivionMinion", "OblivionThrower", "OblivionSlime",
+                "AmnesiacShieldbearer", "FrenziedCharger", "DesertRaiderSpearman"
+            }
+        };
+
+        UnityEngine.Random.InitState(111222);
+        int expectedUnityNext = UnityEngine.Random.Range(0, 100000);
+
+        UnityEngine.Random.InitState(111222);
+        List<string> runA = EncounterSpawnResolver.ResolveSpawnList(pool, EncountType.Battle, floor: 5, stageSeed: 0, _act1NpcDb);
+        int actualUnityNext = UnityEngine.Random.Range(0, 100000);
+        Assert.AreEqual(expectedUnityNext, actualUnityNext, "stageSeed=0 폴백도 전역 UnityEngine.Random을 오염시키면 안 됩니다.");
+
+        List<string> runB = EncounterSpawnResolver.ResolveSpawnList(pool, EncountType.Battle, floor: 5, stageSeed: 0, _act1NpcDb);
+        CollectionAssert.AreEqual(runA, runB, "stageSeed=0에서도 동일 (battleId, encountType, floor)는 항상 같은 결과를 내야 합니다.");
+
+        int seedFloor5 = EncounterSpawnResolver.ComputeFallbackSeed(pool.ID, EncountType.Battle, 5);
+        int seedFloor6 = EncounterSpawnResolver.ComputeFallbackSeed(pool.ID, EncountType.Battle, 6);
+        Assert.AreNotEqual(0, seedFloor5);
+        Assert.AreNotEqual(seedFloor5, seedFloor6);
+    }
 }

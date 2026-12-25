@@ -119,6 +119,7 @@ public class RunSaveData
     public int beforeExploreNodeIndex = -1;
 
     public ExploreMapData exploreMapData; // 신규 맵 데이터 구조 저장용
+    public int runSeed; // 런 전체 결정론 재현용 시드 (0이면 구버전 세이브)
 
     public int playerGold;
     public int playerMemorySharp;

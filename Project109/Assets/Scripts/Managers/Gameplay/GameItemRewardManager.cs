@@ -30,10 +30,40 @@ public class GameItemRewardManager : MonoBehaviour
         }
     }
 
+    private const int RewardStreamSalt = 17;
+
+    /// <summary>현재 보상 추첨 RNG에 바인딩된 런 시드입니다.</summary>
+    public int CurrentRewardSeed { get; private set; }
+    private System.Random _rewardRng;
+
+    /// <summary>
+    /// 현재 런 시드를 기반으로 보상 추첨 전용 독립 System.Random 스트림을 초기화합니다.
+    /// </summary>
+    public void SetRunSeed(int runSeed)
+    {
+        int effectiveSeed = runSeed != 0 ? runSeed : ExploreMapManager.GenerateNonZeroRunSeed();
+        CurrentRewardSeed = effectiveSeed;
+        _rewardRng = new System.Random(ExploreMapManager.DeriveSubSeed(effectiveSeed, RewardStreamSalt));
+    }
+
+    private System.Random ResolveRng(System.Random rngOverride)
+    {
+        if (rngOverride != null) return rngOverride;
+        if (_rewardRng == null)
+        {
+            SetRunSeed(ExploreMapManager.GenerateNonZeroRunSeed());
+        }
+        return _rewardRng;
+    }
+
     // 초기화 시점 외부 주입 정적 데이터베이스 참조
     private IReadOnlyDictionary<string, CardData> _cardDatabase;
     private IReadOnlyDictionary<string, RelicData> _relicDatabase;
     private IReadOnlyDictionary<string, DropTableData> _dropTableDatabase;
+
+    // Dictionary 비결정적 순회 순서를 제거하기 위해 ID 오름차순(Ordinal)으로 정렬 캐싱한 마스터 목록
+    private readonly List<CardData> _sortedCardList = new List<CardData>();
+    private readonly List<RelicData> _sortedRelicList = new List<RelicData>();
 
     /// <summary>
     /// 외부 오케스트레이터로부터 데이터베이스가 주입되었는지 여부입니다.
@@ -119,10 +149,26 @@ public class GameItemRewardManager : MonoBehaviour
         legendaryRelicList.Clear();
         bossRelicList.Clear();
 
+        _sortedCardList.Clear();
+        _sortedRelicList.Clear();
+
         if (_cardDatabase != null)
         {
             foreach (CardData data in _cardDatabase.Values)
             {
+                if (data != null)
+                {
+                    _sortedCardList.Add(data);
+                }
+            }
+            _sortedCardList.Sort((a, b) => string.Compare(
+                a != null ? a.cardName : string.Empty,
+                b != null ? b.cardName : string.Empty,
+                System.StringComparison.Ordinal));
+
+            for (int i = 0; i < _sortedCardList.Count; i++)
+            {
+                CardData data = _sortedCardList[i];
                 if (!IsCardObtainableInRandomPool(data))
                 {
                     continue; // 업그레이드 카드 및 일반 풀 제외 획득처 카드 배제
@@ -150,6 +196,19 @@ public class GameItemRewardManager : MonoBehaviour
         {
             foreach (RelicData data in _relicDatabase.Values)
             {
+                if (data != null)
+                {
+                    _sortedRelicList.Add(data);
+                }
+            }
+            _sortedRelicList.Sort((a, b) => string.Compare(
+                a != null ? a.relicName : string.Empty,
+                b != null ? b.relicName : string.Empty,
+                System.StringComparison.Ordinal));
+
+            for (int i = 0; i < _sortedRelicList.Count; i++)
+            {
+                RelicData data = _sortedRelicList[i];
                 if (!IsRelicObtainableInRandomPool(data))
                 {
                     continue; // Starter/EventOnly/TestOnly 등 일반 풀 제외 획득처 유물 배제
@@ -174,9 +233,13 @@ public class GameItemRewardManager : MonoBehaviour
         }
     }
 
-    public CardData GetRandomCardDataByDropTable(string dropTableID, WeaponClass? weaponClassOverride = null)
+    public CardData GetRandomCardDataByDropTable(
+        string dropTableID,
+        WeaponClass? weaponClassOverride = null,
+        System.Random rngOverride = null)
     {
-        if (TryResolveDropTableAndSpecific(dropTableID, _cardDatabase, out DropTableData dropTable, out CardData specificCard))
+        System.Random rng = ResolveRng(rngOverride);
+        if (TryResolveDropTableAndSpecific(dropTableID, _cardDatabase, rng, out DropTableData dropTable, out CardData specificCard))
         {
             return specificCard;
         }
@@ -188,37 +251,35 @@ public class GameItemRewardManager : MonoBehaviour
         _filteredRareCards.Clear();
         _filteredUniqueCards.Clear();
 
-        if (_cardDatabase != null)
+        for (int i = 0; i < _sortedCardList.Count; i++)
         {
-            foreach (var card in _cardDatabase.Values)
+            CardData card = _sortedCardList[i];
+            if (!IsCardObtainableInRandomPool(card)) continue;
+            if (!PassesWeaponAndDropTableFilter(card.cardName, card.weaponClasses, dropTable, activeWeaponClass)) continue;
+
+            // 카드 타입 필터
+            if (dropTable != null && dropTable.allowedCardTypes != null && dropTable.allowedCardTypes.Count > 0)
             {
-                if (!IsCardObtainableInRandomPool(card)) continue;
-                if (!PassesWeaponAndDropTableFilter(card.cardName, card.weaponClasses, dropTable, activeWeaponClass)) continue;
-
-                // 카드 타입 필터
-                if (dropTable != null && dropTable.allowedCardTypes != null && dropTable.allowedCardTypes.Count > 0)
+                if (string.IsNullOrEmpty(card.cardType) || !dropTable.allowedCardTypes.Contains(card.cardType))
                 {
-                    if (string.IsNullOrEmpty(card.cardType) || !dropTable.allowedCardTypes.Contains(card.cardType))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
+            }
 
-                switch (card.rarity)
-                {
-                    case CardRarity.Common:
-                        _filteredCommonCards.Add(card);
-                        break;
-                    case CardRarity.Uncommon:
-                        _filteredUncommonCards.Add(card);
-                        break;
-                    case CardRarity.Rare:
-                        _filteredRareCards.Add(card);
-                        break;
-                    case CardRarity.Unique:
-                        _filteredUniqueCards.Add(card);
-                        break;
-                }
+            switch (card.rarity)
+            {
+                case CardRarity.Common:
+                    _filteredCommonCards.Add(card);
+                    break;
+                case CardRarity.Uncommon:
+                    _filteredUncommonCards.Add(card);
+                    break;
+                case CardRarity.Rare:
+                    _filteredRareCards.Add(card);
+                    break;
+                case CardRarity.Unique:
+                    _filteredUniqueCards.Add(card);
+                    break;
             }
         }
 
@@ -232,14 +293,19 @@ public class GameItemRewardManager : MonoBehaviour
             commonRate, uncommonRate, rareRate, uniqueRate,
             _filteredCommonCards, _filteredUncommonCards, _filteredRareCards, _filteredUniqueCards,
             commonCardList, uncommonCardList, rareCardList, uniqueCardList,
+            rng,
             allowUnfilteredFallback);
     }
 
-    public RelicData GetRandomRelicDataByDropTable(string dropTableID, WeaponClass? weaponClassOverride = null)
+    public RelicData GetRandomRelicDataByDropTable(
+        string dropTableID,
+        WeaponClass? weaponClassOverride = null,
+        System.Random rngOverride = null)
     {
         RefreshOwnedRelicCache();
+        System.Random rng = ResolveRng(rngOverride);
 
-        if (TryResolveDropTableAndSpecific(dropTableID, _relicDatabase, out DropTableData dropTable, out RelicData specificRelic, _ownedRelicNameSet))
+        if (TryResolveDropTableAndSpecific(dropTableID, _relicDatabase, rng, out DropTableData dropTable, out RelicData specificRelic, _ownedRelicNameSet))
         {
             return specificRelic;
         }
@@ -251,29 +317,27 @@ public class GameItemRewardManager : MonoBehaviour
         _filteredLegendaryRelics.Clear();
         _filteredBossRelics.Clear();
 
-        if (_relicDatabase != null)
+        for (int i = 0; i < _sortedRelicList.Count; i++)
         {
-            foreach (var relic in _relicDatabase.Values)
-            {
-                if (!IsRelicObtainableInRandomPool(relic)) continue;
-                if (_ownedRelicNameSet.Contains(relic.relicName)) continue;
-                if (!PassesWeaponAndDropTableFilter(relic.relicName, relic.weaponClasses, dropTable, activeWeaponClass)) continue;
+            RelicData relic = _sortedRelicList[i];
+            if (!IsRelicObtainableInRandomPool(relic)) continue;
+            if (_ownedRelicNameSet.Contains(relic.relicName)) continue;
+            if (!PassesWeaponAndDropTableFilter(relic.relicName, relic.weaponClasses, dropTable, activeWeaponClass)) continue;
 
-                switch (relic.rarity)
-                {
-                    case RelicRarity.Common:
-                        _filteredCommonRelics.Add(relic);
-                        break;
-                    case RelicRarity.Rare:
-                        _filteredRareRelics.Add(relic);
-                        break;
-                    case RelicRarity.Legendary:
-                        _filteredLegendaryRelics.Add(relic);
-                        break;
-                    case RelicRarity.Boss:
-                        _filteredBossRelics.Add(relic);
-                        break;
-                }
+            switch (relic.rarity)
+            {
+                case RelicRarity.Common:
+                    _filteredCommonRelics.Add(relic);
+                    break;
+                case RelicRarity.Rare:
+                    _filteredRareRelics.Add(relic);
+                    break;
+                case RelicRarity.Legendary:
+                    _filteredLegendaryRelics.Add(relic);
+                    break;
+                case RelicRarity.Boss:
+                    _filteredBossRelics.Add(relic);
+                    break;
             }
         }
 
@@ -287,6 +351,7 @@ public class GameItemRewardManager : MonoBehaviour
             commonRate, rareRate, legendaryRate, bossRate,
             _filteredCommonRelics, _filteredRareRelics, _filteredLegendaryRelics, _filteredBossRelics,
             commonRelicList, rareRelicList, legendaryRelicList, bossRelicList,
+            rng,
             allowUnfilteredFallback);
     }
 
@@ -312,6 +377,7 @@ public class GameItemRewardManager : MonoBehaviour
     private bool TryResolveDropTableAndSpecific<T>(
         string dropTableID,
         IReadOnlyDictionary<string, T> database,
+        System.Random rng,
         out DropTableData dropTable,
         out T specificItem,
         HashSet<string> excludedItemNames = null) where T : class
@@ -340,7 +406,7 @@ public class GameItemRewardManager : MonoBehaviour
 
             if (validCandidates.Count > 0)
             {
-                specificItem = validCandidates[Random.Range(0, validCandidates.Count)];
+                specificItem = validCandidates[rng.Next(0, validCandidates.Count)];
                 return true;
             }
         }
@@ -422,59 +488,60 @@ public class GameItemRewardManager : MonoBehaviour
         List<T> fallback2List,
         List<T> fallback3List,
         List<T> fallback4List,
+        System.Random rng,
         bool allowUnfilteredFallback = true) where T : class
     {
         int totalWeight = tier1Rate + tier2Rate + tier3Rate + tier4Rate;
         if (totalWeight <= 0) totalWeight = 100;
 
-        int pickNumber = Random.Range(1, totalWeight + 1);
+        int pickNumber = rng.Next(1, totalWeight + 1);
         T picked = null;
 
         if (pickNumber <= tier4Rate)
         {
-            picked = PickRandomFromList(tier4List)
-                ?? PickRandomFromList(tier3List)
-                ?? PickRandomFromList(tier2List)
-                ?? PickRandomFromList(tier1List);
+            picked = PickRandomFromList(tier4List, rng)
+                ?? PickRandomFromList(tier3List, rng)
+                ?? PickRandomFromList(tier2List, rng)
+                ?? PickRandomFromList(tier1List, rng);
         }
         else if (pickNumber <= tier4Rate + tier3Rate)
         {
-            picked = PickRandomFromList(tier3List)
-                ?? PickRandomFromList(tier4List)
-                ?? PickRandomFromList(tier2List)
-                ?? PickRandomFromList(tier1List);
+            picked = PickRandomFromList(tier3List, rng)
+                ?? PickRandomFromList(tier4List, rng)
+                ?? PickRandomFromList(tier2List, rng)
+                ?? PickRandomFromList(tier1List, rng);
         }
         else if (pickNumber <= tier4Rate + tier3Rate + tier2Rate)
         {
-            picked = PickRandomFromList(tier2List)
-                ?? PickRandomFromList(tier1List)
-                ?? PickRandomFromList(tier3List)
-                ?? PickRandomFromList(tier4List);
+            picked = PickRandomFromList(tier2List, rng)
+                ?? PickRandomFromList(tier1List, rng)
+                ?? PickRandomFromList(tier3List, rng)
+                ?? PickRandomFromList(tier4List, rng);
         }
         else
         {
-            picked = PickRandomFromList(tier1List)
-                ?? PickRandomFromList(tier2List)
-                ?? PickRandomFromList(tier3List)
-                ?? PickRandomFromList(tier4List);
+            picked = PickRandomFromList(tier1List, rng)
+                ?? PickRandomFromList(tier2List, rng)
+                ?? PickRandomFromList(tier3List, rng)
+                ?? PickRandomFromList(tier4List, rng);
         }
 
         // 필터링 조건이 없을 때만 전체 풀에서 폴백 (WeaponClass·제외 필터 격리 유지)
         if (picked == null && allowUnfilteredFallback)
         {
-            picked = PickRandomFromList(fallback1List)
-                ?? PickRandomFromList(fallback2List)
-                ?? PickRandomFromList(fallback3List)
-                ?? PickRandomFromList(fallback4List);
+            picked = PickRandomFromList(fallback1List, rng)
+                ?? PickRandomFromList(fallback2List, rng)
+                ?? PickRandomFromList(fallback3List, rng)
+                ?? PickRandomFromList(fallback4List, rng);
         }
 
         return picked;
     }
 
-    private T PickRandomFromList<T>(List<T> list) where T : class
+    private T PickRandomFromList<T>(List<T> list, System.Random rng) where T : class
     {
         if (list == null || list.Count == 0) return null;
-        return list[Random.Range(0, list.Count)];
+        return list[rng.Next(0, list.Count)];
     }
 
     /// <summary>
@@ -508,12 +575,12 @@ public class GameItemRewardManager : MonoBehaviour
     /// <summary>
     /// 미수령 카드 보상 엔트리에 대해 기추첨 결과를 재사용하거나, 최초 추첨 후 엔트리에 고정 기록합니다.
     /// </summary>
-    public List<CardData> ResolveOrRollCardsForEntry(PendingRewardEntry entry, int fallbackCount = 4)
+    public List<CardData> ResolveOrRollCardsForEntry(PendingRewardEntry entry, int fallbackCount = 4, System.Random rngOverride = null)
     {
         List<CardData> result = new List<CardData>();
         if (entry == null)
         {
-            return GetUniqueRandomCards("Default_Card_Table", Mathf.Max(1, fallbackCount));
+            return GetUniqueRandomCards("Default_Card_Table", Mathf.Max(1, fallbackCount), rngOverride);
         }
 
         if (entry.rewardType == RewardType.SpecificCard && !string.IsNullOrEmpty(entry.referenceID))
@@ -551,7 +618,7 @@ public class GameItemRewardManager : MonoBehaviour
 
         int targetCount = entry.amount > 0 ? entry.amount : Mathf.Max(1, fallbackCount);
         string dropTableID = string.IsNullOrEmpty(entry.referenceID) ? "Default_Card_Table" : entry.referenceID;
-        List<CardData> rolledCards = GetUniqueRandomCards(dropTableID, targetCount);
+        List<CardData> rolledCards = GetUniqueRandomCards(dropTableID, targetCount, rngOverride);
 
         if (entry.rolledCardNames == null)
         {
@@ -573,11 +640,11 @@ public class GameItemRewardManager : MonoBehaviour
     /// <summary>
     /// 미수령 유물 보상 엔트리에 대해 기추첨 유물을 재사용하거나, 최초 추첨 후 엔트리에 고정 기록합니다.
     /// </summary>
-    public RelicData ResolveOrRollRelicForEntry(PendingRewardEntry entry)
+    public RelicData ResolveOrRollRelicForEntry(PendingRewardEntry entry, System.Random rngOverride = null)
     {
         if (entry == null)
         {
-            return GetRandomRelicDataByDropTable("Default_Relic_Table");
+            return GetRandomRelicDataByDropTable("Default_Relic_Table", rngOverride: rngOverride);
         }
 
         if (entry.rewardType == RewardType.SpecificRelic && !string.IsNullOrEmpty(entry.referenceID))
@@ -600,7 +667,7 @@ public class GameItemRewardManager : MonoBehaviour
         }
 
         string dropTableID = string.IsNullOrEmpty(entry.referenceID) ? "Default_Relic_Table" : entry.referenceID;
-        RelicData rolledRelic = GetRandomRelicDataByDropTable(dropTableID);
+        RelicData rolledRelic = GetRandomRelicDataByDropTable(dropTableID, rngOverride: rngOverride);
         if (rolledRelic != null && !string.IsNullOrEmpty(rolledRelic.relicName))
         {
             entry.rolledRelicName = rolledRelic.relicName;
@@ -611,8 +678,9 @@ public class GameItemRewardManager : MonoBehaviour
     /// <summary>
     /// 드롭 테이블을 기반으로 중복 없는 무작위 카드 목록을 지정한 개수만큼 추첨합니다.
     /// </summary>
-    public List<CardData> GetUniqueRandomCards(string dropTableID, int count)
+    public List<CardData> GetUniqueRandomCards(string dropTableID, int count, System.Random rngOverride = null)
     {
+        System.Random rng = ResolveRng(rngOverride);
         List<CardData> result = new List<CardData>();
         HashSet<string> pickedNames = new HashSet<string>();
         int attempts = 0;
@@ -621,7 +689,7 @@ public class GameItemRewardManager : MonoBehaviour
         while (result.Count < count && attempts < maxAttempts)
         {
             attempts++;
-            var card = GetRandomCardDataByDropTable(dropTableID);
+            var card = GetRandomCardDataByDropTable(dropTableID, rngOverride: rng);
             if (card == null) break;
             if (pickedNames.Add(card.cardName))
             {
@@ -634,8 +702,9 @@ public class GameItemRewardManager : MonoBehaviour
     /// <summary>
     /// 드롭 테이블을 기반으로 중복 없는 무작위 유물 목록을 지정한 개수만큼 추첨합니다.
     /// </summary>
-    public List<RelicData> GetUniqueRandomRelics(string dropTableID, int count)
+    public List<RelicData> GetUniqueRandomRelics(string dropTableID, int count, System.Random rngOverride = null)
     {
+        System.Random rng = ResolveRng(rngOverride);
         List<RelicData> result = new List<RelicData>();
         HashSet<string> pickedNames = new HashSet<string>();
         int attempts = 0;
@@ -644,7 +713,7 @@ public class GameItemRewardManager : MonoBehaviour
         while (result.Count < count && attempts < maxAttempts)
         {
             attempts++;
-            var relic = GetRandomRelicDataByDropTable(dropTableID);
+            var relic = GetRandomRelicDataByDropTable(dropTableID, rngOverride: rng);
             if (relic == null) break;
             if (pickedNames.Add(relic.relicName))
             {
@@ -658,9 +727,14 @@ public class GameItemRewardManager : MonoBehaviour
     /// 보스 유물 3택 혼합 규칙(보스 등급 2개 + 희귀 이상 등급 1개 확정 포함)으로 중복·보유 유물을 제외해 추첨합니다.
     /// 잔여 풀이 부족한 경우 남은 희귀/전설 → 일반 유물 순으로 안전 보충합니다.
     /// </summary>
-    public List<RelicData> GetBossMixedRelicChoices(int bossCount = 2, int rareOrHigherCount = 1, WeaponClass? weaponClassOverride = null)
+    public List<RelicData> GetBossMixedRelicChoices(
+        int bossCount = 2,
+        int rareOrHigherCount = 1,
+        WeaponClass? weaponClassOverride = null,
+        System.Random rngOverride = null)
     {
         RefreshOwnedRelicCache();
+        System.Random rng = ResolveRng(rngOverride);
         WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
 
         List<RelicData> bossCandidates = new List<RelicData>();
@@ -668,29 +742,27 @@ public class GameItemRewardManager : MonoBehaviour
         List<RelicData> legendaryCandidates = new List<RelicData>();
         List<RelicData> commonCandidates = new List<RelicData>();
 
-        if (_relicDatabase != null)
+        for (int i = 0; i < _sortedRelicList.Count; i++)
         {
-            foreach (RelicData relic in _relicDatabase.Values)
-            {
-                if (!IsRelicObtainableInRandomPool(relic)) continue;
-                if (_ownedRelicNameSet.Contains(relic.relicName)) continue;
-                if (!PassesWeaponAndDropTableFilter(relic.relicName, relic.weaponClasses, null, activeWeaponClass)) continue;
+            RelicData relic = _sortedRelicList[i];
+            if (!IsRelicObtainableInRandomPool(relic)) continue;
+            if (_ownedRelicNameSet.Contains(relic.relicName)) continue;
+            if (!PassesWeaponAndDropTableFilter(relic.relicName, relic.weaponClasses, null, activeWeaponClass)) continue;
 
-                switch (relic.rarity)
-                {
-                    case RelicRarity.Boss:
-                        bossCandidates.Add(relic);
-                        break;
-                    case RelicRarity.Rare:
-                        rareCandidates.Add(relic);
-                        break;
-                    case RelicRarity.Legendary:
-                        legendaryCandidates.Add(relic);
-                        break;
-                    case RelicRarity.Common:
-                        commonCandidates.Add(relic);
-                        break;
-                }
+            switch (relic.rarity)
+            {
+                case RelicRarity.Boss:
+                    bossCandidates.Add(relic);
+                    break;
+                case RelicRarity.Rare:
+                    rareCandidates.Add(relic);
+                    break;
+                case RelicRarity.Legendary:
+                    legendaryCandidates.Add(relic);
+                    break;
+                case RelicRarity.Common:
+                    commonCandidates.Add(relic);
+                    break;
             }
         }
 
@@ -701,7 +773,7 @@ public class GameItemRewardManager : MonoBehaviour
         int targetBoss = Mathf.Max(0, bossCount);
         for (int i = 0; i < targetBoss && bossCandidates.Count > 0; i++)
         {
-            int idx = Random.Range(0, bossCandidates.Count);
+            int idx = rng.Next(0, bossCandidates.Count);
             RelicData picked = bossCandidates[idx];
             bossCandidates.RemoveAt(idx);
             if (picked != null && pickedNames.Add(picked.relicName))
@@ -714,7 +786,7 @@ public class GameItemRewardManager : MonoBehaviour
         int targetRareOrHigher = Mathf.Max(0, rareOrHigherCount);
         for (int i = 0; i < targetRareOrHigher; i++)
         {
-            RelicData picked = PickRareOrLegendaryCandidate(rareCandidates, legendaryCandidates, pickedNames);
+            RelicData picked = PickRareOrLegendaryCandidate(rareCandidates, legendaryCandidates, pickedNames, rng);
             if (picked == null) break;
             result.Add(picked);
         }
@@ -723,10 +795,10 @@ public class GameItemRewardManager : MonoBehaviour
         int totalTarget = targetBoss + targetRareOrHigher;
         while (result.Count < totalTarget)
         {
-            RelicData fallback = PickRareOrLegendaryCandidate(rareCandidates, legendaryCandidates, pickedNames);
+            RelicData fallback = PickRareOrLegendaryCandidate(rareCandidates, legendaryCandidates, pickedNames, rng);
             if (fallback == null && commonCandidates.Count > 0)
             {
-                int idx = Random.Range(0, commonCandidates.Count);
+                int idx = rng.Next(0, commonCandidates.Count);
                 RelicData candidate = commonCandidates[idx];
                 commonCandidates.RemoveAt(idx);
                 if (candidate != null && pickedNames.Add(candidate.relicName))
@@ -745,7 +817,8 @@ public class GameItemRewardManager : MonoBehaviour
     private static RelicData PickRareOrLegendaryCandidate(
         List<RelicData> rareCandidates,
         List<RelicData> legendaryCandidates,
-        HashSet<string> pickedNames)
+        HashSet<string> pickedNames,
+        System.Random rng)
     {
         bool hasRare = rareCandidates.Count > 0;
         bool hasLegendary = legendaryCandidates.Count > 0;
@@ -754,7 +827,7 @@ public class GameItemRewardManager : MonoBehaviour
         bool chooseLegendary;
         if (hasRare && hasLegendary)
         {
-            chooseLegendary = Random.Range(0, 100) < 20;
+            chooseLegendary = rng.Next(0, 100) < 20;
         }
         else
         {
@@ -766,7 +839,7 @@ public class GameItemRewardManager : MonoBehaviour
 
         while (primary.Count > 0)
         {
-            int idx = Random.Range(0, primary.Count);
+            int idx = rng.Next(0, primary.Count);
             RelicData picked = primary[idx];
             primary.RemoveAt(idx);
             if (picked != null && pickedNames.Add(picked.relicName))
@@ -777,7 +850,7 @@ public class GameItemRewardManager : MonoBehaviour
 
         while (secondary.Count > 0)
         {
-            int idx = Random.Range(0, secondary.Count);
+            int idx = rng.Next(0, secondary.Count);
             RelicData picked = secondary[idx];
             secondary.RemoveAt(idx);
             if (picked != null && pickedNames.Add(picked.relicName))
@@ -792,12 +865,12 @@ public class GameItemRewardManager : MonoBehaviour
     /// <summary>
     /// 미수령 유물 선택지 보상(보스 3택 혼합 등) 엔트리에 대해 기추첨 목록을 재사용하거나, 최초 추첨 후 고정 기록합니다.
     /// </summary>
-    public List<RelicData> ResolveOrRollRelicChoicesForEntry(PendingRewardEntry entry, int fallbackCount = 3)
+    public List<RelicData> ResolveOrRollRelicChoicesForEntry(PendingRewardEntry entry, int fallbackCount = 3, System.Random rngOverride = null)
     {
         List<RelicData> result = new List<RelicData>();
         if (entry == null)
         {
-            return GetBossMixedRelicChoices(2, 1);
+            return GetBossMixedRelicChoices(2, 1, rngOverride: rngOverride);
         }
 
         if (entry.rolledRelicNames != null && entry.rolledRelicNames.Count > 0)
@@ -825,11 +898,11 @@ public class GameItemRewardManager : MonoBehaviour
         {
             int bossSlots = Mathf.Max(1, targetCount - 1);
             int safeSlots = Mathf.Max(1, targetCount - bossSlots);
-            rolledRelics = GetBossMixedRelicChoices(bossSlots, safeSlots);
+            rolledRelics = GetBossMixedRelicChoices(bossSlots, safeSlots, rngOverride: rngOverride);
         }
         else
         {
-            rolledRelics = GetUniqueRandomRelics(tableId, targetCount);
+            rolledRelics = GetUniqueRandomRelics(tableId, targetCount, rngOverride);
         }
 
         if (entry.rolledRelicNames == null)
