@@ -766,6 +766,208 @@ public class ModIntegrityEditTests
         }
     }
 
+    [Test]
+    public void LinkXml_PreservesAllReachableYamlAndSaveSchemaTypesByReflection()
+    {
+        string linkXmlPath = Path.Combine(Application.dataPath, "link.xml");
+        Assert.IsTrue(File.Exists(linkXmlPath), $"Assets/link.xml 파일을 찾을 수 없습니다: {linkXmlPath}");
+
+        XDocument doc = XDocument.Load(linkXmlPath);
+        XElement gameAssembly = null;
+        foreach (XElement asm in doc.Root.Elements("assembly"))
+        {
+            if ((string)asm.Attribute("fullname") == "Assembly-CSharp")
+            {
+                gameAssembly = asm;
+                break;
+            }
+        }
+        Assert.IsNotNull(gameAssembly, "Assets/link.xml에 Assembly-CSharp 어셈블리 블록이 필요합니다.");
+
+        var preservedNamespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement ns in gameAssembly.Elements("namespace"))
+        {
+            if ((string)ns.Attribute("preserve") == "all")
+            {
+                string nsName = (string)ns.Attribute("fullname");
+                if (!string.IsNullOrEmpty(nsName))
+                {
+                    preservedNamespaces.Add(nsName);
+                }
+            }
+        }
+
+        var preservedGameTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement t in gameAssembly.Elements("type"))
+        {
+            if ((string)t.Attribute("preserve") == "all")
+            {
+                string typeName = (string)t.Attribute("fullname");
+                if (!string.IsNullOrEmpty(typeName))
+                {
+                    preservedGameTypes.Add(typeName);
+                }
+            }
+        }
+
+        Assembly runtimeAssembly = typeof(CardData).Assembly;
+        var rootTypes = new List<Type>
+        {
+            typeof(ModData),
+            typeof(KeywordData),
+            typeof(WeaponLoreEntry),
+            typeof(CardUpgradeOptionData),
+            typeof(AssetData),
+            typeof(RewardData),
+            typeof(PendingRewardSession),
+            typeof(RunSaveData),
+            typeof(ExploreMapData)
+        };
+
+        Type legacyEnvelope = typeof(SaveSystem).GetNestedType("LegacyRelicNamesV0Envelope", BindingFlags.NonPublic | BindingFlags.Public);
+        if (legacyEnvelope != null)
+        {
+            rootTypes.Add(legacyEnvelope);
+        }
+
+        foreach (Type candidate in runtimeAssembly.GetTypes())
+        {
+            if (candidate == null || candidate.IsAbstract || candidate.IsInterface)
+            {
+                continue;
+            }
+            if (typeof(IIdentifiable).IsAssignableFrom(candidate) &&
+                !typeof(UnityEngine.Object).IsAssignableFrom(candidate))
+            {
+                rootTypes.Add(candidate);
+            }
+        }
+
+        // BFS로 YAML/세이브 루트 DTO에서 도달 가능한 모든 Assembly-CSharp DTO 및 Enum 수집
+        var visited = new HashSet<Type>();
+        var queue = new Queue<Type>();
+        var discoveredGameTypes = new HashSet<Type>();
+
+        void EnqueueTypeGraph(Type rawType)
+        {
+            if (rawType == null || rawType.IsGenericParameter)
+            {
+                return;
+            }
+            if (rawType.IsArray)
+            {
+                EnqueueTypeGraph(rawType.GetElementType());
+                return;
+            }
+            if (rawType.IsGenericType)
+            {
+                Type[] genericArgs = rawType.GetGenericArguments();
+                for (int i = 0; i < genericArgs.Length; i++)
+                {
+                    EnqueueTypeGraph(genericArgs[i]);
+                }
+                Type genericDef = rawType.GetGenericTypeDefinition();
+                if (genericDef.Assembly != runtimeAssembly)
+                {
+                    return;
+                }
+                rawType = genericDef;
+            }
+            if (rawType.Assembly != runtimeAssembly)
+            {
+                return;
+            }
+            if (rawType.IsInterface ||
+                typeof(Delegate).IsAssignableFrom(rawType) ||
+                typeof(UnityEngine.Object).IsAssignableFrom(rawType))
+            {
+                return;
+            }
+            if (visited.Add(rawType))
+            {
+                queue.Enqueue(rawType);
+            }
+        }
+
+        for (int i = 0; i < rootTypes.Count; i++)
+        {
+            EnqueueTypeGraph(rootTypes[i]);
+        }
+
+        const BindingFlags FieldFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        const BindingFlags PropFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly;
+
+        while (queue.Count > 0)
+        {
+            Type current = queue.Dequeue();
+            discoveredGameTypes.Add(current);
+
+            if (current.IsEnum)
+            {
+                continue;
+            }
+
+            if (current.BaseType != null && current.BaseType.Assembly == runtimeAssembly)
+            {
+                EnqueueTypeGraph(current.BaseType);
+            }
+
+            FieldInfo[] fields = current.GetFields(FieldFlags);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                FieldInfo field = fields[i];
+                if (field.IsDefined(typeof(NonSerializedAttribute), inherit: false) ||
+                    field.IsDefined(typeof(YamlIgnoreAttribute), inherit: false))
+                {
+                    continue;
+                }
+                if (field.IsPublic || field.IsDefined(typeof(SerializeField), inherit: false))
+                {
+                    EnqueueTypeGraph(field.FieldType);
+                }
+            }
+
+            PropertyInfo[] props = current.GetProperties(PropFlags);
+            for (int i = 0; i < props.Length; i++)
+            {
+                PropertyInfo prop = props[i];
+                if (!prop.CanWrite || prop.GetIndexParameters().Length > 0)
+                {
+                    continue;
+                }
+                if (prop.IsDefined(typeof(YamlIgnoreAttribute), inherit: false))
+                {
+                    continue;
+                }
+                EnqueueTypeGraph(prop.PropertyType);
+            }
+        }
+
+        var missing = new List<string>();
+        foreach (Type gameType in discoveredGameTypes)
+        {
+            string linkerFullName = (gameType.FullName ?? gameType.Name).Replace('+', '/');
+            bool isPreserved = preservedGameTypes.Contains(linkerFullName) ||
+                (!string.IsNullOrEmpty(gameType.Namespace) && preservedNamespaces.Contains(gameType.Namespace));
+            if (!isPreserved)
+            {
+                missing.Add(linkerFullName);
+            }
+        }
+
+        missing.Sort(StringComparer.Ordinal);
+        if (missing.Count > 0)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"Assets/link.xml에서 YAML/세이브 도달 가능 타입 {missing.Count}건이 누락되었습니다:");
+            for (int i = 0; i < missing.Count; i++)
+            {
+                sb.AppendLine($"  <type fullname=\"{missing[i]}\" preserve=\"all\"/>");
+            }
+            Assert.Fail(sb.ToString());
+        }
+    }
+
     private static void SetStaticField<T>(string fieldName, object value)
     {
         FieldInfo field = typeof(T).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
