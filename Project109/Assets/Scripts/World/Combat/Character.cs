@@ -755,6 +755,11 @@ public class Character : MonoBehaviour, IDamageable
             _baseCharacterStat = CloneStat(characterStat);
             _characterStat = CloneStat(characterStat);
             _statModifiers.Clear();
+            _damageTypeImmunities.Clear();
+            _manualCollisionWallDamageRatioBonus = 0f;
+            _manualFullUnitCollisionDamageCount = 0;
+            _manualReflectedShieldDoubleCount = 0;
+            _manualFrenzyConsumeNextAttackBonus = 0;
 
             curHealth = _characterStat.maxHealth;
             curStamina = 0f;
@@ -1434,6 +1439,17 @@ public class Character : MonoBehaviour, IDamageable
     {
         if (isDead) return info;
 
+        if ((info.damageFlags & DamageFlag.Cancel) != 0)
+        {
+            info.finalDamageAmount = 0f;
+            info.shieldDamageAmount = 0f;
+            info.hpDamageAmount = 0f;
+            info.isBlocked = false;
+            info.isShieldBroken = false;
+            info.isFatal = false;
+            return info;
+        }
+
         // 이미 다른 피해 정산이 실행 중이라면 동기 재귀 대신 배리어 FIFO 반응 큐에 적재한다.
         if (CombatResolutionBarrier.IsExecutingDamage)
         {
@@ -1583,6 +1599,17 @@ public class Character : MonoBehaviour, IDamageable
     internal DamageInfo ExecuteDamageImmediate(DamageInfo info, bool isReaction)
     {
         if (isDead) return info;
+
+        if ((info.damageFlags & DamageFlag.Cancel) != 0)
+        {
+            info.finalDamageAmount = 0f;
+            info.shieldDamageAmount = 0f;
+            info.hpDamageAmount = 0f;
+            info.isBlocked = false;
+            info.isShieldBroken = false;
+            info.isFatal = false;
+            return info;
+        }
 
         bool isReflected = (info.damageFlags & DamageFlag.Reflected) != 0;
         bool isCollision = (info.damageFlags & DamageFlag.Collision) != 0;

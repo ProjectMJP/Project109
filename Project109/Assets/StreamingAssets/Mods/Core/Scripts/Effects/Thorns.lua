@@ -38,7 +38,8 @@ function effect:OnAfterTakeDamage(damageInfo)
 
     local reflectedDmgInfo = EventStructs.DamageInfo(target, attacker, dmg, EventStructs.DamageFlag.Reflected)
     if DamageTypes ~= nil then
-        reflectedDmgInfo.damageTypeID = DamageTypes.GetId("Reflected")
+        local tid = DamageTypes.GetId("Reflected")
+        if tid >= 0 then reflectedDmgInfo.damageTypeID = tid end
     end
     attacker:TakeDamage(reflectedDmgInfo)
 

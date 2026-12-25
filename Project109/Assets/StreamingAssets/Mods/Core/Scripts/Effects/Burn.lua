@@ -36,7 +36,8 @@ function effect:OnTick()
         -- 점화(Burn): 실드 상쇄, 공격자/피격자 이벤트 및 방향 보정·피격 회전 제외
         local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, dmg, EventStructs.DamageFlag.NoEvents)
         if DamageTypes ~= nil then
-            dmgInfo.damageTypeID = DamageTypes.GetId("Burn")
+            local tid = DamageTypes.GetId("Burn")
+            if tid >= 0 then dmgInfo.damageTypeID = tid end
         end
         dmgInfo:SetIgnoreFacing()
         target:TakeDamage(dmgInfo)

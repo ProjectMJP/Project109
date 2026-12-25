@@ -69,7 +69,6 @@ public class TimelineAndStaminaModifierTests
                 StatModifierTarget = CS.StatModifierTarget,
                 StatModifierOp = CS.StatModifierOp,
                 StatModifierLifetime = CS.StatModifierLifetime,
-                DefaultDamageTypeID = CS.EventStructs.DefaultDamageTypeID,
             }
             UnityEngine = {
                 Debug = CS.UnityEngine.Debug,

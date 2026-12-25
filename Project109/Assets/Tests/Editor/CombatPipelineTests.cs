@@ -629,4 +629,134 @@ public class CombatPipelineTests
             EditorTestResetUtility.ResetLuaAndModStaticState();
         }
     }
+
+    [Test]
+    public void LuaEventBinder_ResolvesEventStructsEventPriorityEnum_AndPreservesTierSeparation()
+    {
+        GameObject luaGo = null;
+        LuaManager luaMgr = null;
+        var proxiesA = new List<object>();
+        var proxiesB = new List<object>();
+        var proxiesC = new List<object>();
+        XLua.LuaTable sysTable = null;
+        XLua.LuaTable oneShotTable = null;
+        XLua.LuaTable numericTable = null;
+        try
+        {
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+            luaGo = new GameObject("TestLuaManager_EventPriority");
+            luaMgr = luaGo.AddComponent<LuaManager>();
+            typeof(LuaManager).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(luaMgr, null);
+
+            object[] tables = luaMgr.luaEnv.DoString(@"
+                local log = {}
+                local oneShot = {
+                    eventPriority = EventStructs.EventPriority.OneShotTrigger,
+                    triggered = 0,
+                    OnBeforeTakeDamage = function(self, info)
+                        self.triggered = self.triggered + 1
+                        log[#log + 1] = 'OneShot'
+                        return info
+                    end
+                }
+                local numericStatus = {
+                    eventPriority = 100,
+                    triggered = 0,
+                    OnBeforeTakeDamage = function(self, info)
+                        self.triggered = self.triggered + 1
+                        log[#log + 1] = 'Status'
+                        return info
+                    end
+                }
+                local sysImmunity = {
+                    eventPriority = EventStructs.EventPriority.SystemImmunity,
+                    triggered = 0,
+                    shouldCancel = false,
+                    OnBeforeTakeDamage = function(self, info)
+                        self.triggered = self.triggered + 1
+                        log[#log + 1] = 'SystemImmunity'
+                        if self.shouldCancel then
+                            info.damageFlags = EventStructs.DamageFlag.Cancel
+                        end
+                        return info
+                    end
+                }
+                return oneShot, numericStatus, sysImmunity, log
+            ");
+
+            oneShotTable = (XLua.LuaTable)tables[0];
+            numericTable = (XLua.LuaTable)tables[1];
+            sysTable = (XLua.LuaTable)tables[2];
+            var logTable = (XLua.LuaTable)tables[3];
+
+            // 역순으로 바인딩해도 EventPriority enum(SystemImmunity < StatusEffect < OneShotTrigger) 순서로 실행되어야 함
+            LuaEventBinder.BindCharacterEvents(oneShotTable, _character.eventBus, proxiesA, EventPriority.StatusEffect);
+            LuaEventBinder.BindCharacterEvents(numericTable, _character.eventBus, proxiesB, EventPriority.PassiveRelic);
+            LuaEventBinder.BindCharacterEvents(sysTable, _character.eventBus, proxiesC, EventPriority.OneShotTrigger);
+
+            // 1. HPLoss(NoTargetEvents) 피해: SystemImmunity만 실행되고 Status(100)·OneShotTrigger(300)는 절대 실행되면 안 됨
+            _character.TakeDamage(new DamageInfo(null, _character, 10f, DamageFlag.HPLoss));
+            Assert.AreEqual(1, sysTable.Get<int>("triggered"), "EventStructs.EventPriority.SystemImmunity는 HPLoss에도 실행되어야 합니다.");
+            Assert.AreEqual(0, numericTable.Get<int>("triggered"), "숫자 리터럴 100(StatusEffect)은 HPLoss에서 실행되면 안 됩니다.");
+            Assert.AreEqual(0, oneShotTable.Get<int>("triggered"), "EventStructs.EventPriority.OneShotTrigger가 0(SystemImmunity)으로 오분류되어 HPLoss에 실행되면 안 됩니다.");
+
+            // 2. 일반 피해: SystemImmunity -> Status(100) -> OneShotTrigger(300) 순서 확인
+            _character.TakeDamage(new DamageInfo(null, _character, 10f, DamageFlag.Normal));
+            Assert.AreEqual(2, sysTable.Get<int>("triggered"));
+            Assert.AreEqual(1, numericTable.Get<int>("triggered"));
+            Assert.AreEqual(1, oneShotTable.Get<int>("triggered"));
+            Assert.AreEqual("SystemImmunity", logTable.Get<int, string>(2));
+            Assert.AreEqual("Status", logTable.Get<int, string>(3));
+            Assert.AreEqual("OneShot", logTable.Get<int, string>(4));
+
+            // 3. SystemImmunity에서 Cancel 시 하위 티어(Status, OneShotTrigger)는 실행되지 않아야 함
+            sysTable.Set("shouldCancel", true);
+            DamageInfo canceled = _character.TakeDamage(new DamageInfo(null, _character, 20f, DamageFlag.Normal));
+            Assert.IsTrue(canceled.HasFlag(DamageFlag.Cancel));
+            Assert.AreEqual(3, sysTable.Get<int>("triggered"));
+            Assert.AreEqual(1, numericTable.Get<int>("triggered"));
+            Assert.AreEqual(1, oneShotTable.Get<int>("triggered"));
+            logTable.Dispose();
+        }
+        finally
+        {
+            LuaEventBinder.UnbindCharacterEvents(_character.eventBus, proxiesA);
+            LuaEventBinder.UnbindCharacterEvents(_character.eventBus, proxiesB);
+            LuaEventBinder.UnbindCharacterEvents(_character.eventBus, proxiesC);
+            LuaEventBinder.DisposeProxies(proxiesA);
+            LuaEventBinder.DisposeProxies(proxiesB);
+            LuaEventBinder.DisposeProxies(proxiesC);
+            oneShotTable?.Dispose();
+            numericTable?.Dispose();
+            sysTable?.Dispose();
+            _character.eventBus?.Clear();
+            if (luaMgr != null) luaMgr.Dispose();
+            if (luaGo != null) UnityEngine.Object.DestroyImmediate(luaGo);
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+        }
+    }
+
+    [Test]
+    public void TakeDamage_PreCanceledPayload_DoesNotConsumeCasterOneShotBonus()
+    {
+        GameObject casterGo = new GameObject("PreCancelCaster");
+        Character caster = casterGo.AddComponent<Character>();
+        try
+        {
+            caster.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveRange = 3 });
+            caster.nextAttackFlatDamageBonusThisTurn = 12;
+
+            DamageInfo preCanceled = new DamageInfo(caster, _character, 15f, DamageFlag.Cancel);
+            DamageInfo result = _character.TakeDamage(preCanceled);
+
+            Assert.IsTrue(result.HasFlag(DamageFlag.Cancel));
+            Assert.AreEqual(0f, result.finalDamageAmount);
+            Assert.AreEqual(100f, _character.curHealth);
+            Assert.AreEqual(12, caster.nextAttackFlatDamageBonusThisTurn, "진입 시 이미 Cancel된 피해는 시전자의 1회성 공격 보너스를 소모하면 안 됩니다.");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(casterGo);
+        }
+    }
 }

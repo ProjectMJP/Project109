@@ -18,7 +18,8 @@ local function applyStepBleedDamage(self)
 
     local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, stack, EventStructs.DamageFlag.HPLoss)
     if DamageTypes ~= nil then
-        dmgInfo.damageTypeID = DamageTypes.GetId("Bleeding")
+        local tid = DamageTypes.GetId("Bleeding")
+        if tid >= 0 then dmgInfo.damageTypeID = tid end
     end
     target:TakeDamage(dmgInfo)
 end
@@ -58,7 +59,8 @@ function effect:OnAfterUseCard(info)
 
     local dmgInfo = EventStructs.DamageInfo(self.base.caster, target, stack, EventStructs.DamageFlag.HPLoss)
     if DamageTypes ~= nil then
-        dmgInfo.damageTypeID = DamageTypes.GetId("Bleeding")
+        local tid = DamageTypes.GetId("Bleeding")
+        if tid >= 0 then dmgInfo.damageTypeID = tid end
     end
     target:TakeDamage(dmgInfo)
 end

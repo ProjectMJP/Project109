@@ -53,11 +53,35 @@ public static partial class LuaEventBinder
 
     private static EventPriority ResolvePriority(LuaTable luaTable, EventPriority defaultPriority)
     {
-        if (luaTable != null && luaTable.ContainsKey("eventPriority"))
+        if (luaTable == null || !luaTable.ContainsKey("eventPriority"))
         {
-            int raw = luaTable.Get<int>("eventPriority");
-            return (EventPriority)raw;
+            return defaultPriority;
         }
+
+        // XLua에서 EventStructs.EventPriority.* 값은 LUA_TUSERDATA(C# enum)로 저장되므로
+        // Get<int> 대신 Get<object>로 enum userdata와 Lua 숫자(long/double/int)를 모두 해석한다.
+        object raw = luaTable.Get<object>("eventPriority");
+        if (raw is EventPriority enumPriority)
+        {
+            return enumPriority;
+        }
+        if (raw is int intVal)
+        {
+            return (EventPriority)intVal;
+        }
+        if (raw is long longVal)
+        {
+            return (EventPriority)(int)longVal;
+        }
+        if (raw is double doubleVal)
+        {
+            return (EventPriority)(int)doubleVal;
+        }
+        if (raw is float floatVal)
+        {
+            return (EventPriority)(int)floatVal;
+        }
+
         return defaultPriority;
     }
 

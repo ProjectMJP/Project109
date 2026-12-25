@@ -3,13 +3,6 @@ using UnityEngine;
 
 namespace EventStructs
 {
-    public enum DefaultDamageTypeID
-    {
-        Normal = 0,
-        Magic,
-    }
-
-
     public struct DamageInfo
     {
         public Character caster;
