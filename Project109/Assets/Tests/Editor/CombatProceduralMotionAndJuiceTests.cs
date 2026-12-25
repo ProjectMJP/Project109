@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using CardTypes;
@@ -15,14 +16,28 @@ public class CombatProceduralMotionAndJuiceTests
     public void SetUp()
     {
         _originalTimeScale = Time.timeScale;
-        Time.timeScale = 1f;
+        TimeScaleCoordinator.ResetAll();
+        SetStaticPrivateField(typeof(Character), "_forceDeferCollisionFeedbackInEditMode", false);
+        SetStaticPrivateField(typeof(CharacterMove), "_holdForcedMoveVisualInEditMode", false);
+        CombatResolutionBarrier.ResetAll();
+        CharacterMove.StopAllActiveForcedMoveVisuals(flushPendingCallbacks: false);
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
     }
 
     [TearDown]
     public void TearDown()
     {
-        Time.timeScale = _originalTimeScale > 0f ? _originalTimeScale : 1f;
+        SetStaticPrivateField(typeof(Character), "_forceDeferCollisionFeedbackInEditMode", false);
+        SetStaticPrivateField(typeof(CharacterMove), "_holdForcedMoveVisualInEditMode", false);
+        CombatResolutionBarrier.ResetAll();
+        CharacterMove.StopAllActiveForcedMoveVisuals(flushPendingCallbacks: false);
+        SetStaticAutoProperty<GameMap>("current", null);
+        SetStaticAutoProperty<RunManager>("instance", null);
+        TimeScaleCoordinator.ResetAll();
+        if (_originalTimeScale > 0f && !Mathf.Approximately(_originalTimeScale, 1f))
+        {
+            TimeScaleCoordinator.SetBaseTimeScale(_originalTimeScale);
+        }
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
 
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
@@ -535,6 +550,331 @@ public class CombatProceduralMotionAndJuiceTests
         Assert.IsTrue(unit.CurrentDamagePreview.isValid);
         InvokePrivateMethod(unit, "OnDisable");
         Assert.IsFalse(unit.CurrentDamagePreview.isValid, "Character.OnDisable 시 DamagePreview가 정리되어야 합니다.");
+    }
+
+    [Test]
+    public void BattleManager_WinBattle_WithRunManagerOnMapStateChanged_PreservesDeathFeedbackAndDyingVisuals()
+    {
+        GameObject camGo = new GameObject("TestWinRunManagerCamera");
+        _createdObjects.Add(camGo);
+        camGo.AddComponent<Camera>();
+        CameraController cam = camGo.AddComponent<CameraController>();
+        InvokePrivateMethod(cam, "Awake");
+
+        (Character dyingEnemy, CharacterActionMotion enemyMotion, _, _) = CreateUnit("DyingWinEnemy", Vector3.zero, maxHp: 30f);
+        bool deathCompleteFired = false;
+        Assert.IsTrue(enemyMotion.PlayDeathMotion(() => deathCompleteFired = true));
+
+        BattleManager bm = new BattleManager();
+        FieldInfo dyingListField = typeof(BattleManager).GetField("_dyingVisualCharacters", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(dyingListField);
+        ((List<Character>)dyingListField.GetValue(bm)).Add(dyingEnemy);
+
+        GameObject runGo = new GameObject("TestWinRunManager");
+        _createdObjects.Add(runGo);
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        SetStaticAutoProperty<RunManager>("instance", runManager);
+        PropertyInfo bmProp = typeof(RunManager).GetProperty("battleManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.IsNotNull(bmProp);
+        bmProp.SetValue(runManager, bm);
+
+        // 실제 RunManager.HandleBattleWon -> OnMapStateChanged(MapState.None) -> ClearBattle 동기 연쇄 경로 검증
+        bm.OnBattleWon += () => runManager.OnMapStateChanged(MapState.None);
+
+        cam.AddShake(0.34f, 0.25f);
+        cam.TriggerHitStop(0.07f, 0.05f, tier: 4);
+
+        bm.WinBattle();
+
+        Assert.IsTrue(cam.IsShaking, "OnBattleWon -> RunManager.OnMapStateChanged(None) 경유 후에도 결정타 셰이크가 보존되어야 합니다.");
+        Assert.IsTrue(cam.IsHitStopActive, "OnBattleWon -> RunManager.OnMapStateChanged(None) 경유 후에도 결정타 히트스톱이 보존되어야 합니다.");
+        Assert.IsTrue(dyingEnemy.gameObject.activeSelf, "승리 직후 사망 연출 중인 적이 즉시 비활성화되어서는 안 됩니다.");
+        Assert.IsTrue(enemyMotion.IsPlayingDeathMotion, "승리 직후 사망 모션이 강제 취소되어서는 안 됩니다.");
+        Assert.IsFalse(deathCompleteFired);
+
+        // 새 전투 시작·명시적 리셋(preserveDeathFeedback: false)에서는 즉시 정리되어야 함
+        bm.ClearBattle(disposePlayerBattleDeck: false, preserveDeathFeedback: false);
+        Assert.IsFalse(cam.IsShaking, "명시적 ClearBattle 시에는 셰이크가 즉시 정리되어야 합니다.");
+        Assert.IsFalse(cam.IsHitStopActive, "명시적 ClearBattle 시에는 히트스톱이 즉시 정리되어야 합니다.");
+        Assert.IsFalse(dyingEnemy.gameObject.activeSelf, "명시적 ClearBattle 시에는 잔여 사망 연출 적이 즉시 비활성화되어야 합니다.");
+    }
+
+    [Test]
+    public void BattleManager_LoseBattle_WithRunManagerReset_PreservesPlayerDeathSlowMotionUntilExplicitReset()
+    {
+        GameObject camGo = new GameObject("TestLoseRunManagerCamera");
+        _createdObjects.Add(camGo);
+        camGo.AddComponent<Camera>();
+        CameraController cam = camGo.AddComponent<CameraController>();
+        InvokePrivateMethod(cam, "Awake");
+
+        BattleManager bm = new BattleManager();
+        GameObject runGo = new GameObject("TestLoseRunManager");
+        _createdObjects.Add(runGo);
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        SetStaticAutoProperty<RunManager>("instance", runManager);
+        PropertyInfo bmProp = typeof(RunManager).GetProperty("battleManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.IsNotNull(bmProp);
+        bmProp.SetValue(runManager, bm);
+
+        bm.OnBattleLost += () =>
+        {
+            bool preserve = bm.battleState == BattleState.BattleEnd;
+            runManager.ResetRunProgress(preserveDeathFeedback: preserve);
+        };
+
+        cam.AddShake(0.48f, 0.40f);
+        cam.TriggerSlowMotion(0.30f, 0.18f);
+
+        bm.LoseBattle();
+
+        Assert.IsTrue(cam.IsShaking, "패배 직후 ResetRunProgress(preserveDeathFeedback: true) 경로에서 사망 셰이크가 보존되어야 합니다.");
+        Assert.IsTrue(cam.IsSlowMotionActive, "패배 직후 ResetRunProgress(preserveDeathFeedback: true) 경로에서 사망 슬로우모션이 보존되어야 합니다.");
+        Assert.AreEqual(0.18f, Time.timeScale, 0.0001f);
+
+        // 명시적 런 초기화(포기/새 런)에서는 즉시 정리
+        runManager.ResetRunProgress(preserveDeathFeedback: false);
+        Assert.IsFalse(cam.IsShaking);
+        Assert.IsFalse(cam.IsSlowMotionActive);
+        Assert.AreEqual(1f, Time.timeScale, 0.0001f);
+    }
+
+    [Test]
+    public void CameraController_HitStopAndSlowMotion_UseIndependentChannels_AndPlayerDeathSlowMoSurvivesFatalHitStop()
+    {
+        GameObject camGo = new GameObject("TestIndependentTimeChannelsCamera");
+        _createdObjects.Add(camGo);
+        camGo.AddComponent<Camera>();
+        CameraController cam = camGo.AddComponent<CameraController>();
+        InvokePrivateMethod(cam, "Awake");
+
+        // 1. 치명타 피격 HitStop(0.07s @ 0.05f, tier 4) 직후 플레이어 사망 SlowMotion(0.30s @ 0.18f, tier 3) 호출
+        cam.TriggerHitStop(0.07f, 0.05f, tier: 4);
+        cam.TriggerSlowMotion(0.30f, 0.18f, tier: 3);
+
+        Assert.IsTrue(cam.IsHitStopActive, "HitStop 채널이 활성이어야 합니다.");
+        Assert.IsTrue(cam.IsSlowMotionActive, "치명타 HitStop(tier 4) 활성 중에도 독립 채널 SlowMotion(tier 3)이 차단되어서는 안 됩니다.");
+        Assert.AreEqual(0.05f, Time.timeScale, 0.0001f, "두 채널 중첩 구간에서는 더 낮은 감속 배율(0.05f)이 적용되어야 합니다.");
+
+        // 2. 0.08s 경과: HitStop만 만료되고 SlowMotion(0.18f)이 잔여 시간 동안 자연스럽게 이어져야 함
+        cam.StepHitStop(0.08f);
+        Assert.IsFalse(cam.IsHitStopActive, "0.08s 후 HitStop은 만료되어야 합니다.");
+        Assert.IsTrue(cam.IsSlowMotionActive, "0.08s 후 SlowMotion은 계속 활성이어야 합니다.");
+        Assert.AreEqual(0.18f, Time.timeScale, 0.0001f, "HitStop 만료 후 0.05f 고착 없이 SlowMotion 배율(0.18f)로 전이되어야 합니다.");
+
+        // 3. 추가 0.25s 경과: SlowMotion도 만료되어 1.0f 복원
+        cam.StepHitStop(0.25f);
+        Assert.IsFalse(cam.IsSlowMotionActive);
+        Assert.AreEqual(1f, Time.timeScale, 0.0001f);
+    }
+
+    [Test]
+    public void CameraController_FocusOnPosition_DuringShake_DoesNotBakeShakeOffsetIntoTarget()
+    {
+        GameObject camGo = new GameObject("TestFocusDuringShakeCamera");
+        _createdObjects.Add(camGo);
+        Camera cam = camGo.AddComponent<Camera>();
+        cam.orthographic = true;
+        cam.orthographicSize = 8f;
+        Vector3 initialPos = new Vector3(0f, 20f, -20f);
+        camGo.transform.position = initialPos;
+        camGo.transform.rotation = Quaternion.Euler(45f, 0f, 0f);
+
+        CameraController controller = camGo.AddComponent<CameraController>();
+        InvokePrivateMethod(controller, "Awake");
+
+        Vector3 focusTarget = new Vector3(4f, 0f, 3f);
+        controller.FocusOnPosition(focusTarget, immediate: true);
+        Vector3 expectedCleanPos = camGo.transform.position;
+
+        // 기준 위치로 되돌린 뒤 강한 셰이크 상태에서 동일 목표 포커싱 수행
+        camGo.transform.position = initialPos;
+        controller.AddTrauma(0.95f);
+        controller.StepCamera(0.01f, 0.01f);
+        Assert.Greater(controller.CurrentShakeOffset.sqrMagnitude, 0f);
+
+        controller.FocusOnPosition(focusTarget, immediate: true);
+        controller.ClearShakeImmediate();
+
+        Assert.Less(Vector3.Distance(expectedCleanPos, camGo.transform.position), 0.001f,
+            "셰이크 활성 중 FocusOnPosition 호출 시 셰이크 오프셋이 목표 카메라 좌표에 혼입되어서는 안 됩니다.");
+    }
+
+    [Test]
+    public void Character_ForcedMoveCollisionFeedback_HandlesKnockbackImmune_DeferredStopMovingInterrupt_FatalAndLiveEvents()
+    {
+        GameMap map = CreateMiniGameMap(width: 5, height: 3);
+        Tile tile1 = map.GetTile(new Vector2Int(1, 1));
+        Tile tile2 = map.GetTile(new Vector2Int(2, 1));
+        Assert.IsNotNull(tile1);
+        Assert.IsNotNull(tile2);
+
+        SetStaticPrivateField(typeof(Character), "_forceDeferCollisionFeedbackInEditMode", true);
+        SetStaticPrivateField(typeof(CharacterMove), "_holdForcedMoveVisualInEditMode", true);
+
+        int indicatorCount = 0;
+        Character lastIndicatorTarget = null;
+        Action<Character, DamageInfo> indicatorListener = (target, info) =>
+        {
+            if ((info.damageFlags & DamageFlag.Collision) != 0)
+            {
+                indicatorCount++;
+                lastIndicatorTarget = target;
+            }
+        };
+        Character.OnCharacterDamagedIndicator += indicatorListener;
+
+        try
+        {
+            // 1. 넉백 면역(Immovable) 유닛: 조기 반환 경로에서 충돌 피드백이 증발하지 않고 즉시 발행되어야 함
+            (Character immuneUnit, _, _, _) = CreateUnit("ImmuneUnit", tile1.transform.position, maxHp: 100f);
+            immuneUnit.characterMove.SetCurrentTile(tile1, triggerTileHazards: false);
+            immuneUnit.effectManager.AddEffect(
+                immuneUnit,
+                new Effect(new EffectData { effectName = "Immovable", effectType = EffectType.Buff, isPermanent = true, maxStack = 1 }, null),
+                stack: 1,
+                duration: 0f);
+            Assert.IsTrue(immuneUnit.IsKnockbackImmune);
+
+            int immuneHitVisualCount = 0;
+            immuneUnit.OnCharacterHitVisual += (_, info) =>
+            {
+                if ((info.damageFlags & DamageFlag.Collision) != 0) immuneHitVisualCount++;
+            };
+
+            bool immuneCollided = immuneUnit.ForcedMoveInDirection(LookDirection.East, 2, collisionBaseDamage: 20f);
+            Assert.IsTrue(immuneCollided);
+            Assert.AreEqual(1, indicatorCount, "넉백 면역 유닛의 벽 충돌 데미지 표시기 이벤트가 유실되어서는 안 됩니다.");
+            Assert.AreSame(immuneUnit, lastIndicatorTarget);
+            Assert.AreEqual(1, immuneHitVisualCount, "넉백 면역 유닛의 벽 충돌 비주얼 이벤트가 유실되어서는 안 됩니다.");
+            tile1.occupyingCharacter = null;
+
+            // 2. 일반 넉백 벽 충돌: 도착 전 보류 → 구독 해제된 리스너는 미호출, StopMoving() 인터럽트 시 활성 리스너로 1회 플러시
+            indicatorCount = 0;
+            (Character moverUnit, _, _, _) = CreateUnit("MoverUnit", tile1.transform.position, maxHp: 100f);
+            moverUnit.characterMove.SetCurrentTile(tile1, triggerTileHazards: false);
+
+            int liveHitVisualCount = 0;
+            int unsubscribedHitVisualCount = 0;
+            Action<Character, DamageInfo> liveHandler = (_, info) =>
+            {
+                if ((info.damageFlags & DamageFlag.Collision) != 0) liveHitVisualCount++;
+            };
+            Action<Character, DamageInfo> staleHandler = (_, info) =>
+            {
+                if ((info.damageFlags & DamageFlag.Collision) != 0) unsubscribedHitVisualCount++;
+            };
+            moverUnit.OnCharacterHitVisual += liveHandler;
+            moverUnit.OnCharacterHitVisual += staleHandler;
+
+            bool moverCollided = moverUnit.ForcedMoveInDirection(LookDirection.East, 5, collisionBaseDamage: 20f);
+            Assert.IsTrue(moverCollided);
+            Assert.IsTrue(moverUnit.characterMove.HasPendingForcedMoveCallback, "시각 연출 완료 전에는 충돌 피드백 콜백이 보류되어야 합니다.");
+            Assert.AreEqual(0, indicatorCount, "도착 전에는 충돌 데미지 표시기 이벤트가 선행 발행되어서는 안 됩니다.");
+            Assert.AreEqual(0, liveHitVisualCount, "도착 전에는 충돌 비주얼 이벤트가 선행 발행되어서는 안 됩니다.");
+
+            // 도착 전 구독 해제된 리스너는 플러시 시 호출되어서는 안 됨 (스냅샷 델리게이트 금지)
+            moverUnit.OnCharacterHitVisual -= staleHandler;
+
+            moverUnit.characterMove.StopMoving(flushPendingForcedMoveCallback: true);
+            Assert.IsFalse(moverUnit.characterMove.HasPendingForcedMoveCallback);
+            Assert.AreEqual(1, indicatorCount, "StopMoving 인터럽트 시 보류 중이던 충돌 표시기 피드백이 플러시되어야 합니다.");
+            Assert.AreEqual(1, liveHitVisualCount, "StopMoving 인터럽트 시 활성 리스너로 충돌 비주얼 피드백이 플러시되어야 합니다.");
+            Assert.AreEqual(0, unsubscribedHitVisualCount, "구독 해제된 리스너가 스냅샷 델리게이트로 사후 호출되어서는 안 됩니다.");
+
+            // 중복 StopMoving 호출 시 재발행 금지
+            moverUnit.characterMove.StopMoving(flushPendingForcedMoveCallback: true);
+            Assert.AreEqual(1, indicatorCount);
+            Assert.AreEqual(1, liveHitVisualCount);
+
+            // 3. 종료/파괴 정리(flushPendingForcedMoveCallback: false) 시 보류 콜백 폐기
+            indicatorCount = 0;
+            liveHitVisualCount = 0;
+            moverUnit.characterMove.SetCurrentTile(tile1, triggerTileHazards: false);
+            moverUnit.transform.position = tile1.transform.position;
+            Assert.IsTrue(moverUnit.ForcedMoveInDirection(LookDirection.East, 5, collisionBaseDamage: 20f));
+            Assert.IsTrue(moverUnit.characterMove.HasPendingForcedMoveCallback);
+            moverUnit.characterMove.StopMoving(flushPendingForcedMoveCallback: false);
+            Assert.IsFalse(moverUnit.characterMove.HasPendingForcedMoveCallback);
+            Assert.AreEqual(0, indicatorCount, "파괴/종료 경로(flush=false)에서는 보류 충돌 피드백이 폐기되어야 합니다.");
+            Assert.AreEqual(0, liveHitVisualCount);
+            if (moverUnit.characterMove.GetCurrentTile() != null)
+            {
+                moverUnit.characterMove.GetCurrentTile().occupyingCharacter = null;
+            }
+
+            // 4. 치명타 벽 충돌(isFatal): 배리어 사망 정리·구독 해제 전에 즉시 발행되어 결정타 주스를 보존해야 함
+            indicatorCount = 0;
+            (Character fatalUnit, _, _, _) = CreateUnit("FatalCollisionUnit", tile2.transform.position, maxHp: 5f);
+            fatalUnit.characterMove.SetCurrentTile(tile2, triggerTileHazards: false);
+            int fatalHitVisualCount = 0;
+            fatalUnit.OnCharacterHitVisual += (_, info) =>
+            {
+                if ((info.damageFlags & DamageFlag.Collision) != 0 && info.isFatal) fatalHitVisualCount++;
+            };
+
+            bool fatalCollided = fatalUnit.ForcedMoveInDirection(LookDirection.East, 5, collisionBaseDamage: 20f);
+            Assert.IsTrue(fatalCollided);
+            Assert.IsTrue(fatalUnit.isDead);
+            Assert.AreEqual(1, indicatorCount, "치명타 벽 충돌 표시기 이벤트는 사망 정리 전에 즉시 발행되어야 합니다.");
+            Assert.AreEqual(1, fatalHitVisualCount, "치명타 벽 충돌 비주얼 이벤트는 사망 정리 전에 즉시 발행되어야 합니다.");
+        }
+        finally
+        {
+            Character.OnCharacterDamagedIndicator -= indicatorListener;
+            SetStaticPrivateField(typeof(Character), "_forceDeferCollisionFeedbackInEditMode", false);
+            SetStaticPrivateField(typeof(CharacterMove), "_holdForcedMoveVisualInEditMode", false);
+        }
+    }
+
+    private GameMap CreateMiniGameMap(int width, int height)
+    {
+        GameObject mapGo = new GameObject("TestJuiceMiniGameMap");
+        _createdObjects.Add(mapGo);
+        GameMap gameMap = mapGo.AddComponent<GameMap>();
+        InvokePrivateMethod(gameMap, "Awake");
+
+        GameObject tilePrefab = new GameObject("TestJuiceTilePrefab", typeof(Tile));
+        _createdObjects.Add(tilePrefab);
+        gameMap.prefabTile = tilePrefab;
+
+        MapDataSO mapData = ScriptableObject.CreateInstance<MapDataSO>();
+        _createdObjects.Add(mapData);
+        mapData.width = width;
+        mapData.height = height;
+        mapData.cellSize = 1f;
+        mapData.gridOffset = Vector3.zero;
+        mapData.InitializeGrid();
+        for (int i = 0; i < mapData.cells.Count; i++)
+        {
+            mapData.cells[i].terrainID = "Floor";
+        }
+
+        gameMap.TileCreateByMapData(mapData);
+        return gameMap;
+    }
+
+    private static void SetStaticPrivateField(Type type, string fieldName, object value)
+    {
+        FieldInfo field = type.GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(field, $"{type.Name}.{fieldName} 정적 필드를 찾을 수 없습니다.");
+        field.SetValue(null, value);
+    }
+
+    private static void SetStaticAutoProperty<T>(string propName, object value)
+    {
+        PropertyInfo prop = typeof(T).GetProperty(propName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        if (prop != null && prop.SetMethod != null)
+        {
+            prop.SetMethod.Invoke(null, new[] { value });
+            return;
+        }
+
+        FieldInfo backingField = typeof(T).GetField($"<{propName}>k__BackingField", BindingFlags.Static | BindingFlags.NonPublic);
+        if (backingField != null)
+        {
+            backingField.SetValue(null, value);
+        }
     }
 
     private (Character unit, CharacterActionMotion motion, CharacterHitFeedback hitFeedback, Transform visual) CreateUnit(

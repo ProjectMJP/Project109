@@ -43,7 +43,7 @@ public class PauseMenuTimeFreezeTests
     public void SetUp()
     {
         _backupTimeScale = Time.timeScale;
-        Time.timeScale = 1f;
+        TimeScaleCoordinator.ResetAll();
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
         TooltipManager.SetTooltipEnabled(true);
 
@@ -64,7 +64,11 @@ public class PauseMenuTimeFreezeTests
     [TearDown]
     public void TearDown()
     {
-        Time.timeScale = _backupTimeScale > 0f ? _backupTimeScale : 1f;
+        TimeScaleCoordinator.ResetAll();
+        if (_backupTimeScale > 0f && !Mathf.Approximately(_backupTimeScale, 1f))
+        {
+            TimeScaleCoordinator.SetBaseTimeScale(_backupTimeScale);
+        }
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
         TooltipManager.SetTooltipEnabled(true);
 
@@ -642,6 +646,51 @@ public class PauseMenuTimeFreezeTests
         finally
         {
             SetStaticAutoProperty<GameSceneManager>("instance", null);
+            TimeScaleCoordinator.ResetAll();
+        }
+    }
+
+    [Test]
+    public void PauseMenuPanel_OpenDuringHitStop_ThenOnReturnToTitleClicked_ResetsTimeScaleToOne()
+    {
+        TimeScaleCoordinator.ResetAll();
+        UIManager uiManager = CreateTestUIManager();
+        GameObject pausePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/PauseMenuPanel.prefab");
+        Assert.IsNotNull(pausePrefab);
+
+        GameObject pauseGo = Track(UnityEngine.Object.Instantiate(pausePrefab, uiManager.popupUILayer.transform, false));
+        PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
+        Assert.IsNotNull(pausePanel);
+
+        // 히트스톱 활성(0.05f) 도중 ESC 일시정지 진입
+        TimeScaleCoordinator.SetHitStop(0.05f);
+        Assert.AreEqual(0.05f, Time.timeScale, 0.0001f);
+
+        pausePanel.OnOpen();
+        Assert.AreEqual(0f, Time.timeScale, 0.0001f);
+        Assert.AreEqual(1f, TimeScaleCoordinator.BaseTimeScale, 0.0001f, "히트스톱 중 일시정지 진입 시 BaseTimeScale이 0.05f로 오염되어서는 안 됩니다.");
+
+        try
+        {
+            SetPrivateField(pausePanel, "_isTransitioning", false);
+            try
+            {
+                InvokePrivateMethod(pausePanel, "OnReturnToTitleClicked");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+            {
+                // EditMode에서는 SceneManager.LoadScene("MainMenu")이 PlayMode 전용 예외를 던지지만,
+                // 그 직전에 TimeScaleCoordinator.ResetAll()과 Close()는 이미 완료되어 있어야 합니다.
+            }
+
+            Assert.AreEqual(1f, Time.timeScale, 0.0001f, "히트스톱 중 일시정지 후 타이틀 복귀 클릭 시 0.05f 고착 없이 1.0f로 복원되어야 합니다.");
+            Assert.AreEqual(1f, TimeScaleCoordinator.BaseTimeScale, 0.0001f);
+            Assert.IsFalse(TimeScaleCoordinator.IsHitStopActive);
+            Assert.IsFalse(TimeScaleCoordinator.IsPaused);
+            Assert.IsFalse(pausePanel.gameObject.activeSelf, "타이틀 복귀 클릭 시 일시정지 패널이 닫혀야 합니다.");
+        }
+        finally
+        {
             TimeScaleCoordinator.ResetAll();
         }
     }

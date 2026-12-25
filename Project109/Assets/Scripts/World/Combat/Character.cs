@@ -431,14 +431,14 @@ public class Character : MonoBehaviour, IDamageable
     {
         public Character target;
         public DamageInfo info;
-        public Action<Character, DamageInfo> indicatorHandler;
-        public Action<Character, DamageInfo> hitVisualHandler;
+        public bool emitHitVisual;
     }
 
     /// <summary>전투 피해 파이프라인 상세 감사 로그 출력 여부 (기본 비활성화, 핫패스 할당 방지).</summary>
     public static bool EnableCombatDamageAuditLog = false;
 
     private static int _collisionFeedbackDeferDepth;
+    private static bool _forceDeferCollisionFeedbackInEditMode;
     private static readonly List<DeferredCollisionFeedback> _pendingDeferredCollisionFeedbacks = new List<DeferredCollisionFeedback>(4);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -446,12 +446,13 @@ public class Character : MonoBehaviour, IDamageable
     {
         EnableCombatDamageAuditLog = false;
         _collisionFeedbackDeferDepth = 0;
+        _forceDeferCollisionFeedbackInEditMode = false;
         _pendingDeferredCollisionFeedbacks.Clear();
     }
 
     private void OnDisable()
     {
-        characterMove?.StopMoving();
+        characterMove?.StopMoving(flushPendingForcedMoveCallback: true);
         ClearDamagePreview();
         NotifyActionTelegraphCanceled();
     }
@@ -471,7 +472,7 @@ public class Character : MonoBehaviour, IDamageable
         {
             StopAllCoroutines();
         }
-        characterMove?.StopMoving();
+        characterMove?.StopMoving(flushPendingForcedMoveCallback: false);
         ClearUnitTags();
         effectManager?.Dispose();
         eventBus?.Clear();
@@ -1405,14 +1406,17 @@ public class Character : MonoBehaviour, IDamageable
             if ((info.damageFlags & DamageFlag.Preview) == 0)
             {
                 bool shouldEmitHitVisual = info.hpDamageAmount > 0f || info.shieldDamageAmount > 0f;
-                if (_collisionFeedbackDeferDepth > 0 && (info.damageFlags & DamageFlag.Collision) != 0)
+                // 치명타 충돌(isFatal)은 배리어 종료 시 사망 정리·구독 해제 전에 즉시 발행해 결정타 주스를 보존합니다.
+                bool shouldDefer = _collisionFeedbackDeferDepth > 0 &&
+                                   (info.damageFlags & DamageFlag.Collision) != 0 &&
+                                   !info.isFatal;
+                if (shouldDefer)
                 {
                     _pendingDeferredCollisionFeedbacks.Add(new DeferredCollisionFeedback
                     {
                         target = this,
                         info = info,
-                        indicatorHandler = OnCharacterDamagedIndicator,
-                        hitVisualHandler = shouldEmitHitVisual ? OnCharacterHitVisual : null
+                        emitHitVisual = shouldEmitHitVisual
                     });
                 }
                 else
@@ -1521,7 +1525,7 @@ public class Character : MonoBehaviour, IDamageable
     public void TakeHeal(HealInfo info)
     {
         if (isDead) return;
-        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeHeal), name)) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeHeal), this)) return;
 
         try
         {
@@ -1558,7 +1562,7 @@ public class Character : MonoBehaviour, IDamageable
     public void TakeStamina(StaminaInfo info)
     {
         if (isDead) return;
-        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeStamina), name)) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeStamina), this)) return;
 
         try
         {
@@ -1590,7 +1594,7 @@ public class Character : MonoBehaviour, IDamageable
     public void SpendStamina(StaminaInfo info)
     {
         if (isDead) return;
-        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(SpendStamina), name)) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(SpendStamina), this)) return;
 
         try
         {
@@ -1610,7 +1614,7 @@ public class Character : MonoBehaviour, IDamageable
     public void TakeShield(ShieldInfo info)
     {
         if (isDead) return;
-        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeShield), name)) return;
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeShield), this)) return;
 
         try
         {
@@ -1703,7 +1707,7 @@ public class Character : MonoBehaviour, IDamageable
     public void TakeEffect(EffectInfo info)
     {
         if (isDead) return;
-        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeEffect), name))
+        if (!CombatResolutionBarrier.TryEnterNonDamagePipeline(nameof(TakeEffect), this))
         {
             info.effect?.ReleaseLuaResources();
             return;
@@ -2033,7 +2037,11 @@ public class Character : MonoBehaviour, IDamageable
         Vector2Int startCoord = startTile.GetCoord();
         bool isCollided = false;
         List<Tile> confirmedPath = new List<Tile>(Mathf.Max(0, distance));
-        bool shouldDeferCollisionFeedback = Application.isPlaying && gameObject.activeInHierarchy && distance > 0;
+        // 넉백 면역(대형/고정) 유닛은 이동 경로가 없으므로 충돌 피드백을 지연하지 않고 즉시 발행합니다.
+        bool shouldDeferCollisionFeedback = (Application.isPlaying || _forceDeferCollisionFeedbackInEditMode) &&
+                                            gameObject.activeInHierarchy &&
+                                            distance > 0 &&
+                                            !IsKnockbackImmune;
         List<DeferredCollisionFeedback> capturedCollisionFeedbacks = null;
         int deferredStartIndex = _pendingDeferredCollisionFeedbacks.Count;
 
@@ -2053,104 +2061,103 @@ public class Character : MonoBehaviour, IDamageable
                 {
                     TriggerWallCollision(collisionCaster, collisionBaseDamage, collisionDamageRatioOverride);
                 }
-                return true;
             }
-
-            // 1. 강제 이동 직전 이벤트 (BeforeForcedMove) — 취소 여부 판단
-            GameMap.current.CalculateKnockbackPosition(startCoord, direction, distance, out Vector2Int plannedFinalCoord, out _);
-            MoveInfo beforeInfo = new MoveInfo(this, startCoord, plannedFinalCoord, MoveFlag.Forced);
-            beforeInfo.moveMultiplier = moveSpeedMultiplier;
-            CombatEventDispatcher.DispatchBeforeForcedMove(this.eventBus, ref beforeInfo);
-
-            if (beforeInfo.isCanceled || isDead)
+            else
             {
-                return false;
-            }
+                // 1. 강제 이동 직전 이벤트 (BeforeForcedMove) — 취소 여부 판단
+                GameMap.current.CalculateKnockbackPosition(startCoord, direction, distance, out Vector2Int plannedFinalCoord, out _);
+                MoveInfo beforeInfo = new MoveInfo(this, startCoord, plannedFinalCoord, MoveFlag.Forced);
+                beforeInfo.moveMultiplier = moveSpeedMultiplier;
+                CombatEventDispatcher.DispatchBeforeForcedMove(this.eventBus, ref beforeInfo);
 
-            // 2. 동기 논리 스텝 시뮬레이션: 1칸씩 전진하며 점유 즉시 확정 및 타일 위험 요소(함정 → 장판 FIFO) 발동
-            DestructibleObject collidedDestructible = null;
-            Vector2Int currentCoord = startCoord;
-            for (int step = 1; step <= distance; step++)
-            {
-                Vector2Int nextCoord = HexMath.Step(currentCoord, direction, 1);
-
-                // 벽, 장애물, 맵 바깥 충돌 검사
-                if (GameMap.current.IsWallOrOutside(nextCoord.x, nextCoord.y))
+                if (!beforeInfo.isCanceled && !isDead)
                 {
-                    Tile blockedTile = GameMap.current.GetTile(nextCoord);
-                    if (blockedTile != null && blockedTile.occupyingDestructible != null && !blockedTile.occupyingDestructible.isDead)
+                    // 2. 동기 논리 스텝 시뮬레이션: 1칸씩 전진하며 점유 즉시 확정 및 타일 위험 요소(함정 → 장판 FIFO) 발동
+                    DestructibleObject collidedDestructible = null;
+                    Vector2Int currentCoord = startCoord;
+                    for (int step = 1; step <= distance; step++)
                     {
-                        collidedDestructible = blockedTile.occupyingDestructible;
-                    }
-                    isCollided = true;
-                    break;
-                }
+                        Vector2Int nextCoord = HexMath.Step(currentCoord, direction, 1);
 
-                Tile nextTile = GameMap.current.GetTile(nextCoord);
-                if (nextTile == null)
-                {
-                    isCollided = true;
-                    break;
-                }
-
-                // 다른 생존 유닛 점유 충돌 검사
-                if (nextTile.occupyingCharacter != null && !nextTile.occupyingCharacter.isDead && nextTile.occupyingCharacter != this)
-                {
-                    collidedUnit = nextTile.occupyingCharacter;
-                    isCollided = true;
-                    break;
-                }
-
-                confirmedPath.Add(nextTile);
-                bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Forced, triggerTileHazards: true, consumeMoveRange: false);
-                currentCoord = nextCoord;
-
-                // 출혈·함정·장판 피격으로 이동 도중 사망한 경우 잔여 스텝 즉시 중단 (강제 이동은 Root에서도 계속 진행)
-                if (!canContinue || isDead)
-                {
-                    break;
-                }
-            }
-
-            // 3. 강제 이동 완료 이벤트 (AfterForcedMove) 동기 발행
-            Tile finalTile = characterMove.GetCurrentTile();
-            Vector2Int finalCoord = finalTile != null ? finalTile.GetCoord() : currentCoord;
-            MoveInfo afterInfo = new MoveInfo(this, startCoord, finalCoord, MoveFlag.Forced);
-            afterInfo.moveMultiplier = moveSpeedMultiplier;
-            CombatEventDispatcher.DispatchAfterForcedMove(this.eventBus, afterInfo);
-
-            // 3-1. 넉백 충돌 피해 중앙 정산 (선행 공격 finalDamageAmount 기준: 벽 50% / 유닛 양쪽 각 25%, Shatter 반영)
-            if (isCollided && collisionBaseDamage > 0f)
-            {
-                if (collidedUnit != null)
-                {
-                    float wallRatio = GetEffectiveWallCollisionRatio(collisionCaster, collisionDamageRatioOverride);
-                    bool useFullUnitDamage = collisionCaster != null && collisionCaster.fullUnitCollisionDamageCount > 0;
-                    float unitRatio = useFullUnitDamage ? wallRatio : (wallRatio * 0.5f);
-                    int selfUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * GetCollisionDamageTakenMultiplier()));
-                    int otherUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * collidedUnit.GetCollisionDamageTakenMultiplier()));
-
-                    if (selfUnitDmg > 0 && !isDead)
-                    {
-                        TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision));
-                    }
-                    if (otherUnitDmg > 0 && !collidedUnit.isDead)
-                    {
-                        collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision));
-                    }
-                }
-                else
-                {
-                    int wallCollisionDamage = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride, collisionCaster);
-                    if (wallCollisionDamage > 0)
-                    {
-                        if (!isDead)
+                        // 벽, 장애물, 맵 바깥 충돌 검사
+                        if (GameMap.current.IsWallOrOutside(nextCoord.x, nextCoord.y))
                         {
-                            TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision));
+                            Tile blockedTile = GameMap.current.GetTile(nextCoord);
+                            if (blockedTile != null && blockedTile.occupyingDestructible != null && !blockedTile.occupyingDestructible.isDead)
+                            {
+                                collidedDestructible = blockedTile.occupyingDestructible;
+                            }
+                            isCollided = true;
+                            break;
                         }
-                        if (collidedDestructible != null && !collidedDestructible.isDead)
+
+                        Tile nextTile = GameMap.current.GetTile(nextCoord);
+                        if (nextTile == null)
                         {
-                            collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision));
+                            isCollided = true;
+                            break;
+                        }
+
+                        // 다른 생존 유닛 점유 충돌 검사
+                        if (nextTile.occupyingCharacter != null && !nextTile.occupyingCharacter.isDead && nextTile.occupyingCharacter != this)
+                        {
+                            collidedUnit = nextTile.occupyingCharacter;
+                            isCollided = true;
+                            break;
+                        }
+
+                        confirmedPath.Add(nextTile);
+                        bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Forced, triggerTileHazards: true, consumeMoveRange: false);
+                        currentCoord = nextCoord;
+
+                        // 출혈·함정·장판 피격으로 이동 도중 사망한 경우 잔여 스텝 즉시 중단 (강제 이동은 Root에서도 계속 진행)
+                        if (!canContinue || isDead)
+                        {
+                            break;
+                        }
+                    }
+
+                    // 3. 강제 이동 완료 이벤트 (AfterForcedMove) 동기 발행
+                    Tile finalTile = characterMove.GetCurrentTile();
+                    Vector2Int finalCoord = finalTile != null ? finalTile.GetCoord() : currentCoord;
+                    MoveInfo afterInfo = new MoveInfo(this, startCoord, finalCoord, MoveFlag.Forced);
+                    afterInfo.moveMultiplier = moveSpeedMultiplier;
+                    CombatEventDispatcher.DispatchAfterForcedMove(this.eventBus, afterInfo);
+
+                    // 3-1. 넉백 충돌 피해 중앙 정산 (선행 공격 finalDamageAmount 기준: 벽 50% / 유닛 양쪽 각 25%, Shatter 반영)
+                    if (isCollided && collisionBaseDamage > 0f)
+                    {
+                        if (collidedUnit != null)
+                        {
+                            float wallRatio = GetEffectiveWallCollisionRatio(collisionCaster, collisionDamageRatioOverride);
+                            bool useFullUnitDamage = collisionCaster != null && collisionCaster.fullUnitCollisionDamageCount > 0;
+                            float unitRatio = useFullUnitDamage ? wallRatio : (wallRatio * 0.5f);
+                            int selfUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * GetCollisionDamageTakenMultiplier()));
+                            int otherUnitDmg = Mathf.Max(0, Mathf.RoundToInt(collisionBaseDamage * unitRatio * collidedUnit.GetCollisionDamageTakenMultiplier()));
+
+                            if (selfUnitDmg > 0 && !isDead)
+                            {
+                                TakeDamage(new DamageInfo(collisionCaster, this, selfUnitDmg, DamageFlag.Collision));
+                            }
+                            if (otherUnitDmg > 0 && !collidedUnit.isDead)
+                            {
+                                collidedUnit.TakeDamage(new DamageInfo(collisionCaster, collidedUnit, otherUnitDmg, DamageFlag.Collision));
+                            }
+                        }
+                        else
+                        {
+                            int wallCollisionDamage = ComputeWallCollisionDamage(collisionBaseDamage, collisionDamageRatioOverride, collisionCaster);
+                            if (wallCollisionDamage > 0)
+                            {
+                                if (!isDead)
+                                {
+                                    TakeDamage(new DamageInfo(collisionCaster, this, wallCollisionDamage, DamageFlag.Collision));
+                                }
+                                if (collidedDestructible != null && !collidedDestructible.isDead)
+                                {
+                                    collidedDestructible.TakeDamage(new DamageInfo(collisionCaster, null, wallCollisionDamage, DamageFlag.Collision));
+                                }
+                            }
                         }
                     }
                 }
@@ -2203,8 +2210,11 @@ public class Character : MonoBehaviour, IDamageable
         {
             DeferredCollisionFeedback entry = feedbacks[i];
             if (entry.target == null) continue;
-            entry.indicatorHandler?.Invoke(entry.target, entry.info);
-            entry.hitVisualHandler?.Invoke(entry.target, entry.info);
+            OnCharacterDamagedIndicator?.Invoke(entry.target, entry.info);
+            if (entry.emitHitVisual && entry.target.gameObject.activeInHierarchy)
+            {
+                entry.target.OnCharacterHitVisual?.Invoke(entry.target, entry.info);
+            }
         }
     }
 

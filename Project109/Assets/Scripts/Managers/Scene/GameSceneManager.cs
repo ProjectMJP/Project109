@@ -866,7 +866,7 @@ public class GameSceneManager : MonoBehaviour
     /// 런 귀속 데이터(탐험 맵·노드·미수령 보상·캐시 UI·전투 상태)를 파기하고,
     /// 현재 장착된 StarterKit 기준으로 덱·유물·최대 HP를 복원하며 Gold=0으로 초기화한 뒤 영구 메타를 보존해 원자 저장합니다.
     /// </summary>
-    public void FinalizeRunToHideoutState(bool saveImmediately = true)
+    public void FinalizeRunToHideoutState(bool saveImmediately = true, bool preserveDeathFeedback = false)
     {
         isInDungeon = false;
 
@@ -886,7 +886,7 @@ public class GameSceneManager : MonoBehaviour
 
         if (RunManager.instance != null)
         {
-            RunManager.instance.ResetRunProgress();
+            RunManager.instance.ResetRunProgress(preserveDeathFeedback);
         }
         else
         {

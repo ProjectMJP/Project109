@@ -22,6 +22,18 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
 
     private readonly Func<string, CardData> _cardLookup;
     private readonly BattleTargetQuery _targetQuery;
+    public BattleTargetQuery TargetQuery => _targetQuery;
+
+    /// <summary>현재 적 AI 무작위 타깃 추첨 RNG에 주입된 시드 값입니다.</summary>
+    public int CurrentRandomSeed => _targetQuery != null ? _targetQuery.CurrentRandomSeed : 0;
+
+    /// <summary>
+    /// 적 AI의 무작위 타깃 추첨(RandomEnemy) 전용 System.Random 시드를 주입합니다. (전역 UnityEngine.Random 미오염)
+    /// </summary>
+    public void SetRandomSeed(int seed)
+    {
+        _targetQuery?.SetRandomSeed(seed);
+    }
     private Func<int, string> _phaseCardSelector;
     private XLua.LuaTable _luaTable;
     private bool _ownsLuaTable;
@@ -335,10 +347,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     private void EnqueueCardPlayAndEndTurn(Card plannedCard, Character hostileTarget, Tile currentTile)
     {
         GameMap gameMap = ResolveGameMap();
+        LookDirection? preCastFacing = (controlledCharacter != null && controlledCharacter.characterMove != null)
+            ? (LookDirection?)controlledCharacter.characterMove.facingDirection
+            : null;
         List<Character> targets = CollectTargetsForCard(plannedCard, hostileTarget, currentTile, gameMap, out Vector2Int targetPos);
 
         // 카드 시전 액션을 큐에 적재 (AI 전용 강제 적재)
-        CardPlayAction playAction = new CardPlayAction(controlledCharacter, plannedCard, targets, targetPos);
+        CardPlayAction playAction = new CardPlayAction(controlledCharacter, plannedCard, targets, targetPos, preCastFacing);
         ActionQueueManager.Instance.EnqueueAction(playAction, forceEnqueue: true);
 
         // 액션 완료 후 턴을 마치는 콜백 액션을 큐에 추가

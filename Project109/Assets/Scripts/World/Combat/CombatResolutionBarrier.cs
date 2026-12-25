@@ -28,6 +28,7 @@ public static class CombatResolutionBarrier
     private static bool _isExecutingReaction = false;
     private static bool _reactionCapLogged = false;
     private static int _nonDamageRecursionDepth = 0;
+    private static int _nonDamageChainCount = 0;
     private static bool _nonDamageCapLogged = false;
 
     private static readonly Queue<PendingReaction> _reactionQueue = new Queue<PendingReaction>(16);
@@ -87,6 +88,7 @@ public static class CombatResolutionBarrier
                 _isExecutingReaction = false;
                 _reactionCapLogged = false;
                 _nonDamageRecursionDepth = 0;
+                _nonDamageChainCount = 0;
                 _nonDamageCapLogged = false;
                 _reactionQueue.Clear();
             }
@@ -104,6 +106,7 @@ public static class CombatResolutionBarrier
         _isExecutingReaction = false;
         _reactionCapLogged = false;
         _nonDamageRecursionDepth = 0;
+        _nonDamageChainCount = 0;
         _nonDamageCapLogged = false;
         _reactionQueue.Clear();
         _activeHost = null;
@@ -113,23 +116,29 @@ public static class CombatResolutionBarrier
     /// <summary>현재 비-피해 전투 파이프라인(힐/실드/스태미나/이펙트) 동기 재귀 깊이입니다.</summary>
     public static int NonDamageRecursionDepth => _nonDamageRecursionDepth;
 
+    /// <summary>현재 최외곽 비-피해 전투 파이프라인 진입 내에서 누적 실행된 연쇄 횟수입니다.</summary>
+    public static int NonDamageChainCount => _nonDamageChainCount;
+
     /// <summary>
     /// 비-피해 전투 파이프라인(TakeHeal/TakeShield/TakeStamina/SpendStamina/TakeEffect) 진입을 기록하고
-    /// 최대 재귀 상한(MaxNonDamageRecursionDepth)을 초과하면 false를 반환해 StackOverflowException을 차단합니다.
+    /// 최대 재귀 깊이 또는 누적 연쇄 상한(MaxNonDamageRecursionDepth)을 초과하면 false를 반환해 StackOverflowException 및 분기형 무한 루프를 차단합니다.
     /// </summary>
-    public static bool TryEnterNonDamagePipeline(string pipelineName, string targetLabel)
+    public static bool TryEnterNonDamagePipeline(string pipelineName, UnityEngine.Object target)
     {
-        if (_nonDamageRecursionDepth >= MaxNonDamageRecursionDepth)
+        if (_nonDamageRecursionDepth >= MaxNonDamageRecursionDepth ||
+            _nonDamageChainCount >= MaxNonDamageRecursionDepth)
         {
             if (!_nonDamageCapLogged)
             {
                 _nonDamageCapLogged = true;
+                string targetLabel = target != null ? target.name : "Unknown";
                 Debug.LogError($"[CombatResolutionBarrier] 비-피해 전투 파이프라인({pipelineName}) 재귀 최대 상한({MaxNonDamageRecursionDepth}회)을 초과하여 잔여 연쇄를 강제 차단합니다! (Target: {targetLabel})");
             }
             return false;
         }
 
         _nonDamageRecursionDepth++;
+        _nonDamageChainCount++;
         return true;
     }
 
@@ -141,6 +150,7 @@ public static class CombatResolutionBarrier
             _nonDamageRecursionDepth--;
             if (_nonDamageRecursionDepth == 0)
             {
+                _nonDamageChainCount = 0;
                 _nonDamageCapLogged = false;
             }
         }

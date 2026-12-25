@@ -246,12 +246,13 @@ public class CardPlayAction : BattleAction
                     {
                         caster.TakeStamina(caster, card.ExtraStaminaOnPlay);
                     }
-                    if (card.ExtraDrawOnPlay > 0 && !IsBattleEnded() &&
-                        GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
-                        GameSceneManager.instance.player.character == caster &&
-                        GameSceneManager.instance.player.battleDeck != null)
+                    if (card.ExtraDrawOnPlay > 0 && !IsBattleEnded())
                     {
-                        GameSceneManager.instance.player.battleDeck.DrawCards(card.ExtraDrawOnPlay);
+                        BattleDeck ownerDeck = ResolveOwnerBattleDeck();
+                        if (ownerDeck != null)
+                        {
+                            ownerDeck.DrawCards(card.ExtraDrawOnPlay);
+                        }
                     }
                 }
             }
@@ -264,14 +265,12 @@ public class CardPlayAction : BattleAction
             // 5-1. 메아리(Echo) 태그: 강화 상태(수치·배율·사거리·범위)를 보존한 휘발(Ethereal) 임시 복사본 1장 생성 (Echo 제거로 무한 증식 방지)
             if (echoCopy != null)
             {
-                if (!IsBattleEnded() &&
-                    GameSceneManager.instance != null && GameSceneManager.instance.player != null &&
-                    GameSceneManager.instance.player.character == caster &&
-                    GameSceneManager.instance.player.battleDeck != null)
+                BattleDeck ownerDeck = !IsBattleEnded() ? ResolveOwnerBattleDeck() : null;
+                if (ownerDeck != null)
                 {
                     echoCopy.RemoveTag("Echo");
                     echoCopy.AddTag("Ethereal");
-                    GameSceneManager.instance.player.battleDeck.AddTemporaryCard(echoCopy, ignoreHandLimit: false);
+                    ownerDeck.AddTemporaryCard(echoCopy, ignoreHandLimit: false);
                 }
                 else
                 {

@@ -245,7 +245,7 @@ public class RunManager : MonoBehaviour
     /// <summary>
     /// 던전 런 종료 시 또는 은신처 복귀 시 층수, 노드, 맵 데이터, 캐시된 탐험 맵 UI 및 잔여 전투 큐를 완전히 리셋합니다.
     /// </summary>
-    public void ResetRunProgress()
+    public void ResetRunProgress(bool preserveDeathFeedback = false)
     {
         if (ActionQueueManager.HasInstance)
         {
@@ -264,7 +264,7 @@ public class RunManager : MonoBehaviour
 
         if (battleManager != null)
         {
-            battleManager.ClearBattle();
+            battleManager.ClearBattle(disposePlayerBattleDeck: true, preserveDeathFeedback: preserveDeathFeedback);
         }
 
         if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
@@ -468,6 +468,14 @@ public class RunManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 전투 시드와 적 슬롯 인덱스를 조합해 적 AI 무작위 타깃 추첨(RandomEnemy)용 독립 시드를 파생합니다.
+    /// </summary>
+    public static int DeriveEnemyTargetSeed(int battleSeed, int enemyIndex)
+    {
+        return unchecked((battleSeed * 1009) ^ ((enemyIndex + 1) * 0x45D9F3B) ^ 0x3A8C1E75);
+    }
+
     private int ResolveCurrentBattleSeed()
     {
         if (currentExploreNode != null && currentExploreNode.encounterData != null)
@@ -521,7 +529,15 @@ public class RunManager : MonoBehaviour
             List<ICharacterController> enemies = new List<ICharacterController>();
             if (currentStage != null && currentStage.currentEnemyControllers != null)
             {
-                enemies.AddRange(currentStage.currentEnemyControllers);
+                for (int i = 0; i < currentStage.currentEnemyControllers.Count; i++)
+                {
+                    ICharacterController enemyController = currentStage.currentEnemyControllers[i];
+                    if (enemyController is NPCUnitController npcController)
+                    {
+                        npcController.SetRandomSeed(DeriveEnemyTargetSeed(battleSeed, i));
+                    }
+                    enemies.Add(enemyController);
+                }
             }
 
             if (battleManager != null)
@@ -556,7 +572,9 @@ public class RunManager : MonoBehaviour
             }
             if (battleManager != null)
             {
-                battleManager.ClearBattle();
+                // 전투 승리/패배(BattleEnd) 직후 맵 전환 시에는 사망 모션 및 결정타 셰이크·히트스톱을 보존합니다.
+                bool preserveDeathFeedback = battleManager.battleState == BattleState.BattleEnd;
+                battleManager.ClearBattle(disposePlayerBattleDeck: true, preserveDeathFeedback: preserveDeathFeedback);
             }
         }
     }
@@ -669,13 +687,14 @@ public class RunManager : MonoBehaviour
         }
 
         // GameOver 화면 진입 전 런 종료(isInDungeon = false), 플레이어 은신처 복원(Gold=0) 및 메타 정산을 즉시 원자 저장 (강제 종료 퍼마데스 회피·재화 유실 차단)
+        bool preserveDeathFeedback = battleManager != null && battleManager.battleState == BattleState.BattleEnd;
         if (GameSceneManager.instance != null)
         {
-            GameSceneManager.instance.FinalizeRunToHideoutState(saveImmediately: true);
+            GameSceneManager.instance.FinalizeRunToHideoutState(saveImmediately: true, preserveDeathFeedback: preserveDeathFeedback);
         }
         else
         {
-            ResetRunProgress();
+            ResetRunProgress(preserveDeathFeedback: preserveDeathFeedback);
         }
 
         if (UIManager.instance != null)

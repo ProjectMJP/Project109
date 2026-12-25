@@ -260,13 +260,18 @@ public class CharacterMove
     /// 계산된 경로(movePath)를 기반으로 실제 이동을 수행합니다.
     /// </summary>
     private Coroutine activeMoveCoroutine;
+    private Action _pendingForcedMoveCompleteCallback;
     private bool _isTrackingCameraFollow;
+    private static bool _holdForcedMoveVisualInEditMode;
 
     private static readonly HashSet<CharacterMove> _activeForcedMoveVisuals = new HashSet<CharacterMove>();
     private static readonly List<CharacterMove> _pruneVisualBuffer = new List<CharacterMove>();
 
     /// <summary>이 캐릭터가 강제 이동 3D 시각 보간 연출을 진행 중인지 여부</summary>
     public bool IsForcedMoveVisualActive { get; private set; }
+
+    /// <summary>강제 이동 시각 연출 완료 시 실행될 보류 콜백이 존재하는지 여부</summary>
+    public bool HasPendingForcedMoveCallback => _pendingForcedMoveCompleteCallback != null;
 
     /// <summary>전장에서 강제 이동 3D 시각 연출을 진행 중인 유닛이 하나라도 있는지 여부</summary>
     public static bool HasAnyActiveForcedMoveVisual
@@ -295,7 +300,7 @@ public class CharacterMove
     }
 
     /// <summary>활성 중인 모든 강제 이동 3D 시각 연출을 정지하고 최종 타일 좌표로 스냅합니다.</summary>
-    public static void StopAllActiveForcedMoveVisuals()
+    public static void StopAllActiveForcedMoveVisuals(bool flushPendingCallbacks = true)
     {
         if (_activeForcedMoveVisuals.Count == 0) return;
 
@@ -311,10 +316,22 @@ public class CharacterMove
             CharacterMove mover = _pruneVisualBuffer[i];
             if (mover != null)
             {
-                mover.StopMoving();
+                mover.StopMoving(flushPendingCallbacks);
             }
         }
         _pruneVisualBuffer.Clear();
+    }
+
+    private void FlushPendingForcedMoveCallback()
+    {
+        Action pending = _pendingForcedMoveCompleteCallback;
+        _pendingForcedMoveCompleteCallback = null;
+        pending?.Invoke();
+    }
+
+    private void ClearPendingForcedMoveCallback()
+    {
+        _pendingForcedMoveCompleteCallback = null;
     }
 
     private void RequestCameraFollowStart()
@@ -357,7 +374,7 @@ public class CharacterMove
     /// 현재 진행 중인 이동 코루틴을 강제 정지하고 캐릭터 상태를 복구합니다.
     /// 전투 종료, 행동 취소, 피격/사망 인터럽트 시 호출됩니다.
     /// </summary>
-    public void StopMoving()
+    public void StopMoving(bool flushPendingForcedMoveCallback = true)
     {
         if (activeMoveCoroutine != null && this.character != null)
         {
@@ -387,6 +404,15 @@ public class CharacterMove
             {
                 SetFacingDirection(_facingDirection, true);
             }
+        }
+
+        if (flushPendingForcedMoveCallback)
+        {
+            FlushPendingForcedMoveCallback();
+        }
+        else
+        {
+            ClearPendingForcedMoveCallback();
         }
     }
 
@@ -483,6 +509,7 @@ public class CharacterMove
         _activeForcedMoveVisuals.Remove(this);
         CancelSidestepOffset();
         ReleaseCameraFollowIfOwned();
+        FlushPendingForcedMoveCallback();
 
         if (this.character == null || confirmedPath == null || confirmedPath.Count == 0)
         {
@@ -493,6 +520,14 @@ public class CharacterMove
         Tile finalTile = confirmedPath[confirmedPath.Count - 1];
         if (!Application.isPlaying || !this.character.gameObject.activeInHierarchy)
         {
+            if (!Application.isPlaying && _holdForcedMoveVisualInEditMode && this.character.gameObject.activeInHierarchy)
+            {
+                IsForcedMoveVisualActive = true;
+                _activeForcedMoveVisuals.Add(this);
+                _pendingForcedMoveCompleteCallback = onComplete;
+                return;
+            }
+
             if (finalTile != null)
             {
                 Vector3 destPos = finalTile.transform.position;
@@ -504,10 +539,11 @@ public class CharacterMove
 
         IsForcedMoveVisualActive = true;
         _activeForcedMoveVisuals.Add(this);
-        activeMoveCoroutine = this.character.StartCoroutine(ForcedMoveVisualRoutine(confirmedPath, speedMultiplier, onComplete));
+        _pendingForcedMoveCompleteCallback = onComplete;
+        activeMoveCoroutine = this.character.StartCoroutine(ForcedMoveVisualRoutine(confirmedPath, speedMultiplier));
     }
 
-    private IEnumerator ForcedMoveVisualRoutine(List<Tile> confirmedPath, float speedMultiplier, Action onComplete)
+    private IEnumerator ForcedMoveVisualRoutine(List<Tile> confirmedPath, float speedMultiplier)
     {
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
         int currentIndex = 0;
@@ -563,7 +599,7 @@ public class CharacterMove
         activeMoveCoroutine = null;
         IsForcedMoveVisualActive = false;
         _activeForcedMoveVisuals.Remove(this);
-        onComplete?.Invoke();
+        FlushPendingForcedMoveCallback();
     }
 
     /// <summary>
@@ -614,7 +650,10 @@ public class CharacterMove
             this.character.StopCoroutine(activeMoveCoroutine);
             activeMoveCoroutine = null;
         }
+        IsForcedMoveVisualActive = false;
+        _activeForcedMoveVisuals.Remove(this);
         ReleaseCameraFollowIfOwned();
+        FlushPendingForcedMoveCallback();
 
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
         Vector2Int toCoord = destinationTile != null ? destinationTile.GetCoord() : fromCoord;

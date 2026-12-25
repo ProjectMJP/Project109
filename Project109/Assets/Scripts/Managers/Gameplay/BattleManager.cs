@@ -279,10 +279,6 @@ public class BattleManager : IInitializable, IDisposable
 
     public void InitBattle(List<ICharacterController> players, List<ICharacterController> enemies)
     {
-        if (Application.isPlaying && CombatVFXManager.HasInstance && CombatVFXManager.Instance != null)
-        {
-            CombatVFXManager.Instance.PrewarmCorePresets();
-        }
         // 이전 전투 잔여 데이터 강제 정리 (선행 호출된 playerBattleController.OnBattleStart()의 BattleDeck은 유지)
         ClearBattle(disposePlayerBattleDeck: false);
         _deathVfxPlayedInstanceIds.Clear();
@@ -290,6 +286,14 @@ public class BattleManager : IInitializable, IDisposable
         if (Application.isPlaying && CombatVFXServiceLocator.Current == null)
         {
             _ = CombatVFXManager.Instance;
+        }
+        if (CombatVFXServiceLocator.Current is CombatVFXManager vfxManager)
+        {
+            vfxManager.PrewarmCorePresets();
+        }
+        else if (Application.isPlaying && CombatVFXManager.Instance != null)
+        {
+            CombatVFXManager.Instance.PrewarmCorePresets();
         }
         SubscribeGlobalVfxEvents();
         CombatResolutionBarrier.RegisterHost(this, FlushResolutionBarrier);
@@ -1939,7 +1943,7 @@ public class BattleManager : IInitializable, IDisposable
         _postResolutionHooks.Clear();
         _pendingStunTurnInterruption = null;
         _primaryPlayerController = null;
-        CharacterMove.StopAllActiveForcedMoveVisuals();
+        CharacterMove.StopAllActiveForcedMoveVisuals(flushPendingCallbacks: false);
         if (GameMap.current != null)
         {
             GameMap.current.ClearTimedZones();
@@ -1949,19 +1953,21 @@ public class BattleManager : IInitializable, IDisposable
     }
 
     /// <summary>
-    /// 전투 종료 및 매니저 상태 완전 초기화
+    /// 전투 종료 및 매니저 상태 완전 초기화.
+    /// 승리·패배 직후 맵 전환 경로에서는 preserveDeathFeedback를 true로 전달해
+    /// 사망 모션 및 결정타 카메라 셰이크·히트스톱/슬로우모션이 즉시 삭제되지 않도록 보존합니다.
     /// </summary>
-    public void ClearBattle(bool disposePlayerBattleDeck = true)
+    public void ClearBattle(bool disposePlayerBattleDeck = true, bool preserveDeathFeedback = false)
     {
-        CleanupCombatants();
-        CharacterMove.StopAllActiveForcedMoveVisuals();
+        CleanupCombatants(preserveDyingEnemyVisuals: preserveDeathFeedback);
+        CharacterMove.StopAllActiveForcedMoveVisuals(flushPendingCallbacks: preserveDeathFeedback);
         if (GameMap.current != null)
         {
             GameMap.current.ClearTimedZones();
         }
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
-        ResetBattleCameraState();
+        ResetBattleCameraState(preserveDeathFeedback: preserveDeathFeedback);
         battleState = BattleState.None;
         accumulativeGoldReward = 0;
 

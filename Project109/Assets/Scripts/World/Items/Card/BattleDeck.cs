@@ -484,6 +484,12 @@ public class BattleDeck
                 continue;
             }
 
+            // OnDiscardCard 리스너가 이미 카드를 소거(Dispose)했거나 다른 존으로 옮긴 경우 덮어쓰기/부활 차단
+            if (card.IsDisposed || !hand.Contains(card))
+            {
+                continue;
+            }
+
             if (MoveCard(card, discardPile, suppressEvents: true, out bool hC, out bool drC, out bool diC, out bool exC))
             {
                 anyHandChanged |= hC;
@@ -538,13 +544,15 @@ public class BattleDeck
     /// </summary>
     public void DiscardCard(Card card, CardInfo info = null)
     {
-        if (card == null) return;
+        if (card == null || card.IsDisposed) return;
 
         CardInfo finalInfo = EnsureCardInfo(card, info);
         if (owner != null)
         {
             CombatEventDispatcher.DispatchDiscardCard(owner.eventBus, finalInfo);
         }
+
+        if (card.IsDisposed) return;
 
         MoveCard(card, discardPile, suppressEvents: false, out _, out _, out _, out _);
     }
@@ -648,13 +656,15 @@ public class BattleDeck
     /// </summary>
     public void ExhaustCard(Card card, CardInfo info = null)
     {
-        if (card == null) return;
+        if (card == null || card.IsDisposed) return;
 
         CardInfo finalInfo = EnsureCardInfo(card, info);
         if (owner != null)
         {
             CombatEventDispatcher.DispatchExhaustCard(owner.eventBus, finalInfo);
         }
+
+        if (card.IsDisposed) return;
 
         MoveCard(card, exhaustPile, suppressEvents: false, out _, out _, out _, out _);
     }

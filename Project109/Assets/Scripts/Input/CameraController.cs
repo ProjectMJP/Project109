@@ -78,12 +78,15 @@ public class CameraController : MonoBehaviour
     private float _shakeSeed;
     private Vector3 _appliedShakeOffset;
 
-    // 히트스톱 상태 (Time.realtimeSinceStartupAsDouble 데드라인 + 활성 중 동급/하위 티어 불응기 + TimeScaleCoordinator 단일 소유 위임)
+    // 히트스톱 / 슬로우모션 독립 채널 상태 (Time.realtimeSinceStartupAsDouble 데드라인 + 채널별 티어 불응기 + TimeScaleCoordinator 단일 소유 위임)
     private bool _isHitStopActive;
-    private bool _isSlowMotionMode;
     private double _hitStopEndRealtime;
     private int _activeHitStopTier;
-    private float _activeEffectScale = 1f;
+
+    private bool _isSlowMotionActive;
+    private double _slowMotionEndRealtime;
+    private int _activeSlowMotionTier;
+
     private bool _restoreTimeScaleOnUnpause;
 
     public CameraControlMode CurrentMode { get; private set; } = CameraControlMode.Free;
@@ -103,6 +106,11 @@ public class CameraController : MonoBehaviour
     public int ActiveHitStopTier => _isHitStopActive ? _activeHitStopTier : 0;
     public float HitStopRemaining => _isHitStopActive
         ? Mathf.Max(0f, (float)(_hitStopEndRealtime - Time.realtimeSinceStartupAsDouble))
+        : 0f;
+    public bool IsSlowMotionActive => _isSlowMotionActive;
+    public int ActiveSlowMotionTier => _isSlowMotionActive ? _activeSlowMotionTier : 0;
+    public float SlowMotionRemaining => _isSlowMotionActive
+        ? Mathf.Max(0f, (float)(_slowMotionEndRealtime - Time.realtimeSinceStartupAsDouble))
         : 0f;
 
     /// <summary>
@@ -285,21 +293,21 @@ public class CameraController : MonoBehaviour
         _isPanPressing = false;
         _hasExceededPanThreshold = false;
 
+        // 셰이크 오프셋을 제거한 순수 카메라 위치 기준으로 목표 좌표 계산 및 클램핑을 수행합니다.
+        Vector3 savedOffset = RemoveAppliedShakeOffset();
         Vector3 targetCamPos = ClampCameraPosition(CalculateCameraPositionForGroundTarget(worldPos));
         float effectiveDuration = duration > 0f ? duration : defaultFocusDuration;
 
         if (immediate || effectiveDuration <= 0f)
         {
-            Vector3 savedOffset = RemoveAppliedShakeOffset();
             mainCamera.transform.position = targetCamPos;
             ReapplyShakeOffset(savedOffset);
             CurrentMode = CameraControlMode.Free;
             return;
         }
 
-        Vector3 savedFocusOffset = RemoveAppliedShakeOffset();
         _focusStartPos = mainCamera.transform.position;
-        ReapplyShakeOffset(savedFocusOffset);
+        ReapplyShakeOffset(savedOffset);
         _focusTargetPos = targetCamPos;
         _focusElapsed = 0f;
         _focusDuration = effectiveDuration;
@@ -498,7 +506,7 @@ public class CameraController : MonoBehaviour
 
     /// <summary>
     /// 강타·배후(1.5x)·충돌·처치 시 짧은 히트스톱을 발동합니다.
-    /// Time.realtimeSinceStartupAsDouble 데드라인 기반이며 활성 중/직후 불응기 동안 동일·하위 티어 재발동을 무시합니다.
+    /// Time.realtimeSinceStartupAsDouble 데드라인 기반이며 활성 중 동일·하위 티어 재발동을 무시합니다.
     /// </summary>
     public void TriggerHitStop(float unscaledDuration, float slowTimeScale = -1f, int tier = 1)
     {
@@ -521,13 +529,7 @@ public class CameraController : MonoBehaviour
             : defaultHitStopTimeScale;
 
         _isHitStopActive = true;
-        _isSlowMotionMode = false;
         _activeHitStopTier = normalizedTier;
-        _activeEffectScale = Mathf.Min(_activeEffectScale, targetScale);
-        if (_activeEffectScale <= 0f || _activeEffectScale > targetScale)
-        {
-            _activeEffectScale = targetScale;
-        }
         _hitStopEndRealtime = Math.Max(_hitStopEndRealtime, now + clampedDuration);
         _restoreTimeScaleOnUnpause = false;
         TimeScaleCoordinator.SetHitStop(targetScale);
@@ -535,6 +537,7 @@ public class CameraController : MonoBehaviour
 
     /// <summary>
     /// 플레이어 사망 등 강조 연출용 짧은 슬로우모션(unscaledDuration 기준)을 발동합니다.
+    /// HitStop과 독립된 데드라인·티어 채널을 사용하여 치명타 HitStop 직후에도 차단되지 않고 자연스럽게 이어집니다.
     /// </summary>
     public void TriggerSlowMotion(float unscaledDuration, float slowTimeScale = 0.2f, int tier = 3)
     {
@@ -546,7 +549,7 @@ public class CameraController : MonoBehaviour
         double now = Time.realtimeSinceStartupAsDouble;
         int normalizedTier = Mathf.Max(1, tier);
 
-        if (_isHitStopActive && now < _hitStopEndRealtime && normalizedTier <= _activeHitStopTier)
+        if (_isSlowMotionActive && now < _slowMotionEndRealtime && normalizedTier <= _activeSlowMotionTier)
         {
             return;
         }
@@ -554,11 +557,9 @@ public class CameraController : MonoBehaviour
         float clampedDuration = Mathf.Min(unscaledDuration, 0.5f);
         float targetScale = Mathf.Clamp(slowTimeScale, 0.05f, 0.75f);
 
-        _isHitStopActive = true;
-        _isSlowMotionMode = true;
-        _activeHitStopTier = Mathf.Max(_activeHitStopTier, normalizedTier);
-        _activeEffectScale = targetScale;
-        _hitStopEndRealtime = Math.Max(_hitStopEndRealtime, now + clampedDuration);
+        _isSlowMotionActive = true;
+        _activeSlowMotionTier = normalizedTier;
+        _slowMotionEndRealtime = Math.Max(_slowMotionEndRealtime, now + clampedDuration);
         _restoreTimeScaleOnUnpause = false;
         TimeScaleCoordinator.SetSlowMotion(targetScale);
     }
@@ -568,12 +569,13 @@ public class CameraController : MonoBehaviour
     /// </summary>
     public void CancelHitStopImmediate()
     {
-        bool wasActive = _isHitStopActive;
+        bool wasActive = _isHitStopActive || _isSlowMotionActive;
         _isHitStopActive = false;
-        _isSlowMotionMode = false;
         _hitStopEndRealtime = 0d;
         _activeHitStopTier = 0;
-        _activeEffectScale = 1f;
+        _isSlowMotionActive = false;
+        _slowMotionEndRealtime = 0d;
+        _activeSlowMotionTier = 0;
 
         if (!wasActive)
         {
@@ -601,7 +603,7 @@ public class CameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// 히트스톱 데드라인을 unscaledDeltaTime만큼 결정론적으로 전진시킵니다. (EditMode 테스트 및 수동 스텝용)
+    /// 히트스톱·슬로우모션 데드라인을 unscaledDeltaTime만큼 결정론적으로 전진시킵니다. (EditMode 테스트 및 수동 스텝용)
     /// 런타임 LateUpdate에서는 이중 차감을 막기 위해 EvaluateHitStopRealtime만 직접 호출합니다.
     /// </summary>
     public void StepHitStop(float unscaledDeltaTime)
@@ -610,6 +612,10 @@ public class CameraController : MonoBehaviour
         if (_isHitStopActive)
         {
             _hitStopEndRealtime -= dt;
+        }
+        if (_isSlowMotionActive)
+        {
+            _slowMotionEndRealtime -= dt;
         }
 
         EvaluateHitStopRealtime(Time.realtimeSinceStartupAsDouble);
@@ -627,19 +633,20 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        if (!_isHitStopActive)
+        if (!_isHitStopActive && !_isSlowMotionActive)
         {
             return;
         }
 
-        // 히트스톱 도중 일시정지가 개입되면 감속 채널을 즉시 양보합니다.
+        // 히트스톱/슬로우모션 도중 일시정지가 개입되면 감속 채널을 즉시 양보합니다.
         if (TimeScaleCoordinator.IsPaused)
         {
             _isHitStopActive = false;
-            _isSlowMotionMode = false;
             _hitStopEndRealtime = 0d;
             _activeHitStopTier = 0;
-            _activeEffectScale = 1f;
+            _isSlowMotionActive = false;
+            _slowMotionEndRealtime = 0d;
+            _activeSlowMotionTier = 0;
             TimeScaleCoordinator.ClearHitStop();
             TimeScaleCoordinator.ClearSlowMotion();
             return;
@@ -648,23 +655,29 @@ public class CameraController : MonoBehaviour
         if (Time.timeScale <= 0f)
         {
             _isHitStopActive = false;
-            _isSlowMotionMode = false;
             _hitStopEndRealtime = 0d;
             _activeHitStopTier = 0;
-            _activeEffectScale = 1f;
+            _isSlowMotionActive = false;
+            _slowMotionEndRealtime = 0d;
+            _activeSlowMotionTier = 0;
             _restoreTimeScaleOnUnpause = true;
             TimeScaleCoordinator.YieldEffectsToExternalPause();
             return;
         }
 
-        if (now >= _hitStopEndRealtime)
+        if (_isHitStopActive && now >= _hitStopEndRealtime)
         {
             _isHitStopActive = false;
-            _isSlowMotionMode = false;
             _hitStopEndRealtime = 0d;
             _activeHitStopTier = 0;
-            _activeEffectScale = 1f;
             TimeScaleCoordinator.ClearHitStop();
+        }
+
+        if (_isSlowMotionActive && now >= _slowMotionEndRealtime)
+        {
+            _isSlowMotionActive = false;
+            _slowMotionEndRealtime = 0d;
+            _activeSlowMotionTier = 0;
             TimeScaleCoordinator.ClearSlowMotion();
         }
     }
