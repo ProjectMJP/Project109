@@ -22,6 +22,7 @@
     <type fullname="ChoiceData" preserve="all"/>
     <type fullname="DropTableData" preserve="all"/>
     <type fullname="EffectArea" preserve="all"/>
+    <type fullname="EffectType" preserve="all"/>
     <type fullname="EffectClockType" preserve="all"/>
     <type fullname="EffectExpirationType" preserve="all"/>
     <type fullname="EffectData" preserve="all"/>
@@ -46,6 +47,11 @@
     <type fullname="FacingOriginMode" preserve="all"/>
     <type fullname="LocationType" preserve="all"/>
     <type fullname="EncountType" preserve="all"/>
+    <type fullname="TruthKeyType" preserve="all"/>
+    <type fullname="ExtraEncountType" preserve="all"/>
+    <type fullname="BattleExtraRewardType" preserve="all"/>
+    <type fullname="CombatVFXPreset" preserve="all"/>
+    <type fullname="TooltipSemanticCategory" preserve="all"/>
     <type fullname="HazardTargetFaction" preserve="all"/>
     <type fullname="CharacterFaction" preserve="all"/>
     <type fullname="EnemyIntentType" preserve="all"/>
@@ -93,6 +99,7 @@
     <type fullname="ActiveShopSaveData" preserve="all"/>
     <type fullname="ExploreMapData" preserve="all"/>
     <type fullname="ExploreFloorData" preserve="all"/>
+    <type fullname="SaveSystem/LegacyRelicNamesV0Envelope" preserve="all"/>
   </assembly>
 
   <!-- XLua LuaManager.InitLuaEnv() UnityEngine 화이트리스트 타입 -->

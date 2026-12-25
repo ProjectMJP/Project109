@@ -715,10 +715,12 @@ public class ModIntegrityEditTests
         {
             "AssetData", "BattleData", "CardData", "CardUpgradeTier", "RolledUpgradeChoice", "CardUpgradeOptionData",
             "CharacterStat", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",
-            "EffectArea", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
+            "EffectArea", "EffectType", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
             "KeywordData", "ModData", "NPCUnitData", "RelicData", "RewardItemConfig", "RewardData",
             "PendingRewardEntry", "PendingRewardSession", "RewardItem", "StartEffectInfo", "WeaponLoreEntry", "StarterKitData",
-            "HazardTargetFaction", "NPCUnitController", "RunSaveData", "CardSaveEntry", "RelicSaveEntry"
+            "CombatVFXPreset", "TooltipSemanticCategory", "TruthKeyType", "ExtraEncountType", "BattleExtraRewardType",
+            "HazardTargetFaction", "NPCUnitController", "RunSaveData", "CardSaveEntry", "RelicSaveEntry",
+            "SaveSystem/LegacyRelicNamesV0Envelope"
         };
         foreach (string typeName in requiredGameTypes)
         {
