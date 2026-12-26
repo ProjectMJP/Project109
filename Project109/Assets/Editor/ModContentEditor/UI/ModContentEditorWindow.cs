@@ -27,7 +27,8 @@ namespace Project109.ModContentEditor.UI
         {
             PlayerCards,
             EnemyCards,
-            Units
+            Units,
+            Dialogues
         }
 
         private const string WindowUxmlPath = "Assets/Editor/ModContentEditor/UI/Assets/ModContentEditorWindow.uxml";
@@ -44,6 +45,7 @@ namespace Project109.ModContentEditor.UI
         private readonly List<object> _filteredItems = new List<object>();
         private ModRecord<CardData> _selectedCard;
         private ModRecord<NPCUnitData> _selectedUnit;
+        private ModRecord<DialogueData> _selectedDialogue;
 
         private readonly List<WeaponClass?> _weaponClassFilterValues = new List<WeaponClass?>();
         private readonly List<CardRarity?> _rarityFilterValues = new List<CardRarity?>();
@@ -62,14 +64,18 @@ namespace Project109.ModContentEditor.UI
         private DropdownField _cardTypeFilterDropdown;
         private Label _listCountLabel;
         private ListView _listView;
+        private ScrollView _inspectorScroll;
         private VisualElement _inspectorContainer;
+        private VisualElement _dialoguePaneHost;
         private Button _tabPlayerBtn;
         private Button _tabEnemyBtn;
         private Button _tabUnitBtn;
+        private Button _tabDialogueBtn;
 
         private ValidationBarController _validationBar;
         private CardEditorPaneController _cardPane;
         private UnitEditorPaneController _unitPane;
+        private DialogueEditorPaneController _dialoguePane;
 
         private bool _isPromptingExternalChange;
 
@@ -119,6 +125,10 @@ namespace Project109.ModContentEditor.UI
             {
                 externalChanged = true;
             }
+            else if (_selectedDialogue != null && _repo.HasExternalFileModification(_selectedDialogue))
+            {
+                externalChanged = true;
+            }
 
             if (externalChanged)
             {
@@ -143,6 +153,10 @@ namespace Project109.ModContentEditor.UI
 
         private void OnDisable()
         {
+            if (_dialoguePane != null)
+            {
+                _dialoguePane.Dispose();
+            }
             if (_iconLoader != null)
             {
                 _iconLoader.Dispose();
@@ -152,6 +166,11 @@ namespace Project109.ModContentEditor.UI
 
         private void OnDestroy()
         {
+            if (_dialoguePane != null)
+            {
+                _dialoguePane.Dispose();
+                _dialoguePane = null;
+            }
             if (_iconLoader != null)
             {
                 _iconLoader.Dispose();
@@ -197,11 +216,14 @@ namespace Project109.ModContentEditor.UI
             _cardTypeFilterDropdown = root.Q<DropdownField>("filter-card-type");
             _listCountLabel = root.Q<Label>("list-count-label");
             _listView = root.Q<ListView>("item-list-view");
+            _inspectorScroll = root.Q<ScrollView>("inspector-scroll");
             _inspectorContainer = root.Q("inspector-container");
+            _dialoguePaneHost = root.Q("dialogue-pane-host");
 
             _tabPlayerBtn = root.Q<Button>("tab-player-cards");
             _tabEnemyBtn = root.Q<Button>("tab-enemy-cards");
             _tabUnitBtn = root.Q<Button>("tab-units");
+            _tabDialogueBtn = root.Q<Button>("tab-dialogues");
 
             VisualElement valContainer = root.Q("validation-bar-container");
             if (valContainer != null)
@@ -224,6 +246,17 @@ namespace Project109.ModContentEditor.UI
             _unitPane.OnRequestRevertOverride += RevertOverrideForSelected;
             _unitPane.OnRequestCreateOrOpenLua += CreateOrOpenLuaForSelectedUnit;
             _unitPane.OnJumpToCardRequested += JumpToCardById;
+
+            _dialoguePane = new DialogueEditorPaneController(_repo);
+            _dialoguePane.OnDataModified += HandleActiveRecordModified;
+            _dialoguePane.OnRequestCreateOverride += CreateOverrideForSelected;
+            _dialoguePane.OnRequestRevertOverride += RevertOverrideForSelected;
+            _dialoguePane.OnStatusNotification += msg => ShowNotification(new GUIContent(msg));
+            if (_dialoguePaneHost != null)
+            {
+                _dialoguePaneHost.Clear();
+                _dialoguePaneHost.Add(_dialoguePane.Root);
+            }
 
             if (_modSelector != null)
             {
@@ -271,6 +304,7 @@ namespace Project109.ModContentEditor.UI
             if (_tabPlayerBtn != null) _tabPlayerBtn.clicked += () => SwitchTab(EditorTab.PlayerCards);
             if (_tabEnemyBtn != null) _tabEnemyBtn.clicked += () => SwitchTab(EditorTab.EnemyCards);
             if (_tabUnitBtn != null) _tabUnitBtn.clicked += () => SwitchTab(EditorTab.Units);
+            if (_tabDialogueBtn != null) _tabDialogueBtn.clicked += () => SwitchTab(EditorTab.Dialogues);
 
             Button newItemBtn = root.Q<Button>("btn-new-item");
             if (newItemBtn != null) newItemBtn.clicked += CreateNewItemPrompt;
@@ -328,10 +362,10 @@ namespace Project109.ModContentEditor.UI
             _activeTab = tab;
             UpdateTabVisuals();
             UpdateFilterVisibility();
-            // 저장 시 누락 Lua 자동 생성 기본값: 카드 ON / 유닛 OFF
+            // 저장 시 누락 Lua 자동 생성 기본값: 카드 ON / 유닛·대화 OFF
             if (_createLuaOnSaveToggle != null)
             {
-                _createLuaOnSaveToggle.SetValueWithoutNotify(tab != EditorTab.Units);
+                _createLuaOnSaveToggle.SetValueWithoutNotify(tab == EditorTab.PlayerCards || tab == EditorTab.EnemyCards);
             }
             RefreshListAndInspector(preserveSelection: false);
         }
@@ -341,6 +375,17 @@ namespace Project109.ModContentEditor.UI
             _tabPlayerBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.PlayerCards);
             _tabEnemyBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.EnemyCards);
             _tabUnitBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.Units);
+            _tabDialogueBtn?.EnableInClassList("mce-tab-button--active", _activeTab == EditorTab.Dialogues);
+
+            bool isDialogueTab = _activeTab == EditorTab.Dialogues;
+            if (_inspectorScroll != null)
+            {
+                _inspectorScroll.style.display = isDialogueTab ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            if (_dialoguePaneHost != null)
+            {
+                _dialoguePaneHost.style.display = isDialogueTab ? DisplayStyle.Flex : DisplayStyle.None;
+            }
         }
 
         private void InitializeFilterDropdowns()
@@ -462,7 +507,11 @@ namespace Project109.ModContentEditor.UI
 
         private void RefreshListAndInspector(bool preserveSelection)
         {
-            string prevId = _activeTab == EditorTab.Units ? _selectedUnit?.Id : _selectedCard?.Id;
+            string prevId = _activeTab == EditorTab.Units
+                ? _selectedUnit?.Id
+                : _activeTab == EditorTab.Dialogues
+                    ? _selectedDialogue?.Id
+                    : _selectedCard?.Id;
 
             _filteredItems.Clear();
             bool includeInherited = _showInheritedToggle == null || _showInheritedToggle.value;
@@ -472,6 +521,14 @@ namespace Project109.ModContentEditor.UI
                 foreach (ModRecord<NPCUnitData> rec in _repo.GetUnitsForActiveMod(includeInherited))
                 {
                     if (!CardListFilter.MatchesUnit(rec, _filterState)) continue;
+                    _filteredItems.Add(rec);
+                }
+            }
+            else if (_activeTab == EditorTab.Dialogues)
+            {
+                foreach (ModRecord<DialogueData> rec in _repo.GetDialoguesForActiveMod(includeInherited))
+                {
+                    if (!CardListFilter.MatchesDialogue(rec, _filterState)) continue;
                     _filteredItems.Add(rec);
                 }
             }
@@ -570,6 +627,13 @@ namespace Project109.ModContentEditor.UI
                 sourceBadge.text = GetShortBadge(unitRec.OverrideMetadata.State);
                 sourceBadge.AddToClassList(GetBadgeClass(unitRec.OverrideMetadata.State));
             }
+            else if (item is ModRecord<DialogueData> dlgRec)
+            {
+                nameLabel.text = dlgRec.Id;
+                dirtyBadge.style.display = dlgRec.IsDirty ? DisplayStyle.Flex : DisplayStyle.None;
+                sourceBadge.text = GetShortBadge(dlgRec.OverrideMetadata.State);
+                sourceBadge.AddToClassList(GetBadgeClass(dlgRec.OverrideMetadata.State));
+            }
         }
 
         private void HandleListSelectionChanged(IEnumerable<object> selected)
@@ -580,11 +644,19 @@ namespace Project109.ModContentEditor.UI
 
         private void BindInspectorItem(object item)
         {
-            if (_inspectorContainer == null) return;
-            _inspectorContainer.Clear();
-
             _selectedCard = item as ModRecord<CardData>;
             _selectedUnit = item as ModRecord<NPCUnitData>;
+            _selectedDialogue = item as ModRecord<DialogueData>;
+
+            if (_activeTab == EditorTab.Dialogues)
+            {
+                _dialoguePane?.Bind(_selectedDialogue, resetSessionPositions: true);
+                RunValidationOnSelected();
+                return;
+            }
+
+            if (_inspectorContainer == null) return;
+            _inspectorContainer.Clear();
 
             if (_selectedCard != null)
             {
@@ -611,6 +683,7 @@ namespace Project109.ModContentEditor.UI
         {
             if (_selectedCard != null) _selectedCard.RefreshDirtyState(_repo.DocumentStore);
             if (_selectedUnit != null) _selectedUnit.RefreshDirtyState(_repo.DocumentStore);
+            if (_selectedDialogue != null) _selectedDialogue.RefreshDirtyState(_repo.DocumentStore);
 
             _listView?.RefreshItems();
             RunValidationOnSelected();
@@ -629,6 +702,10 @@ namespace Project109.ModContentEditor.UI
             {
                 _validationBar.SetIssues(_validator.ValidateUnit(_selectedUnit));
             }
+            else if (_selectedDialogue != null)
+            {
+                _validationBar.SetIssues(_validator.ValidateDialogue(_selectedDialogue));
+            }
             else
             {
                 _validationBar.SetIssues(Array.Empty<ValidationIssue>());
@@ -639,6 +716,7 @@ namespace Project109.ModContentEditor.UI
         {
             if (_selectedCard != null) _cardPane.FocusField(fieldKey);
             else if (_selectedUnit != null) _unitPane.FocusField(fieldKey);
+            else if (_selectedDialogue != null) _dialoguePane?.FocusField(fieldKey);
         }
 
         private bool TrySaveModifiedRecords()
@@ -651,8 +729,12 @@ namespace Project109.ModContentEditor.UI
                 .SelectMany(l => _repo.GetAllUnitRecordsInMod(l.ModId))
                 .Where(r => r.IsDirty)
                 .ToList();
+            var dirtyDialogues = _repo.Layers
+                .SelectMany(l => _repo.GetAllDialogueRecordsInMod(l.ModId))
+                .Where(r => r.IsDirty)
+                .ToList();
 
-            if (dirtyCards.Count == 0 && dirtyUnits.Count == 0)
+            if (dirtyCards.Count == 0 && dirtyUnits.Count == 0 && dirtyDialogues.Count == 0)
             {
                 ShowNotification(new GUIContent("저장할 변경사항이 없습니다."));
                 return true;
@@ -674,6 +756,14 @@ namespace Project109.ModContentEditor.UI
                 foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
                 {
                     blockingErrors.Add($"[Unit:{rec.Id}] {issue.Message}");
+                }
+            }
+            foreach (var rec in dirtyDialogues)
+            {
+                var issues = _validator.ValidateDialogue(rec);
+                foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                {
+                    blockingErrors.Add($"[Dialogue:{rec.Id}] {issue.Message}");
                 }
             }
 
@@ -712,6 +802,7 @@ namespace Project109.ModContentEditor.UI
             _listView?.RefreshItems();
             if (_selectedCard != null) _cardPane.Bind(_selectedCard, GetActiveCardTabKind());
             if (_selectedUnit != null) _unitPane.Bind(_selectedUnit);
+            if (_selectedDialogue != null) _dialoguePane?.Bind(_selectedDialogue, resetSessionPositions: false);
             RunValidationOnSelected();
             UpdateUnsavedState();
             ShowNotification(new GUIContent($"저장 완료: {savedCount}개 파일"));
@@ -763,6 +854,13 @@ namespace Project109.ModContentEditor.UI
                 RefreshListAndInspector(preserveSelection: true);
                 ShowNotification(new GUIContent($"오버라이드 생성 완료: {created.Id}"));
             }
+            else if (_selectedDialogue != null && _selectedDialogue.IsReadOnlyFromLowerLayer)
+            {
+                ModRecord<DialogueData> created = _repo.CreateDialogueOverrideInActiveMod(_selectedDialogue);
+                _selectedDialogue = created;
+                RefreshListAndInspector(preserveSelection: true);
+                ShowNotification(new GUIContent($"오버라이드 생성 완료: {created.Id}"));
+            }
         }
 
         private void RevertOverrideForSelected()
@@ -779,6 +877,10 @@ namespace Project109.ModContentEditor.UI
             else if (_selectedUnit != null)
             {
                 _repo.RevertUnitOverride(_selectedUnit);
+            }
+            else if (_selectedDialogue != null)
+            {
+                _repo.RevertDialogueOverride(_selectedDialogue);
             }
             RefreshListAndInspector(preserveSelection: true);
             UpdateUnsavedState();
@@ -850,9 +952,15 @@ namespace Project109.ModContentEditor.UI
                 ? "적_신규카드"
                 : _activeTab == EditorTab.Units
                     ? "NewEnemyUnit"
-                    : "신규카드";
+                    : _activeTab == EditorTab.Dialogues
+                        ? "Area_Npc_Dialogue"
+                        : "신규카드";
 
-            PromptTextWindow.Open("신규 항목 생성", "고유 ID:", defaultId, newId =>
+            string fieldLabel = _activeTab == EditorTab.Dialogues
+                ? "고유 dialogueID (권장: <Area>_<Npc>_Dialogue):"
+                : "고유 ID:";
+
+            PromptTextWindow.Open("신규 항목 생성", fieldLabel, defaultId, newId =>
             {
                 if (!ModContentValidator.IsValidIdSyntax(newId, out string err))
                 {
@@ -860,24 +968,36 @@ namespace Project109.ModContentEditor.UI
                     return;
                 }
 
-                bool isCard = _activeTab != EditorTab.Units;
-                if (_repo.HasDuplicateIdInMod(_repo.ActiveModId, isCard, newId))
+                if (_activeTab == EditorTab.Dialogues)
                 {
-                    EditorUtility.DisplayDialog("중복 ID", $"동일 모드에 이미 존재하는 ID입니다: '{newId}'", "확인");
-                    return;
-                }
-
-                if (_activeTab == EditorTab.PlayerCards)
-                {
-                    _selectedCard = _repo.AddNewCard(CardTabClassifier.CreateNewPlayerCard(newId));
-                }
-                else if (_activeTab == EditorTab.EnemyCards)
-                {
-                    _selectedCard = _repo.AddNewCard(CardTabClassifier.CreateNewEnemyCard(newId));
+                    if (_repo.HasDuplicateDialogueIdInMod(_repo.ActiveModId, newId))
+                    {
+                        EditorUtility.DisplayDialog("중복 ID", $"동일 모드에 이미 존재하는 dialogueID입니다: '{newId}'", "확인");
+                        return;
+                    }
+                    _selectedDialogue = _repo.AddNewDialogue(CardTabClassifier.CreateNewDialogue(newId));
                 }
                 else
                 {
-                    _selectedUnit = _repo.AddNewUnit(CardTabClassifier.CreateNewUnit(newId));
+                    bool isCard = _activeTab != EditorTab.Units;
+                    if (_repo.HasDuplicateIdInMod(_repo.ActiveModId, isCard, newId))
+                    {
+                        EditorUtility.DisplayDialog("중복 ID", $"동일 모드에 이미 존재하는 ID입니다: '{newId}'", "확인");
+                        return;
+                    }
+
+                    if (_activeTab == EditorTab.PlayerCards)
+                    {
+                        _selectedCard = _repo.AddNewCard(CardTabClassifier.CreateNewPlayerCard(newId));
+                    }
+                    else if (_activeTab == EditorTab.EnemyCards)
+                    {
+                        _selectedCard = _repo.AddNewCard(CardTabClassifier.CreateNewEnemyCard(newId));
+                    }
+                    else
+                    {
+                        _selectedUnit = _repo.AddNewUnit(CardTabClassifier.CreateNewUnit(newId));
+                    }
                 }
 
                 RefreshListAndInspector(preserveSelection: true);
@@ -917,15 +1037,45 @@ namespace Project109.ModContentEditor.UI
                     UpdateUnsavedState();
                 });
             }
+            else if (_selectedDialogue != null)
+            {
+                PromptTextWindow.Open("다이얼로그 복제", "새 dialogueID (권장: <Area>_<Npc>_Dialogue):", _selectedDialogue.Id + "_Copy", newId =>
+                {
+                    if (!ModContentValidator.IsValidIdSyntax(newId, out string err) ||
+                        _repo.HasDuplicateDialogueIdInMod(_repo.ActiveModId, newId))
+                    {
+                        EditorUtility.DisplayDialog("복제 실패", err ?? $"중복 dialogueID: '{newId}'", "확인");
+                        return;
+                    }
+                    _selectedDialogue = _repo.DuplicateDialogueInActiveMod(_selectedDialogue, newId);
+                    RefreshListAndInspector(preserveSelection: true);
+                    UpdateUnsavedState();
+                });
+            }
         }
 
         private void DeleteSelectedItemPrompt()
         {
-            if (_selectedCard == null && _selectedUnit == null) return;
+            if (_selectedCard == null && _selectedUnit == null && _selectedDialogue == null) return;
             if ((_selectedCard != null && _selectedCard.IsReadOnlyFromLowerLayer) ||
-                (_selectedUnit != null && _selectedUnit.IsReadOnlyFromLowerLayer))
+                (_selectedUnit != null && _selectedUnit.IsReadOnlyFromLowerLayer) ||
+                (_selectedDialogue != null && _selectedDialogue.IsReadOnlyFromLowerLayer))
             {
                 EditorUtility.DisplayDialog("삭제 불가", "하위 레이어(읽기 전용) 항목은 삭제할 수 없습니다.", "확인");
+                return;
+            }
+
+            if (_selectedDialogue != null)
+            {
+                if (!EditorUtility.DisplayDialog("다이얼로그 삭제 확인", $"다이얼로그 '{_selectedDialogue.Id}'을(를) 삭제하시겠습니까?", "삭제", "취소"))
+                {
+                    return;
+                }
+
+                _repo.DeleteDialogue(_selectedDialogue);
+                _selectedDialogue = null;
+                RefreshListAndInspector(preserveSelection: false);
+                UpdateUnsavedState();
                 return;
             }
 
@@ -961,6 +1111,7 @@ namespace Project109.ModContentEditor.UI
         {
             if (item is ModRecord<CardData> c) return c.Id;
             if (item is ModRecord<NPCUnitData> u) return u.Id;
+            if (item is ModRecord<DialogueData> d) return d.Id;
             return string.Empty;
         }
 

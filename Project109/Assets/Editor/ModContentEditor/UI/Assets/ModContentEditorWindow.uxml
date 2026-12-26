@@ -15,6 +15,7 @@
             <ui:Button name="tab-player-cards" text="플레이어 카드" class="mce-tab-button mce-tab-button--active" />
             <ui:Button name="tab-enemy-cards" text="적 카드" class="mce-tab-button" />
             <ui:Button name="tab-units" text="유닛" class="mce-tab-button" />
+            <ui:Button name="tab-dialogues" text="대화 (Dialogue)" class="mce-tab-button" />
         </ui:VisualElement>
 
         <ui:TwoPaneSplitView name="split-view" fixed-pane-index="0" fixed-pane-initial-dimension="290" orientation="Horizontal" class="mce-split">
@@ -50,9 +51,12 @@
                 <ui:ListView name="item-list-view" class="mce-list-view" fixed-item-height="26" />
             </ui:VisualElement>
 
-            <ui:ScrollView name="inspector-scroll" class="mce-right-pane">
-                <ui:VisualElement name="inspector-container" />
-            </ui:ScrollView>
+            <ui:VisualElement name="right-pane-host" style="flex-grow: 1; min-width: 0; min-height: 0;">
+                <ui:ScrollView name="inspector-scroll" class="mce-right-pane">
+                    <ui:VisualElement name="inspector-container" />
+                </ui:ScrollView>
+                <ui:VisualElement name="dialogue-pane-host" class="mce-dg-host" style="display: none;" />
+            </ui:VisualElement>
         </ui:TwoPaneSplitView>
 
         <ui:VisualElement name="validation-bar-container" class="mce-validation-bar" />
