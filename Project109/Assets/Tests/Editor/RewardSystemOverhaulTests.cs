@@ -23,6 +23,7 @@ public class RewardSystemOverhaulTests
     private Dictionary<string, CardData> _backupCards;
     private Dictionary<string, RelicData> _backupRelics;
     private Dictionary<string, DropTableData> _backupDropTables;
+    private Dictionary<string, BattleData> _backupBattles;
     private int _prevSelectedSaveSlot;
     private UnityEngine.Random.State _prevRandomState;
 
@@ -35,6 +36,7 @@ public class RewardSystemOverhaulTests
         _backupCards = new Dictionary<string, CardData>(ModLoader.Instance.CardDatabase);
         _backupRelics = new Dictionary<string, RelicData>(ModLoader.Instance.RelicDatabase);
         _backupDropTables = new Dictionary<string, DropTableData>(ModLoader.Instance.DropTableDatabase);
+        _backupBattles = new Dictionary<string, BattleData>(ModLoader.Instance.BattleDatabase);
 
         SaveSystem.DeleteSaveFile(TestSaveSlot);
         SaveSystem.InvalidateAllCaches();
@@ -92,6 +94,12 @@ public class RewardSystemOverhaulTests
         foreach (KeyValuePair<string, DropTableData> kvp in _backupDropTables)
         {
             ModLoader.Instance.DropTableDatabase[kvp.Key] = kvp.Value;
+        }
+
+        ModLoader.Instance.BattleDatabase.Clear();
+        foreach (KeyValuePair<string, BattleData> kvp in _backupBattles)
+        {
+            ModLoader.Instance.BattleDatabase[kvp.Key] = kvp.Value;
         }
 
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
@@ -698,5 +706,106 @@ public class RewardSystemOverhaulTests
         Assert.IsTrue(dialogueUI.IsChoiceMode);
         Assert.IsFalse(reopenButton.gameObject.activeSelf);
         dm.EndDialogue();
+    }
+
+    [Test]
+    public void BattleDataRewards_AreAddedToDefaultVictoryRewards_AndPersistAcrossNodeSaveLoad()
+    {
+        var (runManager, player, _, _, _) = CreateFullRewardHarness(EncountType.Battle, BattleExtraRewardType.None);
+
+        ModLoader.Instance.RelicDatabase["Test_Boss_Relic_1"] = new RelicData
+        {
+            relicName = "Test_Boss_Relic_1",
+            displayName = "테스트 보스 유물 1",
+            description = "보스 유물",
+            rarity = RelicRarity.Boss,
+            obtainSource = ItemObtainSource.BossOnly
+        };
+        ModLoader.Instance.RelicDatabase["Test_Boss_Relic_2"] = new RelicData
+        {
+            relicName = "Test_Boss_Relic_2",
+            displayName = "테스트 보스 유물 2",
+            description = "보스 유물",
+            rarity = RelicRarity.Boss,
+            obtainSource = ItemObtainSource.BossOnly
+        };
+        ModLoader.Instance.RelicDatabase["Test_Rare_Relic_1"] = new RelicData
+        {
+            relicName = "Test_Rare_Relic_1",
+            displayName = "테스트 희귀 유물 1",
+            description = "희귀 유물",
+            rarity = RelicRarity.Rare,
+            obtainSource = ItemObtainSource.Standard
+        };
+        ModLoader.Instance.DropTableDatabase["Boss_Relic_Table"] = new DropTableData
+        {
+            dropTableID = "Boss_Relic_Table",
+            rareWeight = 100
+        };
+
+        const string battleId = "Test_Additive_Battle";
+        ModLoader.Instance.BattleDatabase[battleId] = new BattleData
+        {
+            battleId = battleId,
+            battleDataName = "추가 보상 테스트 전투",
+            encountType = "Battle",
+            rewards = new List<RewardItemConfig>
+            {
+                new RewardItemConfig { rewardType = RewardType.Gold, minValue = 35, maxValue = 35 },
+                new RewardItemConfig { rewardType = RewardType.MemorySharp, minValue = 3, maxValue = 3 },
+                new RewardItemConfig { rewardType = RewardType.SpecificCard, referenceID = "Test_Reward_Card_1" },
+                new RewardItemConfig { rewardType = RewardType.RelicChoice, referenceID = "Boss_Relic_Table", minValue = 3, maxValue = 3 }
+            }
+        };
+
+        runManager.currentExploreNode.encounterData.battleDataId = battleId;
+        runManager.PopulateBattleVictoryRewards(bonusGold: 15);
+
+        List<PendingRewardEntry> entries = runManager.pendingRewardSession.entries;
+        Assert.IsNotNull(entries);
+
+        PendingRewardEntry goldEntry = entries.Find(e => e.rewardType == RewardType.Gold);
+        PendingRewardEntry shardEntry = entries.Find(e => e.rewardType == RewardType.MemorySharp);
+        PendingRewardEntry cardChoiceEntry = entries.Find(e => e.rewardType == RewardType.CardChoice);
+        PendingRewardEntry specificCardEntry = entries.Find(e => e.rewardType == RewardType.SpecificCard);
+        PendingRewardEntry relicChoiceEntry = entries.Find(e => e.rewardType == RewardType.RelicChoice);
+
+        Assert.IsNotNull(goldEntry);
+        Assert.AreEqual(1, entries.FindAll(e => e.rewardType == RewardType.Gold).Count, "골드 보상은 단일 엔트리로 병합되어야 합니다.");
+        Assert.AreEqual(60 + 15 + 35, goldEntry.amount, "기본 60G + 처치 보너스 15G + BattleData 추가 35G가 합산되어야 합니다.");
+
+        Assert.IsNotNull(shardEntry);
+        Assert.AreEqual(1, entries.FindAll(e => e.rewardType == RewardType.MemorySharp).Count, "기억의 파편은 단일 엔트리로 병합되어야 합니다.");
+        Assert.AreEqual(2 + 3, shardEntry.amount, "기본 파편 2 + BattleData 추가 3이 합산되어야 합니다.");
+
+        Assert.IsNotNull(cardChoiceEntry);
+        Assert.AreEqual("Default_Card_Table", cardChoiceEntry.referenceID);
+        Assert.Greater(cardChoiceEntry.rolledCardNames.Count, 0, "카드 선택지 PreRoll이 완료되어야 합니다.");
+
+        Assert.IsNotNull(specificCardEntry);
+        Assert.AreEqual("Test_Reward_Card_1", specificCardEntry.referenceID);
+
+        Assert.IsNotNull(relicChoiceEntry);
+        Assert.AreEqual("Boss_Relic_Table", relicChoiceEntry.referenceID);
+        Assert.Greater(relicChoiceEntry.rolledRelicNames.Count, 0, "RelicChoice PreRoll이 완료되어야 합니다.");
+
+        // 노드 경계 원자 저장 및 복원 정합성 검증
+        int expectedCount = entries.Count;
+        List<string> expectedRelicChoices = new List<string>(relicChoiceEntry.rolledRelicNames);
+        List<PendingRewardEntry> exported = runManager.ExportPendingRewardsForSave();
+        runManager.ClearPendingRewards(notify: false);
+        Assert.IsFalse(runManager.HasPendingRewards);
+
+        runManager.RestorePendingRewardsFromSave(exported);
+        Assert.AreEqual(expectedCount, runManager.pendingRewardSession.Count);
+        PendingRewardEntry restoredGold = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.Gold);
+        PendingRewardEntry restoredSpecificCard = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.SpecificCard);
+        PendingRewardEntry restoredRelicChoice = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.RelicChoice);
+        Assert.IsNotNull(restoredGold);
+        Assert.AreEqual(110, restoredGold.amount);
+        Assert.IsNotNull(restoredSpecificCard);
+        Assert.AreEqual("Test_Reward_Card_1", restoredSpecificCard.referenceID);
+        Assert.IsNotNull(restoredRelicChoice);
+        CollectionAssert.AreEqual(expectedRelicChoices, restoredRelicChoice.rolledRelicNames);
     }
 }

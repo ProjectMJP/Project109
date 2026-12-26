@@ -9,8 +9,3 @@ monsterNames:
   - "OblivionThrower"
   - "AmnesiacShieldbearer"
   - "DesertRaiderSpearman"
-rewards:
-  - name: "Gold"
-    value: 60
-  - name: "Card"
-    value: 4

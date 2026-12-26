@@ -46,7 +46,6 @@
     <type fullname="RewardData" preserve="all"/>
     <type fullname="PendingRewardEntry" preserve="all"/>
     <type fullname="PendingRewardSession" preserve="all"/>
-    <type fullname="RewardItem" preserve="all"/>
     <type fullname="StartEffectInfo" preserve="all"/>
     <type fullname="StageMapDataBundle" preserve="all"/>
     <type fullname="WeaponLoreEntry" preserve="all"/>

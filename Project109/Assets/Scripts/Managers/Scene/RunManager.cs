@@ -83,6 +83,7 @@ public class RunManager : MonoBehaviour
     public int CurrentRunSeed { get; set; }
     [System.NonSerialized] public ExploreNode currentExploreNode;
     [System.NonSerialized] public ExploreNode beforeExploreNode;
+    [System.NonSerialized] private BattleData _activeBattleData;
 
     public StageManager currentStage;
     public ExploreMapManager exploreMapManager;
@@ -598,7 +599,8 @@ public class RunManager : MonoBehaviour
 
     public void RestorePendingRewardsFromSave(List<PendingRewardEntry> savedEntries) => RewardCoordinator.RestorePendingRewardsFromSave(savedEntries);
 
-    public void PopulateBattleVictoryRewards(int bonusGold = 0) => RewardCoordinator.PopulateBattleVictoryRewards(bonusGold);
+    public void PopulateBattleVictoryRewards(int bonusGold = 0, BattleData battleData = null)
+        => RewardCoordinator.PopulateBattleVictoryRewards(bonusGold, battleData ?? ResolveCurrentBattleData());
 
     public void PopulateRewardDataToSession(RewardData rewardData, int bonusGold = 0) => RewardCoordinator.PopulateRewardDataToSession(rewardData, bonusGold);
 
@@ -635,7 +637,9 @@ public class RunManager : MonoBehaviour
             battleGold = Mathf.RoundToInt(battleGold * GameSceneManager.instance.player.GetBattleGoldRewardMultiplier());
         }
 
-        PopulateBattleVictoryRewards(battleGold);
+        BattleData activeBattleData = ResolveCurrentBattleData();
+        _activeBattleData = null;
+        PopulateBattleVictoryRewards(battleGold, activeBattleData);
 
         if (currentExploreNode != null)
         {
@@ -1029,8 +1033,29 @@ public class RunManager : MonoBehaviour
         Character playerChar = (GameSceneManager.instance != null && GameSceneManager.instance.player != null) ? GameSceneManager.instance.player.character : null;
 
         int currentFloor = currentExploreNode != null ? currentExploreNode.floor : -1;
+        _activeBattleData = nodeData;
         currentStage.GenerateStage(loc, EncountType.Battle, playerChar, null, nodeData, floor: currentFloor);
         OnMapStateChanged(MapState.Battle);
+    }
+
+    private BattleData ResolveCurrentBattleData()
+    {
+        if (_activeBattleData != null)
+        {
+            return _activeBattleData;
+        }
+
+        if (currentExploreNode != null &&
+            currentExploreNode.encounterData != null &&
+            !string.IsNullOrEmpty(currentExploreNode.encounterData.battleDataId) &&
+            ModLoader.Instance != null &&
+            ModLoader.Instance.BattleDatabase != null &&
+            ModLoader.Instance.BattleDatabase.TryGetValue(currentExploreNode.encounterData.battleDataId, out BattleData battleData))
+        {
+            return battleData;
+        }
+
+        return null;
     }
 
     /// <summary>

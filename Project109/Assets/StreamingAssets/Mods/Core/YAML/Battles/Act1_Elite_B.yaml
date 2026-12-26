@@ -10,8 +10,3 @@ monsterNames:
   - "OblivionMinion"
   - "OblivionMinion"
   - "OblivionSlime"
-rewards:
-  - name: "Gold"
-    value: 80
-  - name: "Card"
-    value: 4

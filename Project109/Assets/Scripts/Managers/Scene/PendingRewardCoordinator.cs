@@ -92,7 +92,7 @@ public sealed class PendingRewardCoordinator
         _notifyNodeContextChanged?.Invoke();
     }
 
-    public void PopulateBattleVictoryRewards(int bonusGold = 0)
+    public void PopulateBattleVictoryRewards(int bonusGold = 0, BattleData battleData = null)
     {
         PendingRewardSession session = _getOrCreateSession();
         ExploreNode currentExploreNode = _getCurrentNode();
@@ -178,6 +178,13 @@ public sealed class PendingRewardCoordinator
             session.AddRelicChoiceReward("Boss_Relic_Table", 3);
         }
 
+        // [64] BattleData.rewards는 기본 조우 보상 공식에 합산(Additive)되는 추가 보너스로 적용
+        BattleData resolvedBattleData = battleData ?? ResolveBattleDataForNode(currentExploreNode);
+        if (resolvedBattleData != null && resolvedBattleData.rewards != null && resolvedBattleData.rewards.Count > 0)
+        {
+            AppendRewardItemConfigs(session, resolvedBattleData.rewards, bonusGold: 0);
+        }
+
         PreRollPendingEntries();
         _hasDismissedPendingRewardUI = false;
         _notifyNodeContextChanged?.Invoke();
@@ -190,66 +197,7 @@ public sealed class PendingRewardCoordinator
 
         if (rewardData != null && rewardData.rewards != null && rewardData.rewards.Count > 0)
         {
-            int remainingBonusGold = bonusGold;
-            for (int i = 0; i < rewardData.rewards.Count; i++)
-            {
-                RewardItemConfig rewardConfig = rewardData.rewards[i];
-                if (rewardConfig == null) continue;
-
-                int value = 0;
-                if (rewardConfig.minValue > 0 || rewardConfig.maxValue > 0)
-                {
-                    int minVal = rewardConfig.minValue;
-                    int maxVal = Mathf.Max(minVal, rewardConfig.maxValue);
-                    value = RollRewardRange(minVal, maxVal + 1);
-                }
-
-                switch (rewardConfig.rewardType)
-                {
-                    case RewardType.Gold:
-                        int goldAmount = value + remainingBonusGold;
-                        remainingBonusGold = 0;
-                        if (goldAmount > 0)
-                        {
-                            session.AddGoldReward(goldAmount);
-                        }
-                        break;
-
-                    case RewardType.MemorySharp:
-                        if (value > 0)
-                        {
-                            session.AddMemoryShardReward(value);
-                        }
-                        break;
-
-                    case RewardType.CardChoice:
-                        session.AddCardChoiceReward(
-                            rewardConfig.referenceID,
-                            value > 1 ? value : GetDefaultCardChoiceCount());
-                        break;
-
-                    case RewardType.Relic:
-                        int relicCount = value > 0 ? value : 1;
-                        for (int r = 0; r < relicCount; r++)
-                        {
-                            session.AddRelicReward(rewardConfig.referenceID);
-                        }
-                        break;
-
-                    case RewardType.SpecificCard:
-                        session.AddEntry(RewardType.SpecificCard, rewardConfig.referenceID, 1);
-                        break;
-
-                    case RewardType.SpecificRelic:
-                        session.AddEntry(RewardType.SpecificRelic, rewardConfig.referenceID, 1);
-                        break;
-                }
-            }
-
-            if (remainingBonusGold > 0)
-            {
-                session.AddGoldReward(remainingBonusGold);
-            }
+            AppendRewardItemConfigs(session, rewardData.rewards, bonusGold);
         }
         else if (currentExploreNode != null && currentExploreNode.encounterData != null &&
                  currentExploreNode.encounterData.encountType != EncountType.SecretBox)
@@ -268,6 +216,106 @@ public sealed class PendingRewardCoordinator
         PreRollPendingEntries();
         _hasDismissedPendingRewardUI = false;
         _notifyNodeContextChanged?.Invoke();
+    }
+
+    private static BattleData ResolveBattleDataForNode(ExploreNode node)
+    {
+        if (node == null || node.encounterData == null || string.IsNullOrEmpty(node.encounterData.battleDataId))
+        {
+            return null;
+        }
+
+        if (ModLoader.Instance != null &&
+            ModLoader.Instance.BattleDatabase != null &&
+            ModLoader.Instance.BattleDatabase.TryGetValue(node.encounterData.battleDataId, out BattleData battleData))
+        {
+            return battleData;
+        }
+
+        return null;
+    }
+
+    private void AppendRewardItemConfigs(PendingRewardSession session, List<RewardItemConfig> rewardConfigs, int bonusGold)
+    {
+        if (session == null || rewardConfigs == null || rewardConfigs.Count == 0)
+        {
+            if (session != null && bonusGold > 0)
+            {
+                session.AddGoldReward(bonusGold);
+            }
+            return;
+        }
+
+        int remainingBonusGold = bonusGold;
+        for (int i = 0; i < rewardConfigs.Count; i++)
+        {
+            RewardItemConfig rewardConfig = rewardConfigs[i];
+            if (rewardConfig == null) continue;
+
+            int value = 0;
+            if (rewardConfig.minValue > 0 || rewardConfig.maxValue > 0)
+            {
+                int minVal = rewardConfig.minValue;
+                int maxVal = Mathf.Max(minVal, rewardConfig.maxValue);
+                value = RollRewardRange(minVal, maxVal + 1);
+            }
+
+            RewardType normalizedType = rewardConfig.rewardType == RewardType.Card
+                ? RewardType.CardChoice
+                : rewardConfig.rewardType;
+
+            switch (normalizedType)
+            {
+                case RewardType.Gold:
+                    int goldAmount = value + remainingBonusGold;
+                    remainingBonusGold = 0;
+                    if (goldAmount > 0)
+                    {
+                        session.AddGoldReward(goldAmount);
+                    }
+                    break;
+
+                case RewardType.MemorySharp:
+                    if (value > 0)
+                    {
+                        session.AddMemoryShardReward(value);
+                    }
+                    break;
+
+                case RewardType.CardChoice:
+                    session.AddCardChoiceReward(
+                        rewardConfig.referenceID,
+                        value > 1 ? value : GetDefaultCardChoiceCount());
+                    break;
+
+                case RewardType.Relic:
+                    int relicCount = value > 0 ? value : 1;
+                    for (int r = 0; r < relicCount; r++)
+                    {
+                        session.AddRelicReward(rewardConfig.referenceID);
+                    }
+                    break;
+
+                case RewardType.RelicChoice:
+                    session.AddRelicChoiceReward(
+                        rewardConfig.referenceID,
+                        value > 1 ? value : 3);
+                    break;
+
+                case RewardType.SpecificCard:
+                    session.AddEntry(RewardType.SpecificCard, rewardConfig.referenceID, 1);
+                    break;
+
+                case RewardType.SpecificRelic:
+                    session.AddEntry(RewardType.SpecificRelic, rewardConfig.referenceID, 1);
+                    break;
+            }
+        }
+
+        if (remainingBonusGold > 0)
+        {
+            session.AddGoldReward(remainingBonusGold);
+        }
     }
 
     public PendingRewardEntry AddSingleRewardToSession(RewardType rewardType, string referenceID, int amount = 1)

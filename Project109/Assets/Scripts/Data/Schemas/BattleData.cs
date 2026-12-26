@@ -14,7 +14,7 @@ public class BattleData : IIdentifiable
     public int maxEnemyCount;
     public List<string> requiredMonsters;
     public List<string> monsterNames;
-    public List<RewardItem> rewards;
+    public List<RewardItemConfig> rewards;
 
     public string ID => !string.IsNullOrEmpty(battleId) ? battleId : dataPath;
 }

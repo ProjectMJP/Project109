@@ -717,7 +717,7 @@ public class ModIntegrityEditTests
             "CharacterStat", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",
             "EffectArea", "EffectType", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
             "KeywordData", "ModData", "NPCUnitData", "RelicData", "RewardItemConfig", "RewardData",
-            "PendingRewardEntry", "PendingRewardSession", "RewardItem", "StartEffectInfo", "WeaponLoreEntry", "StarterKitData",
+            "PendingRewardEntry", "PendingRewardSession", "StartEffectInfo", "WeaponLoreEntry", "StarterKitData",
             "CombatVFXPreset", "TooltipSemanticCategory", "TruthKeyType", "ExtraEncountType", "BattleExtraRewardType",
             "HazardTargetFaction", "NPCUnitController", "RunSaveData", "CardSaveEntry", "RelicSaveEntry",
             "SaveSystem/LegacyRelicNamesV0Envelope"
@@ -973,5 +973,95 @@ public class ModIntegrityEditTests
         FieldInfo field = typeof(T).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         Assert.IsNotNull(field, $"{typeof(T).Name}.{fieldName} 정적 필드를 찾을 수 없습니다.");
         field.SetValue(null, value);
+    }
+
+    [Test]
+    public void CoreMod_LakeEventAndEraseChoiceGuards_AndAct1BattleYamls_AreValid()
+    {
+        var errors = new List<string>();
+        Dictionary<string, DialogueData> dialogues = LoadYamlDomainStrictly<DialogueData>("Dialogues", d => d.dialogueID, errors);
+        Dictionary<string, BattleData> battles = LoadYamlDomainStrictly<BattleData>("Battles", d => d.ID, errors);
+        Assert.IsEmpty(errors, "YAML 엄격 역직렬화 오류:\n" + string.Join("\n", errors));
+
+        // 1. Lake_Event_Data: 모든 노드가 startNodeID로부터 도달 가능하며 2번 선택지가 골드 Lua에 연결되어 있어야 함
+        Assert.IsTrue(dialogues.TryGetValue("Lake_Event_Data", out DialogueData lakeDialogue),
+            "Core 모드에 Lake_Event_Data가 존재해야 합니다.");
+        Assert.IsNotNull(lakeDialogue.nodes);
+
+        var nodeMap = new Dictionary<string, DialogueNode>(StringComparer.Ordinal);
+        foreach (DialogueNode node in lakeDialogue.nodes)
+        {
+            if (node != null && !string.IsNullOrEmpty(node.nodeID))
+            {
+                nodeMap[node.nodeID] = node;
+            }
+        }
+
+        var reachable = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<string>();
+        if (!string.IsNullOrEmpty(lakeDialogue.startNodeID))
+        {
+            reachable.Add(lakeDialogue.startNodeID);
+            queue.Enqueue(lakeDialogue.startNodeID);
+        }
+
+        while (queue.Count > 0)
+        {
+            string currentId = queue.Dequeue();
+            if (!nodeMap.TryGetValue(currentId, out DialogueNode currentNode) || currentNode.choices == null)
+            {
+                continue;
+            }
+
+            foreach (ChoiceData choice in currentNode.choices)
+            {
+                if (choice != null && !string.IsNullOrEmpty(choice.nextNodeID) && reachable.Add(choice.nextNodeID))
+                {
+                    queue.Enqueue(choice.nextNodeID);
+                }
+            }
+        }
+
+        foreach (string nodeId in nodeMap.Keys)
+        {
+            Assert.IsTrue(reachable.Contains(nodeId), $"Lake_Event_Data의 '{nodeId}' 노드가 도달 불가능한 데드 노드입니다.");
+        }
+
+        DialogueNode startNode = nodeMap["START"];
+        Assert.GreaterOrEqual(startNode.choices.Count, 2);
+        Assert.AreEqual("END_PASS_PROCESS", startNode.choices[1].nextNodeID);
+        Assert.AreEqual("LakeEvent_PickUpGold", startNode.choices[1].luaScript);
+
+        string choicesDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "Scripts", "Choices");
+        string pickUpGoldPath = Path.Combine(choicesDir, "LakeEvent_PickUpGold.lua");
+        Assert.IsTrue(File.Exists(pickUpGoldPath), "LakeEvent_PickUpGold.lua 파일이 존재해야 합니다.");
+        string pickUpGoldSource = File.ReadAllText(pickUpGoldPath);
+        Assert.IsTrue(pickUpGoldSource.Contains("AddGold("), "LakeEvent_PickUpGold.lua는 골드 지급을 호출해야 합니다.");
+        Assert.IsTrue(pickUpGoldSource.Contains("MarkActiveInteractableUsed()"), "LakeEvent_PickUpGold.lua는 상호작용 소비를 호출해야 합니다.");
+
+        // 2. 카드 제거 선택지 Lua 스크립트 0장 비활성화 가드 확인
+        string[] eraseChoices = { "AltarErase_Touch.lua", "LakeEvent_Bath.lua", "Bonfire_Erase.lua" };
+        foreach (string scriptName in eraseChoices)
+        {
+            string scriptPath = Path.Combine(choicesDir, scriptName);
+            Assert.IsTrue(File.Exists(scriptPath), $"{scriptName} 파일이 존재해야 합니다.");
+            string source = File.ReadAllText(scriptPath);
+            Assert.IsTrue(source.Contains("GetCardCount() > 0"),
+                $"{scriptName}의 CanSelect(dm)에는 덱 0장 비활성화 가드(dm:GetCardCount() > 0)가 있어야 합니다.");
+        }
+
+        // 3. Act 1 기본 전투 YAML은 기본 보상 공식과 중복되는 rewards 블록을 갖지 않아야 함
+        string[] act1Battles =
+        {
+            "Act1_Battle_Early_A", "Act1_Battle_Early_B", "Act1_Battle_Late_C", "Act1_Battle_Late_D",
+            "Act1_Elite_A", "Act1_Elite_B", "Act1_Boss_Centaur"
+        };
+        foreach (string battleId in act1Battles)
+        {
+            Assert.IsTrue(battles.TryGetValue(battleId, out BattleData battle),
+                $"Core 모드에 {battleId}가 로드되어야 합니다.");
+            Assert.IsTrue(battle.rewards == null || battle.rewards.Count == 0,
+                $"{battleId}는 기본 조우 보상과 중복되는 rewards 블록을 비워 두어야 합니다.");
+        }
     }
 }

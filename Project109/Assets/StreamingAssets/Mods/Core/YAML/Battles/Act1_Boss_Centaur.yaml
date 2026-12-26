@@ -9,8 +9,3 @@ monsterNames:
   - "GoldenCentaurGeneral"
   - "OblivionMinion"
   - "OblivionMinion"
-rewards:
-  - name: "Gold"
-    value: 150
-  - name: "Card"
-    value: 4
