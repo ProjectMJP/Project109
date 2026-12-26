@@ -28,7 +28,7 @@ public interface INarrativeFlagStore : INarrativeFlagReader
 {
     void SetBoolFlag(string flagId, bool value = true);
     void SetIntFlag(string flagId, int value);
-    int AddIntFlag(string flagId, int delta = 1);
+    int AddIntFlag(string flagId, int delta = 1, int defaultValue = 0);
     bool MarkDialogueSeen(string dialogueId);
 }
 
@@ -135,7 +135,7 @@ public sealed class NarrativeProgressState : INarrativeFlagStore
         _intFlags[key] = value;
     }
 
-    public int AddIntFlag(string flagId, int delta = 1)
+    public int AddIntFlag(string flagId, int delta = 1, int defaultValue = 0)
     {
         if (string.IsNullOrWhiteSpace(flagId))
         {
@@ -143,7 +143,7 @@ public sealed class NarrativeProgressState : INarrativeFlagStore
         }
 
         string key = flagId.Trim();
-        int next = GetIntFlag(key, 0) + delta;
+        int next = GetIntFlag(key, defaultValue) + delta;
         SetIntFlag(key, next);
         return next;
     }

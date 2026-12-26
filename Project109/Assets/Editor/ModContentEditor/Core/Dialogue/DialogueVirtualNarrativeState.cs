@@ -40,14 +40,29 @@ namespace Project109.ModContentEditor.Core.Dialogue
 
         public bool GetLuaPredicateToggle(string predicateName)
         {
-            if (string.IsNullOrWhiteSpace(predicateName)) return false;
-            return LuaPredicateResults.TryGetValue(predicateName.Trim(), out bool val) && val;
+            string key = NormalizePredicateKey(predicateName);
+            if (string.IsNullOrEmpty(key)) return false;
+            return LuaPredicateResults.TryGetValue(key, out bool val) && val;
         }
 
         public void SetLuaPredicateToggle(string predicateName, bool value)
         {
-            if (string.IsNullOrWhiteSpace(predicateName)) return;
-            LuaPredicateResults[predicateName.Trim()] = value;
+            string key = NormalizePredicateKey(predicateName);
+            if (string.IsNullOrEmpty(key)) return;
+            LuaPredicateResults[key] = value;
+        }
+
+        private static string NormalizePredicateKey(string predicateName)
+        {
+            if (string.IsNullOrWhiteSpace(predicateName)) return string.Empty;
+            string s = predicateName.Trim().Replace('\\', '/');
+            int slash = s.LastIndexOf('/');
+            if (slash >= 0) s = s.Substring(slash + 1);
+            if (s.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+            {
+                s = s.Substring(0, s.Length - 4);
+            }
+            return s.Trim();
         }
 
         public NarrativeConditionContext BuildConditionContext(string targetKey)

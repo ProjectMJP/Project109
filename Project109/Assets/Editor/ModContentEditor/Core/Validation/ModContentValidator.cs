@@ -765,24 +765,41 @@ namespace Project109.ModContentEditor.Core.Validation
                                 issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_UNKNOWN",
                                     $"{prefix}: 미등록 동적 상태 조건 키 '{cond.key}'입니다."));
                             }
-                            else if (def.RequiresTargetId)
+                            else
                             {
-                                if (string.IsNullOrWhiteSpace(cond.targetId))
+                                if (def.RequiresTargetId)
                                 {
-                                    issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_TARGET_EMPTY",
-                                        $"{prefix}: 동적 조건 '{def.Key}'은(는) targetId({def.TargetKind}) 지정이 필요합니다."));
+                                    if (string.IsNullOrWhiteSpace(cond.targetId))
+                                    {
+                                        issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_TARGET_EMPTY",
+                                            $"{prefix}: 동적 조건 '{def.Key}'은(는) targetId({def.TargetKind}) 지정이 필요합니다."));
+                                    }
+                                    else if (def.TargetKind == NarrativeConditionTargetKind.RelicId &&
+                                             mergedRelics.Count > 0 && !mergedRelics.Contains(cond.targetId.Trim()))
+                                    {
+                                        issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_RELIC_MISSING",
+                                            $"{prefix}: 유물 ID '{cond.targetId}'를 합산 Relic DB에서 찾을 수 없습니다."));
+                                    }
+                                    else if (def.TargetKind == NarrativeConditionTargetKind.CardId &&
+                                             mergedCards.Count > 0 && !mergedCards.Contains(cond.targetId.Trim()))
+                                    {
+                                        issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_CARD_MISSING",
+                                            $"{prefix}: 카드 ID '{cond.targetId}'를 합산 Card DB에서 찾을 수 없습니다."));
+                                    }
                                 }
-                                else if (def.TargetKind == NarrativeConditionTargetKind.RelicId &&
-                                         mergedRelics.Count > 0 && !mergedRelics.Contains(cond.targetId.Trim()))
+
+                                if (def.ValueSuggestionKind == NarrativeConditionTargetKind.WeaponClass)
                                 {
-                                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_RELIC_MISSING",
-                                        $"{prefix}: 유물 ID '{cond.targetId}'를 합산 Relic DB에서 찾을 수 없습니다."));
-                                }
-                                else if (def.TargetKind == NarrativeConditionTargetKind.CardId &&
-                                         mergedCards.Count > 0 && !mergedCards.Contains(cond.targetId.Trim()))
-                                {
-                                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_CARD_MISSING",
-                                        $"{prefix}: 카드 ID '{cond.targetId}'를 합산 Card DB에서 찾을 수 없습니다."));
+                                    if (string.IsNullOrWhiteSpace(cond.stringValue))
+                                    {
+                                        issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_VALUE_EMPTY",
+                                            $"{prefix}: 동적 조건 '{def.Key}'은(는) 비교할 무기군(stringValue) 지정이 필요합니다."));
+                                    }
+                                    else if (!Enum.TryParse<WeaponClass>(cond.stringValue.Trim(), ignoreCase: true, out _))
+                                    {
+                                        issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_WEAPON_CLASS_INVALID",
+                                            $"{prefix}: 무기군 '{cond.stringValue}'이(가) WeaponClass 열거형에 정의되어 있지 않습니다."));
+                                    }
                                 }
                             }
                             break;
@@ -883,11 +900,30 @@ namespace Project109.ModContentEditor.Core.Validation
                         issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "MUTATION_FLAG_EMPTY",
                             $"{prefix}.flagId가 비어 있습니다."));
                     }
-                    else if (mut.operation != NarrativeFlagMutationOp.MarkSeen &&
-                             !mergedFlags.ContainsKey(mut.flagId.Trim()))
+                    else if (mut.operation == NarrativeFlagMutationOp.MarkSeen)
+                    {
+                        string dlgId = mut.flagId.Trim();
+                        if (!mergedDialogues.ContainsKey(dlgId))
+                        {
+                            issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "MUTATION_SEEN_DIALOGUE_MISSING",
+                                $"{prefix}: 열람 기록 대상 dialogueID '{dlgId}'를 합산 Dialogue DB에서 찾을 수 없습니다."));
+                        }
+                    }
+                    else if (!mergedFlags.TryGetValue(mut.flagId.Trim(), out NarrativeFlagData flagDef) || flagDef == null)
                     {
                         issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "MUTATION_FLAG_UNREGISTERED",
                             $"{prefix}: 플래그 '{mut.flagId}'가 YAML/NarrativeFlags에 정의되어 있지 않습니다."));
+                    }
+                    else
+                    {
+                        bool opExpectsInt = mut.operation == NarrativeFlagMutationOp.SetInt ||
+                                            mut.operation == NarrativeFlagMutationOp.AddInt;
+                        bool flagIsInt = flagDef.valueType == NarrativeFlagValueType.Int;
+                        if (opExpectsInt != flagIsInt)
+                        {
+                            issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "MUTATION_FLAG_TYPE_MISMATCH",
+                                $"{prefix}: 플래그 '{mut.flagId}' 정의 타입({flagDef.valueType})과 변이 연산({mut.operation})이 다릅니다."));
+                        }
                     }
                 }
             }

@@ -103,6 +103,7 @@ public sealed class NarrativeConditionDefinition
     public string Description { get; }
     public NarrativeConditionValueType ValueType { get; }
     public NarrativeConditionTargetKind TargetKind { get; }
+    public NarrativeConditionTargetKind ValueSuggestionKind { get; }
     public bool RequiresTargetId => TargetKind != NarrativeConditionTargetKind.None;
 
     public NarrativeConditionDefinition(
@@ -110,12 +111,14 @@ public sealed class NarrativeConditionDefinition
         string displayName,
         NarrativeConditionValueType valueType,
         NarrativeConditionTargetKind targetKind = NarrativeConditionTargetKind.None,
-        string description = "")
+        string description = "",
+        NarrativeConditionTargetKind valueSuggestionKind = NarrativeConditionTargetKind.None)
     {
         Key = key ?? string.Empty;
         DisplayName = displayName ?? key ?? string.Empty;
         ValueType = valueType;
         TargetKind = targetKind;
+        ValueSuggestionKind = valueSuggestionKind;
         Description = description ?? string.Empty;
     }
 }
@@ -194,8 +197,9 @@ public static class NarrativeConditionRegistry
             KeyWeaponClass,
             "장착 무기군 (weaponClass)",
             NarrativeConditionValueType.String,
-            NarrativeConditionTargetKind.WeaponClass,
-            "플레이어의 현재 무기군(Sword, Dagger, Spear, Gauntlet, Bow)을 실시간 조회합니다."));
+            NarrativeConditionTargetKind.None,
+            "플레이어의 현재 무기군(Sword, Dagger, Spear, Gauntlet, Bow)을 실시간 조회합니다.",
+            NarrativeConditionTargetKind.WeaponClass));
 
         RegisterDefinition(new NarrativeConditionDefinition(
             KeyFloor,

@@ -47,6 +47,7 @@ public class DialogueManager : MonoBehaviour
     private bool _isWaitingForChoice = false;
     private bool _pendingMarkActiveInteractableUsed = false;
     private bool _rewardSpawnedDuringDialogue = false;
+    private bool _narrativeStateMutatedDuringDialogue = false;
 
     private readonly struct PreparedChoice
     {
@@ -223,7 +224,10 @@ public class DialogueManager : MonoBehaviour
         bool shouldMarkSeen = matchedRoute == null || matchedRoute.markDialogueSeenOnStart;
         if (shouldMarkSeen && !string.IsNullOrEmpty(data.dialogueID))
         {
-            actionExecutor.MarkDialogueSeen(data.dialogueID);
+            if (actionExecutor.MarkDialogueSeen(data.dialogueID))
+            {
+                _narrativeStateMutatedDuringDialogue = true;
+            }
         }
 
         dialogueUI.ResetDialogueVisuals();
@@ -296,6 +300,7 @@ public class DialogueManager : MonoBehaviour
         pendingNextNodeID = null;
         _pendingMarkActiveInteractableUsed = false;
         _rewardSpawnedDuringDialogue = false;
+        _narrativeStateMutatedDuringDialogue = false;
         luaNextNodeOverride = null;
         endDialogueTriggered = false;
         _isWaitingForChoice = false;
@@ -596,6 +601,7 @@ public class DialogueManager : MonoBehaviour
     {
         bool shouldCloseUI = activeDialogue != null || (dialogueUI != null && dialogueUI.gameObject.activeSelf);
         DialogueRouteData completedRoute = activeRoute;
+        bool narrativeMutated = _narrativeStateMutatedDuringDialogue;
 
         activeDialogue = null;
         activeRoute = null;
@@ -604,10 +610,13 @@ public class DialogueManager : MonoBehaviour
 
         if (completedRoute != null && actionExecutor.ApplyRouteCompletionFlags(completedRoute))
         {
-            if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
-            {
-                SaveSystem.TrySaveGame(RunManager.instance, GameSceneManager.instance.currentSaveSlot, out _);
-            }
+            narrativeMutated = true;
+        }
+
+        if (narrativeMutated && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
+        {
+            RunManager activeRun = GameSceneManager.instance.isInDungeon ? RunManager.instance : null;
+            SaveSystem.TrySaveGame(activeRun, GameSceneManager.instance.currentSaveSlot, out _);
         }
 
         if (shouldCloseUI && dialogueUI != null)
@@ -831,12 +840,38 @@ public class DialogueManager : MonoBehaviour
 
     // 서사 진행도 플래그 및 동적 상태 조건 Lua Choice 풀 API
     public bool GetFlag(string flagId) => actionExecutor.GetFlag(flagId);
-    public void SetFlag(string flagId, bool value = true) => actionExecutor.SetFlag(flagId, value);
+    public void SetFlag(string flagId, bool value = true)
+    {
+        if (actionExecutor.SetFlag(flagId, value))
+        {
+            _narrativeStateMutatedDuringDialogue = true;
+        }
+    }
     public int GetFlagInt(string flagId) => actionExecutor.GetFlagInt(flagId);
-    public void SetFlagInt(string flagId, int value) => actionExecutor.SetFlagInt(flagId, value);
-    public int AddFlagInt(string flagId, int delta = 1) => actionExecutor.AddFlagInt(flagId, delta);
+    public void SetFlagInt(string flagId, int value)
+    {
+        if (actionExecutor.SetFlagInt(flagId, value))
+        {
+            _narrativeStateMutatedDuringDialogue = true;
+        }
+    }
+    public int AddFlagInt(string flagId, int delta = 1)
+    {
+        if (actionExecutor.TryAddFlagInt(flagId, delta, out int nextValue))
+        {
+            _narrativeStateMutatedDuringDialogue = true;
+            return nextValue;
+        }
+        return 0;
+    }
     public bool HasSeenDialogue(string dialogueId) => actionExecutor.HasSeenDialogue(dialogueId);
-    public void MarkDialogueSeen(string dialogueId) => actionExecutor.MarkDialogueSeen(dialogueId);
+    public void MarkDialogueSeen(string dialogueId)
+    {
+        if (actionExecutor.MarkDialogueSeen(dialogueId))
+        {
+            _narrativeStateMutatedDuringDialogue = true;
+        }
+    }
     public bool QueryCondition(string queryKey, string targetId = "", string op = "==", string compareValue = "")
         => actionExecutor.QueryCondition(queryKey, targetId, op, compareValue, ActiveInteractable);
 

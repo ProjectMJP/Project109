@@ -1,5 +1,6 @@
 using GameItem.Types;
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -468,50 +469,69 @@ public class DialogueActionExecutor
             : defaultVal;
     }
 
-    public void SetFlag(string flagId, bool value = true)
+    private static int GetFlagIntDefaultValue(string flagId)
     {
-        var p = GetPlayer();
-        if (p != null && p.narrativeProgress != null)
-        {
-            p.narrativeProgress.SetBoolFlag(flagId, value);
-        }
-    }
-
-    public int GetFlagInt(string flagId)
-    {
-        int defaultVal = 0;
         if (!string.IsNullOrWhiteSpace(flagId) &&
             ModLoader.Instance != null &&
             ModLoader.Instance.NarrativeFlagDatabase != null &&
             ModLoader.Instance.NarrativeFlagDatabase.TryGetValue(flagId.Trim(), out NarrativeFlagData def) &&
             def != null)
         {
-            defaultVal = def.defaultIntValue;
+            return def.defaultIntValue;
         }
+        return 0;
+    }
 
+    public bool SetFlag(string flagId, bool value = true)
+    {
+        if (string.IsNullOrWhiteSpace(flagId)) return false;
+        var p = GetPlayer();
+        if (p != null && p.narrativeProgress != null)
+        {
+            p.narrativeProgress.SetBoolFlag(flagId, value);
+            return true;
+        }
+        return false;
+    }
+
+    public int GetFlagInt(string flagId)
+    {
+        int defaultVal = GetFlagIntDefaultValue(flagId);
         var p = GetPlayer();
         return (p != null && p.narrativeProgress != null)
             ? p.narrativeProgress.GetIntFlag(flagId, defaultVal)
             : defaultVal;
     }
 
-    public void SetFlagInt(string flagId, int value)
+    public bool SetFlagInt(string flagId, int value)
     {
+        if (string.IsNullOrWhiteSpace(flagId)) return false;
         var p = GetPlayer();
         if (p != null && p.narrativeProgress != null)
         {
             p.narrativeProgress.SetIntFlag(flagId, value);
+            return true;
         }
+        return false;
     }
 
     public int AddFlagInt(string flagId, int delta = 1)
     {
+        return TryAddFlagInt(flagId, delta, out int nextValue) ? nextValue : 0;
+    }
+
+    public bool TryAddFlagInt(string flagId, int delta, out int nextValue)
+    {
+        nextValue = 0;
+        if (string.IsNullOrWhiteSpace(flagId)) return false;
         var p = GetPlayer();
         if (p != null && p.narrativeProgress != null)
         {
-            return p.narrativeProgress.AddIntFlag(flagId, delta);
+            int defaultVal = GetFlagIntDefaultValue(flagId);
+            nextValue = p.narrativeProgress.AddIntFlag(flagId, delta, defaultVal);
+            return true;
         }
-        return 0;
+        return false;
     }
 
     public bool HasSeenDialogue(string dialogueId)
@@ -520,13 +540,14 @@ public class DialogueActionExecutor
         return p != null && p.narrativeProgress != null && p.narrativeProgress.HasSeenDialogue(dialogueId);
     }
 
-    public void MarkDialogueSeen(string dialogueId)
+    public bool MarkDialogueSeen(string dialogueId)
     {
         var p = GetPlayer();
         if (p != null && p.narrativeProgress != null)
         {
-            p.narrativeProgress.MarkDialogueSeen(dialogueId);
+            return p.narrativeProgress.MarkDialogueSeen(dialogueId);
         }
+        return false;
     }
 
     public bool QueryCondition(
@@ -560,7 +581,10 @@ public class DialogueActionExecutor
             return false;
         }
 
-        return DialogueRouter.ApplyFlagMutations(route.onCompleteSetFlags, p.narrativeProgress);
+        IReadOnlyDictionary<string, NarrativeFlagData> flagDefs = ModLoader.Instance != null
+            ? ModLoader.Instance.NarrativeFlagDatabase
+            : null;
+        return DialogueRouter.ApplyFlagMutations(route.onCompleteSetFlags, p.narrativeProgress, flagDefs);
     }
 
     #endregion

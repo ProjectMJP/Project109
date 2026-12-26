@@ -322,7 +322,8 @@ public static class DialogueRouter
     /// </summary>
     public static bool ApplyFlagMutations(
         IReadOnlyList<NarrativeFlagMutationData> mutations,
-        INarrativeFlagStore flagStore)
+        INarrativeFlagStore flagStore,
+        IReadOnlyDictionary<string, NarrativeFlagData> flagDefinitions = null)
     {
         if (mutations == null || mutations.Count == 0 || flagStore == null)
         {
@@ -349,9 +350,18 @@ public static class DialogueRouter
                     changed = true;
                     break;
                 case NarrativeFlagMutationOp.AddInt:
-                    flagStore.AddIntFlag(mutation.flagId, mutation.intValue);
+                {
+                    int defaultVal = 0;
+                    if (flagDefinitions != null &&
+                        flagDefinitions.TryGetValue(mutation.flagId.Trim(), out NarrativeFlagData def) &&
+                        def != null)
+                    {
+                        defaultVal = def.defaultIntValue;
+                    }
+                    flagStore.AddIntFlag(mutation.flagId, mutation.intValue, defaultVal);
                     changed = true;
                     break;
+                }
                 case NarrativeFlagMutationOp.MarkSeen:
                     flagStore.MarkDialogueSeen(mutation.flagId);
                     changed = true;

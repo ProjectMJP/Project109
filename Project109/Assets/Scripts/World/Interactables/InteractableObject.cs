@@ -181,23 +181,4 @@ public class InteractableObject : MonoBehaviour, IInteractable
             interactableData.targetDialogueID,
             skipFallbackWhenUsedWithoutUsedNode: true);
     }
-
-    protected static bool HasDialogueNode(DialogueData data, string nodeID)
-    {
-        if (data == null || data.nodes == null || string.IsNullOrEmpty(nodeID))
-        {
-            return false;
-        }
-
-        for (int i = 0; i < data.nodes.Count; i++)
-        {
-            DialogueNode node = data.nodes[i];
-            if (node != null && string.Equals(node.nodeID, nodeID, System.StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }
