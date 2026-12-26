@@ -11,8 +11,8 @@ nodes:
     nextNodeID: END_LAKE_PROCESS
     luaScript: LakeEvent_Bath
   - description: 근처의 물건들을 줍는다.
-    nextNodeID: ""
-    luaScript: ""
+    nextNodeID: END_PASS_PROCESS
+    luaScript: LakeEvent_PickUpGold
 - nodeID: END_LAKE_PROCESS
   speakerName: 맑은 호수
   lines:
