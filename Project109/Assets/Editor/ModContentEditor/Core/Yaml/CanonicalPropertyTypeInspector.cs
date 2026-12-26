@@ -141,6 +141,31 @@ namespace Project109.ModContentEditor.Core.Yaml
                         "addTags",
                         "removeTags"
                     })
+                },
+                {
+                    typeof(DialogueData), BuildOrderMap(new[]
+                    {
+                        "dialogueID",
+                        "startNodeID",
+                        "nodes"
+                    })
+                },
+                {
+                    typeof(DialogueNode), BuildOrderMap(new[]
+                    {
+                        "nodeID",
+                        "speakerName",
+                        "lines",
+                        "choices"
+                    })
+                },
+                {
+                    typeof(ChoiceData), BuildOrderMap(new[]
+                    {
+                        "description",
+                        "nextNodeID",
+                        "luaScript"
+                    })
                 }
             };
 

@@ -42,7 +42,18 @@ namespace Project109.ModContentEditor.Core.Yaml
             (typeof(CharacterStat), "maxHealth"),
             (typeof(CharacterStat), "maxStamina"),
             (typeof(CharacterStat), "staminaRegenPerSecond"),
-            (typeof(CharacterStat), "moveRange")
+            (typeof(CharacterStat), "moveRange"),
+
+            // DialogueData / DialogueNode / ChoiceData 기본 출력 키
+            (typeof(DialogueData), "dialogueID"),
+            (typeof(DialogueData), "startNodeID"),
+            (typeof(DialogueData), "nodes"),
+            (typeof(DialogueNode), "nodeID"),
+            (typeof(DialogueNode), "speakerName"),
+            (typeof(DialogueNode), "lines"),
+            (typeof(ChoiceData), "description"),
+            (typeof(ChoiceData), "nextNodeID"),
+            (typeof(ChoiceData), "luaScript")
         };
 
         private readonly Stack<Type> _containerTypeStack = new Stack<Type>();

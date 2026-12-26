@@ -109,5 +109,26 @@ namespace Project109.ModContentEditor.Core.Preview
             sb.AppendLine("return enemy");
             return sb.ToString().Replace("\r\n", "\n");
         }
+
+        public static string BuildChoiceLuaTemplate(string scriptName = null)
+        {
+            string title = string.IsNullOrWhiteSpace(scriptName) ? "NewChoice" : scriptName.Trim();
+            var sb = new StringBuilder();
+            sb.AppendLine($"-- {title}.lua");
+            sb.AppendLine("-- 다이얼로그 선택지 Lua 스크립트");
+            sb.AppendLine();
+            sb.AppendLine("function CanSelect(dm)");
+            sb.AppendLine("    return true");
+            sb.AppendLine("end");
+            sb.AppendLine();
+            sb.AppendLine("function ExecuteChoice(dm)");
+            sb.AppendLine("    -- TODO: 선택지 실행 로직을 작성하세요. (예: dm:AddGold(50), dm:MarkActiveInteractableUsed())");
+            sb.AppendLine("end");
+            sb.AppendLine();
+            sb.AppendLine("function GetDescription(dm)");
+            sb.AppendLine("    return \"\"");
+            sb.AppendLine("end");
+            return sb.ToString().Replace("\r\n", "\n");
+        }
     }
 }

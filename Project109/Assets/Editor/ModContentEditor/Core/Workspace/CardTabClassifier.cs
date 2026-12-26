@@ -128,5 +128,32 @@ namespace Project109.ModContentEditor.Core.Workspace
                 }
             };
         }
+
+        public static DialogueData CreateNewDialogue(string dialogueId)
+        {
+            return new DialogueData
+            {
+                dialogueID = dialogueId ?? string.Empty,
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = string.Empty,
+                        lines = new List<string> { "대사를 입력하세요." },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData
+                            {
+                                description = "대화를 끝마친다.",
+                                nextNodeID = string.Empty,
+                                luaScript = string.Empty
+                            }
+                        }
+                    }
+                }
+            };
+        }
     }
 }

@@ -126,6 +126,33 @@ namespace Project109.ModContentEditor.Core.Yaml
             {
                 NormalizeUpgradeOptionCollections(upgradeOption);
             }
+            else if (model is DialogueData dialogue)
+            {
+                if (dialogue.dialogueID == null) dialogue.dialogueID = string.Empty;
+                if (dialogue.startNodeID == null) dialogue.startNodeID = string.Empty;
+                if (dialogue.nodes == null) dialogue.nodes = new List<DialogueNode>();
+
+                for (int i = 0; i < dialogue.nodes.Count; i++)
+                {
+                    DialogueNode node = dialogue.nodes[i];
+                    if (node == null) continue;
+
+                    if (node.nodeID == null) node.nodeID = string.Empty;
+                    if (node.speakerName == null) node.speakerName = string.Empty;
+                    if (node.lines == null) node.lines = new List<string>();
+                    if (node.choices == null) node.choices = new List<ChoiceData>();
+
+                    for (int c = 0; c < node.choices.Count; c++)
+                    {
+                        ChoiceData choice = node.choices[c];
+                        if (choice == null) continue;
+
+                        if (choice.description == null) choice.description = string.Empty;
+                        if (choice.nextNodeID == null) choice.nextNodeID = string.Empty;
+                        if (choice.luaScript == null) choice.luaScript = string.Empty;
+                    }
+                }
+            }
         }
 
         private static void NormalizeUpgradeOptionCollections(CardUpgradeOptionData opt)

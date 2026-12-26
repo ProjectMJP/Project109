@@ -24,6 +24,17 @@ namespace Project109.ModContentEditor.Core.Validation
             "Single", "HexFill", "HexRing", "HexCone", "DirectionalLine", "HexCross", "HexTri", "Pattern", "WholeMap"
         };
 
+        /// <summary>
+        /// 런타임 외부 진입점(예: InteractableObject/RestoreBonfire의 USED 노드)으로 허용되는 노드 ID 목록입니다.
+        /// 향후 [179] 진행도 플래그 시스템 확장 지점으로 사용됩니다.
+        /// </summary>
+        public static readonly HashSet<string> ExternalEntryNodeIds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "USED"
+        };
+
+        public const string LegacyEndDialogueToken = "END_DIALOGUE";
+
         private static readonly char[] ForbiddenIdChars = { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
 
         private static readonly Regex ValueTokenRegex = new Regex(@"\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.Compiled);
@@ -341,6 +352,214 @@ namespace Project109.ModContentEditor.Core.Validation
             }
 
             return issues;
+        }
+
+        public List<ValidationIssue> ValidateDialogue(ModRecord<DialogueData> record)
+        {
+            var issues = new List<ValidationIssue>();
+            if (record == null || record.Data == null)
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "dialogueID", "DIALOGUE_NULL", "다이얼로그 데이터가 null입니다."));
+                return issues;
+            }
+
+            DialogueData dialogue = record.Data;
+
+            // 1. dialogueID 구문 / 중복 / 파일명 일치
+            if (!IsValidIdSyntax(dialogue.dialogueID, out string idReason))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "dialogueID", "ID_INVALID", idReason));
+            }
+            else
+            {
+                if (_repo.HasDuplicateDialogueIdInMod(record.ModId, dialogue.dialogueID, excludeId: record.Id))
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Error, "dialogueID", "ID_DUPLICATE",
+                        $"동일 모드({record.ModId}) 내에 대소문자 구분 없이 중복되는 dialogueID가 존재합니다: '{dialogue.dialogueID}'"));
+                }
+
+                if (!record.IsNewUnsaved && !string.IsNullOrEmpty(record.FilePath))
+                {
+                    string baseName = Path.GetFileNameWithoutExtension(record.FilePath);
+                    if (!string.Equals(baseName, dialogue.dialogueID, StringComparison.Ordinal))
+                    {
+                        issues.Add(new ValidationIssue(ValidationSeverity.Error, "dialogueID", "FILENAME_MISMATCH",
+                            $"디스크 파일명('{baseName}')과 내부 dialogueID('{dialogue.dialogueID}')이 일치하지 않습니다."));
+                    }
+                }
+            }
+
+            // 2. 노드 ID 빈값 / 중복 검사 및 맵 구축
+            var nodeMap = new Dictionary<string, DialogueNode>(StringComparer.Ordinal);
+            var duplicateNodeIds = new HashSet<string>(StringComparer.Ordinal);
+            List<DialogueNode> nodes = dialogue.nodes ?? new List<DialogueNode>();
+
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                DialogueNode node = nodes[i];
+                if (node == null) continue;
+
+                if (string.IsNullOrWhiteSpace(node.nodeID))
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Error, $"nodes[{i}].nodeID", "NODE_ID_EMPTY",
+                        $"nodes[{i}]의 nodeID가 비어 있습니다."));
+                    continue;
+                }
+
+                if (nodeMap.ContainsKey(node.nodeID))
+                {
+                    if (duplicateNodeIds.Add(node.nodeID))
+                    {
+                        issues.Add(new ValidationIssue(ValidationSeverity.Error, $"node:{node.nodeID}", "NODE_ID_DUPLICATE",
+                            $"동일 YAML 내에 중복된 nodeID가 존재합니다: '{node.nodeID}'"));
+                    }
+                }
+                else
+                {
+                    nodeMap[node.nodeID] = node;
+                }
+            }
+
+            // 3. startNodeID 필수 및 존재 여부
+            if (string.IsNullOrWhiteSpace(dialogue.startNodeID))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "startNodeID", "START_NODE_MISSING",
+                    "startNodeID가 비어 있습니다."));
+            }
+            else if (!nodeMap.ContainsKey(dialogue.startNodeID))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "startNodeID", "START_NODE_NOT_FOUND",
+                    $"startNodeID '{dialogue.startNodeID}'에 해당하는 노드가 nodes[]에 존재하지 않습니다."));
+            }
+
+            // 4. 각 노드의 lines / choices 참조 및 Choice Lua 검사
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                DialogueNode node = nodes[i];
+                if (node == null) continue;
+
+                string nodeKey = !string.IsNullOrWhiteSpace(node.nodeID) ? $"node:{node.nodeID}" : $"nodes[{i}]";
+
+                if (node.lines == null || node.lines.Count == 0)
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, nodeKey, "NODE_LINES_EMPTY",
+                        $"노드 '{node.nodeID}'의 대사(lines[])가 비어 있습니다."));
+                }
+
+                if (node.choices == null) continue;
+                for (int c = 0; c < node.choices.Count; c++)
+                {
+                    ChoiceData choice = node.choices[c];
+                    if (choice == null) continue;
+
+                    string choiceKey = $"{nodeKey}.choice[{c}]";
+                    string nextId = choice.nextNodeID ?? string.Empty;
+
+                    if (!string.IsNullOrEmpty(nextId))
+                    {
+                        if (string.Equals(nextId, LegacyEndDialogueToken, StringComparison.Ordinal))
+                        {
+                            issues.Add(new ValidationIssue(ValidationSeverity.Warning, choiceKey, "LEGACY_END_DIALOGUE",
+                                $"노드 '{node.nodeID}' 선택지[{c}]가 레거시 종료 토큰 '{LegacyEndDialogueToken}'을 사용합니다. 빈 문자열(\"\") 사용을 권장합니다."));
+                        }
+                        else if (!nodeMap.ContainsKey(nextId))
+                        {
+                            issues.Add(new ValidationIssue(ValidationSeverity.Error, choiceKey, "BROKEN_NEXT_NODE",
+                                $"노드 '{node.nodeID}' 선택지[{c}]의 nextNodeID '{nextId}' 대상 노드가 존재하지 않습니다."));
+                        }
+                    }
+
+                    string rawLua = (choice.luaScript ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(rawLua))
+                    {
+                        bool hasExt = rawLua.EndsWith(".lua", StringComparison.OrdinalIgnoreCase);
+                        bool hasPathSep = rawLua.IndexOf('/') >= 0 || rawLua.IndexOf('\\') >= 0;
+                        if (hasExt || hasPathSep)
+                        {
+                            issues.Add(new ValidationIssue(ValidationSeverity.Warning, choiceKey, "CHOICE_LUA_FORMAT",
+                                $"노드 '{node.nodeID}' 선택지[{c}]의 luaScript '{rawLua}'에 확장자(.lua) 또는 경로 구분자가 포함되어 있습니다. Core 관례에 따라 확장자 없는 파일명(예: Forge_Upgrade)만 기재하세요."));
+                        }
+
+                        string normalizedLuaName = NormalizeChoiceLuaScriptName(rawLua);
+                        _repo.ResolveChoiceLuaPath(record.ModId, normalizedLuaName, out bool luaExists);
+                        if (!luaExists)
+                        {
+                            issues.Add(new ValidationIssue(ValidationSeverity.Warning, choiceKey, "CHOICE_LUA_MISSING",
+                                $"노드 '{node.nodeID}' 선택지[{c}]의 Choice Lua 스크립트 'Scripts/Choices/{normalizedLuaName}.lua'를 찾을 수 없습니다."));
+                        }
+                    }
+                }
+            }
+
+            // 5. 도달 불가 고립 노드 검사 (startNodeID + ExternalEntryNodeIds에서 BFS, 순환 방어)
+            var reachable = new HashSet<string>(StringComparer.Ordinal);
+            var queue = new Queue<string>();
+
+            if (!string.IsNullOrWhiteSpace(dialogue.startNodeID) && nodeMap.ContainsKey(dialogue.startNodeID))
+            {
+                reachable.Add(dialogue.startNodeID);
+                queue.Enqueue(dialogue.startNodeID);
+            }
+
+            foreach (string extId in ExternalEntryNodeIds)
+            {
+                if (nodeMap.ContainsKey(extId) && reachable.Add(extId))
+                {
+                    queue.Enqueue(extId);
+                }
+            }
+
+            while (queue.Count > 0)
+            {
+                string currentId = queue.Dequeue();
+                if (!nodeMap.TryGetValue(currentId, out DialogueNode current) || current.choices == null)
+                {
+                    continue;
+                }
+
+                for (int c = 0; c < current.choices.Count; c++)
+                {
+                    ChoiceData choice = current.choices[c];
+                    if (choice == null || string.IsNullOrEmpty(choice.nextNodeID)) continue;
+                    if (nodeMap.ContainsKey(choice.nextNodeID) && reachable.Add(choice.nextNodeID))
+                    {
+                        queue.Enqueue(choice.nextNodeID);
+                    }
+                }
+            }
+
+            var reportedOrphans = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                DialogueNode node = nodes[i];
+                if (node == null || string.IsNullOrWhiteSpace(node.nodeID)) continue;
+
+                if (!reachable.Contains(node.nodeID) &&
+                    !ExternalEntryNodeIds.Contains(node.nodeID) &&
+                    reportedOrphans.Add(node.nodeID))
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, $"node:{node.nodeID}", "ORPHAN_NODE",
+                        $"노드 '{node.nodeID}'은(는) startNodeID('{dialogue.startNodeID}')에서 도달할 수 없는 고립 노드입니다."));
+                }
+            }
+
+            return issues;
+        }
+
+        public static string NormalizeChoiceLuaScriptName(string rawLuaScript)
+        {
+            if (string.IsNullOrWhiteSpace(rawLuaScript)) return string.Empty;
+            string s = rawLuaScript.Trim().Replace('\\', '/');
+            int lastSlash = s.LastIndexOf('/');
+            if (lastSlash >= 0)
+            {
+                s = s.Substring(lastSlash + 1);
+            }
+            if (s.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+            {
+                s = s.Substring(0, s.Length - 4);
+            }
+            return s.Trim();
         }
 
         public static bool HasErrors(IReadOnlyList<ValidationIssue> issues)

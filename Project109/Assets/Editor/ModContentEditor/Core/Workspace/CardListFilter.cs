@@ -172,5 +172,53 @@ namespace Project109.ModContentEditor.Core.Workspace
             string query = state != null ? state.SearchQuery : string.Empty;
             return MatchesSearch(record.Id, record.Data != null ? record.Data.displayName : null, query);
         }
+
+        public static bool MatchesDialogue(ModRecord<DialogueData> record, CardListFilterState state)
+        {
+            if (record == null)
+            {
+                return false;
+            }
+
+            if (state != null && state.DirtyOnly && !record.IsDirty)
+            {
+                return false;
+            }
+
+            string query = state != null ? state.SearchQuery : string.Empty;
+            string trimmed = query != null ? query.Trim() : string.Empty;
+            if (trimmed.Length == 0)
+            {
+                return true;
+            }
+
+            if (MatchesSearch(record.Id, record.Data != null ? record.Data.startNodeID : null, trimmed))
+            {
+                return true;
+            }
+
+            if (record.Data != null && record.Data.nodes != null)
+            {
+                for (int i = 0; i < record.Data.nodes.Count; i++)
+                {
+                    DialogueNode node = record.Data.nodes[i];
+                    if (node == null) continue;
+
+                    if (!string.IsNullOrEmpty(node.speakerName) &&
+                        node.speakerName.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return true;
+                    }
+
+                    if (!string.IsNullOrEmpty(node.nodeID) &&
+                        node.nodeID.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
     }
 }
