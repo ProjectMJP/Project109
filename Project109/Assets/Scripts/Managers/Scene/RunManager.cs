@@ -275,6 +275,7 @@ public class RunManager : MonoBehaviour
 
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
+        _activeBattleData = null;
         _isNodeTransitioning = false;
         CloseNodeRewardAndShopPanels();
         ClearPendingRewards(notify: false);
@@ -754,6 +755,7 @@ public class RunManager : MonoBehaviour
 
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
+        _activeBattleData = null;
         _isNodeTransitioning = false;
         ClearPendingRewards(notify: false);
     }
@@ -828,6 +830,8 @@ public class RunManager : MonoBehaviour
     /// </summary>
     public void CleanupActiveBattleForForcedMove()
     {
+        _activeBattleData = null;
+
         if (ActionQueueManager.HasInstance)
         {
             ActionQueueManager.Instance.ClearQueue();
@@ -880,6 +884,7 @@ public class RunManager : MonoBehaviour
 
         ActiveNodeShopNPC = null;
         _restoredShopState = null;
+        _activeBattleData = null;
         _isNodeTransitioning = false;
         CloseNodeRewardAndShopPanels();
         ClearPendingRewards(notify: false);
@@ -974,6 +979,7 @@ public class RunManager : MonoBehaviour
 
     private void LoadCurrentNodeDataInMap()
     {
+        _activeBattleData = null;
         Debug.Log("currentExploreNode = " + (currentExploreNode != null ? currentExploreNode.encounterData.encountType.ToString() : "null"));
 
         if (currentExploreNode != null && currentStage != null)
@@ -1035,6 +1041,12 @@ public class RunManager : MonoBehaviour
         int currentFloor = currentExploreNode != null ? currentExploreNode.floor : -1;
         _activeBattleData = nodeData;
         currentStage.GenerateStage(loc, EncountType.Battle, playerChar, null, nodeData, floor: currentFloor);
+        if (currentStage.currentMapState != MapState.Battle)
+        {
+            _activeBattleData = null;
+            OnMapStateChanged(currentStage.currentMapState);
+            return;
+        }
         OnMapStateChanged(MapState.Battle);
     }
 

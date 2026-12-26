@@ -96,6 +96,7 @@ public sealed class PendingRewardCoordinator
     {
         PendingRewardSession session = _getOrCreateSession();
         ExploreNode currentExploreNode = _getCurrentNode();
+        BattleData resolvedBattleData = battleData ?? ResolveBattleDataForNode(currentExploreNode);
 
         int totalGold = 0;
         int baseMemorySharp = 0;
@@ -104,14 +105,34 @@ public sealed class PendingRewardCoordinator
         bool grantRelic = false;
         bool grantBossRelicChoice = false;
 
+        // 비전투 노드(Secret 등)에서 이벤트 전투(dm:StartBattle)로 승리한 경우에도
+        // BattleData.encountType(기본 Battle) 기준으로 현행 조우 기본 보상 공식을 유지한다.
+        EncountType effectiveEncountType = EncountType.Battle;
+        bool applyNodeExtraReward = false;
         if (currentExploreNode != null && currentExploreNode.encounterData != null)
         {
-            switch (currentExploreNode.encounterData.encountType)
+            if (currentExploreNode.encounterData.encountType.IsCombat())
             {
-                case EncountType.Battle:
-                    totalGold = 60;
-                    baseMemorySharp = 2;
-                    defaultCardChoiceDraws = 1;
+                effectiveEncountType = currentExploreNode.encounterData.encountType;
+                applyNodeExtraReward = true;
+            }
+            else if (resolvedBattleData != null &&
+                     !string.IsNullOrWhiteSpace(resolvedBattleData.encountType) &&
+                     Enum.TryParse(resolvedBattleData.encountType, ignoreCase: true, out EncountType parsedBattleEncount) &&
+                     parsedBattleEncount.IsCombat())
+            {
+                effectiveEncountType = parsedBattleEncount;
+            }
+        }
+
+        switch (effectiveEncountType)
+        {
+            case EncountType.Battle:
+                totalGold = 60;
+                baseMemorySharp = 2;
+                defaultCardChoiceDraws = 1;
+                if (applyNodeExtraReward)
+                {
                     if (currentExploreNode.encounterData.battleExtraRewardType == BattleExtraRewardType.Card)
                     {
                         grantRareCardChoice = true;
@@ -124,30 +145,24 @@ public sealed class PendingRewardCoordinator
                     {
                         totalGold += RollRewardRange(100, 151);
                     }
-                    break;
+                }
+                break;
 
-                case EncountType.Elite:
-                    totalGold = 80;
-                    baseMemorySharp = 5;
-                    // 엘리트 전투: 카드 4택 2회 (각각 스킵 가능) + 희귀 이상 유물 확정 보장
-                    defaultCardChoiceDraws = 2;
-                    session.AddRelicReward("Rare_Relic_Table");
-                    break;
+            case EncountType.Elite:
+                totalGold = 80;
+                baseMemorySharp = 5;
+                // 엘리트 전투: 카드 4택 2회 (각각 스킵 가능) + 희귀 이상 유물 확정 보장
+                defaultCardChoiceDraws = 2;
+                session.AddRelicReward("Rare_Relic_Table");
+                break;
 
-                case EncountType.Boss:
-                    totalGold = 150;
-                    baseMemorySharp = 10;
-                    // 보스 전투: 카드 4택 2회 + 보스 유물 3택 혼합(보스 2 + 희귀 이상 1)
-                    defaultCardChoiceDraws = 2;
-                    grantBossRelicChoice = true;
-                    break;
-            }
-        }
-        else
-        {
-            totalGold = 60;
-            baseMemorySharp = 2;
-            defaultCardChoiceDraws = 1;
+            case EncountType.Boss:
+                totalGold = 150;
+                baseMemorySharp = 10;
+                // 보스 전투: 카드 4택 2회 + 보스 유물 3택 혼합(보스 2 + 희귀 이상 1)
+                defaultCardChoiceDraws = 2;
+                grantBossRelicChoice = true;
+                break;
         }
 
         totalGold += bonusGold;
@@ -179,7 +194,6 @@ public sealed class PendingRewardCoordinator
         }
 
         // [64] BattleData.rewards는 기본 조우 보상 공식에 합산(Additive)되는 추가 보너스로 적용
-        BattleData resolvedBattleData = battleData ?? ResolveBattleDataForNode(currentExploreNode);
         if (resolvedBattleData != null && resolvedBattleData.rewards != null && resolvedBattleData.rewards.Count > 0)
         {
             AppendRewardItemConfigs(session, resolvedBattleData.rewards, bonusGold: 0);
@@ -255,7 +269,7 @@ public sealed class PendingRewardCoordinator
             int value = 0;
             if (rewardConfig.minValue > 0 || rewardConfig.maxValue > 0)
             {
-                int minVal = rewardConfig.minValue;
+                int minVal = Mathf.Max(0, rewardConfig.minValue);
                 int maxVal = Mathf.Max(minVal, rewardConfig.maxValue);
                 value = RollRewardRange(minVal, maxVal + 1);
             }
@@ -303,10 +317,20 @@ public sealed class PendingRewardCoordinator
                     break;
 
                 case RewardType.SpecificCard:
+                    if (string.IsNullOrWhiteSpace(rewardConfig.referenceID))
+                    {
+                        Debug.LogWarning("[PendingRewardCoordinator] SpecificCard 보상 설정에 referenceID가 비어 있어 건너뜁니다.");
+                        break;
+                    }
                     session.AddEntry(RewardType.SpecificCard, rewardConfig.referenceID, 1);
                     break;
 
                 case RewardType.SpecificRelic:
+                    if (string.IsNullOrWhiteSpace(rewardConfig.referenceID))
+                    {
+                        Debug.LogWarning("[PendingRewardCoordinator] SpecificRelic 보상 설정에 referenceID가 비어 있어 건너뜁니다.");
+                        break;
+                    }
                     session.AddEntry(RewardType.SpecificRelic, rewardConfig.referenceID, 1);
                     break;
             }

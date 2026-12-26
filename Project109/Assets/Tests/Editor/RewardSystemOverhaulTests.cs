@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using GameItem.Types;
 using NUnit.Framework;
 using TMPro;
@@ -9,6 +10,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 [TestFixture]
@@ -711,7 +713,7 @@ public class RewardSystemOverhaulTests
     [Test]
     public void BattleDataRewards_AreAddedToDefaultVictoryRewards_AndPersistAcrossNodeSaveLoad()
     {
-        var (runManager, player, _, _, _) = CreateFullRewardHarness(EncountType.Battle, BattleExtraRewardType.None);
+        var (runManager, _, _, _, rewardManager) = CreateFullRewardHarness(EncountType.Battle, BattleExtraRewardType.None);
 
         ModLoader.Instance.RelicDatabase["Test_Boss_Relic_1"] = new RelicData
         {
@@ -737,11 +739,21 @@ public class RewardSystemOverhaulTests
             rarity = RelicRarity.Rare,
             obtainSource = ItemObtainSource.Standard
         };
+        ModLoader.Instance.RelicDatabase["Test_Specific_Relic_1"] = new RelicData
+        {
+            relicName = "Test_Specific_Relic_1",
+            displayName = "테스트 지정 유물",
+            description = "이벤트 전용 유물",
+            rarity = RelicRarity.Legendary,
+            obtainSource = ItemObtainSource.EventOnly
+        };
         ModLoader.Instance.DropTableDatabase["Boss_Relic_Table"] = new DropTableData
         {
             dropTableID = "Boss_Relic_Table",
             rareWeight = 100
         };
+        // DB 갱신 후 정렬 풀 캐시 동기화 (보스 유물 2 + 희귀 유물 1 혼합 3택 실제 검증)
+        rewardManager.UpdateItemList();
 
         const string battleId = "Test_Additive_Battle";
         ModLoader.Instance.BattleDatabase[battleId] = new BattleData
@@ -754,6 +766,7 @@ public class RewardSystemOverhaulTests
                 new RewardItemConfig { rewardType = RewardType.Gold, minValue = 35, maxValue = 35 },
                 new RewardItemConfig { rewardType = RewardType.MemorySharp, minValue = 3, maxValue = 3 },
                 new RewardItemConfig { rewardType = RewardType.SpecificCard, referenceID = "Test_Reward_Card_1" },
+                new RewardItemConfig { rewardType = RewardType.SpecificRelic, referenceID = "Test_Specific_Relic_1" },
                 new RewardItemConfig { rewardType = RewardType.RelicChoice, referenceID = "Boss_Relic_Table", minValue = 3, maxValue = 3 }
             }
         };
@@ -768,6 +781,7 @@ public class RewardSystemOverhaulTests
         PendingRewardEntry shardEntry = entries.Find(e => e.rewardType == RewardType.MemorySharp);
         PendingRewardEntry cardChoiceEntry = entries.Find(e => e.rewardType == RewardType.CardChoice);
         PendingRewardEntry specificCardEntry = entries.Find(e => e.rewardType == RewardType.SpecificCard);
+        PendingRewardEntry specificRelicEntry = entries.Find(e => e.rewardType == RewardType.SpecificRelic);
         PendingRewardEntry relicChoiceEntry = entries.Find(e => e.rewardType == RewardType.RelicChoice);
 
         Assert.IsNotNull(goldEntry);
@@ -780,32 +794,199 @@ public class RewardSystemOverhaulTests
 
         Assert.IsNotNull(cardChoiceEntry);
         Assert.AreEqual("Default_Card_Table", cardChoiceEntry.referenceID);
-        Assert.Greater(cardChoiceEntry.rolledCardNames.Count, 0, "카드 선택지 PreRoll이 완료되어야 합니다.");
+        Assert.AreEqual(4, cardChoiceEntry.rolledCardNames.Count, "기본 카드 선택지 4택 PreRoll이 정확히 4장이어야 합니다.");
 
         Assert.IsNotNull(specificCardEntry);
         Assert.AreEqual("Test_Reward_Card_1", specificCardEntry.referenceID);
+        Assert.AreEqual(1, specificCardEntry.rolledCardNames.Count);
+        Assert.AreEqual("Test_Reward_Card_1", specificCardEntry.rolledCardNames[0]);
+
+        Assert.IsNotNull(specificRelicEntry);
+        Assert.AreEqual("Test_Specific_Relic_1", specificRelicEntry.referenceID);
+        Assert.AreEqual("Test_Specific_Relic_1", specificRelicEntry.rolledRelicName);
 
         Assert.IsNotNull(relicChoiceEntry);
         Assert.AreEqual("Boss_Relic_Table", relicChoiceEntry.referenceID);
-        Assert.Greater(relicChoiceEntry.rolledRelicNames.Count, 0, "RelicChoice PreRoll이 완료되어야 합니다.");
+        Assert.AreEqual(3, relicChoiceEntry.rolledRelicNames.Count, "보스 혼합 유물 선택지 PreRoll은 정확히 3택이어야 합니다.");
+        CollectionAssert.Contains(relicChoiceEntry.rolledRelicNames, "Test_Boss_Relic_1");
+        CollectionAssert.Contains(relicChoiceEntry.rolledRelicNames, "Test_Boss_Relic_2");
+        CollectionAssert.Contains(relicChoiceEntry.rolledRelicNames, "Test_Rare_Relic_1");
 
-        // 노드 경계 원자 저장 및 복원 정합성 검증
+        // SaveSystem 실제 디스크/JSON 원자 저장 및 복원 정합성 검증
         int expectedCount = entries.Count;
+        List<string> expectedCardChoices = new List<string>(cardChoiceEntry.rolledCardNames);
         List<string> expectedRelicChoices = new List<string>(relicChoiceEntry.rolledRelicNames);
-        List<PendingRewardEntry> exported = runManager.ExportPendingRewardsForSave();
+
+        SaveSystem.SaveGame(runManager, TestSaveSlot);
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded, forceReload: true));
+        Assert.IsNotNull(loaded.pendingRewards);
+        Assert.AreEqual(expectedCount, loaded.pendingRewards.Count);
+
         runManager.ClearPendingRewards(notify: false);
         Assert.IsFalse(runManager.HasPendingRewards);
 
-        runManager.RestorePendingRewardsFromSave(exported);
+        SaveSystem.RestoreRunData(loaded, runManager);
         Assert.AreEqual(expectedCount, runManager.pendingRewardSession.Count);
+
         PendingRewardEntry restoredGold = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.Gold);
+        PendingRewardEntry restoredCardChoice = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.CardChoice);
         PendingRewardEntry restoredSpecificCard = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.SpecificCard);
+        PendingRewardEntry restoredSpecificRelic = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.SpecificRelic);
         PendingRewardEntry restoredRelicChoice = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.RelicChoice);
+
         Assert.IsNotNull(restoredGold);
         Assert.AreEqual(110, restoredGold.amount);
+        Assert.IsNotNull(restoredCardChoice);
+        CollectionAssert.AreEqual(expectedCardChoices, restoredCardChoice.rolledCardNames);
         Assert.IsNotNull(restoredSpecificCard);
         Assert.AreEqual("Test_Reward_Card_1", restoredSpecificCard.referenceID);
+        CollectionAssert.AreEqual(new[] { "Test_Reward_Card_1" }, restoredSpecificCard.rolledCardNames);
+        Assert.IsNotNull(restoredSpecificRelic);
+        Assert.AreEqual("Test_Specific_Relic_1", restoredSpecificRelic.referenceID);
+        Assert.AreEqual("Test_Specific_Relic_1", restoredSpecificRelic.rolledRelicName);
         Assert.IsNotNull(restoredRelicChoice);
         CollectionAssert.AreEqual(expectedRelicChoices, restoredRelicChoice.rolledRelicNames);
+    }
+
+    [Test]
+    public void HandleBattleWon_KeepsBattleDataGoldFixedUnderMultiplier_AndClearsActiveEventBattleOnExit()
+    {
+        var (runManager, player, _, _, rewardManager) = CreateFullRewardHarness(EncountType.Battle, BattleExtraRewardType.None);
+
+        ModLoader.Instance.RelicDatabase["Test_Event_Relic"] = new RelicData
+        {
+            relicName = "Test_Event_Relic",
+            displayName = "이벤트 유물",
+            description = "이벤트 보상 유물",
+            rarity = RelicRarity.Legendary,
+            obtainSource = ItemObtainSource.EventOnly
+        };
+        rewardManager.UpdateItemList();
+
+        // 1. 손패에 '찬탈자의 탐욕' 1장(처치 골드 -20%, 배율 0.8)이 있을 때 BattleData.rewards 골드는 배율 미적용 고정 지급 검증
+        Card greedCurse = new Card(
+            new CardData { cardName = "찬탈자의 탐욕", displayName = "찬탈자의 탐욕", stamina = 0 },
+            player.character,
+            null,
+            0,
+            bindCharacterEvents: false);
+        player.battleDeck.hand.Add(greedCurse);
+        Assert.AreEqual(0.8f, player.GetBattleGoldRewardMultiplier(), 0.0001f);
+
+        const string fixedGoldBattleId = "Test_Fixed_Gold_Battle";
+        ModLoader.Instance.BattleDatabase[fixedGoldBattleId] = new BattleData
+        {
+            battleId = fixedGoldBattleId,
+            battleDataName = "고정 골드 검증 전투",
+            encountType = "Battle",
+            rewards = new List<RewardItemConfig>
+            {
+                new RewardItemConfig { rewardType = RewardType.Gold, minValue = 35, maxValue = 35 }
+            }
+        };
+        runManager.currentExploreNode.encounterData.battleDataId = fixedGoldBattleId;
+        runManager.battleManager.accumulativeGoldReward = 100;
+
+        InvokePrivateMethod(runManager, "HandleBattleWon");
+
+        PendingRewardEntry goldEntry = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.Gold);
+        Assert.IsNotNull(goldEntry);
+        // 기본 조우 60G + (처치 골드 100G * 0.8 = 80G) + BattleData 고정 추가 35G = 175G
+        Assert.AreEqual(60 + 80 + 35, goldEntry.amount, "BattleData.rewards 골드에는 처치 골드 배율이 적용되면 안 됩니다.");
+
+        // 2. 비전투 노드(Secret)에서 이벤트 전투(_activeBattleData) 승리 시 기본 조우 공식 + 이벤트 추가 보상이 합산되고 _activeBattleData가 해제되어야 함
+        runManager.ClearPendingRewards(notify: false);
+        player.battleDeck.hand.Clear();
+        runManager.currentExploreNode.encounterData.encountType = EncountType.Secret;
+        runManager.currentExploreNode.encounterData.battleDataId = string.Empty;
+
+        BattleData eventBattle = new BattleData
+        {
+            battleId = "Test_Secret_Event_Battle",
+            battleDataName = "시크릿 이벤트 전투",
+            encountType = "Battle",
+            rewards = new List<RewardItemConfig>
+            {
+                new RewardItemConfig { rewardType = RewardType.Gold, minValue = 40, maxValue = 40 },
+                new RewardItemConfig { rewardType = RewardType.SpecificRelic, referenceID = "Test_Event_Relic" }
+            }
+        };
+        SetPrivateField(runManager, "_activeBattleData", eventBattle);
+        runManager.battleManager.accumulativeGoldReward = 0;
+
+        InvokePrivateMethod(runManager, "HandleBattleWon");
+
+        Assert.IsNull(GetPrivateField<BattleData>(runManager, "_activeBattleData"), "전투 승리 후 _activeBattleData는 null로 정리되어야 합니다.");
+        PendingRewardEntry eventGold = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.Gold);
+        PendingRewardEntry eventCardChoice = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.CardChoice);
+        PendingRewardEntry eventSpecificRelic = runManager.pendingRewardSession.entries.Find(e => e.rewardType == RewardType.SpecificRelic);
+        Assert.IsNotNull(eventGold);
+        Assert.AreEqual(60 + 40, eventGold.amount, "비전투 노드 이벤트 전투에서도 기본 Battle 60G + 추가 40G가 합산되어야 합니다.");
+        Assert.IsNotNull(eventCardChoice);
+        Assert.AreEqual(4, eventCardChoice.rolledCardNames.Count);
+        Assert.IsNotNull(eventSpecificRelic);
+        Assert.AreEqual("Test_Event_Relic", eventSpecificRelic.rolledRelicName);
+
+        // 3. 비승리 이탈 경로(강제 노드 이동 정리, 노드 로드, 런 리셋, 적 0명 소프트락 가드)에서 _activeBattleData가 누수되지 않아야 함
+        SetPrivateField(runManager, "_activeBattleData", eventBattle);
+        runManager.CleanupActiveBattleForForcedMove();
+        Assert.IsNull(GetPrivateField<BattleData>(runManager, "_activeBattleData"), "CleanupActiveBattleForForcedMove에서 _activeBattleData가 정리되어야 합니다.");
+
+        SetPrivateField(runManager, "_activeBattleData", eventBattle);
+        InvokePrivateMethod(runManager, "LoadCurrentNodeDataInMap");
+        Assert.IsNull(GetPrivateField<BattleData>(runManager, "_activeBattleData"), "LoadCurrentNodeDataInMap에서 _activeBattleData가 정리되어야 합니다.");
+
+        BattleData emptyEnemyBattle = new BattleData
+        {
+            battleId = "Test_Empty_Enemy_Event_Battle",
+            battleDataName = "적 없음 이벤트 전투",
+            encountType = "Battle",
+            monsterNames = new List<string>(),
+            rewards = new List<RewardItemConfig>
+            {
+                new RewardItemConfig { rewardType = RewardType.Gold, minValue = 999, maxValue = 999 }
+            }
+        };
+        LogAssert.Expect(LogType.Error, new Regex("스폰된 적이 0명"));
+        runManager.SpawnMonsterInBattleNodeData(emptyEnemyBattle);
+        Assert.AreNotEqual(MapState.Battle, runManager.currentStage.currentMapState);
+        Assert.IsNull(GetPrivateField<BattleData>(runManager, "_activeBattleData"), "스폰 적 0명 소프트락 가드 시 _activeBattleData가 즉시 정리되어야 합니다.");
+
+        SetPrivateField(runManager, "_activeBattleData", eventBattle);
+        runManager.ResetRunProgress();
+        Assert.IsNull(GetPrivateField<BattleData>(runManager, "_activeBattleData"), "ResetRunProgress에서 _activeBattleData가 정리되어야 합니다.");
+    }
+
+    [Test]
+    public void AppendRewardItemConfigs_SkipsBlankSpecificIds_AndClampsNegativeMinValue()
+    {
+        var (runManager, _, _, _, _) = CreateFullRewardHarness(EncountType.Battle, BattleExtraRewardType.None);
+
+        BattleData malformedBattle = new BattleData
+        {
+            battleId = "Test_Malformed_Rewards_Battle",
+            battleDataName = "불량 보상 방어 전투",
+            encountType = "Battle",
+            rewards = new List<RewardItemConfig>
+            {
+                new RewardItemConfig { rewardType = RewardType.Gold, minValue = -50, maxValue = 10 },
+                new RewardItemConfig { rewardType = RewardType.SpecificCard, referenceID = "   " },
+                new RewardItemConfig { rewardType = RewardType.SpecificRelic, referenceID = string.Empty }
+            }
+        };
+
+        LogAssert.Expect(LogType.Warning, new Regex("SpecificCard 보상 설정에 referenceID가 비어 있어"));
+        LogAssert.Expect(LogType.Warning, new Regex("SpecificRelic 보상 설정에 referenceID가 비어 있어"));
+
+        runManager.PopulateBattleVictoryRewards(bonusGold: 0, battleData: malformedBattle);
+
+        List<PendingRewardEntry> entries = runManager.pendingRewardSession.entries;
+        Assert.IsNull(entries.Find(e => e.rewardType == RewardType.SpecificCard), "빈 referenceID의 SpecificCard는 스킵되어야 합니다.");
+        Assert.IsNull(entries.Find(e => e.rewardType == RewardType.SpecificRelic), "빈 referenceID의 SpecificRelic은 스킵되어야 합니다.");
+
+        PendingRewardEntry goldEntry = entries.Find(e => e.rewardType == RewardType.Gold);
+        Assert.IsNotNull(goldEntry);
+        Assert.GreaterOrEqual(goldEntry.amount, 60, "음수 minValue는 0으로 클램프되어 기본 골드(60G)를 깎지 않아야 합니다.");
+        Assert.LessOrEqual(goldEntry.amount, 70, "클램프된 범위 [0, 10] 내 추가 골드만 합산되어야 합니다.");
     }
 }
