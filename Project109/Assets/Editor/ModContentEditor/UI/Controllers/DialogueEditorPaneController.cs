@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Project109.ModContentEditor.Core.Dialogue;
+using Project109.ModContentEditor.Core.Validation;
 using Project109.ModContentEditor.Core.Workspace;
 using Project109.ModContentEditor.UI.Controls;
 using UnityEditor;
@@ -40,12 +41,13 @@ namespace Project109.ModContentEditor.UI.Controllers
         public VisualElement Root => _root;
 
         public event Action OnDataModified;
+        public event Action OnLuaBufferChanged;
         public event Action OnRequestCreateOverride;
         public event Action OnRequestRevertOverride;
         public event Action<string> OnStatusNotification;
         public event Action<string, string> OnRequestJumpToDialogueAndPreview;
 
-        public DialogueEditorPaneController(ModWorkspaceRepository repo)
+        public DialogueEditorPaneController(ModWorkspaceRepository repo, ModLuaStaticLinter luaLinter = null)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
 
@@ -94,8 +96,9 @@ namespace Project109.ModContentEditor.UI.Controllers
             _rightContentHost.style.minHeight = 0;
             rightContainer.Add(_rightContentHost);
 
-            _nodeInspector = new DialogueNodeInspectorController(_repo);
+            _nodeInspector = new DialogueNodeInspectorController(_repo, luaLinter);
             _nodeInspector.OnNodeModified += HandleInspectorNodeModified;
+            _nodeInspector.OnLuaBufferChanged += () => OnLuaBufferChanged?.Invoke();
             _nodeInspector.OnNodeIdRenamed += (oldId, newId) => _graphView.RenameSessionPositionKey(oldId, newId);
             _nodeInspector.OnRequestPreviewFromNode += HandlePreviewFromNode;
             _nodeInspector.OnRequestDuplicateNode += HandleDuplicateNode;
@@ -147,22 +150,52 @@ namespace Project109.ModContentEditor.UI.Controllers
             _previewPlayer.StartFromNode(string.IsNullOrWhiteSpace(entryNodeId) ? GetSelectedNodeIdOrDefault() : entryNodeId);
         }
 
+        public bool HasUnsavedLuaChanges => _nodeInspector != null && _nodeInspector.HasUnsavedLuaChanges;
+
+        public bool TryGetUnsavedLuaBuffer(string path, out string text)
+        {
+            text = null;
+            return _nodeInspector != null && _nodeInspector.TryGetUnsavedLuaBuffer(path, out text);
+        }
+
+        public bool TrySaveDirtyLua(out string errorMessage)
+        {
+            errorMessage = null;
+            return _nodeInspector == null || _nodeInspector.TrySaveDirtyLua(out errorMessage);
+        }
+
+        public bool CheckExternalLuaModification()
+        {
+            return _nodeInspector != null && _nodeInspector.CheckExternalLuaModification();
+        }
+
         public void FocusField(string fieldKey)
         {
             if (string.IsNullOrEmpty(fieldKey) || _record == null || _record.Data == null) return;
 
-            if (fieldKey.StartsWith("node:", StringComparison.Ordinal))
+            int? targetLine = InlineLuaEditorElement.TryExtractLineNumber(fieldKey);
+            string baseKey = InlineLuaEditorElement.StripLineSuffix(fieldKey);
+
+            int? targetChoiceIdx = TryExtractChoiceIndex(baseKey);
+            bool focusLua = baseKey.EndsWith(".luaScript", StringComparison.OrdinalIgnoreCase) || targetLine.HasValue;
+
+            if (baseKey.StartsWith("node:", StringComparison.Ordinal))
             {
-                string rest = fieldKey.Substring("node:".Length);
+                string rest = baseKey.Substring("node:".Length);
                 int dotIdx = rest.IndexOf('.');
                 string nodeId = dotIdx >= 0 ? rest.Substring(0, dotIdx) : rest;
                 SwitchRightTab(RightSubTab.NodeInspector);
                 _graphView.SelectAndFrameNodeById(nodeId);
+
+                if (focusLua && targetChoiceIdx.HasValue)
+                {
+                    _nodeInspector.FocusChoiceLua(targetChoiceIdx.Value, targetLine);
+                }
             }
-            else if (fieldKey.StartsWith("nodes[", StringComparison.Ordinal))
+            else if (baseKey.StartsWith("nodes[", StringComparison.Ordinal))
             {
-                int closeBracket = fieldKey.IndexOf(']');
-                if (closeBracket > 6 && int.TryParse(fieldKey.Substring(6, closeBracket - 6), out int idx))
+                int closeBracket = baseKey.IndexOf(']');
+                if (closeBracket > 6 && int.TryParse(baseKey.Substring(6, closeBracket - 6), out int idx))
                 {
                     if (_record.Data.nodes != null && idx >= 0 && idx < _record.Data.nodes.Count)
                     {
@@ -170,9 +203,27 @@ namespace Project109.ModContentEditor.UI.Controllers
                         SwitchRightTab(RightSubTab.NodeInspector);
                         _graphView.RebuildGraph(_selectedNodeIndex);
                         _nodeInspector.Bind(_record, _selectedNodeIndex);
+                        if (focusLua && targetChoiceIdx.HasValue)
+                        {
+                            _nodeInspector.FocusChoiceLua(targetChoiceIdx.Value, targetLine);
+                        }
                     }
                 }
             }
+        }
+
+        private static int? TryExtractChoiceIndex(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            int marker = key.IndexOf(".choice[", StringComparison.Ordinal);
+            if (marker < 0) return null;
+            int start = marker + ".choice[".Length;
+            int end = key.IndexOf(']', start);
+            if (end > start && int.TryParse(key.Substring(start, end - start), out int idx) && idx >= 0)
+            {
+                return idx;
+            }
+            return null;
         }
 
         public void Dispose()

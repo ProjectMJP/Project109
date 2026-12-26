@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Project109.ModContentEditor.Core.Preview;
 using Project109.ModContentEditor.Core.Validation;
 using Project109.ModContentEditor.Core.Workspace;
+using Project109.ModContentEditor.UI.Controls;
 using UnityEditor;
 using UnityEngine.UIElements;
 
@@ -22,21 +24,31 @@ namespace Project109.ModContentEditor.UI.Controllers
         private readonly VisualElement _root;
         private readonly ModWorkspaceRepository _repo;
         private readonly IPrefabAddressValidator _prefabValidator;
+        private readonly ModLuaStaticLinter _luaLinter;
 
         private ModRecord<NPCUnitData> _record;
         private bool _isReadOnly;
+        private InlineLuaEditorElement _inlineLuaEditor;
+        private VisualElement _inlineLuaHost;
+        private Button _inlineLuaToggleBtn;
+        private Label _luaStatusBadge;
+        private Button _luaExternalBtn;
+        private bool _isInlineLuaExpanded;
 
         public event Action OnDataModified;
+        public event Action OnLuaBufferChanged;
+        public event Action<string> OnStatusNotification;
         public event Action OnRequestRename;
         public event Action OnRequestCreateOverride;
         public event Action OnRequestRevertOverride;
         public event Action OnRequestCreateOrOpenLua;
         public event Action<string> OnJumpToCardRequested;
 
-        public UnitEditorPaneController(ModWorkspaceRepository repo, IPrefabAddressValidator prefabValidator)
+        public UnitEditorPaneController(ModWorkspaceRepository repo, IPrefabAddressValidator prefabValidator, ModLuaStaticLinter luaLinter = null)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _prefabValidator = prefabValidator;
+            _luaLinter = luaLinter ?? new ModLuaStaticLinter(_repo);
 
             VisualTreeAsset uxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(PaneUxmlPath);
             if (uxml != null)
@@ -53,8 +65,13 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         public void Bind(ModRecord<NPCUnitData> record)
         {
+            bool changedRecord = !ReferenceEquals(_record, record);
             _record = record;
             _isReadOnly = record == null || record.IsReadOnlyFromLowerLayer;
+            if (changedRecord)
+            {
+                _isInlineLuaExpanded = false;
+            }
 
             if (record == null || record.Data == null)
             {
@@ -71,16 +88,59 @@ namespace Project109.ModContentEditor.UI.Controllers
             BuildReferencesSection();
         }
 
+        public bool HasUnsavedLuaChanges => _inlineLuaEditor != null && _inlineLuaEditor.HasUnsavedChanges;
+
+        public bool TryGetUnsavedLuaBuffer(string path, out string text)
+        {
+            text = null;
+            return _inlineLuaEditor != null && _inlineLuaEditor.TryGetUnsavedBuffer(path, out text);
+        }
+
+        public bool TrySaveDirtyLua(out string errorMessage)
+        {
+            errorMessage = null;
+            if (_inlineLuaEditor == null || !_inlineLuaEditor.HasUnsavedChanges) return true;
+            return _inlineLuaEditor.TrySave(out errorMessage);
+        }
+
+        public bool CheckExternalLuaModification()
+        {
+            return _inlineLuaEditor != null && _inlineLuaEditor.CheckExternalModification();
+        }
+
         public void FocusField(string fieldKey)
         {
             if (string.IsNullOrEmpty(fieldKey)) return;
 
+            int? targetLine = InlineLuaEditorElement.TryExtractLineNumber(fieldKey);
+            string baseKey = InlineLuaEditorElement.StripLineSuffix(fieldKey);
+
+            if (baseKey.StartsWith("luaScript", StringComparison.OrdinalIgnoreCase))
+            {
+                SetInlineLuaExpanded(true);
+                _inlineLuaEditor?.FocusLine(targetLine ?? 1);
+                return;
+            }
+
             string foldName = "fold-unit-basic";
-            if (fieldKey.StartsWith("characterStat", StringComparison.OrdinalIgnoreCase)) foldName = "fold-unit-stats";
-            else if (fieldKey.StartsWith("minDropGold", StringComparison.OrdinalIgnoreCase) || fieldKey.StartsWith("maxDropGold", StringComparison.OrdinalIgnoreCase)) foldName = "fold-unit-gold";
+            if (baseKey.StartsWith("characterStat", StringComparison.OrdinalIgnoreCase)) foldName = "fold-unit-stats";
+            else if (baseKey.StartsWith("minDropGold", StringComparison.OrdinalIgnoreCase) || baseKey.StartsWith("maxDropGold", StringComparison.OrdinalIgnoreCase)) foldName = "fold-unit-gold";
 
             Foldout fold = _root.Q<Foldout>(foldName);
             if (fold != null) fold.value = true;
+        }
+
+        private void SetInlineLuaExpanded(bool expanded)
+        {
+            _isInlineLuaExpanded = expanded;
+            if (_inlineLuaHost != null)
+            {
+                _inlineLuaHost.style.display = _isInlineLuaExpanded ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (_inlineLuaToggleBtn != null)
+            {
+                _inlineLuaToggleBtn.text = _isInlineLuaExpanded ? "인라인 빠른 편집 ▲" : "인라인 빠른 편집 ▼";
+            }
         }
 
         private void NotifyModified()
@@ -137,20 +197,85 @@ namespace Project109.ModContentEditor.UI.Controllers
                 badgeRow.Add(revertBtn);
             }
 
-            _repo.ResolveUnitLuaPath(_record.ModId, unit.unitId, out bool luaExists);
-            var luaBadge = new Label(luaExists ? "AI Lua 존재" : "AI Lua 없음");
-            luaBadge.AddToClassList("mce-badge");
-            luaBadge.AddToClassList(luaExists ? "mce-badge-modonly" : "mce-badge-warn");
-            badgeRow.Add(luaBadge);
+            string luaPath = _repo.ResolveUnitLuaPath(_record.ModId, unit.unitId, out bool luaExists, out bool isCaseMismatch, out string actualBaseName);
+            _luaStatusBadge = new Label(luaExists ? "AI Lua 존재" : "AI Lua 없음");
+            _luaStatusBadge.AddToClassList("mce-badge");
+            _luaStatusBadge.AddToClassList(luaExists ? "mce-badge-modonly" : "mce-badge-warn");
+            badgeRow.Add(_luaStatusBadge);
 
-            var luaBtn = new Button(() => OnRequestCreateOrOpenLua?.Invoke())
+            _luaExternalBtn = new Button(() => OnRequestCreateOrOpenLua?.Invoke())
             {
-                text = luaExists ? "AI Lua 열기" : "최소 AI Lua 템플릿 생성"
+                text = luaExists ? "AI Lua 외부 열기" : "최소 AI Lua 템플릿 생성"
             };
-            luaBtn.style.marginLeft = 6;
-            badgeRow.Add(luaBtn);
+            _luaExternalBtn.style.marginLeft = 6;
+            badgeRow.Add(_luaExternalBtn);
+
+            _inlineLuaToggleBtn = new Button(() =>
+            {
+                SetInlineLuaExpanded(!_isInlineLuaExpanded);
+                if (_isInlineLuaExpanded)
+                {
+                    _inlineLuaEditor?.FocusLine(1);
+                }
+            })
+            {
+                text = _isInlineLuaExpanded ? "인라인 빠른 편집 ▲" : "인라인 빠른 편집 ▼"
+            };
+            _inlineLuaToggleBtn.style.marginLeft = 4;
+            badgeRow.Add(_inlineLuaToggleBtn);
 
             host.Add(badgeRow);
+
+            // 헤더 하단 접이식 인라인 AI Lua 편집 패널
+            _inlineLuaHost = new VisualElement { name = "unit-inline-lua-host" };
+            _inlineLuaHost.style.display = _isInlineLuaExpanded ? DisplayStyle.Flex : DisplayStyle.None;
+
+            _inlineLuaEditor = new InlineLuaEditorElement(_repo, _luaLinter);
+            _inlineLuaEditor.OnBufferChanged += () => OnLuaBufferChanged?.Invoke();
+            _inlineLuaEditor.OnScriptSaved += _ =>
+            {
+                RefreshLuaHeaderBadges();
+                BuildReferencesSection();
+                OnLuaBufferChanged?.Invoke();
+            };
+            _inlineLuaEditor.OnStatusNotification += msg => OnStatusNotification?.Invoke(msg);
+
+            var lintCtx = new LuaLintContext
+            {
+                Kind = ModLuaScriptKind.Unit,
+                ModId = _record.ModId,
+                FieldKeyPrefix = "luaScript",
+                ExpectedBaseName = unit.unitId ?? string.Empty,
+                ActualDiskBaseName = actualBaseName,
+                IsCaseMismatch = isCaseMismatch
+            };
+
+            _inlineLuaEditor.Bind(
+                luaPath,
+                luaExists,
+                _isReadOnly,
+                lintCtx,
+                () => ModLuaScaffoldTemplates.BuildUnitLuaTemplate(unit));
+
+            _inlineLuaHost.Add(_inlineLuaEditor);
+            host.Add(_inlineLuaHost);
+        }
+
+        private void RefreshLuaHeaderBadges()
+        {
+            if (_record == null || _record.Data == null) return;
+            _repo.ResolveUnitLuaPath(_record.ModId, _record.Data.unitId, out bool luaExists);
+            if (_luaStatusBadge != null)
+            {
+                _luaStatusBadge.text = luaExists ? "AI Lua 존재" : "AI Lua 없음";
+                _luaStatusBadge.RemoveFromClassList("mce-badge-modonly");
+                _luaStatusBadge.RemoveFromClassList("mce-badge-warn");
+                _luaStatusBadge.AddToClassList(luaExists ? "mce-badge-modonly" : "mce-badge-warn");
+            }
+            if (_luaExternalBtn != null)
+            {
+                _luaExternalBtn.text = luaExists ? "AI Lua 외부 열기" : "최소 AI Lua 템플릿 생성";
+            }
         }
 
         private void BuildBasicSection()

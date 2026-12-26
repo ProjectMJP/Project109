@@ -165,6 +165,22 @@ namespace Project109.ModContentEditor.UI
                     _isPromptingExternalChange = false;
                 }
             }
+
+            // 인라인 Lua 편집기 외부 변경 감지 (미수정 버퍼는 자동 리로드, 편집 중 버퍼는 충돌 배너 표시)
+            bool luaExternalConflict = false;
+            if (_selectedCard != null && _cardPane != null) luaExternalConflict = _cardPane.CheckExternalLuaModification();
+            else if (_selectedUnit != null && _unitPane != null) luaExternalConflict = _unitPane.CheckExternalLuaModification();
+            else if (_selectedDialogue != null && _dialoguePane != null) luaExternalConflict = _dialoguePane.CheckExternalLuaModification();
+            else if (_selectedRoute != null && _routePane != null) luaExternalConflict = _routePane.CheckExternalLuaModification();
+
+            if (luaExternalConflict)
+            {
+                ShowNotification(new GUIContent("편집 중인 Lua 파일이 외부에서 변경되었습니다. 인라인 배너를 확인하세요."));
+            }
+            else if (_validationBar != null)
+            {
+                RunValidationOnSelected();
+            }
         }
 
         private void OnDisable()
@@ -250,23 +266,28 @@ namespace Project109.ModContentEditor.UI
                 _validationBar.OnFieldFocusRequested += HandleValidationFieldFocus;
             }
 
-            _cardPane = new CardEditorPaneController(_repo, _iconLoader);
+            _cardPane = new CardEditorPaneController(_repo, _iconLoader, _validator.LuaLinter);
             _cardPane.OnDataModified += HandleActiveRecordModified;
+            _cardPane.OnLuaBufferChanged += HandleLuaBufferChanged;
+            _cardPane.OnStatusNotification += msg => ShowNotification(new GUIContent(msg));
             _cardPane.OnRequestRename += OpenRenameModal;
             _cardPane.OnRequestCreateOverride += CreateOverrideForSelected;
             _cardPane.OnRequestRevertOverride += RevertOverrideForSelected;
             _cardPane.OnRequestCreateOrOpenLua += CreateOrOpenLuaForSelectedCard;
 
-            _unitPane = new UnitEditorPaneController(_repo, _prefabValidator);
+            _unitPane = new UnitEditorPaneController(_repo, _prefabValidator, _validator.LuaLinter);
             _unitPane.OnDataModified += HandleActiveRecordModified;
+            _unitPane.OnLuaBufferChanged += HandleLuaBufferChanged;
+            _unitPane.OnStatusNotification += msg => ShowNotification(new GUIContent(msg));
             _unitPane.OnRequestRename += OpenRenameModal;
             _unitPane.OnRequestCreateOverride += CreateOverrideForSelected;
             _unitPane.OnRequestRevertOverride += RevertOverrideForSelected;
             _unitPane.OnRequestCreateOrOpenLua += CreateOrOpenLuaForSelectedUnit;
             _unitPane.OnJumpToCardRequested += JumpToCardById;
 
-            _dialoguePane = new DialogueEditorPaneController(_repo);
+            _dialoguePane = new DialogueEditorPaneController(_repo, _validator.LuaLinter);
             _dialoguePane.OnDataModified += HandleActiveRecordModified;
+            _dialoguePane.OnLuaBufferChanged += HandleLuaBufferChanged;
             _dialoguePane.OnRequestCreateOverride += CreateOverrideForSelected;
             _dialoguePane.OnRequestRevertOverride += RevertOverrideForSelected;
             _dialoguePane.OnStatusNotification += msg => ShowNotification(new GUIContent(msg));
@@ -282,8 +303,9 @@ namespace Project109.ModContentEditor.UI
             _flagPane.OnRequestCreateOverride += CreateOverrideForSelected;
             _flagPane.OnRequestRevertOverride += RevertOverrideForSelected;
 
-            _routePane = new DialogueRouteEditorPaneController(_repo);
+            _routePane = new DialogueRouteEditorPaneController(_repo, _validator.LuaLinter);
             _routePane.OnDataModified += HandleActiveRecordModified;
+            _routePane.OnLuaBufferChanged += HandleLuaBufferChanged;
             _routePane.OnRequestCreateOverride += CreateOverrideForSelected;
             _routePane.OnRequestRevertOverride += RevertOverrideForSelected;
             _routePane.OnJumpToDialogueRequested += dlgId => JumpToDialogueAndPreview(dlgId, null, openPreview: false);
@@ -775,21 +797,45 @@ namespace Project109.ModContentEditor.UI
             UpdateUnsavedState();
         }
 
+        private void HandleLuaBufferChanged()
+        {
+            RunValidationOnSelected();
+            UpdateUnsavedState();
+        }
+
+        private string ResolveLiveLuaBuffer(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            if (_cardPane != null && _cardPane.TryGetUnsavedLuaBuffer(path, out string cardText)) return cardText;
+            if (_unitPane != null && _unitPane.TryGetUnsavedLuaBuffer(path, out string unitText)) return unitText;
+            if (_dialoguePane != null && _dialoguePane.TryGetUnsavedLuaBuffer(path, out string dlgText)) return dlgText;
+            if (_routePane != null && _routePane.TryGetUnsavedLuaBuffer(path, out string routeText)) return routeText;
+            return null;
+        }
+
+        private bool HasAnyUnsavedLuaChanges()
+        {
+            return (_cardPane != null && _cardPane.HasUnsavedLuaChanges) ||
+                   (_unitPane != null && _unitPane.HasUnsavedLuaChanges) ||
+                   (_dialoguePane != null && _dialoguePane.HasUnsavedLuaChanges) ||
+                   (_routePane != null && _routePane.HasUnsavedLuaChanges);
+        }
+
         private void RunValidationOnSelected()
         {
             if (_validationBar == null) return;
 
             if (_selectedCard != null)
             {
-                _validationBar.SetIssues(_validator.ValidateCard(_selectedCard));
+                _validationBar.SetIssues(_validator.ValidateCard(_selectedCard, ResolveLiveLuaBuffer));
             }
             else if (_selectedUnit != null)
             {
-                _validationBar.SetIssues(_validator.ValidateUnit(_selectedUnit));
+                _validationBar.SetIssues(_validator.ValidateUnit(_selectedUnit, ResolveLiveLuaBuffer));
             }
             else if (_selectedDialogue != null)
             {
-                _validationBar.SetIssues(_validator.ValidateDialogue(_selectedDialogue));
+                _validationBar.SetIssues(_validator.ValidateDialogue(_selectedDialogue, ResolveLiveLuaBuffer));
             }
             else if (_selectedFlag != null)
             {
@@ -797,7 +843,7 @@ namespace Project109.ModContentEditor.UI
             }
             else if (_selectedRoute != null)
             {
-                _validationBar.SetIssues(_validator.ValidateDialogueRoute(_selectedRoute));
+                _validationBar.SetIssues(_validator.ValidateDialogueRoute(_selectedRoute, ResolveLiveLuaBuffer));
             }
             else
             {
@@ -837,18 +883,19 @@ namespace Project109.ModContentEditor.UI
                 .Where(r => r.IsDirty)
                 .ToList();
 
+            bool hasDirtyLua = HasAnyUnsavedLuaChanges();
             if (dirtyCards.Count == 0 && dirtyUnits.Count == 0 && dirtyDialogues.Count == 0 &&
-                dirtyFlags.Count == 0 && dirtyRoutes.Count == 0)
+                dirtyFlags.Count == 0 && dirtyRoutes.Count == 0 && !hasDirtyLua)
             {
                 ShowNotification(new GUIContent("저장할 변경사항이 없습니다."));
                 return true;
             }
 
-            // 저장 전 검증: Error가 1건이라도 있으면 저장 차단
+            // 저장 전 검증: Error가 1건이라도 있으면 저장 차단 (인라인 Lua 미저장 버퍼 포함)
             var blockingErrors = new List<string>();
             foreach (var rec in dirtyCards)
             {
-                var issues = _validator.ValidateCard(rec);
+                var issues = _validator.ValidateCard(rec, ResolveLiveLuaBuffer);
                 foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
                 {
                     blockingErrors.Add($"[Card:{rec.Id}] {issue.Message}");
@@ -856,7 +903,7 @@ namespace Project109.ModContentEditor.UI
             }
             foreach (var rec in dirtyUnits)
             {
-                var issues = _validator.ValidateUnit(rec);
+                var issues = _validator.ValidateUnit(rec, ResolveLiveLuaBuffer);
                 foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
                 {
                     blockingErrors.Add($"[Unit:{rec.Id}] {issue.Message}");
@@ -864,7 +911,7 @@ namespace Project109.ModContentEditor.UI
             }
             foreach (var rec in dirtyDialogues)
             {
-                var issues = _validator.ValidateDialogue(rec);
+                var issues = _validator.ValidateDialogue(rec, ResolveLiveLuaBuffer);
                 foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
                 {
                     blockingErrors.Add($"[Dialogue:{rec.Id}] {issue.Message}");
@@ -880,10 +927,43 @@ namespace Project109.ModContentEditor.UI
             }
             foreach (var rec in dirtyRoutes)
             {
-                var issues = _validator.ValidateDialogueRoute(rec);
+                var issues = _validator.ValidateDialogueRoute(rec, ResolveLiveLuaBuffer);
                 foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
                 {
                     blockingErrors.Add($"[DialogueRoute:{rec.Id}] {issue.Message}");
+                }
+            }
+
+            // YAML은 수정되지 않았지만 인라인 Lua만 수정된 선택 항목도 Error 검사
+            if (hasDirtyLua)
+            {
+                if (_selectedCard != null && !dirtyCards.Contains(_selectedCard))
+                {
+                    foreach (var issue in _validator.ValidateCard(_selectedCard, ResolveLiveLuaBuffer).Where(i => i.Severity == ValidationSeverity.Error))
+                    {
+                        blockingErrors.Add($"[Card Lua:{_selectedCard.Id}] {issue.Message}");
+                    }
+                }
+                if (_selectedUnit != null && !dirtyUnits.Contains(_selectedUnit))
+                {
+                    foreach (var issue in _validator.ValidateUnit(_selectedUnit, ResolveLiveLuaBuffer).Where(i => i.Severity == ValidationSeverity.Error))
+                    {
+                        blockingErrors.Add($"[Unit Lua:{_selectedUnit.Id}] {issue.Message}");
+                    }
+                }
+                if (_selectedDialogue != null && !dirtyDialogues.Contains(_selectedDialogue))
+                {
+                    foreach (var issue in _validator.ValidateDialogue(_selectedDialogue, ResolveLiveLuaBuffer).Where(i => i.Severity == ValidationSeverity.Error))
+                    {
+                        blockingErrors.Add($"[Choice Lua:{_selectedDialogue.Id}] {issue.Message}");
+                    }
+                }
+                if (_selectedRoute != null && !dirtyRoutes.Contains(_selectedRoute))
+                {
+                    foreach (var issue in _validator.ValidateDialogueRoute(_selectedRoute, ResolveLiveLuaBuffer).Where(i => i.Severity == ValidationSeverity.Error))
+                    {
+                        blockingErrors.Add($"[Predicate Lua:{_selectedRoute.Id}] {issue.Message}");
+                    }
                 }
             }
 
@@ -895,6 +975,32 @@ namespace Project109.ModContentEditor.UI
                     "확인");
                 RunValidationOnSelected();
                 return false;
+            }
+
+            int savedLuaCount = 0;
+            if (hasDirtyLua)
+            {
+                string luaSaveErr = null;
+                if (_cardPane != null && _cardPane.HasUnsavedLuaChanges)
+                {
+                    if (!_cardPane.TrySaveDirtyLua(out luaSaveErr)) { ShowLuaSaveError(luaSaveErr); return false; }
+                    savedLuaCount++;
+                }
+                if (_unitPane != null && _unitPane.HasUnsavedLuaChanges)
+                {
+                    if (!_unitPane.TrySaveDirtyLua(out luaSaveErr)) { ShowLuaSaveError(luaSaveErr); return false; }
+                    savedLuaCount++;
+                }
+                if (_dialoguePane != null && _dialoguePane.HasUnsavedLuaChanges)
+                {
+                    if (!_dialoguePane.TrySaveDirtyLua(out luaSaveErr)) { ShowLuaSaveError(luaSaveErr); return false; }
+                    savedLuaCount++;
+                }
+                if (_routePane != null && _routePane.HasUnsavedLuaChanges)
+                {
+                    if (!_routePane.TrySaveDirtyLua(out luaSaveErr)) { ShowLuaSaveError(luaSaveErr); return false; }
+                    savedLuaCount++;
+                }
             }
 
             bool createLuaIfMissing = _createLuaOnSaveToggle != null && _createLuaOnSaveToggle.value;
@@ -918,7 +1024,7 @@ namespace Project109.ModContentEditor.UI
                 }
             }
 
-            int savedCount = _repo.SaveModifiedOnly();
+            int savedCount = _repo.SaveModifiedOnly() + savedLuaCount;
             _listView?.RefreshItems();
             if (_selectedCard != null) _cardPane.Bind(_selectedCard, GetActiveCardTabKind());
             if (_selectedUnit != null) _unitPane.Bind(_selectedUnit);
@@ -931,9 +1037,18 @@ namespace Project109.ModContentEditor.UI
             return true;
         }
 
+        private void ShowLuaSaveError(string luaSaveErr)
+        {
+            if (!string.IsNullOrEmpty(luaSaveErr))
+            {
+                EditorUtility.DisplayDialog("Lua 저장 차단", luaSaveErr, "확인");
+            }
+            RunValidationOnSelected();
+        }
+
         private void UpdateUnsavedState()
         {
-            bool dirty = _repo != null && _repo.HasAnyDirtyRecords();
+            bool dirty = (_repo != null && _repo.HasAnyDirtyRecords()) || HasAnyUnsavedLuaChanges();
             hasUnsavedChanges = dirty;
             saveChangesMessage = "저장되지 않은 모드 콘텐츠 변경사항이 있습니다. 저장하고 닫으시겠습니까?";
         }

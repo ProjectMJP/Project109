@@ -5,6 +5,7 @@ using GameItem.Types;
 using Project109.ModContentEditor.Core.Preview;
 using Project109.ModContentEditor.Core.Validation;
 using Project109.ModContentEditor.Core.Workspace;
+using Project109.ModContentEditor.UI.Controls;
 using UnityEditorInternal;
 using UnityEngine.UIElements;
 
@@ -19,21 +20,46 @@ namespace Project109.ModContentEditor.UI.Controllers
     public sealed class DialogueRouteEditorPaneController
     {
         private readonly ModWorkspaceRepository _repo;
+        private readonly ModLuaStaticLinter _luaLinter;
         private readonly VisualElement _root;
         private ModRecord<DialogueRouteData> _record;
+        private InlineLuaEditorElement _inlineLuaEditor;
+        private Foldout _inlineLuaFoldout;
 
         public VisualElement Root => _root;
 
         public event Action OnDataModified;
+        public event Action OnLuaBufferChanged;
         public event Action OnRequestCreateOverride;
         public event Action OnRequestRevertOverride;
         public event Action<string> OnJumpToDialogueRequested;
         public event Action<string> OnStatusNotification;
 
-        public DialogueRouteEditorPaneController(ModWorkspaceRepository repo)
+        public DialogueRouteEditorPaneController(ModWorkspaceRepository repo, ModLuaStaticLinter luaLinter = null)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+            _luaLinter = luaLinter ?? new ModLuaStaticLinter(_repo);
             _root = new VisualElement();
+        }
+
+        public bool HasUnsavedLuaChanges => _inlineLuaEditor != null && _inlineLuaEditor.HasUnsavedChanges;
+
+        public bool TryGetUnsavedLuaBuffer(string path, out string text)
+        {
+            text = null;
+            return _inlineLuaEditor != null && _inlineLuaEditor.TryGetUnsavedBuffer(path, out text);
+        }
+
+        public bool TrySaveDirtyLua(out string errorMessage)
+        {
+            errorMessage = null;
+            if (_inlineLuaEditor == null || !_inlineLuaEditor.HasUnsavedChanges) return true;
+            return _inlineLuaEditor.TrySave(out errorMessage);
+        }
+
+        public bool CheckExternalLuaModification()
+        {
+            return _inlineLuaEditor != null && _inlineLuaEditor.CheckExternalModification();
         }
 
         public void Bind(ModRecord<DialogueRouteData> record)
@@ -44,12 +70,22 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         public void FocusField(string fieldKey)
         {
-            // 단일 스크롤 인스펙터
+            if (string.IsNullOrEmpty(fieldKey)) return;
+
+            int? targetLine = InlineLuaEditorElement.TryExtractLineNumber(fieldKey);
+            string baseKey = InlineLuaEditorElement.StripLineSuffix(fieldKey);
+            if (baseKey.StartsWith("luaPredicate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_inlineLuaFoldout != null) _inlineLuaFoldout.value = true;
+                _inlineLuaEditor?.FocusLine(targetLine ?? 1);
+            }
         }
 
         private void Rebuild()
         {
             _root.Clear();
+            _inlineLuaEditor = null;
+            _inlineLuaFoldout = null;
             if (_record == null || _record.Data == null)
             {
                 var empty = new Label("편집할 대화 라우트를 선택하세요.");
@@ -628,9 +664,49 @@ namespace Project109.ModContentEditor.UI.Controllers
             var predField = new TextField("Predicate 스크립트") { value = route.luaPredicate ?? string.Empty };
             predField.style.flexGrow = 1;
             predField.SetEnabled(!isReadOnly);
+
+            _inlineLuaFoldout = new Foldout
+            {
+                text = "Predicate Lua 빠른 편집 & 정적 린트",
+                value = false
+            };
+            _inlineLuaFoldout.style.marginTop = 4;
+
+            _inlineLuaEditor = new InlineLuaEditorElement(_repo, _luaLinter);
+            _inlineLuaEditor.OnBufferChanged += () => OnLuaBufferChanged?.Invoke();
+            _inlineLuaEditor.OnScriptSaved += _ => OnLuaBufferChanged?.Invoke();
+            _inlineLuaEditor.OnStatusNotification += msg => OnStatusNotification?.Invoke(msg);
+            _inlineLuaFoldout.Add(_inlineLuaEditor);
+
+            void BindInlinePredicate()
+            {
+                string raw = (route.luaPredicate ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(raw))
+                {
+                    _inlineLuaFoldout.style.display = DisplayStyle.None;
+                    _inlineLuaEditor.Bind(string.Empty, false, isReadOnly, new LuaLintContext { Kind = ModLuaScriptKind.Predicate, ModId = modId }, null);
+                    return;
+                }
+
+                _inlineLuaFoldout.style.display = DisplayStyle.Flex;
+                string norm = ModContentValidator.NormalizeChoiceLuaScriptName(raw);
+                string path = _repo.ResolvePredicateLuaPath(modId, norm, out bool exists, out bool isCaseMismatch, out string actualBaseName);
+                var lintCtx = new LuaLintContext
+                {
+                    Kind = ModLuaScriptKind.Predicate,
+                    ModId = modId,
+                    FieldKeyPrefix = "luaPredicate",
+                    ExpectedBaseName = norm,
+                    ActualDiskBaseName = actualBaseName,
+                    IsCaseMismatch = isCaseMismatch
+                };
+                _inlineLuaEditor.Bind(path, exists, isReadOnly, lintCtx, () => ModLuaScaffoldTemplates.BuildPredicateLuaTemplate(norm));
+            }
+
             predField.RegisterValueChangedCallback(evt =>
             {
                 route.luaPredicate = evt.newValue ?? string.Empty;
+                BindInlinePredicate();
                 OnDataModified?.Invoke();
             });
             row.Add(predField);
@@ -650,14 +726,18 @@ namespace Project109.ModContentEditor.UI.Controllers
                 if (!exists && !string.IsNullOrEmpty(path))
                 {
                     _repo.FileSystem.WriteAllText(path, ModLuaScaffoldTemplates.BuildPredicateLuaTemplate(norm));
+                    _repo.RefreshLuaScriptIndices();
                     OnStatusNotification?.Invoke($"Predicate Lua 생성됨: {norm}.lua");
                 }
+
+                BindInlinePredicate();
+                OnLuaBufferChanged?.Invoke();
 
                 if (!string.IsNullOrEmpty(path) && _repo.FileSystem.FileExists(path))
                 {
                     InternalEditorUtility.OpenFileAtLineExternal(path, 1);
                 }
-            }) { text = "Lua 생성/열기" };
+            }) { text = "Lua 외부 열기" };
             openOrCreateBtn.style.marginLeft = 4;
             openOrCreateBtn.SetEnabled(!isReadOnly);
             row.Add(openOrCreateBtn);
@@ -666,6 +746,9 @@ namespace Project109.ModContentEditor.UI.Controllers
             var hint = new Label("Scripts/Predicates/<이름>.lua의 Evaluate(ctx)를 호출합니다. 에디터 Preview에서는 가상 토글로 우회합니다.");
             hint.AddToClassList("mce-muted");
             section.Add(hint);
+
+            section.Add(_inlineLuaFoldout);
+            BindInlinePredicate();
 
             _root.Add(section);
         }

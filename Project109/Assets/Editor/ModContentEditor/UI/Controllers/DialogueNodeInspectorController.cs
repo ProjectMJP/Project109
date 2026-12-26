@@ -4,6 +4,7 @@ using System.Linq;
 using Project109.ModContentEditor.Core.Preview;
 using Project109.ModContentEditor.Core.Validation;
 using Project109.ModContentEditor.Core.Workspace;
+using Project109.ModContentEditor.UI.Controls;
 using UnityEditorInternal;
 using UnityEngine.UIElements;
 
@@ -19,33 +20,113 @@ namespace Project109.ModContentEditor.UI.Controllers
         private const string EndChoiceOptionLabel = "(종료: \"\")";
 
         private readonly ModWorkspaceRepository _repo;
+        private readonly ModLuaStaticLinter _luaLinter;
         private readonly ScrollView _root;
 
         private ModRecord<DialogueData> _record;
         private int _selectedNodeIndex = -1;
         private bool _isReadOnly;
 
+        private readonly Dictionary<int, InlineLuaEditorElement> _choiceLuaEditors = new Dictionary<int, InlineLuaEditorElement>();
+        private readonly Dictionary<int, VisualElement> _choiceLuaContainers = new Dictionary<int, VisualElement>();
+        private readonly HashSet<int> _expandedChoiceLuaIndices = new HashSet<int>();
+
         public VisualElement Root => _root;
 
         public event Action<bool> OnNodeModified; // bool rebuildGraph
+        public event Action OnLuaBufferChanged;
         public event Action<string, string> OnNodeIdRenamed; // oldId, newId
         public event Action<int> OnRequestPreviewFromNode;
         public event Action<int> OnRequestDuplicateNode;
         public event Action<int> OnRequestDeleteNode;
         public event Action<string> OnStatusNotification;
 
-        public DialogueNodeInspectorController(ModWorkspaceRepository repo)
+        public DialogueNodeInspectorController(ModWorkspaceRepository repo, ModLuaStaticLinter luaLinter = null)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+            _luaLinter = luaLinter ?? new ModLuaStaticLinter(_repo);
             _root = new ScrollView();
             _root.AddToClassList("mce-dg-inspector-scroll");
         }
 
+        public bool HasUnsavedLuaChanges
+        {
+            get
+            {
+                foreach (var editor in _choiceLuaEditors.Values)
+                {
+                    if (editor != null && editor.HasUnsavedChanges) return true;
+                }
+                return false;
+            }
+        }
+
+        public bool TryGetUnsavedLuaBuffer(string path, out string text)
+        {
+            text = null;
+            foreach (var editor in _choiceLuaEditors.Values)
+            {
+                if (editor != null && editor.TryGetUnsavedBuffer(path, out text))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TrySaveDirtyLua(out string errorMessage)
+        {
+            errorMessage = null;
+            foreach (var editor in _choiceLuaEditors.Values)
+            {
+                if (editor != null && editor.HasUnsavedChanges)
+                {
+                    if (!editor.TrySave(out errorMessage))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        public bool CheckExternalLuaModification()
+        {
+            bool hasConflict = false;
+            foreach (var editor in _choiceLuaEditors.Values)
+            {
+                if (editor != null && editor.CheckExternalModification())
+                {
+                    hasConflict = true;
+                }
+            }
+            return hasConflict;
+        }
+
+        public void FocusChoiceLua(int choiceIndex, int? lineNumber)
+        {
+            _expandedChoiceLuaIndices.Add(choiceIndex);
+            if (_choiceLuaContainers.TryGetValue(choiceIndex, out VisualElement host) && host != null)
+            {
+                host.style.display = DisplayStyle.Flex;
+            }
+
+            if (_choiceLuaEditors.TryGetValue(choiceIndex, out InlineLuaEditorElement editor) && editor != null)
+            {
+                editor.FocusLine(lineNumber ?? 1);
+            }
+        }
+
         public void Bind(ModRecord<DialogueData> record, int selectedNodeIndex)
         {
+            bool changedTarget = !ReferenceEquals(_record, record) || _selectedNodeIndex != selectedNodeIndex;
             _record = record;
             _selectedNodeIndex = selectedNodeIndex;
             _isReadOnly = record == null || record.IsReadOnlyFromLowerLayer;
+            if (changedTarget)
+            {
+                _expandedChoiceLuaIndices.Clear();
+            }
 
             RebuildUI();
         }
@@ -53,6 +134,8 @@ namespace Project109.ModContentEditor.UI.Controllers
         private void RebuildUI()
         {
             _root.Clear();
+            _choiceLuaEditors.Clear();
+            _choiceLuaContainers.Clear();
 
             if (_record == null || _record.Data == null)
             {
@@ -478,7 +561,7 @@ namespace Project109.ModContentEditor.UI.Controllers
                     card.Add(nextDropdown);
                     card.Add(nextTextField);
 
-                    // luaScript + 외부 열기 / 누락 스캐폴드 생성 버튼
+                    // luaScript + 인라인 편집 토글 + 외부 열기 / 누락 스캐폴드 생성 버튼
                     var luaRow = new VisualElement();
                     luaRow.AddToClassList("mce-row");
 
@@ -487,25 +570,98 @@ namespace Project109.ModContentEditor.UI.Controllers
                     luaField.SetEnabled(!_isReadOnly);
                     luaRow.Add(luaField);
 
+                    var inlineToggleBtn = new Button { text = "인라인" };
+                    inlineToggleBtn.AddToClassList("mce-compact-btn");
+                    inlineToggleBtn.style.marginLeft = 4;
+                    inlineToggleBtn.style.flexShrink = 0;
+
                     var luaActionBtn = new Button();
                     luaActionBtn.style.marginLeft = 4;
                     luaActionBtn.style.flexShrink = 0;
 
-                    void RefreshLuaButton()
+                    var inlineHost = new VisualElement();
+                    bool initiallyExpanded = _expandedChoiceLuaIndices.Contains(choiceIdx);
+                    inlineHost.style.display = initiallyExpanded ? DisplayStyle.Flex : DisplayStyle.None;
+                    _choiceLuaContainers[choiceIdx] = inlineHost;
+
+                    var inlineEditor = new InlineLuaEditorElement(_repo, _luaLinter);
+                    inlineEditor.OnBufferChanged += () => OnLuaBufferChanged?.Invoke();
+                    inlineEditor.OnScriptSaved += _ =>
+                    {
+                        RefreshChoiceLuaControls();
+                        OnLuaBufferChanged?.Invoke();
+                    };
+                    inlineEditor.OnStatusNotification += msg => OnStatusNotification?.Invoke(msg);
+                    inlineHost.Add(inlineEditor);
+                    _choiceLuaEditors[choiceIdx] = inlineEditor;
+
+                    void BindInlineChoiceLua()
+                    {
+                        string raw = (choice.luaScript ?? string.Empty).Trim();
+                        if (string.IsNullOrEmpty(raw))
+                        {
+                            inlineHost.style.display = DisplayStyle.None;
+                            inlineEditor.Bind(string.Empty, false, _isReadOnly, new LuaLintContext { Kind = ModLuaScriptKind.Choice, ModId = _record.ModId, OwnerDialogue = dialogue }, null);
+                            return;
+                        }
+
+                        string norm = ModContentValidator.NormalizeChoiceLuaScriptName(raw);
+                        string luaPath = _repo.ResolveChoiceLuaPath(_record.ModId, norm, out bool exists, out bool isCaseMismatch, out string actualBaseName);
+                        string nodeKey = !string.IsNullOrWhiteSpace(node.nodeID) ? $"node:{node.nodeID}" : $"nodes[{_selectedNodeIndex}]";
+                        var lintCtx = new LuaLintContext
+                        {
+                            Kind = ModLuaScriptKind.Choice,
+                            ModId = _record.ModId,
+                            FieldKeyPrefix = $"{nodeKey}.choice[{choiceIdx}].luaScript",
+                            ExpectedBaseName = norm,
+                            ActualDiskBaseName = actualBaseName,
+                            IsCaseMismatch = isCaseMismatch,
+                            OwnerDialogue = dialogue
+                        };
+
+                        inlineEditor.Bind(
+                            luaPath,
+                            exists,
+                            _isReadOnly,
+                            lintCtx,
+                            () => ModLuaScaffoldTemplates.BuildChoiceLuaTemplate(norm));
+                    }
+
+                    void RefreshChoiceLuaControls()
                     {
                         string raw = (choice.luaScript ?? string.Empty).Trim();
                         if (string.IsNullOrEmpty(raw))
                         {
                             luaActionBtn.text = "스캐폴드 생성";
                             luaActionBtn.SetEnabled(!_isReadOnly);
+                            inlineToggleBtn.SetEnabled(false);
+                            inlineHost.style.display = DisplayStyle.None;
                             return;
                         }
 
                         string norm = ModContentValidator.NormalizeChoiceLuaScriptName(raw);
                         _repo.ResolveChoiceLuaPath(_record.ModId, norm, out bool exists);
-                        luaActionBtn.text = exists ? "Lua 열기" : "Lua 생성 & 열기";
+                        luaActionBtn.text = exists ? "외부 열기" : "생성 & 열기";
                         luaActionBtn.SetEnabled(exists || !_isReadOnly);
+                        inlineToggleBtn.SetEnabled(true);
+                        bool expanded = _expandedChoiceLuaIndices.Contains(choiceIdx);
+                        inlineToggleBtn.text = expanded ? "인라인 ▲" : "인라인 ▼";
+                        inlineHost.style.display = expanded ? DisplayStyle.Flex : DisplayStyle.None;
                     }
+
+                    inlineToggleBtn.clicked += () =>
+                    {
+                        if (_expandedChoiceLuaIndices.Contains(choiceIdx))
+                        {
+                            _expandedChoiceLuaIndices.Remove(choiceIdx);
+                        }
+                        else
+                        {
+                            _expandedChoiceLuaIndices.Add(choiceIdx);
+                            BindInlineChoiceLua();
+                        }
+                        RefreshChoiceLuaControls();
+                    };
 
                     luaActionBtn.clicked += () =>
                     {
@@ -528,11 +684,13 @@ namespace Project109.ModContentEditor.UI.Controllers
                         {
                             if (_isReadOnly) return;
                             _repo.FileSystem.WriteAllText(luaPath, ModLuaScaffoldTemplates.BuildChoiceLuaTemplate(norm));
+                            _repo.RefreshLuaScriptIndices();
                             OnStatusNotification?.Invoke($"Choice Lua 스캐폴드 생성: {norm}.lua");
                             OnNodeModified?.Invoke(false);
                         }
 
-                        RefreshLuaButton();
+                        BindInlineChoiceLua();
+                        RefreshChoiceLuaControls();
                         if (!string.IsNullOrEmpty(luaPath))
                         {
                             InternalEditorUtility.OpenFileAtLineExternal(luaPath, 1);
@@ -542,13 +700,17 @@ namespace Project109.ModContentEditor.UI.Controllers
                     luaField.RegisterValueChangedCallback(evt =>
                     {
                         choice.luaScript = (evt.newValue ?? string.Empty).Trim();
-                        RefreshLuaButton();
+                        BindInlineChoiceLua();
+                        RefreshChoiceLuaControls();
                         OnNodeModified?.Invoke(true);
                     });
 
-                    RefreshLuaButton();
+                    BindInlineChoiceLua();
+                    RefreshChoiceLuaControls();
+                    luaRow.Add(inlineToggleBtn);
                     luaRow.Add(luaActionBtn);
                     card.Add(luaRow);
+                    card.Add(inlineHost);
 
                     section.Add(card);
                 }

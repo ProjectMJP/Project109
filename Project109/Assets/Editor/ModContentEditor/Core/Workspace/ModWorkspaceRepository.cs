@@ -57,6 +57,8 @@ namespace Project109.ModContentEditor.Core.Workspace
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _relicIdsByMod =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _battleIdsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _interactableIdsByMod =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<string, string>> _locKeysByMod =
@@ -103,6 +105,7 @@ namespace Project109.ModContentEditor.Core.Workspace
             _choiceScriptsByMod.Clear();
             _predicateScriptsByMod.Clear();
             _relicIdsByMod.Clear();
+            _battleIdsByMod.Clear();
             _interactableIdsByMod.Clear();
             _locKeysByMod.Clear();
             _enemyReferencedCardIds.Clear();
@@ -327,6 +330,11 @@ namespace Project109.ModContentEditor.Core.Workspace
         public HashSet<string> GetMergedRelicIdsUpToMod(string modId)
         {
             return GetMergedStringSet(_relicIdsByMod, modId, StringComparer.Ordinal);
+        }
+
+        public HashSet<string> GetMergedBattleIdsUpToMod(string modId)
+        {
+            return GetMergedStringSet(_battleIdsByMod, modId, StringComparer.Ordinal);
         }
 
         public HashSet<string> GetMergedCardIdsUpToMod(string modId)
@@ -1223,56 +1231,147 @@ namespace Project109.ModContentEditor.Core.Workspace
             RefreshAllOverrideMetadata();
         }
 
-        public string ResolveCardLuaPath(string modId, string cardId, out bool exists)
+        /// <summary>
+        /// 인라인 Lua 스크립트 생성·저장 후 스크립트 인덱스(Choices/Predicates/적 참조 카드)를 경량 갱신합니다.
+        /// </summary>
+        public void RefreshLuaScriptIndices()
         {
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                _cardTagsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "CardTags"), "*.lua");
+                _choiceScriptsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "Choices"), "*.lua");
+                _predicateScriptsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "Predicates"), "*.lua");
+            }
+            RefreshEnemyReferencedCardIds();
+        }
+
+        /// <summary>
+        /// 지정 디렉터리(재귀)에서 기대 파일명과 대소문자 무시로 일치하는 실제 디스크 파일 경로를 탐색하여
+        /// Windows 등 대소문자 비구분 OS에서도 정확한 대소문자 불일치 여부를 판별합니다.
+        /// </summary>
+        public bool TryFindLuaFileWithActualCase(
+            string directoryPath,
+            string expectedBaseName,
+            out string actualFilePath,
+            out string actualBaseName,
+            out bool isCaseMismatch)
+        {
+            actualFilePath = string.Empty;
+            actualBaseName = string.Empty;
+            isCaseMismatch = false;
+
+            if (string.IsNullOrWhiteSpace(directoryPath) || string.IsNullOrWhiteSpace(expectedBaseName))
+            {
+                return false;
+            }
+
+            string[] files = _fs.GetFiles(directoryPath, "*.lua", recursive: true);
+            string fallbackPath = null;
+            string fallbackBase = null;
+
+            for (int i = 0; i < files.Length; i++)
+            {
+                string file = files[i];
+                string baseName = Path.GetFileNameWithoutExtension(file);
+                if (string.Equals(baseName, expectedBaseName, StringComparison.Ordinal))
+                {
+                    actualFilePath = file;
+                    actualBaseName = baseName;
+                    isCaseMismatch = false;
+                    return true;
+                }
+
+                if (fallbackPath == null && string.Equals(baseName, expectedBaseName, StringComparison.OrdinalIgnoreCase))
+                {
+                    fallbackPath = file;
+                    fallbackBase = baseName;
+                }
+            }
+
+            if (fallbackPath != null)
+            {
+                actualFilePath = fallbackPath;
+                actualBaseName = fallbackBase;
+                isCaseMismatch = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        public string ResolveCardLuaPath(string modId, string cardId, out bool exists, out bool isCaseMismatch, out string actualBaseName)
+        {
+            isCaseMismatch = false;
+            actualBaseName = string.Empty;
             ModLayerInfo layer = GetLayer(modId);
-            if (layer == null)
+            if (layer == null || string.IsNullOrWhiteSpace(cardId))
             {
                 exists = false;
                 return string.Empty;
             }
 
-            string path = Path.Combine(layer.RootPath, "Scripts", "Cards", cardId + ".lua");
-            exists = _fs.FileExists(path);
-            return path;
+            string cardsDir = Path.Combine(layer.RootPath, "Scripts", "Cards");
+            if (TryFindLuaFileWithActualCase(cardsDir, cardId, out string actualPath, out actualBaseName, out isCaseMismatch))
+            {
+                exists = true;
+                return actualPath;
+            }
+
+            exists = false;
+            return Path.Combine(cardsDir, cardId + ".lua");
+        }
+
+        public string ResolveCardLuaPath(string modId, string cardId, out bool exists)
+        {
+            return ResolveCardLuaPath(modId, cardId, out exists, out _, out _);
         }
 
         /// <summary>
         /// 유닛 AI Lua 경로를 런타임 NPCUnitData.ResolveAndValidate와 동일한 순서(Scripts/NPCs -> Scripts/Enemies)로 탐색합니다.
         /// </summary>
-        public string ResolveUnitLuaPath(string modId, string unitId, out bool exists)
+        public string ResolveUnitLuaPath(string modId, string unitId, out bool exists, out bool isCaseMismatch, out string actualBaseName)
         {
+            isCaseMismatch = false;
+            actualBaseName = string.Empty;
             ModLayerInfo layer = GetLayer(modId);
-            if (layer == null)
+            if (layer == null || string.IsNullOrWhiteSpace(unitId))
             {
                 exists = false;
                 return string.Empty;
             }
 
-            string npcPath = Path.Combine(layer.RootPath, "Scripts", "NPCs", unitId + ".lua");
-            if (_fs.FileExists(npcPath))
+            string npcDir = Path.Combine(layer.RootPath, "Scripts", "NPCs");
+            if (TryFindLuaFileWithActualCase(npcDir, unitId, out string npcActual, out actualBaseName, out isCaseMismatch))
             {
                 exists = true;
-                return npcPath;
+                return npcActual;
             }
 
-            string enemyPath = Path.Combine(layer.RootPath, "Scripts", "Enemies", unitId + ".lua");
-            if (_fs.FileExists(enemyPath))
+            string enemyDir = Path.Combine(layer.RootPath, "Scripts", "Enemies");
+            if (TryFindLuaFileWithActualCase(enemyDir, unitId, out string enemyActual, out actualBaseName, out isCaseMismatch))
             {
                 exists = true;
-                return enemyPath;
+                return enemyActual;
             }
 
             exists = false;
-            return enemyPath;
+            return Path.Combine(enemyDir, unitId + ".lua");
+        }
+
+        public string ResolveUnitLuaPath(string modId, string unitId, out bool exists)
+        {
+            return ResolveUnitLuaPath(modId, unitId, out exists, out _, out _);
         }
 
         /// <summary>
         /// Choice Lua 스크립트(Scripts/Choices/&lt;name&gt;.lua)를 대상 모드부터 하위(Core) 레이어 순으로 탐색합니다.
-        /// 미존재 시 대상 모드에 생성할 표준 경로를 반환합니다.
+        /// 실제 디스크 파일명의 대소문자 불일치 여부도 함께 반환합니다.
         /// </summary>
-        public string ResolveChoiceLuaPath(string modId, string scriptName, out bool exists)
+        public string ResolveChoiceLuaPath(string modId, string scriptName, out bool exists, out bool isCaseMismatch, out string actualBaseName)
         {
+            isCaseMismatch = false;
+            actualBaseName = string.Empty;
             string trimmed = (scriptName ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmed))
             {
@@ -1289,23 +1388,10 @@ namespace Project109.ModContentEditor.Core.Workspace
                 if (layer.OrderIndex > maxOrder) continue;
 
                 string choicesDir = Path.Combine(layer.RootPath, "Scripts", "Choices");
-                string directPath = Path.Combine(choicesDir, trimmed + ".lua");
-                if (_fs.FileExists(directPath))
+                if (TryFindLuaFileWithActualCase(choicesDir, trimmed, out string actualPath, out actualBaseName, out isCaseMismatch))
                 {
                     exists = true;
-                    return directPath;
-                }
-
-                // 하위 폴더 또는 대소문자 차이까지 탐색 (LuaManager.LoadChoiceScript 대소문자 무시 호환)
-                string[] allLuaFiles = _fs.GetFiles(choicesDir, "*.lua", recursive: true);
-                for (int f = 0; f < allLuaFiles.Length; f++)
-                {
-                    string baseName = Path.GetFileNameWithoutExtension(allLuaFiles[f]);
-                    if (string.Equals(baseName, trimmed, StringComparison.OrdinalIgnoreCase))
-                    {
-                        exists = true;
-                        return allLuaFiles[f];
-                    }
+                    return actualPath;
                 }
             }
 
@@ -1315,11 +1401,19 @@ namespace Project109.ModContentEditor.Core.Workspace
                 : string.Empty;
         }
 
+        public string ResolveChoiceLuaPath(string modId, string scriptName, out bool exists)
+        {
+            return ResolveChoiceLuaPath(modId, scriptName, out exists, out _, out _);
+        }
+
         /// <summary>
         /// Dialogue Predicate Lua 스크립트(Scripts/Predicates/&lt;name&gt;.lua)를 대상 모드부터 하위(Core) 레이어 순으로 탐색합니다.
+        /// 실제 디스크 파일명의 대소문자 불일치 여부도 함께 반환합니다.
         /// </summary>
-        public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists)
+        public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists, out bool isCaseMismatch, out string actualBaseName)
         {
+            isCaseMismatch = false;
+            actualBaseName = string.Empty;
             string trimmed = (scriptName ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmed))
             {
@@ -1336,22 +1430,10 @@ namespace Project109.ModContentEditor.Core.Workspace
                 if (layer.OrderIndex > maxOrder) continue;
 
                 string predDir = Path.Combine(layer.RootPath, "Scripts", "Predicates");
-                string directPath = Path.Combine(predDir, trimmed + ".lua");
-                if (_fs.FileExists(directPath))
+                if (TryFindLuaFileWithActualCase(predDir, trimmed, out string actualPath, out actualBaseName, out isCaseMismatch))
                 {
                     exists = true;
-                    return directPath;
-                }
-
-                string[] allLuaFiles = _fs.GetFiles(predDir, "*.lua", recursive: true);
-                for (int f = 0; f < allLuaFiles.Length; f++)
-                {
-                    string baseName = Path.GetFileNameWithoutExtension(allLuaFiles[f]);
-                    if (string.Equals(baseName, trimmed, StringComparison.OrdinalIgnoreCase))
-                    {
-                        exists = true;
-                        return allLuaFiles[f];
-                    }
+                    return actualPath;
                 }
             }
 
@@ -1359,6 +1441,11 @@ namespace Project109.ModContentEditor.Core.Workspace
             return targetLayer != null
                 ? Path.Combine(targetLayer.RootPath, "Scripts", "Predicates", trimmed + ".lua")
                 : string.Empty;
+        }
+
+        public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists)
+        {
+            return ResolvePredicateLuaPath(modId, scriptName, out exists, out _, out _);
         }
 
         /// <summary>
@@ -1432,6 +1519,7 @@ namespace Project109.ModContentEditor.Core.Workspace
             _choiceScriptsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "Choices"), "*.lua");
             _predicateScriptsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "Predicates"), "*.lua");
             _relicIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Relics"), "*.yaml");
+            _battleIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Battles"), "*.yaml");
             _interactableIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Interactables"), "*.yaml");
             _locKeysByMod[layer.ModId] = LoadLocalizationKeys(layer);
         }

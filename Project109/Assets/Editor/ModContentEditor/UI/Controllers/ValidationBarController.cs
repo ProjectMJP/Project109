@@ -94,7 +94,8 @@ namespace Project109.ModContentEditor.UI.Controllers
                     if (!string.IsNullOrEmpty(issue.FieldKey))
                     {
                         string targetKey = issue.FieldKey;
-                        var jumpBtn = new Button(() => OnFieldFocusRequested?.Invoke(targetKey)) { text = "이동" };
+                        string jumpText = issue.LineNumber.HasValue ? $"L{issue.LineNumber.Value} 이동" : "이동";
+                        var jumpBtn = new Button(() => OnFieldFocusRequested?.Invoke(targetKey)) { text = jumpText };
                         row.Add(jumpBtn);
                     }
 

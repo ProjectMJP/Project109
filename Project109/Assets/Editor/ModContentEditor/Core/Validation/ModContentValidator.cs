@@ -66,11 +66,15 @@ namespace Project109.ModContentEditor.Core.Validation
 
         private readonly ModWorkspaceRepository _repo;
         private readonly IPrefabAddressValidator _prefabValidator;
+        private readonly ModLuaStaticLinter _luaLinter;
+
+        public ModLuaStaticLinter LuaLinter => _luaLinter;
 
         public ModContentValidator(ModWorkspaceRepository repo, IPrefabAddressValidator prefabValidator = null)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _prefabValidator = prefabValidator;
+            _luaLinter = new ModLuaStaticLinter(_repo);
         }
 
         public static bool IsValidIdSyntax(string id, out string reason)
@@ -109,7 +113,7 @@ namespace Project109.ModContentEditor.Core.Validation
                    int.TryParse(parts[1].Trim(), out dr);
         }
 
-        public List<ValidationIssue> ValidateCard(ModRecord<CardData> record)
+        public List<ValidationIssue> ValidateCard(ModRecord<CardData> record, Func<string, string> luaContentOverrideProvider = null)
         {
             var issues = new List<ValidationIssue>();
             if (record == null || record.Data == null)
@@ -246,14 +250,29 @@ namespace Project109.ModContentEditor.Core.Validation
                 }
             }
 
-            // 7. 짝 Lua 스크립트 / 아이콘 존재 여부 (Warning)
+            // 7. 짝 Lua 스크립트 / 아이콘 존재 여부 및 정적 Lua 린트
             if (!string.IsNullOrEmpty(card.cardName))
             {
-                string luaPath = _repo.ResolveCardLuaPath(record.ModId, card.cardName, out bool luaExists);
-                if (!luaExists)
+                string luaPath = _repo.ResolveCardLuaPath(record.ModId, card.cardName, out bool luaExists, out bool isCaseMismatch, out string actualBaseName);
+                string overrideText = ResolveLuaOverrideText(luaContentOverrideProvider, luaPath);
+                if (!luaExists && overrideText == null)
                 {
                     issues.Add(new ValidationIssue(ValidationSeverity.Warning, "luaScript", "LUA_MISSING",
                         $"짝 Lua 스크립트가 없습니다: {Path.GetFileName(luaPath)} (저장 시 템플릿 생성 옵션 사용 가능)"));
+                }
+                else
+                {
+                    string luaText = overrideText ?? ReadLuaSafely(luaPath);
+                    var lintCtx = new LuaLintContext
+                    {
+                        Kind = ModLuaScriptKind.Card,
+                        ModId = record.ModId,
+                        FieldKeyPrefix = "luaScript",
+                        ExpectedBaseName = card.cardName,
+                        ActualDiskBaseName = actualBaseName,
+                        IsCaseMismatch = isCaseMismatch
+                    };
+                    issues.AddRange(_luaLinter.Lint(luaText, lintCtx));
                 }
 
                 _repo.ResolveCardIconPath(record.ModId, card.cardName, out bool isFallbackDefault);
@@ -279,7 +298,7 @@ namespace Project109.ModContentEditor.Core.Validation
             return issues;
         }
 
-        public List<ValidationIssue> ValidateUnit(ModRecord<NPCUnitData> record)
+        public List<ValidationIssue> ValidateUnit(ModRecord<NPCUnitData> record, Func<string, string> luaContentOverrideProvider = null)
         {
             var issues = new List<ValidationIssue>();
             if (record == null || record.Data == null)
@@ -346,14 +365,29 @@ namespace Project109.ModContentEditor.Core.Validation
                     $"최소 드롭 골드({unit.minDropGoldAmount})가 최대 드롭 골드({unit.maxDropGoldAmount})보다 큽니다."));
             }
 
-            // 3. 짝 AI Lua 스크립트 존재 여부 (Warning)
+            // 3. 짝 AI Lua 스크립트 존재 여부 및 정적 Lua 린트
             if (!string.IsNullOrEmpty(unit.unitId))
             {
-                string luaPath = _repo.ResolveUnitLuaPath(record.ModId, unit.unitId, out bool luaExists);
-                if (!luaExists)
+                string luaPath = _repo.ResolveUnitLuaPath(record.ModId, unit.unitId, out bool luaExists, out bool isCaseMismatch, out string actualBaseName);
+                string overrideText = ResolveLuaOverrideText(luaContentOverrideProvider, luaPath);
+                if (!luaExists && overrideText == null)
                 {
                     issues.Add(new ValidationIssue(ValidationSeverity.Warning, "luaScript", "LUA_MISSING",
                         $"대응 AI Lua 스크립트가 없습니다: Scripts/NPCs|Enemies/{Path.GetFileName(luaPath)}"));
+                }
+                else
+                {
+                    string luaText = overrideText ?? ReadLuaSafely(luaPath);
+                    var lintCtx = new LuaLintContext
+                    {
+                        Kind = ModLuaScriptKind.Unit,
+                        ModId = record.ModId,
+                        FieldKeyPrefix = "luaScript",
+                        ExpectedBaseName = unit.unitId,
+                        ActualDiskBaseName = actualBaseName,
+                        IsCaseMismatch = isCaseMismatch
+                    };
+                    issues.AddRange(_luaLinter.Lint(luaText, lintCtx));
                 }
             }
 
@@ -378,7 +412,7 @@ namespace Project109.ModContentEditor.Core.Validation
             return issues;
         }
 
-        public List<ValidationIssue> ValidateDialogue(ModRecord<DialogueData> record)
+        public List<ValidationIssue> ValidateDialogue(ModRecord<DialogueData> record, Func<string, string> luaContentOverrideProvider = null)
         {
             var issues = new List<ValidationIssue>();
             if (record == null || record.Data == null)
@@ -505,11 +539,27 @@ namespace Project109.ModContentEditor.Core.Validation
                         }
 
                         string normalizedLuaName = NormalizeChoiceLuaScriptName(rawLua);
-                        _repo.ResolveChoiceLuaPath(record.ModId, normalizedLuaName, out bool luaExists);
-                        if (!luaExists)
+                        string choiceLuaPath = _repo.ResolveChoiceLuaPath(record.ModId, normalizedLuaName, out bool luaExists, out bool isCaseMismatch, out string actualBaseName);
+                        string overrideText = ResolveLuaOverrideText(luaContentOverrideProvider, choiceLuaPath);
+                        if (!luaExists && overrideText == null)
                         {
                             issues.Add(new ValidationIssue(ValidationSeverity.Warning, choiceKey, "CHOICE_LUA_MISSING",
                                 $"노드 '{node.nodeID}' 선택지[{c}]의 Choice Lua 스크립트 'Scripts/Choices/{normalizedLuaName}.lua'를 찾을 수 없습니다."));
+                        }
+                        else
+                        {
+                            string luaText = overrideText ?? ReadLuaSafely(choiceLuaPath);
+                            var lintCtx = new LuaLintContext
+                            {
+                                Kind = ModLuaScriptKind.Choice,
+                                ModId = record.ModId,
+                                FieldKeyPrefix = $"{choiceKey}.luaScript",
+                                ExpectedBaseName = normalizedLuaName,
+                                ActualDiskBaseName = actualBaseName,
+                                IsCaseMismatch = isCaseMismatch,
+                                OwnerDialogue = dialogue
+                            };
+                            issues.AddRange(_luaLinter.Lint(luaText, lintCtx));
                         }
                     }
                 }
@@ -613,7 +663,7 @@ namespace Project109.ModContentEditor.Core.Validation
             return issues;
         }
 
-        public List<ValidationIssue> ValidateDialogueRoute(ModRecord<DialogueRouteData> record)
+        public List<ValidationIssue> ValidateDialogueRoute(ModRecord<DialogueRouteData> record, Func<string, string> luaContentOverrideProvider = null)
         {
             var issues = new List<ValidationIssue>();
             if (record == null || record.Data == null)
@@ -796,11 +846,26 @@ namespace Project109.ModContentEditor.Core.Validation
                 }
 
                 string normPred = NormalizeChoiceLuaScriptName(rawPred);
-                _repo.ResolvePredicateLuaPath(record.ModId, normPred, out bool exists);
-                if (!exists)
+                string predLuaPath = _repo.ResolvePredicateLuaPath(record.ModId, normPred, out bool exists, out bool isCaseMismatch, out string actualBaseName);
+                string overrideText = ResolveLuaOverrideText(luaContentOverrideProvider, predLuaPath);
+                if (!exists && overrideText == null)
                 {
                     issues.Add(new ValidationIssue(ValidationSeverity.Warning, "luaPredicate", "PREDICATE_LUA_MISSING",
                         $"Predicate Lua 스크립트 'Scripts/Predicates/{normPred}.lua'를 찾을 수 없습니다."));
+                }
+                else
+                {
+                    string luaText = overrideText ?? ReadLuaSafely(predLuaPath);
+                    var lintCtx = new LuaLintContext
+                    {
+                        Kind = ModLuaScriptKind.Predicate,
+                        ModId = record.ModId,
+                        FieldKeyPrefix = "luaPredicate",
+                        ExpectedBaseName = normPred,
+                        ActualDiskBaseName = actualBaseName,
+                        IsCaseMismatch = isCaseMismatch
+                    };
+                    issues.AddRange(_luaLinter.Lint(luaText, lintCtx));
                 }
             }
 
@@ -828,6 +893,29 @@ namespace Project109.ModContentEditor.Core.Validation
             }
 
             return issues;
+        }
+
+        private static string ResolveLuaOverrideText(Func<string, string> provider, string luaPath)
+        {
+            if (provider == null || string.IsNullOrEmpty(luaPath)) return null;
+            return provider(luaPath);
+        }
+
+        private string ReadLuaSafely(string luaPath)
+        {
+            if (string.IsNullOrEmpty(luaPath) || !_repo.FileSystem.FileExists(luaPath))
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                return _repo.FileSystem.ReadAllText(luaPath);
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         public static string NormalizeChoiceLuaScriptName(string rawLuaScript)

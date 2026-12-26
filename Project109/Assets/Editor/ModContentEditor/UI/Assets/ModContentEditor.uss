@@ -1010,3 +1010,63 @@
     border-radius: 5px;
     padding: 10px;
 }
+
+/* =====================================================================
+ * 인라인 Lua 빠른 편집 & 정적 린트 패널 (InlineLuaEditorElement)
+ * ===================================================================== */
+.mce-lua-panel {
+    background-color: #151A25;
+    border-width: 1px;
+    border-color: #34405A;
+    border-radius: 4px;
+    padding: 6px 8px;
+    margin-top: 6px;
+}
+
+.mce-lua-header {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.mce-lua-path {
+    color: #E5B85C;
+    -unity-font-style: bold;
+    font-size: 11px;
+    margin-right: 4px;
+}
+
+.mce-lua-missing-box {
+    background-color: #1C2230;
+    border-width: 1px;
+    border-color: #3B465F;
+    border-radius: 4px;
+    padding: 6px 8px;
+}
+
+.mce-lua-code-field {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.mce-lua-code-field > .unity-base-field__input {
+    background-color: #0E121A;
+    border-color: #2E3950;
+    color: #E6EDF8;
+    min-height: 160px;
+    max-height: 360px;
+    white-space: pre;
+    font-size: 11px;
+    padding: 6px;
+    -unity-text-align: upper-left;
+}
+
+.mce-lua-issues-box {
+    margin-top: 6px;
+    background-color: #10141C;
+    border-width: 1px;
+    border-color: #364159;
+    border-radius: 3px;
+    padding: 4px 6px;
+}
