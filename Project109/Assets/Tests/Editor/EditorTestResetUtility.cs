@@ -61,6 +61,8 @@ public static class EditorTestResetUtility
         InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
         InvokeStaticMethod<ModLoader>("ResetStaticState");
         InvokeStaticMethod<LuaManager>("ResetStaticState");
+        InvokeStaticMethod(typeof(NarrativeRuntimeConditions), "ResetStaticState");
+        NarrativeConditionRegistry.ResetToBuiltInDefaults();
         EventStructs.DamageTypeRegistry.Reset();
 
         if (resetLocalization)
