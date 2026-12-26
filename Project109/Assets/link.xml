@@ -21,6 +21,16 @@
     <type fullname="DialogueData" preserve="all"/>
     <type fullname="DialogueNode" preserve="all"/>
     <type fullname="ChoiceData" preserve="all"/>
+    <type fullname="DialogueRouteData" preserve="all"/>
+    <type fullname="NarrativeFlagData" preserve="all"/>
+    <type fullname="NarrativeConditionSource" preserve="all"/>
+    <type fullname="NarrativeFlagMutationOp" preserve="all"/>
+    <type fullname="NarrativeConditionData" preserve="all"/>
+    <type fullname="NarrativeFlagMutationData" preserve="all"/>
+    <type fullname="NarrativeFlagValueType" preserve="all"/>
+    <type fullname="NarrativeConditionValueType" preserve="all"/>
+    <type fullname="NarrativeConditionTargetKind" preserve="all"/>
+    <type fullname="NarrativeComparisonOp" preserve="all"/>
     <type fullname="DropTableData" preserve="all"/>
     <type fullname="EffectArea" preserve="all"/>
     <type fullname="EffectType" preserve="all"/>
@@ -87,6 +97,8 @@
     <type fullname="Effect" preserve="all"/>
     <type fullname="EffectManager" preserve="all"/>
     <type fullname="DialogueManager" preserve="all"/>
+    <type fullname="NarrativePredicateApi" preserve="all"/>
+    <type fullname="NarrativeConditionContext" preserve="all"/>
     <type fullname="InteractableObject" preserve="all"/>
     <type fullname="ShopNPC" preserve="all"/>
     <type fullname="RestoreBonfire" preserve="all"/>
@@ -98,6 +110,7 @@
     <type fullname="RunSaveData" preserve="all"/>
     <type fullname="CardSaveEntry" preserve="all"/>
     <type fullname="RelicSaveEntry" preserve="all"/>
+    <type fullname="FlagSaveEntry" preserve="all"/>
     <type fullname="ActiveShopItemSaveEntry" preserve="all"/>
     <type fullname="ActiveShopSaveData" preserve="all"/>
     <type fullname="ExploreMapData" preserve="all"/>

@@ -29,17 +29,17 @@ public class RestoreBonfire : InteractableObject
             ? interactableData.targetDialogueID
             : defaultDialogueID;
 
+        string targetKey = (interactableData != null && !string.IsNullOrEmpty(interactableData.interactableID))
+            ? interactableData.interactableID
+            : "Restore_Bonfire_Data";
+
         if (DialogueManager.Instance == null)
         {
             Debug.LogError($"[RestoreBonfire] DialogueManager.Instance가 존재하지 않아 모닥불 다이얼로그({dialogueID})를 시작할 수 없습니다.");
             return;
         }
 
-        if (ModLoader.Instance != null && ModLoader.Instance.DialogueDatabase.TryGetValue(dialogueID, out var dialogueData))
-        {
-            DialogueManager.Instance.StartDialogue(dialogueData, this, isUsed ? "USED" : null);
-        }
-        else
+        if (!DialogueManager.Instance.StartRoutedDialogue(targetKey, this, dialogueID))
         {
             Debug.LogWarning($"[RestoreBonfire] 다이얼로그({dialogueID})를 찾을 수 없어 폴백 UI를 실행합니다.");
             OpenRestoreDirectly();

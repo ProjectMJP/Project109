@@ -175,6 +175,37 @@ public class LuaManager : MonoBehaviour
         new Dictionary<string, ChoiceScriptEntry>(System.StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// 사전 로드 및 컴파일된 Dialogue Predicate Lua 스크립트의 격리 환경과 LuaFunction 캐시 엔트리입니다.
+    /// (XLua 코드젠 재생성 여부와 무관하게 EditMode/IL2CPP에서 안정적으로 호출되도록 LuaFunction을 직접 보관합니다.)
+    /// </summary>
+    private sealed class PredicateScriptEntry
+    {
+        public LuaTable Env;
+        public LuaFunction EvaluateFn;
+
+        public void DisposeResources(bool canDisposeLua)
+        {
+            if (canDisposeLua)
+            {
+                if (EvaluateFn != null)
+                {
+                    EvaluateFn.Dispose();
+                }
+                if (Env != null)
+                {
+                    Env.Dispose();
+                }
+            }
+            EvaluateFn = null;
+            Env = null;
+        }
+    }
+
+    // Key: 정규화된 Predicate 스크립트 이름 (확장자·경로 제외, 대소문자 무시)
+    private readonly Dictionary<string, PredicateScriptEntry> _predicateScripts =
+        new Dictionary<string, PredicateScriptEntry>(System.StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Choice 스크립트 식별자 또는 파일 경로를 확장자 및 경로 없는 정규 키로 변환합니다.
     /// </summary>
     public static string NormalizeChoiceKey(string choiceNameOrPath)
@@ -384,6 +415,132 @@ public class LuaManager : MonoBehaviour
         }
 
         _choiceScripts.Clear();
+    }
+
+    /// <summary>
+    /// 대화 라우터용 Predicate Lua 스크립트(Scripts/Predicates/*.lua)를 격리 환경으로 1회 컴파일하고 Evaluate 델리게이트를 캐싱합니다.
+    /// </summary>
+    public bool LoadPredicateScript(string filePath)
+    {
+        if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
+        {
+            return false;
+        }
+
+        if (luaEnv == null || luaEnv.rawL == System.IntPtr.Zero)
+        {
+            Debug.LogError("[LuaManager] LuaEnv가 초기화되지 않아 Predicate 스크립트를 로드할 수 없습니다.");
+            return false;
+        }
+
+        string predicateKey = NormalizeChoiceKey(filePath);
+        if (string.IsNullOrEmpty(predicateKey))
+        {
+            return false;
+        }
+
+        LuaTable scriptEnv = luaEnv.NewTable();
+        LuaTable meta = luaEnv.NewTable();
+        meta.Set("__index", luaEnv.Global);
+        scriptEnv.SetMetaTable(meta);
+        meta.Dispose();
+
+        try
+        {
+            string scriptText = System.IO.File.ReadAllText(filePath, System.Text.Encoding.UTF8);
+            byte[] scriptBytes = System.Text.Encoding.UTF8.GetBytes(scriptText);
+            luaEnv.DoString(scriptBytes, predicateKey, scriptEnv);
+
+            LuaFunction evalFn =
+                scriptEnv.Get<LuaFunction>("Evaluate") ??
+                scriptEnv.Get<LuaFunction>("CanRoute");
+
+            var entry = new PredicateScriptEntry
+            {
+                Env = scriptEnv,
+                EvaluateFn = evalFn
+            };
+
+            if (_predicateScripts.TryGetValue(predicateKey, out PredicateScriptEntry previous) && previous != null)
+            {
+                previous.DisposeResources(canDisposeLua: luaEnv != null && luaEnv.rawL != System.IntPtr.Zero);
+            }
+
+            _predicateScripts[predicateKey] = entry;
+            return true;
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[LuaManager] Predicate 스크립트 로드 오류 ({predicateKey}, {filePath}): {ex.Message}\n{ex.StackTrace}");
+            if (luaEnv != null && luaEnv.rawL != System.IntPtr.Zero)
+            {
+                scriptEnv.Dispose();
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 사전 로드된 Dialogue Predicate Lua 스크립트를 실행해 true/false 결과를 반환합니다.
+    /// 미등록 또는 실행 오류 시 안전하게 false를 반환합니다.
+    /// </summary>
+    public bool EvaluatePredicate(string predicateName, NarrativePredicateApi api)
+    {
+        if (luaEnv == null || luaEnv.rawL == System.IntPtr.Zero || _isShuttingDown || _isDisposing)
+        {
+            return false;
+        }
+
+        string predicateKey = NormalizeChoiceKey(predicateName);
+        if (string.IsNullOrEmpty(predicateKey))
+        {
+            return false;
+        }
+
+        if (!_predicateScripts.TryGetValue(predicateKey, out PredicateScriptEntry entry) || entry == null || entry.EvaluateFn == null)
+        {
+            Debug.LogWarning($"[LuaManager] 사전 로드된 Predicate Lua 스크립트 또는 Evaluate 함수를 찾을 수 없습니다: {predicateName}");
+            return false;
+        }
+
+        try
+        {
+            object[] results = entry.EvaluateFn.Call(api);
+            if (results != null && results.Length > 0 && results[0] is bool boolResult)
+            {
+                return boolResult;
+            }
+            return false;
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[LuaManager] Predicate 스크립트 실행 오류 ({predicateKey}): {ex.Message}");
+            return false;
+        }
+    }
+
+    public bool HasPredicateScript(string predicateName)
+    {
+        string predicateKey = NormalizeChoiceKey(predicateName);
+        return !string.IsNullOrEmpty(predicateKey) && _predicateScripts.ContainsKey(predicateKey);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void DisposePredicateScripts()
+    {
+        bool canDisposeTables = luaEnv != null && luaEnv.rawL != System.IntPtr.Zero;
+        foreach (var pair in _predicateScripts)
+        {
+            PredicateScriptEntry entry = pair.Value;
+            if (entry == null)
+            {
+                continue;
+            }
+
+            entry.DisposeResources(canDisposeTables);
+        }
+
+        _predicateScripts.Clear();
     }
 
     private void Awake()
@@ -953,6 +1110,7 @@ public class LuaManager : MonoBehaviour
         DisposeUnitTagPrototypes();
         _scriptPathIndex.Clear();
         DisposeChoiceScripts();
+        DisposePredicateScripts();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

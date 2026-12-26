@@ -102,6 +102,9 @@ public class Player : IDisposable
     public HashSet<string> unlockedLoreKeys { get; private set; } = new HashSet<string>();
     public HashSet<WeaponClass> clearedWeaponClasses { get; private set; } = new HashSet<WeaponClass>();
 
+    // 슬롯별 영구 서사 진행도 (저장형 불리언/정수 플래그 + 대화 열람 이력; unlockedLoreKeys와 역할 분리)
+    public NarrativeProgressState narrativeProgress { get; private set; } = new NarrativeProgressState();
+
     /// <summary>
     /// 지정한 무기군의 1회 이상 일반 클리어 기록을 등록합니다. (Common 제외)
     /// </summary>

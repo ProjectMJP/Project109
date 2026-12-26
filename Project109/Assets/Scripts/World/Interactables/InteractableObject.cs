@@ -146,7 +146,8 @@ public class InteractableObject : MonoBehaviour, IInteractable
     }
 
     /// <summary>
-    /// 오브젝트에 연결된 기본 다이얼로그를 시작합니다.
+    /// 오브젝트에 연결된 대화 라우터(단일 진입점)를 통해 다이얼로그를 시작합니다.
+    /// 매칭 라우트가 없으면 기존 targetDialogueID(및 isUsed 시 "USED" 노드)로 안전 폴백합니다.
     /// </summary>
     protected void TriggerDialogue()
     {
@@ -158,40 +159,27 @@ public class InteractableObject : MonoBehaviour, IInteractable
 
         RequestInteractionCameraFocus();
 
-        if (!string.IsNullOrEmpty(interactableData.targetDialogueID))
-        {
-            if (DialogueManager.Instance == null)
-            {
-                Debug.LogError($"[InteractableObject] DialogueManager.Instance가 존재하지 않아 다이얼로그({interactableData.targetDialogueID})를 시작할 수 없습니다.");
-                return;
-            }
+        string targetKey = !string.IsNullOrEmpty(interactableData.interactableID)
+            ? interactableData.interactableID
+            : interactableData.targetDialogueID;
 
-            if (ModLoader.Instance != null && ModLoader.Instance.DialogueDatabase.TryGetValue(interactableData.targetDialogueID, out var dialogueData))
-            {
-                if (isUsed)
-                {
-                    if (HasDialogueNode(dialogueData, "USED"))
-                    {
-                        DialogueManager.Instance.StartDialogue(dialogueData, this, "USED");
-                    }
-                    else
-                    {
-                        Debug.Log($"[InteractableObject] 이미 사용 완료된 상호작용 오브젝트입니다: {interactableData.interactableID}");
-                    }
-                    return;
-                }
-
-                DialogueManager.Instance.StartDialogue(dialogueData, this);
-            }
-            else
-            {
-                Debug.LogError($"[InteractableObject] 다이얼로그 데이터를 찾을 수 없습니다: {interactableData.targetDialogueID}");
-            }
-        }
-        else
+        if (string.IsNullOrEmpty(targetKey) && string.IsNullOrEmpty(interactableData.targetDialogueID))
         {
             Debug.LogWarning("[InteractableObject] targetDialogueID가 설정되어 있지 않습니다.");
+            return;
         }
+
+        if (DialogueManager.Instance == null)
+        {
+            Debug.LogError($"[InteractableObject] DialogueManager.Instance가 존재하지 않아 다이얼로그({interactableData.targetDialogueID})를 시작할 수 없습니다.");
+            return;
+        }
+
+        DialogueManager.Instance.StartRoutedDialogue(
+            targetKey,
+            this,
+            interactableData.targetDialogueID,
+            skipFallbackWhenUsedWithoutUsedNode: true);
     }
 
     protected static bool HasDialogueNode(DialogueData data, string nodeID)

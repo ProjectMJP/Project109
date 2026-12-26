@@ -447,4 +447,121 @@ public class DialogueActionExecutor
     }
 
     #endregion
+
+    #region Narrative Progress Flags & Dynamic Conditions
+
+    public bool GetFlag(string flagId)
+    {
+        bool defaultVal = false;
+        if (!string.IsNullOrWhiteSpace(flagId) &&
+            ModLoader.Instance != null &&
+            ModLoader.Instance.NarrativeFlagDatabase != null &&
+            ModLoader.Instance.NarrativeFlagDatabase.TryGetValue(flagId.Trim(), out NarrativeFlagData def) &&
+            def != null)
+        {
+            defaultVal = def.defaultBoolValue;
+        }
+
+        var p = GetPlayer();
+        return (p != null && p.narrativeProgress != null)
+            ? p.narrativeProgress.GetBoolFlag(flagId, defaultVal)
+            : defaultVal;
+    }
+
+    public void SetFlag(string flagId, bool value = true)
+    {
+        var p = GetPlayer();
+        if (p != null && p.narrativeProgress != null)
+        {
+            p.narrativeProgress.SetBoolFlag(flagId, value);
+        }
+    }
+
+    public int GetFlagInt(string flagId)
+    {
+        int defaultVal = 0;
+        if (!string.IsNullOrWhiteSpace(flagId) &&
+            ModLoader.Instance != null &&
+            ModLoader.Instance.NarrativeFlagDatabase != null &&
+            ModLoader.Instance.NarrativeFlagDatabase.TryGetValue(flagId.Trim(), out NarrativeFlagData def) &&
+            def != null)
+        {
+            defaultVal = def.defaultIntValue;
+        }
+
+        var p = GetPlayer();
+        return (p != null && p.narrativeProgress != null)
+            ? p.narrativeProgress.GetIntFlag(flagId, defaultVal)
+            : defaultVal;
+    }
+
+    public void SetFlagInt(string flagId, int value)
+    {
+        var p = GetPlayer();
+        if (p != null && p.narrativeProgress != null)
+        {
+            p.narrativeProgress.SetIntFlag(flagId, value);
+        }
+    }
+
+    public int AddFlagInt(string flagId, int delta = 1)
+    {
+        var p = GetPlayer();
+        if (p != null && p.narrativeProgress != null)
+        {
+            return p.narrativeProgress.AddIntFlag(flagId, delta);
+        }
+        return 0;
+    }
+
+    public bool HasSeenDialogue(string dialogueId)
+    {
+        var p = GetPlayer();
+        return p != null && p.narrativeProgress != null && p.narrativeProgress.HasSeenDialogue(dialogueId);
+    }
+
+    public void MarkDialogueSeen(string dialogueId)
+    {
+        var p = GetPlayer();
+        if (p != null && p.narrativeProgress != null)
+        {
+            p.narrativeProgress.MarkDialogueSeen(dialogueId);
+        }
+    }
+
+    public bool QueryCondition(
+        string queryKey,
+        string targetId = "",
+        string op = "==",
+        string compareValue = "",
+        InteractableObject activeInteractable = null)
+    {
+        NarrativeRuntimeConditions.EnsureRegistered();
+        var context = new NarrativeConditionContext
+        {
+            InteractableId = (activeInteractable != null && activeInteractable.InteractableData != null)
+                ? activeInteractable.InteractableData.interactableID
+                : string.Empty,
+            IsInteractableUsed = activeInteractable != null && activeInteractable.IsUsed
+        };
+        return NarrativePredicateApi.EvaluateDynamicQueryString(queryKey, targetId, op, compareValue, context);
+    }
+
+    public bool ApplyRouteCompletionFlags(DialogueRouteData route)
+    {
+        if (route == null || route.onCompleteSetFlags == null || route.onCompleteSetFlags.Count == 0)
+        {
+            return false;
+        }
+
+        var p = GetPlayer();
+        if (p == null || p.narrativeProgress == null)
+        {
+            return false;
+        }
+
+        return DialogueRouter.ApplyFlagMutations(route.onCompleteSetFlags, p.narrativeProgress);
+    }
+
+    #endregion
 }

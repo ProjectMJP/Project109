@@ -35,6 +35,7 @@ public class DialogueManager : MonoBehaviour
     private DialogueUI dialogueUI;
 
     private DialogueData activeDialogue;
+    private DialogueRouteData activeRoute;
     private Dictionary<string, DialogueNode> nodeMap = new Dictionary<string, DialogueNode>();
     private DialogueNode currentNode;
     private int currentLineIndex = 0;
@@ -119,11 +120,74 @@ public class DialogueManager : MonoBehaviour
     }
 
     public InteractableObject ActiveInteractable { get; private set; }
+    public DialogueRouteData ActiveRoute => activeRoute;
+
+    /// <summary>
+    /// 하데스식 대화 라우터 단일 진입점입니다.
+    /// 호출부는 targetKey(예: "Hideout_Ascetic", "Restore_Bonfire_Data")만 전달하고,
+    /// 라우터가 우선순위·저장형 플래그·동적 상태 조건·luaPredicate를 평가해 최적의 대화를 시작합니다.
+    /// </summary>
+    public bool StartRoutedDialogue(
+        string targetKey,
+        InteractableObject trigger = null,
+        string fallbackDialogueId = null,
+        bool skipFallbackWhenUsedWithoutUsedNode = false)
+    {
+        var context = new NarrativeConditionContext
+        {
+            TargetKey = targetKey ?? string.Empty,
+            InteractableId = (trigger != null && trigger.InteractableData != null)
+                ? trigger.InteractableData.interactableID
+                : string.Empty,
+            IsInteractableUsed = trigger != null && trigger.IsUsed
+        };
+
+        DialogueRouteResolution resolution = NarrativeRuntimeConditions.ResolveRuntimeRoute(
+            targetKey,
+            context,
+            fallbackDialogueId);
+
+        if (!resolution.Matched || string.IsNullOrEmpty(resolution.DialogueId))
+        {
+            return false;
+        }
+
+        if (ModLoader.Instance == null ||
+            ModLoader.Instance.DialogueDatabase == null ||
+            !ModLoader.Instance.DialogueDatabase.TryGetValue(resolution.DialogueId, out DialogueData dialogueData) ||
+            dialogueData == null)
+        {
+            Debug.LogError($"[DialogueManager] 라우팅된 다이얼로그 데이터를 찾을 수 없습니다: {resolution.DialogueId} (targetKey={targetKey})");
+            return false;
+        }
+
+        if (skipFallbackWhenUsedWithoutUsedNode &&
+            resolution.IsFallback &&
+            trigger != null &&
+            trigger.IsUsed &&
+            !HasDialogueNode(dialogueData, resolution.OverrideStartNodeId))
+        {
+            Debug.Log($"[DialogueManager] 이미 사용 완료된 상호작용 오브젝트입니다: {context.InteractableId}");
+            return true;
+        }
+
+        StartDialogueInternal(dialogueData, trigger, resolution.OverrideStartNodeId, resolution.MatchedRoute);
+        return IsDialogueActive;
+    }
 
     /// <summary>
     /// 외부(예: NPCInteraction)에서 다이얼로그 대화를 개시할 때 호출하는 진입점입니다.
     /// </summary>
     public void StartDialogue(DialogueData data, InteractableObject trigger = null, string overrideStartNodeID = null)
+    {
+        StartDialogueInternal(data, trigger, overrideStartNodeID, matchedRoute: null);
+    }
+
+    private void StartDialogueInternal(
+        DialogueData data,
+        InteractableObject trigger,
+        string overrideStartNodeID,
+        DialogueRouteData matchedRoute)
     {
         if (data == null)
         {
@@ -142,10 +206,24 @@ public class DialogueManager : MonoBehaviour
 
         ActiveInteractable = trigger;
         activeDialogue = data;
+        activeRoute = matchedRoute;
         nodeMap.Clear();
-        foreach (var node in data.nodes)
+        if (data.nodes != null)
         {
-            nodeMap[node.nodeID] = node;
+            foreach (var node in data.nodes)
+            {
+                if (node != null && !string.IsNullOrEmpty(node.nodeID))
+                {
+                    nodeMap[node.nodeID] = node;
+                }
+            }
+        }
+
+        // 대화 시작 시 열람 이력 기록 (라우트의 markDialogueSeenOnStart == false 인 경우에만 생략)
+        bool shouldMarkSeen = matchedRoute == null || matchedRoute.markDialogueSeenOnStart;
+        if (shouldMarkSeen && !string.IsNullOrEmpty(data.dialogueID))
+        {
+            actionExecutor.MarkDialogueSeen(data.dialogueID);
         }
 
         dialogueUI.ResetDialogueVisuals();
@@ -160,6 +238,25 @@ public class DialogueManager : MonoBehaviour
             ? overrideStartNodeID
             : data.startNodeID;
         GoToNode(initialNodeID);
+    }
+
+    private static bool HasDialogueNode(DialogueData data, string nodeID)
+    {
+        if (data == null || data.nodes == null || string.IsNullOrEmpty(nodeID))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < data.nodes.Count; i++)
+        {
+            DialogueNode node = data.nodes[i];
+            if (node != null && string.Equals(node.nodeID, nodeID, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -498,10 +595,20 @@ public class DialogueManager : MonoBehaviour
     public void EndDialogue()
     {
         bool shouldCloseUI = activeDialogue != null || (dialogueUI != null && dialogueUI.gameObject.activeSelf);
+        DialogueRouteData completedRoute = activeRoute;
 
         activeDialogue = null;
+        activeRoute = null;
         ActiveInteractable = null;
         ResetRuntimeState();
+
+        if (completedRoute != null && actionExecutor.ApplyRouteCompletionFlags(completedRoute))
+        {
+            if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
+            {
+                SaveSystem.TrySaveGame(RunManager.instance, GameSceneManager.instance.currentSaveSlot, out _);
+            }
+        }
 
         if (shouldCloseUI && dialogueUI != null)
         {
@@ -721,6 +828,17 @@ public class DialogueManager : MonoBehaviour
         EndDialogue();
         actionExecutor.OpenChest(targetInteractable);
     }
+
+    // 서사 진행도 플래그 및 동적 상태 조건 Lua Choice 풀 API
+    public bool GetFlag(string flagId) => actionExecutor.GetFlag(flagId);
+    public void SetFlag(string flagId, bool value = true) => actionExecutor.SetFlag(flagId, value);
+    public int GetFlagInt(string flagId) => actionExecutor.GetFlagInt(flagId);
+    public void SetFlagInt(string flagId, int value) => actionExecutor.SetFlagInt(flagId, value);
+    public int AddFlagInt(string flagId, int delta = 1) => actionExecutor.AddFlagInt(flagId, delta);
+    public bool HasSeenDialogue(string dialogueId) => actionExecutor.HasSeenDialogue(dialogueId);
+    public void MarkDialogueSeen(string dialogueId) => actionExecutor.MarkDialogueSeen(dialogueId);
+    public bool QueryCondition(string queryKey, string targetId = "", string op = "==", string compareValue = "")
+        => actionExecutor.QueryCondition(queryKey, targetId, op, compareValue, ActiveInteractable);
 
     #endregion
 }

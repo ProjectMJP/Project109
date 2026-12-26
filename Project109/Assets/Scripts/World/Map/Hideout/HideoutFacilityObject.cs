@@ -145,7 +145,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             memoryShards = GameSceneManager.instance.player.playerStat.InGameCurrencyMemorySharp;
         }
 
-        if (TryStartHideoutDialogue("Hideout_Witch_MemoryAltar_Dialogue"))
+        if (TryStartHideoutDialogue("Hideout_Witch_MemoryAltar", "Hideout_Witch_MemoryAltar_Dialogue"))
         {
             return;
         }
@@ -157,7 +157,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
 
     private void OpenGuideNpc()
     {
-        if (TryStartHideoutDialogue("Hideout_Guide_Dialogue"))
+        if (TryStartHideoutDialogue("Hideout_Guide", "Hideout_Guide_Dialogue"))
         {
             return;
         }
@@ -170,7 +170,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
 
     private void OpenAsceticNpc()
     {
-        if (TryStartHideoutDialogue("Hideout_Ascetic_Dialogue"))
+        if (TryStartHideoutDialogue("Hideout_Ascetic", "Hideout_Ascetic_Dialogue"))
         {
             return;
         }
@@ -181,16 +181,9 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             "Hideout_Ascetic_Notice");
     }
 
-    private static bool TryStartHideoutDialogue(string dialogueId)
+    private static bool TryStartHideoutDialogue(string targetKey, string fallbackDialogueId)
     {
         if (DialogueManager.Instance == null || DialogueManager.Instance.IsDialogueActive)
-        {
-            return false;
-        }
-
-        if (ModLoader.Instance == null || ModLoader.Instance.DialogueDatabase == null ||
-            !ModLoader.Instance.DialogueDatabase.TryGetValue(dialogueId, out DialogueData dialogueData) ||
-            dialogueData == null)
         {
             return false;
         }
@@ -200,8 +193,7 @@ public class HideoutFacilityObject : MonoBehaviour, IInteractable
             return false;
         }
 
-        DialogueManager.Instance.StartDialogue(dialogueData);
-        return true;
+        return DialogueManager.Instance.StartRoutedDialogue(targetKey, trigger: null, fallbackDialogueId: fallbackDialogueId);
     }
 
     private static void ShowFallbackNotice(string title, string message, string inlineDialogueId)

@@ -227,6 +227,17 @@ public static class SaveSystem
                 }
             }
 
+            if (player.narrativeProgress != null)
+            {
+                data.narrativeFlags = player.narrativeProgress.ExportFlagEntries();
+                data.seenDialogueIds = player.narrativeProgress.ExportSeenDialogueIds();
+            }
+            else
+            {
+                data.narrativeFlags = new List<FlagSaveEntry>();
+                data.seenDialogueIds = new List<string>();
+            }
+
             data.activeModIds = new List<string>();
             if (ModLoader.Instance != null && ModLoader.Instance.LoadedModIds != null && ModLoader.Instance.LoadedModIds.Count > 0)
             {
@@ -625,6 +636,12 @@ public static class SaveSystem
             }
 
             player.RestoreClearedWeaponClasses(sourceData != null ? sourceData.clearedWeaponClasses : null);
+            if (player.narrativeProgress != null)
+            {
+                player.narrativeProgress.RestoreFromSave(
+                    sourceData != null ? sourceData.narrativeFlags : null,
+                    sourceData != null ? sourceData.seenDialogueIds : null);
+            }
             player.selectedStarterKitId = fallbackKitId;
 
             if (effectiveStarterKitDb != null && effectiveStarterKitDb.TryGetValue(fallbackKitId, out StarterKitData fallbackKit) && fallbackKit != null)
@@ -703,6 +720,10 @@ public static class SaveSystem
                 : new List<string>(),
             clearedWeaponClasses = sourceData != null && sourceData.clearedWeaponClasses != null
                 ? new List<string>(sourceData.clearedWeaponClasses)
+                : new List<string>(),
+            narrativeFlags = NarrativeProgressState.CloneSaveEntries(sourceData != null ? sourceData.narrativeFlags : null),
+            seenDialogueIds = sourceData != null && sourceData.seenDialogueIds != null
+                ? new List<string>(sourceData.seenDialogueIds)
                 : new List<string>(),
             activeModIds = ModLoader.Instance != null && ModLoader.Instance.LoadedModIds != null && ModLoader.Instance.LoadedModIds.Count > 0
                 ? new List<string>(ModLoader.Instance.LoadedModIds)
@@ -914,6 +935,9 @@ public static class SaveSystem
                 case 0:
                     MigrateV0ToV1(data, rawJson);
                     break;
+                case 1:
+                    MigrateV1ToV2(data);
+                    break;
                 default:
                     Debug.LogError($"[SaveSystem] 알 수 없는 세이브 마이그레이션 버전: {data.version}");
                     return false;
@@ -989,6 +1013,25 @@ public static class SaveSystem
         data.version = 1;
     }
 
+    /// <summary>
+    /// v1 -> v2: 영구 서사 진행도 필드(narrativeFlags, seenDialogueIds)를 기본 빈 컬렉션으로 초기화합니다.
+    /// 기존 unlockedLoreKeys(도감/로어 해금)는 그대로 유지합니다.
+    /// </summary>
+    private static void MigrateV1ToV2(RunSaveData data)
+    {
+        if (data.narrativeFlags == null)
+        {
+            data.narrativeFlags = new List<FlagSaveEntry>();
+        }
+
+        if (data.seenDialogueIds == null)
+        {
+            data.seenDialogueIds = new List<string>();
+        }
+
+        data.version = 2;
+    }
+
     private static bool ValidateLoadedSaveData(RunSaveData data)
     {
         if (data == null) return false;
@@ -1007,6 +1050,8 @@ public static class SaveSystem
         if (data.unlockedStarterKitIds == null) data.unlockedStarterKitIds = new List<string>();
         if (data.unlockedLoreKeys == null) data.unlockedLoreKeys = new List<string>();
         if (data.clearedWeaponClasses == null) data.clearedWeaponClasses = new List<string>();
+        if (data.narrativeFlags == null) data.narrativeFlags = new List<FlagSaveEntry>();
+        if (data.seenDialogueIds == null) data.seenDialogueIds = new List<string>();
         if (data.activeModIds == null) data.activeModIds = new List<string>();
         return true;
     }
@@ -1258,6 +1303,11 @@ public static class SaveSystem
         }
 
         player.RestoreClearedWeaponClasses(data.clearedWeaponClasses);
+
+        if (player.narrativeProgress != null)
+        {
+            player.narrativeProgress.RestoreFromSave(data.narrativeFlags, data.seenDialogueIds);
+        }
 
         Debug.Log("[SaveSystem] 플레이어 스탯/재화/덱/유물 복원 완료.");
     }

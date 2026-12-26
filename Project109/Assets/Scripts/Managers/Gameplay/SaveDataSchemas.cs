@@ -103,7 +103,7 @@ public class ActiveShopSaveData
 [Serializable]
 public class RunSaveData
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     // JsonUtility.FromJson이 필드 미기재 v0 세이브를 0으로 읽도록 기본값을 0으로 유지합니다.
     public int version;
@@ -143,6 +143,10 @@ public class RunSaveData
     public List<string> unlockedStarterKitIds = new List<string>();
     public List<string> unlockedLoreKeys = new List<string>();
     public List<string> clearedWeaponClasses = new List<string>();
+
+    // 영구 서사 진행도 저장용 (저장형 플래그 + 열람한 대화 ID 이력; 모드 삭제 시 고아 경고 팝업 제외·무해 보존)
+    public List<FlagSaveEntry> narrativeFlags = new List<FlagSaveEntry>();
+    public List<string> seenDialogueIds = new List<string>();
 
     // 저장 시점에 활성화된 모드 ID 목록 ("Core" + 유저 모드 폴더명 오름차순)
     public List<string> activeModIds = new List<string>();

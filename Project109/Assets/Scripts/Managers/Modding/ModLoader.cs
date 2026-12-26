@@ -42,11 +42,18 @@ public class ModLoader
     // Key: keywordId (고유 ID), Value: KeywordData (전투 행동 키워드 툴팁 데이터)
     public Dictionary<string, KeywordData> KeywordDatabase { get; private set; } = new Dictionary<string, KeywordData>();
 
+    // Key: flagId (고유 ID), Value: NarrativeFlagData (저장형 서사 플래그 메타데이터)
+    public Dictionary<string, NarrativeFlagData> NarrativeFlagDatabase { get; private set; } = new Dictionary<string, NarrativeFlagData>();
+
+    // Key: routeId (고유 ID), Value: DialogueRouteData (하데스식 대화 라우터 엔트리)
+    public Dictionary<string, DialogueRouteData> DialogueRouteDatabase { get; private set; } = new Dictionary<string, DialogueRouteData>();
+
     private static readonly IDeserializer _yamlDeserializer = new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .Build();
 
     private int _starterKitLoadOrder;
+    private int _currentModLoadOrder;
     private readonly List<string> _loadedModIds = new List<string>();
 
     /// <summary>
@@ -130,9 +137,12 @@ public class ModLoader
         InteractableDatabase.Clear();
         DropTableDatabase.Clear();
         KeywordDatabase.Clear();
+        NarrativeFlagDatabase.Clear();
+        DialogueRouteDatabase.Clear();
         LocalizationManager.Clear();
         DamageTypeRegistry.Reset();
         _loadedModIds.Clear();
+        _currentModLoadOrder = 0;
 
         // 1. 바닐라(Core) 모드 로딩
         // 경로: Assets/StreamingAssets/Mods/Core
@@ -275,6 +285,13 @@ public class ModLoader
             LoadChoicesFromPath(choicesPath);
         }
 
+        // [대화 라우터 Predicate(Scripts/Predicates) 로딩]
+        string predicatesPath = Path.Combine(modDir, "Scripts", "Predicates");
+        if (Directory.Exists(predicatesPath))
+        {
+            LoadPredicatesFromPath(predicatesPath);
+        }
+
         // [이펙트(Effect) 로딩]
         string effectsPath = Path.Combine(modDir, "YAML", "Effects");
         if (Directory.Exists(effectsPath))
@@ -354,6 +371,25 @@ public class ModLoader
         if (Directory.Exists(keywordsPath))
         {
             LoadDataFromPath(keywordsPath, modDir, KeywordDatabase, d => d.keywordId, "키워드");
+        }
+
+        // [서사 진행도 플래그(NarrativeFlags) 로딩]
+        string narrativeFlagsPath = Path.Combine(modDir, "YAML", "NarrativeFlags");
+        if (Directory.Exists(narrativeFlagsPath))
+        {
+            LoadDataFromPath(narrativeFlagsPath, modDir, NarrativeFlagDatabase, d => d.flagId, "서사 플래그");
+        }
+
+        // [대화 라우트(DialogueRoutes) 로딩 — 동률 시 후순위 모드 우선을 위해 modLoadOrder/sourceModId 기록]
+        int routeModOrder = _currentModLoadOrder++;
+        string dialogueRoutesPath = Path.Combine(modDir, "YAML", "DialogueRoutes");
+        if (Directory.Exists(dialogueRoutesPath))
+        {
+            LoadDataFromPath(dialogueRoutesPath, modDir, DialogueRouteDatabase, d => d.routeId, "대화 라우트", route =>
+            {
+                route.modLoadOrder = routeModOrder;
+                route.sourceModId = modId;
+            });
         }
         LocalizationManager.LoadFromModDirectory(modDir);
     }
@@ -482,6 +518,19 @@ public class ModLoader
             foreach (string file in luaFiles)
             {
                 LuaManager.Instance.LoadChoiceScript(file);
+            }
+        }
+    }
+
+    private void LoadPredicatesFromPath(string predicatesPath)
+    {
+        string[] luaFiles = Directory.GetFiles(predicatesPath, "*.lua", SearchOption.AllDirectories);
+        Array.Sort(luaFiles, StringComparer.Ordinal);
+        if (LuaManager.Instance != null)
+        {
+            foreach (string file in luaFiles)
+            {
+                LuaManager.Instance.LoadPredicateScript(file);
             }
         }
     }

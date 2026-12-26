@@ -28,6 +28,11 @@ public static class GenConfig
         // Yaml / Data Types
         typeof(ChoiceData),
         typeof(DialogueData),
+        typeof(DialogueRouteData),
+        typeof(NarrativeFlagData),
+        typeof(NarrativeConditionData),
+        typeof(NarrativeConditionContext),
+        typeof(NarrativePredicateApi),
         typeof(InteractableData),
         typeof(InteractableObject),
         typeof(ShopNPC),
