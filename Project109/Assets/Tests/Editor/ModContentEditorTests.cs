@@ -1301,6 +1301,348 @@ specialUpgrades:
             Assert.AreEqual(DisplayStyle.None, enemyPreviewEl.Q("preview-meta-row").style.display.value);
         }
 
+        // =====================================================================
+        // [180] 정적 Lua 린터 & 인라인 Lua 빠른 편집·저장 단위 테스트
+        // =====================================================================
+
+        [Test]
+        public void LuaStaticLinter_SandboxAndRefReturn_ReportsErrorsAndIgnoresCommentsAndStrings()
+        {
+            var fs = new LocalModFileSystem();
+            var repo = new ModWorkspaceRepository(fs, _store);
+            var linter = new ModLuaStaticLinter(repo);
+
+            string lua = string.Join("\n", new[]
+            {
+                "local card = {}",
+                "-- CS.System.IO.File.ReadAllText('ignored')",
+                "--[[ io.open('block_comment_ignored') ]]",
+                "local msg = \"os.execute('string_ignored') Vector3(0,0,0)\"",
+                "function card:Execute(info)",
+                "    local x = CS.UnityEngine.Time.time",
+                "    local f = io.open('bad')",
+                "    local v = Vector3(1, 2, 3)",
+                "end",
+                "function card:OnBeforeDealDamage(info)",
+                "    if info.damage <= 0 then return end",
+                "    info.damage = info.damage + 2",
+                "end",
+                "return card"
+            });
+
+            List<ValidationIssue> issues = linter.Lint(lua, new LuaLintContext
+            {
+                Kind = ModLuaScriptKind.Card,
+                FieldKeyPrefix = "luaScript"
+            });
+
+            Assert.IsTrue(issues.Any(i => i.Severity == ValidationSeverity.Error && i.Code == "LUA_SANDBOX_FORBIDDEN" && i.LineNumber == 6),
+                "6행 CS.* 금지 전역이 Error로 검출되어야 합니다.");
+            Assert.IsTrue(issues.Any(i => i.Severity == ValidationSeverity.Error && i.Code == "LUA_SANDBOX_FORBIDDEN" && i.LineNumber == 7),
+                "7행 io.* 금지 전역이 Error로 검출되어야 합니다.");
+            Assert.IsTrue(issues.Any(i => i.Severity == ValidationSeverity.Error && i.Code == "LUA_UNITY_PREFIX_MISSING" && i.LineNumber == 8),
+                "8행 UnityEngine. 접두사 누락이 Error로 검출되어야 합니다.");
+            Assert.IsTrue(issues.Any(i => i.Severity == ValidationSeverity.Error && i.Code == "LUA_REF_EVENT_BARE_RETURN" && i.LineNumber == 11),
+                "11행 ref 이벤트 bare return이 Error로 검출되어야 합니다.");
+            Assert.IsTrue(issues.Any(i => i.Severity == ValidationSeverity.Error && i.Code == "LUA_REF_EVENT_RETURN_MISSING" && i.LineNumber == 10),
+                "10행 ref 이벤트 최상위 return info 누락이 Error로 검출되어야 합니다.");
+            Assert.IsFalse(issues.Any(i => i.LineNumber == 2 || i.LineNumber == 3 || i.LineNumber == 4),
+                "주석과 문자열 리터럴 내부의 키워드는 오탐하지 않아야 합니다.");
+        }
+
+        [Test]
+        public void LuaStaticLinter_CallbackContractTypos_ReportsWarningsAcrossAllFourKinds()
+        {
+            var fs = new LocalModFileSystem();
+            var repo = new ModWorkspaceRepository(fs, _store);
+            var linter = new ModLuaStaticLinter(repo);
+
+            // 1. Choice: Execute / GetDesc 오타 + 유효 콜백 0개
+            string badChoice = "function Execute(dm)\nend\nfunction GetDesc(dm)\n    return ''\nend\n";
+            List<ValidationIssue> choiceIssues = linter.Lint(badChoice, new LuaLintContext { Kind = ModLuaScriptKind.Choice });
+            Assert.IsTrue(choiceIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_TYPO" && i.Message.Contains("ExecuteChoice")));
+            Assert.IsTrue(choiceIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_TYPO" && i.Message.Contains("GetDescription")));
+            Assert.IsTrue(choiceIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_MISSING_CONTRACT"));
+            Assert.IsFalse(ModContentValidator.HasErrors(choiceIssues), "콜백 오타는 Warning이어야 하며 Error로 저장을 차단하지 않아야 합니다.");
+
+            // 2. Predicate: Eval 오타
+            string badPred = "function Eval(ctx)\n    return true\nend\n";
+            List<ValidationIssue> predIssues = linter.Lint(badPred, new LuaLintContext { Kind = ModLuaScriptKind.Predicate });
+            Assert.IsTrue(predIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_TYPO" && i.Message.Contains("Evaluate")));
+            Assert.IsTrue(predIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_MISSING_CONTRACT"));
+
+            // 3. Card: Excute 오타 (헬퍼 함수 ApplyBonus는 오탐 없음)
+            string badCard = "local card = {}\nfunction card:ApplyBonus()\nend\nfunction card:Excute(info)\nend\nreturn card\n";
+            List<ValidationIssue> cardIssues = linter.Lint(badCard, new LuaLintContext { Kind = ModLuaScriptKind.Card });
+            Assert.IsTrue(cardIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_TYPO" && i.Message.Contains("Execute")));
+            Assert.IsFalse(cardIssues.Any(i => i.Message.Contains("ApplyBonus")), "일반 헬퍼 메서드는 오타로 오탐하지 않아야 합니다.");
+
+            // 4. Unit: ChooseCards + OnPhaseChanged 오타
+            string badUnit = "local enemy = {}\nfunction enemy:ChooseCards(c)\n    return nil\nend\nfunction enemy:OnPhaseChanged(c)\nend\nreturn enemy\n";
+            List<ValidationIssue> unitIssues = linter.Lint(badUnit, new LuaLintContext { Kind = ModLuaScriptKind.Unit });
+            Assert.IsTrue(unitIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_TYPO" && i.Message.Contains("ChooseCard")));
+            Assert.IsTrue(unitIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_TYPO" && i.Message.Contains("OnPhaseChange")));
+            Assert.IsTrue(unitIssues.Any(i => i.Severity == ValidationSeverity.Warning && i.Code == "LUA_CALLBACK_MISSING_CONTRACT"));
+        }
+
+        [Test]
+        public void LuaStaticLinter_IdLiteralReferencesAndCaseMismatch_ValidatesAgainstMergedDb()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            var fs = new LocalModFileSystem();
+
+            // 샘플 DB 구축 (Card / Relic / Battle / Effect / NarrativeFlag / Dialogue)
+            CardData validCard = CardTabClassifier.CreateNewPlayerCard("ValidStrike");
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "ValidStrike.yaml"), validCard);
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "Relics", "ValidRelic.yaml"), "relicName: ValidRelic\n");
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "Battles", "ValidBattle.yaml"), "battleName: ValidBattle\n");
+            fs.WriteAllText(Path.Combine(coreDir, "YAML", "Effects", "Bleeding.yaml"), "effectName: Bleeding\n");
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "NarrativeFlags", "story_met_npc.yaml"), new NarrativeFlagData { flagId = "story_met_npc" });
+
+            var dlg = new DialogueData
+            {
+                dialogueID = "Test_Npc_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "NPC",
+                        lines = new List<string> { "안녕" },
+                        choices = new List<ChoiceData>
+                        {
+                            // 디스크 파일명은 Forge_Upgrade.lua 이지만 YAML은 대소문자 다르게 forge_upgrade 참조
+                            new ChoiceData { description = "진행", nextNodeID = "NEXT", luaScript = "forge_upgrade" }
+                        }
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "NEXT",
+                        speakerName = "NPC",
+                        lines = new List<string> { "끝" },
+                        choices = new List<ChoiceData>()
+                    }
+                }
+            };
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Dialogues", "Test_Npc_Dialogue.yaml"), dlg);
+
+            // 대소문자가 다른 실제 디스크 파일 생성 + 내부 ID 참조 혼합(유효 + 무효)
+            string choiceLua = string.Join("\n", new[]
+            {
+                "function CanSelect(dm)",
+                "    return dm:HasRelic(\"ValidRelic\") and dm:HasRelic(\"MissingRelic\")",
+                "end",
+                "function ExecuteChoice(dm)",
+                "    dm:AddCard(\"ValidStrike\")",
+                "    dm:AddCard(\"MissingCard\")",
+                "    dm:StartBattle(\"ValidBattle\")",
+                "    dm:StartBattle(\"MissingBattle\")",
+                "    dm:OverrideNextNode(\"NEXT\")",
+                "    dm:OverrideNextNode(\"MISSING_NODE\")",
+                "    dm:SetFlag(\"story_met_npc\", true)",
+                "    dm:SetFlag(\"missing_flag\", true)",
+                "    dm:MarkDialogueSeen(\"Test_Npc_Dialogue\")",
+                "    dm:MarkDialogueSeen(\"Missing_Dialogue\")",
+                "    dm:QueryCondition(\"unknown_query\")",
+                "end"
+            });
+            fs.WriteAllText(Path.Combine(coreDir, "Scripts", "Choices", "Forge_Upgrade.lua"), choiceLua);
+
+            // 카드 Lua: 유효/무효 이펙트 참조
+            string cardLua = "local card = {}\nfunction card:Execute(info)\n    info.caster:TakeEffect(info.caster, \"Bleeding\", 1, 0)\n    info.caster:TakeEffect(info.caster, \"MissingEffect\", 1, 0)\nend\nreturn card\n";
+            fs.WriteAllText(Path.Combine(coreDir, "Scripts", "Cards", "ValidStrike.lua"), cardLua);
+
+            // 유닛 YAML + AI Lua: 유효/무효 카드 반환
+            NPCUnitData unit = CardTabClassifier.CreateNewUnit("TestEnemy");
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Enemies", "TestEnemy.yaml"), unit);
+            string unitLua = "local enemy = {}\nfunction enemy:ChooseCard(c)\n    if true then return \"ValidStrike\" end\n    return \"GhostEnemyCard\"\nend\nreturn enemy\n";
+            fs.WriteAllText(Path.Combine(coreDir, "Scripts", "Enemies", "TestEnemy.lua"), unitLua);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreDir, Path.Combine(root, "mods"), "Core");
+            var validator = new ModContentValidator(repo);
+
+            // Dialogue 검증: 대소문자 불일치 + Choice 내부 누락 ID 7종 검출 (유효 ID는 무경고)
+            ModRecord<DialogueData> dlgRec = repo.GetAllDialogueRecordsInMod("Core").First();
+            List<ValidationIssue> dlgIssues = validator.ValidateDialogue(dlgRec);
+
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_FILENAME_CASE_MISMATCH" && i.Severity == ValidationSeverity.Warning),
+                "YAML luaScript와 실제 디스크 파일명 대소문자 불일치가 검출되어야 합니다.");
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_RELIC_MISSING" && i.Message.Contains("MissingRelic")));
+            Assert.IsFalse(dlgIssues.Any(i => i.Code == "LUA_REF_RELIC_MISSING" && i.Message.Contains("ValidRelic")));
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_CARD_MISSING" && i.Message.Contains("MissingCard")));
+            Assert.IsFalse(dlgIssues.Any(i => i.Code == "LUA_REF_CARD_MISSING" && i.Message.Contains("ValidStrike")));
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_BATTLE_MISSING" && i.Message.Contains("MissingBattle")));
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_NODE_MISSING" && i.Message.Contains("MISSING_NODE")));
+            Assert.IsFalse(dlgIssues.Any(i => i.Code == "LUA_REF_NODE_MISSING" && i.Message.Contains("\"NEXT\"")));
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_FLAG_MISSING" && i.Message.Contains("missing_flag")));
+            Assert.IsFalse(dlgIssues.Any(i => i.Code == "LUA_REF_FLAG_MISSING" && i.Message.Contains("story_met_npc")));
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_DIALOGUE_MISSING" && i.Message.Contains("Missing_Dialogue")));
+            Assert.IsTrue(dlgIssues.Any(i => i.Code == "LUA_REF_QUERY_UNKNOWN" && i.Message.Contains("unknown_query")));
+
+            // Card 검증: 누락 이펙트 검출
+            ModRecord<CardData> cardRec = repo.GetAllCardRecordsInMod("Core").First();
+            List<ValidationIssue> cardIssues = validator.ValidateCard(cardRec);
+            Assert.IsTrue(cardIssues.Any(i => i.Code == "LUA_REF_EFFECT_MISSING" && i.Message.Contains("MissingEffect")));
+            Assert.IsFalse(cardIssues.Any(i => i.Code == "LUA_REF_EFFECT_MISSING" && i.Message.Contains("Bleeding")));
+
+            // Unit 검증: ChooseCard 누락 카드 ID 검출
+            ModRecord<NPCUnitData> unitRec = repo.GetAllUnitRecordsInMod("Core").First();
+            List<ValidationIssue> unitIssues = validator.ValidateUnit(unitRec);
+            Assert.IsTrue(unitIssues.Any(i => i.Code == "LUA_REF_CARD_MISSING" && i.Message.Contains("GhostEnemyCard")));
+            Assert.IsFalse(unitIssues.Any(i => i.Code == "LUA_REF_CARD_MISSING" && i.Message.Contains("ValidStrike")));
+        }
+
+        [Test]
+        public void InlineLuaEditor_LiveValidationBlocksErrorAllowsWarningAndDetectsExternalModification()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            var fs = new LocalModFileSystem();
+
+            CardData card = CardTabClassifier.CreateNewPlayerCard("InlineTestCard");
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Cards", "InlineTestCard.yaml"), card);
+            string luaPath = Path.Combine(coreDir, "Scripts", "Cards", "InlineTestCard.lua");
+            string initialLua = "local card = {}\nfunction card:Execute(info)\nend\nreturn card\n";
+            fs.WriteAllText(luaPath, initialLua);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreDir, Path.Combine(root, "mods"), "Core");
+            var validator = new ModContentValidator(repo);
+
+            var editor = new InlineLuaEditorElement(repo, validator.LuaLinter);
+            editor.Bind(
+                luaPath,
+                fileExists: true,
+                isReadOnly: false,
+                new LuaLintContext { Kind = ModLuaScriptKind.Card, ModId = "Core", FieldKeyPrefix = "luaScript" },
+                () => ModLuaScaffoldTemplates.BuildCardLuaTemplate(card));
+
+            Assert.IsFalse(editor.HasUnsavedChanges);
+            Assert.IsFalse(editor.HasLintErrors);
+
+            // 1. 샌드박스 위반 입력 -> 저장 전 실시간 ValidationBar(override provider) 및 TrySave 차단 확인
+            TextField codeField = editor.Q<TextField>("lua-inline-code-field");
+            Assert.IsNotNull(codeField);
+            editor.SetBufferText("local card = {}\nfunction card:Execute(info)\n    local t = CS.UnityEngine.Time.time\nend\nreturn card\n");
+
+            Assert.IsTrue(editor.HasUnsavedChanges);
+            Assert.IsTrue(editor.HasLintErrors);
+
+            ModRecord<CardData> rec = repo.GetAllCardRecordsInMod("Core").First();
+            List<ValidationIssue> liveIssues = validator.ValidateCard(rec, path => editor.TryGetUnsavedBuffer(path, out string buf) ? buf : null);
+            Assert.IsTrue(liveIssues.Any(i => i.Severity == ValidationSeverity.Error && i.Code == "LUA_SANDBOX_FORBIDDEN" && i.LineNumber == 3),
+                "미저장 인라인 버퍼의 샌드박스 오류가 저장 전 ValidationBar에 실시간 노출되어야 합니다.");
+
+            bool savedWithError = editor.TrySave(out string saveErr, skipExternalConfirm: true);
+            Assert.IsFalse(savedWithError, "Error 심각도 린트 이슈가 있으면 Lua 저장이 차단되어야 합니다.");
+            Assert.IsNotEmpty(saveErr);
+            Assert.AreEqual(initialLua, fs.ReadAllText(luaPath), "저장 차단 시 디스크 파일이 변경되지 않아야 합니다.");
+
+            // 2. Warning만 존재하는 코드(콜백 오타) -> 저장 허용 확인
+            string warnLua = "local card = {}\nfunction card:Excute(info)\nend\nreturn card\n";
+            editor.SetBufferText(warnLua);
+            Assert.IsFalse(editor.HasLintErrors);
+            Assert.IsTrue(editor.TrySave(out string warnErr, skipExternalConfirm: true), "Warning만 있는 경우 저장이 허용되어야 합니다.");
+            Assert.IsNull(warnErr);
+            Assert.IsFalse(editor.HasUnsavedChanges);
+            Assert.AreEqual(warnLua, fs.ReadAllText(luaPath));
+
+            // 3. 외부 파일 수정 감지: 미수정 상태에서는 자동 리로드, 편집 중 상태에서는 충돌 true 반환
+            string externalLua = "local card = {}\nfunction card:Execute(info)\n    -- external\nend\nreturn card\n";
+            fs.WriteAllText(luaPath, externalLua);
+            File.SetLastWriteTimeUtc(luaPath, DateTime.UtcNow.AddSeconds(5));
+
+            Assert.IsFalse(editor.CheckExternalModification(), "미수정 버퍼는 외부 변경 시 충돌 없이 자동 리로드되어야 합니다.");
+            Assert.AreEqual(externalLua, editor.CurrentText);
+
+            editor.SetBufferText("local card = {}\nfunction card:Execute(info)\n    -- local dirty\nend\nreturn card\n");
+            fs.WriteAllText(luaPath, "local card = {}\nfunction card:Execute(info)\n    -- external2\nend\nreturn card\n");
+            File.SetLastWriteTimeUtc(luaPath, DateTime.UtcNow.AddSeconds(10));
+
+            Assert.IsTrue(editor.CheckExternalModification(), "미저장 편집 중 외부 변경이 감지되면 충돌 true를 반환해야 합니다.");
+        }
+
+        [Test]
+        public void CoreMod_AllCardUnitChoiceLua_PassStaticLinterWithZeroErrors()
+        {
+            var fs = new LocalModFileSystem();
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(CoreModRoot, null, "Core");
+            var linter = new ModLuaStaticLinter(repo);
+
+            var errors = new List<string>();
+
+            foreach (ModRecord<CardData> card in repo.GetAllCardRecordsInMod("Core"))
+            {
+                string luaPath = repo.ResolveCardLuaPath("Core", card.Id, out bool exists, out bool caseMismatch, out string actualBase);
+                if (!exists) continue;
+                var issues = linter.Lint(fs.ReadAllText(luaPath), new LuaLintContext
+                {
+                    Kind = ModLuaScriptKind.Card,
+                    ModId = "Core",
+                    ExpectedBaseName = card.Id,
+                    ActualDiskBaseName = actualBase,
+                    IsCaseMismatch = caseMismatch
+                });
+                foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                {
+                    errors.Add($"[Card:{card.Id}] {issue}");
+                }
+            }
+
+            foreach (ModRecord<NPCUnitData> unit in repo.GetAllUnitRecordsInMod("Core"))
+            {
+                string luaPath = repo.ResolveUnitLuaPath("Core", unit.Id, out bool exists, out bool caseMismatch, out string actualBase);
+                if (!exists) continue;
+                var issues = linter.Lint(fs.ReadAllText(luaPath), new LuaLintContext
+                {
+                    Kind = ModLuaScriptKind.Unit,
+                    ModId = "Core",
+                    ExpectedBaseName = unit.Id,
+                    ActualDiskBaseName = actualBase,
+                    IsCaseMismatch = caseMismatch
+                });
+                foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                {
+                    errors.Add($"[Unit:{unit.Id}] {issue}");
+                }
+            }
+
+            foreach (ModRecord<DialogueData> dlg in repo.GetAllDialogueRecordsInMod("Core"))
+            {
+                if (dlg.Data?.nodes == null) continue;
+                foreach (DialogueNode node in dlg.Data.nodes)
+                {
+                    if (node?.choices == null) continue;
+                    foreach (ChoiceData ch in node.choices)
+                    {
+                        string norm = ModContentValidator.NormalizeChoiceLuaScriptName(ch?.luaScript);
+                        if (string.IsNullOrEmpty(norm)) continue;
+                        string luaPath = repo.ResolveChoiceLuaPath("Core", norm, out bool exists, out bool caseMismatch, out string actualBase);
+                        if (!exists) continue;
+                        var issues = linter.Lint(fs.ReadAllText(luaPath), new LuaLintContext
+                        {
+                            Kind = ModLuaScriptKind.Choice,
+                            ModId = "Core",
+                            ExpectedBaseName = norm,
+                            ActualDiskBaseName = actualBase,
+                            IsCaseMismatch = caseMismatch,
+                            OwnerDialogue = dlg.Data
+                        });
+                        foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                        {
+                            errors.Add($"[Choice:{dlg.Id}/{norm}] {issue}");
+                        }
+                    }
+                }
+            }
+
+            Assert.IsEmpty(errors, "Core 모드 Lua 스크립트에서 정적 린트 Error가 발생했습니다:\n" + string.Join("\n", errors));
+        }
+
         private static byte[] CreateSolidColorPngBytes(int width, int height, Color color)
         {
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
