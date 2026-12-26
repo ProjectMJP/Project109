@@ -25,13 +25,37 @@ namespace Project109.ModContentEditor.Core.Validation
         };
 
         /// <summary>
-        /// 런타임 외부 진입점(예: InteractableObject/RestoreBonfire의 USED 노드)으로 허용되는 노드 ID 목록입니다.
-        /// 향후 [179] 진행도 플래그 시스템 확장 지점으로 사용됩니다.
+        /// 런타임 외부 진입점(예: InteractableObject/RestoreBonfire의 USED 노드)으로 허용되는 기본 노드 ID 목록입니다.
+        /// [179]에서는 해당 dialogueID를 가리키는 DialogueRoutes의 overrideStartNodeID도 동적으로 합산됩니다.
         /// </summary>
         public static readonly HashSet<string> ExternalEntryNodeIds = new HashSet<string>(StringComparer.Ordinal)
         {
             "USED"
         };
+
+        /// <summary>
+        /// 지정 대화에 대해 기본 ExternalEntryNodeIds("USED")와 DialogueRoutes의 overrideStartNodeID를 합산 반환합니다.
+        /// </summary>
+        public HashSet<string> GetEffectiveExternalEntryNodeIds(string modId, string dialogueId)
+        {
+            var result = new HashSet<string>(ExternalEntryNodeIds, StringComparer.Ordinal);
+            if (_repo == null || string.IsNullOrWhiteSpace(dialogueId))
+            {
+                return result;
+            }
+
+            Dictionary<string, DialogueRouteData> routes = _repo.GetMergedDialogueRoutesUpToMod(modId);
+            foreach (DialogueRouteData route in routes.Values)
+            {
+                if (route == null || string.IsNullOrWhiteSpace(route.overrideStartNodeID)) continue;
+                if (string.Equals(route.dialogueID, dialogueId, StringComparison.Ordinal))
+                {
+                    result.Add(route.overrideStartNodeID.Trim());
+                }
+            }
+
+            return result;
+        }
 
         public const string LegacyEndDialogueToken = "END_DIALOGUE";
 
@@ -491,7 +515,8 @@ namespace Project109.ModContentEditor.Core.Validation
                 }
             }
 
-            // 5. 도달 불가 고립 노드 검사 (startNodeID + ExternalEntryNodeIds에서 BFS, 순환 방어)
+            // 5. 도달 불가 고립 노드 검사 (startNodeID + ExternalEntryNodeIds + 라우터 overrideStartNodeID에서 BFS, 순환 방어)
+            HashSet<string> effectiveExternalEntries = GetEffectiveExternalEntryNodeIds(record.ModId, dialogue.dialogueID);
             var reachable = new HashSet<string>(StringComparer.Ordinal);
             var queue = new Queue<string>();
 
@@ -501,7 +526,7 @@ namespace Project109.ModContentEditor.Core.Validation
                 queue.Enqueue(dialogue.startNodeID);
             }
 
-            foreach (string extId in ExternalEntryNodeIds)
+            foreach (string extId in effectiveExternalEntries)
             {
                 if (nodeMap.ContainsKey(extId) && reachable.Add(extId))
                 {
@@ -535,11 +560,270 @@ namespace Project109.ModContentEditor.Core.Validation
                 if (node == null || string.IsNullOrWhiteSpace(node.nodeID)) continue;
 
                 if (!reachable.Contains(node.nodeID) &&
-                    !ExternalEntryNodeIds.Contains(node.nodeID) &&
+                    !effectiveExternalEntries.Contains(node.nodeID) &&
                     reportedOrphans.Add(node.nodeID))
                 {
                     issues.Add(new ValidationIssue(ValidationSeverity.Warning, $"node:{node.nodeID}", "ORPHAN_NODE",
                         $"노드 '{node.nodeID}'은(는) startNodeID('{dialogue.startNodeID}')에서 도달할 수 없는 고립 노드입니다."));
+                }
+            }
+
+            return issues;
+        }
+
+        public List<ValidationIssue> ValidateNarrativeFlag(ModRecord<NarrativeFlagData> record)
+        {
+            var issues = new List<ValidationIssue>();
+            if (record == null || record.Data == null)
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "flagId", "FLAG_NULL", "서사 플래그 데이터가 null입니다."));
+                return issues;
+            }
+
+            NarrativeFlagData flag = record.Data;
+            if (!IsValidIdSyntax(flag.flagId, out string idReason))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "flagId", "ID_INVALID", idReason));
+            }
+            else
+            {
+                if (_repo.HasDuplicateNarrativeFlagIdInMod(record.ModId, flag.flagId, excludeId: record.Id))
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Error, "flagId", "ID_DUPLICATE",
+                        $"동일 모드({record.ModId}) 내에 대소문자 구분 없이 중복되는 플래그 ID가 존재합니다: '{flag.flagId}'"));
+                }
+
+                if (!record.IsNewUnsaved && !string.IsNullOrEmpty(record.FilePath))
+                {
+                    string baseName = Path.GetFileNameWithoutExtension(record.FilePath);
+                    if (!string.Equals(baseName, flag.flagId, StringComparison.Ordinal))
+                    {
+                        issues.Add(new ValidationIssue(ValidationSeverity.Error, "flagId", "FILENAME_MISMATCH",
+                            $"디스크 파일명('{baseName}')과 내부 flagId('{flag.flagId}')이 일치하지 않습니다."));
+                    }
+                }
+            }
+
+            if (!Enum.IsDefined(typeof(NarrativeFlagValueType), flag.valueType))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "valueType", "FLAG_TYPE_INVALID",
+                    $"유효하지 않은 NarrativeFlagValueType 값입니다: {(int)flag.valueType}"));
+            }
+
+            return issues;
+        }
+
+        public List<ValidationIssue> ValidateDialogueRoute(ModRecord<DialogueRouteData> record)
+        {
+            var issues = new List<ValidationIssue>();
+            if (record == null || record.Data == null)
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "routeId", "ROUTE_NULL", "대화 라우트 데이터가 null입니다."));
+                return issues;
+            }
+
+            DialogueRouteData route = record.Data;
+
+            // 1. routeId 검증
+            if (!IsValidIdSyntax(route.routeId, out string idReason))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "routeId", "ID_INVALID", idReason));
+            }
+            else
+            {
+                if (_repo.HasDuplicateDialogueRouteIdInMod(record.ModId, route.routeId, excludeId: record.Id))
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Error, "routeId", "ID_DUPLICATE",
+                        $"동일 모드({record.ModId}) 내에 대소문자 구분 없이 중복되는 라우트 ID가 존재합니다: '{route.routeId}'"));
+                }
+
+                if (!record.IsNewUnsaved && !string.IsNullOrEmpty(record.FilePath))
+                {
+                    string baseName = Path.GetFileNameWithoutExtension(record.FilePath);
+                    if (!string.Equals(baseName, route.routeId, StringComparison.Ordinal))
+                    {
+                        issues.Add(new ValidationIssue(ValidationSeverity.Error, "routeId", "FILENAME_MISMATCH",
+                            $"디스크 파일명('{baseName}')과 내부 routeId('{route.routeId}')이 일치하지 않습니다."));
+                    }
+                }
+            }
+
+            // 2. targetKey 필수
+            if (string.IsNullOrWhiteSpace(route.targetKey))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "targetKey", "ROUTE_TARGET_EMPTY",
+                    "targetKey(예: Hideout_Ascetic, Restore_Bonfire_Data)가 비어 있습니다."));
+            }
+
+            // 3. dialogueID 및 overrideStartNodeID 존재 검증
+            Dictionary<string, DialogueData> mergedDialogues = _repo.GetMergedDialoguesUpToMod(record.ModId);
+            DialogueData targetDialogue = null;
+            if (string.IsNullOrWhiteSpace(route.dialogueID))
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "dialogueID", "ROUTE_DIALOGUE_EMPTY",
+                    "연결할 dialogueID가 비어 있습니다."));
+            }
+            else if (!mergedDialogues.TryGetValue(route.dialogueID.Trim(), out targetDialogue) || targetDialogue == null)
+            {
+                issues.Add(new ValidationIssue(ValidationSeverity.Error, "dialogueID", "ROUTE_DIALOGUE_MISSING",
+                    $"dialogueID '{route.dialogueID}'를 합산 Dialogue DB에서 찾을 수 없습니다."));
+            }
+            else if (!string.IsNullOrWhiteSpace(route.overrideStartNodeID))
+            {
+                string overrideNode = route.overrideStartNodeID.Trim();
+                bool foundNode = false;
+                if (targetDialogue.nodes != null)
+                {
+                    for (int n = 0; n < targetDialogue.nodes.Count; n++)
+                    {
+                        if (targetDialogue.nodes[n] != null &&
+                            string.Equals(targetDialogue.nodes[n].nodeID, overrideNode, StringComparison.Ordinal))
+                        {
+                            foundNode = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!foundNode)
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Error, "overrideStartNodeID", "ROUTE_OVERRIDE_NODE_MISSING",
+                        $"overrideStartNodeID '{overrideNode}'가 대상 대화 '{route.dialogueID}'에 존재하지 않습니다."));
+                }
+            }
+
+            // 4. conditions[] 검증 (NarrativeConditionRegistry 메타데이터 기반)
+            Dictionary<string, NarrativeFlagData> mergedFlags = _repo.GetMergedNarrativeFlagsUpToMod(record.ModId);
+            HashSet<string> mergedRelics = _repo.GetMergedRelicIdsUpToMod(record.ModId);
+            HashSet<string> mergedCards = _repo.GetMergedCardIdsUpToMod(record.ModId);
+
+            if (route.conditions != null)
+            {
+                for (int i = 0; i < route.conditions.Count; i++)
+                {
+                    NarrativeConditionData cond = route.conditions[i];
+                    if (cond == null) continue;
+                    string prefix = $"conditions[{i}]";
+
+                    switch (cond.source)
+                    {
+                        case NarrativeConditionSource.DynamicQuery:
+                        {
+                            if (string.IsNullOrWhiteSpace(cond.key) ||
+                                !NarrativeConditionRegistry.TryGetDefinition(cond.key, out NarrativeConditionDefinition def))
+                            {
+                                issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_UNKNOWN",
+                                    $"{prefix}: 미등록 동적 상태 조건 키 '{cond.key}'입니다."));
+                            }
+                            else if (def.RequiresTargetId)
+                            {
+                                if (string.IsNullOrWhiteSpace(cond.targetId))
+                                {
+                                    issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_TARGET_EMPTY",
+                                        $"{prefix}: 동적 조건 '{def.Key}'은(는) targetId({def.TargetKind}) 지정이 필요합니다."));
+                                }
+                                else if (def.TargetKind == NarrativeConditionTargetKind.RelicId &&
+                                         mergedRelics.Count > 0 && !mergedRelics.Contains(cond.targetId.Trim()))
+                                {
+                                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_RELIC_MISSING",
+                                        $"{prefix}: 유물 ID '{cond.targetId}'를 합산 Relic DB에서 찾을 수 없습니다."));
+                                }
+                                else if (def.TargetKind == NarrativeConditionTargetKind.CardId &&
+                                         mergedCards.Count > 0 && !mergedCards.Contains(cond.targetId.Trim()))
+                                {
+                                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_CARD_MISSING",
+                                        $"{prefix}: 카드 ID '{cond.targetId}'를 합산 Card DB에서 찾을 수 없습니다."));
+                                }
+                            }
+                            break;
+                        }
+
+                        case NarrativeConditionSource.FlagBool:
+                        case NarrativeConditionSource.FlagInt:
+                        {
+                            if (string.IsNullOrWhiteSpace(cond.key))
+                            {
+                                issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "FLAG_KEY_EMPTY",
+                                    $"{prefix}: 저장형 플래그 ID(key)가 비어 있습니다."));
+                            }
+                            else if (!mergedFlags.TryGetValue(cond.key.Trim(), out NarrativeFlagData flagDef) || flagDef == null)
+                            {
+                                issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "FLAG_UNREGISTERED",
+                                    $"{prefix}: 플래그 '{cond.key}'가 YAML/NarrativeFlags에 정의되어 있지 않습니다."));
+                            }
+                            else
+                            {
+                                bool expectInt = cond.source == NarrativeConditionSource.FlagInt;
+                                bool isInt = flagDef.valueType == NarrativeFlagValueType.Int;
+                                if (expectInt != isInt)
+                                {
+                                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "FLAG_TYPE_MISMATCH",
+                                        $"{prefix}: 플래그 '{cond.key}' 정의 타입({flagDef.valueType})과 조건 소스({cond.source})가 다릅니다."));
+                                }
+                            }
+                            break;
+                        }
+
+                        case NarrativeConditionSource.SeenDialogue:
+                        {
+                            string dlgId = !string.IsNullOrWhiteSpace(cond.targetId) ? cond.targetId.Trim() : (cond.key ?? string.Empty).Trim();
+                            if (string.IsNullOrEmpty(dlgId))
+                            {
+                                issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "SEEN_DIALOGUE_EMPTY",
+                                    $"{prefix}: 열람 이력을 확인할 dialogueID가 비어 있습니다."));
+                            }
+                            else if (!mergedDialogues.ContainsKey(dlgId))
+                            {
+                                issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "SEEN_DIALOGUE_MISSING",
+                                    $"{prefix}: 열람 대상 dialogueID '{dlgId}'를 합산 Dialogue DB에서 찾을 수 없습니다."));
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 5. luaPredicate 검증 (선택적 탈출구)
+            string rawPred = (route.luaPredicate ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(rawPred))
+            {
+                bool hasExt = rawPred.EndsWith(".lua", StringComparison.OrdinalIgnoreCase);
+                bool hasPathSep = rawPred.IndexOf('/') >= 0 || rawPred.IndexOf('\\') >= 0;
+                if (hasExt || hasPathSep)
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, "luaPredicate", "PREDICATE_LUA_FORMAT",
+                        $"luaPredicate '{rawPred}'에는 확장자/경로 없이 스크립트 이름만 기재하세요."));
+                }
+
+                string normPred = NormalizeChoiceLuaScriptName(rawPred);
+                _repo.ResolvePredicateLuaPath(record.ModId, normPred, out bool exists);
+                if (!exists)
+                {
+                    issues.Add(new ValidationIssue(ValidationSeverity.Warning, "luaPredicate", "PREDICATE_LUA_MISSING",
+                        $"Predicate Lua 스크립트 'Scripts/Predicates/{normPred}.lua'를 찾을 수 없습니다."));
+                }
+            }
+
+            // 6. onCompleteSetFlags[] 검증
+            if (route.onCompleteSetFlags != null)
+            {
+                for (int i = 0; i < route.onCompleteSetFlags.Count; i++)
+                {
+                    NarrativeFlagMutationData mut = route.onCompleteSetFlags[i];
+                    if (mut == null) continue;
+                    string prefix = $"onCompleteSetFlags[{i}]";
+
+                    if (string.IsNullOrWhiteSpace(mut.flagId))
+                    {
+                        issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "MUTATION_FLAG_EMPTY",
+                            $"{prefix}.flagId가 비어 있습니다."));
+                    }
+                    else if (mut.operation != NarrativeFlagMutationOp.MarkSeen &&
+                             !mergedFlags.ContainsKey(mut.flagId.Trim()))
+                    {
+                        issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "MUTATION_FLAG_UNREGISTERED",
+                            $"{prefix}: 플래그 '{mut.flagId}'가 YAML/NarrativeFlags에 정의되어 있지 않습니다."));
+                    }
                 }
             }
 

@@ -220,5 +220,71 @@ namespace Project109.ModContentEditor.Core.Workspace
 
             return false;
         }
+
+        public static bool MatchesNarrativeFlag(ModRecord<NarrativeFlagData> record, CardListFilterState state)
+        {
+            if (record == null)
+            {
+                return false;
+            }
+
+            if (state != null && state.DirtyOnly && !record.IsDirty)
+            {
+                return false;
+            }
+
+            string query = state != null ? state.SearchQuery : string.Empty;
+            string trimmed = query != null ? query.Trim() : string.Empty;
+            if (trimmed.Length == 0)
+            {
+                return true;
+            }
+
+            if (MatchesSearch(record.Id, record.Data != null ? record.Data.displayName : null, trimmed))
+            {
+                return true;
+            }
+
+            if (record.Data != null && !string.IsNullOrEmpty(record.Data.category) &&
+                record.Data.category.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public static bool MatchesDialogueRoute(ModRecord<DialogueRouteData> record, CardListFilterState state)
+        {
+            if (record == null)
+            {
+                return false;
+            }
+
+            if (state != null && state.DirtyOnly && !record.IsDirty)
+            {
+                return false;
+            }
+
+            string query = state != null ? state.SearchQuery : string.Empty;
+            string trimmed = query != null ? query.Trim() : string.Empty;
+            if (trimmed.Length == 0)
+            {
+                return true;
+            }
+
+            if (MatchesSearch(record.Id, record.Data != null ? record.Data.targetKey : null, trimmed))
+            {
+                return true;
+            }
+
+            if (record.Data != null && !string.IsNullOrEmpty(record.Data.dialogueID) &&
+                record.Data.dialogueID.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
     }
 }

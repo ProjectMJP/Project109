@@ -39,8 +39,12 @@ namespace Project109.ModContentEditor.Core.Workspace
             new Dictionary<string, Dictionary<string, ModRecord<CardUpgradeOptionData>>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<string, ModRecord<DialogueData>>> _dialoguesByMod =
             new Dictionary<string, Dictionary<string, ModRecord<DialogueData>>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, ModRecord<NarrativeFlagData>>> _narrativeFlagsByMod =
+            new Dictionary<string, Dictionary<string, ModRecord<NarrativeFlagData>>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, ModRecord<DialogueRouteData>>> _dialogueRoutesByMod =
+            new Dictionary<string, Dictionary<string, ModRecord<DialogueRouteData>>>(StringComparer.Ordinal);
 
-        // 모드별 보조 메타데이터 (태그, 이펙트, 키워드, Choice Lua, 다국어 키 -> 출처 파일명)
+        // 모드별 보조 메타데이터 (태그, 이펙트, 키워드, Choice/Predicate Lua, 유물/상호작용 ID, 다국어 키 -> 출처 파일명)
         private readonly Dictionary<string, HashSet<string>> _cardTagsByMod =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _effectsByMod =
@@ -48,6 +52,12 @@ namespace Project109.ModContentEditor.Core.Workspace
         private readonly Dictionary<string, HashSet<string>> _keywordsByMod =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _choiceScriptsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _predicateScriptsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _relicIdsByMod =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _interactableIdsByMod =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<string, string>> _locKeysByMod =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
@@ -85,10 +95,15 @@ namespace Project109.ModContentEditor.Core.Workspace
             _unitsByMod.Clear();
             _upgradesByMod.Clear();
             _dialoguesByMod.Clear();
+            _narrativeFlagsByMod.Clear();
+            _dialogueRoutesByMod.Clear();
             _cardTagsByMod.Clear();
             _effectsByMod.Clear();
             _keywordsByMod.Clear();
             _choiceScriptsByMod.Clear();
+            _predicateScriptsByMod.Clear();
+            _relicIdsByMod.Clear();
+            _interactableIdsByMod.Clear();
             _locKeysByMod.Clear();
             _enemyReferencedCardIds.Clear();
             _loadErrors.Clear();
@@ -183,9 +198,12 @@ namespace Project109.ModContentEditor.Core.Workspace
             _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "Cards"));
             _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "Enemies"));
             _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "Dialogues"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "NarrativeFlags"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "YAML", "DialogueRoutes"));
             _fs.EnsureDirectory(Path.Combine(modRoot, "Scripts", "Cards"));
             _fs.EnsureDirectory(Path.Combine(modRoot, "Scripts", "Enemies"));
             _fs.EnsureDirectory(Path.Combine(modRoot, "Scripts", "Choices"));
+            _fs.EnsureDirectory(Path.Combine(modRoot, "Scripts", "Predicates"));
             _fs.EnsureDirectory(Path.Combine(modRoot, "Icons", "Cards"));
 
             LoadAll(CoreModRoot, UserModsRoot, trimmed);
@@ -212,6 +230,16 @@ namespace Project109.ModContentEditor.Core.Workspace
             return GetEffectiveRecords(_dialoguesByMod, includeInheritedLowerLayers);
         }
 
+        public List<ModRecord<NarrativeFlagData>> GetNarrativeFlagsForActiveMod(bool includeInheritedLowerLayers)
+        {
+            return GetEffectiveRecords(_narrativeFlagsByMod, includeInheritedLowerLayers);
+        }
+
+        public List<ModRecord<DialogueRouteData>> GetDialogueRoutesForActiveMod(bool includeInheritedLowerLayers)
+        {
+            return GetEffectiveRecords(_dialogueRoutesByMod, includeInheritedLowerLayers);
+        }
+
         public List<ModRecord<CardData>> GetAllCardRecordsInMod(string modId)
         {
             if (!_cardsByMod.TryGetValue(modId, out var dict)) return new List<ModRecord<CardData>>();
@@ -227,6 +255,18 @@ namespace Project109.ModContentEditor.Core.Workspace
         public List<ModRecord<DialogueData>> GetAllDialogueRecordsInMod(string modId)
         {
             if (!_dialoguesByMod.TryGetValue(modId, out var dict)) return new List<ModRecord<DialogueData>>();
+            return dict.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
+        }
+
+        public List<ModRecord<NarrativeFlagData>> GetAllNarrativeFlagRecordsInMod(string modId)
+        {
+            if (!_narrativeFlagsByMod.TryGetValue(modId, out var dict)) return new List<ModRecord<NarrativeFlagData>>();
+            return dict.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
+        }
+
+        public List<ModRecord<DialogueRouteData>> GetAllDialogueRouteRecordsInMod(string modId)
+        {
+            if (!_dialogueRoutesByMod.TryGetValue(modId, out var dict)) return new List<ModRecord<DialogueRouteData>>();
             return dict.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
         }
 
@@ -277,6 +317,141 @@ namespace Project109.ModContentEditor.Core.Workspace
         public HashSet<string> GetMergedChoiceScriptsUpToMod(string modId)
         {
             return GetMergedStringSet(_choiceScriptsByMod, modId, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public HashSet<string> GetMergedPredicateScriptsUpToMod(string modId)
+        {
+            return GetMergedStringSet(_predicateScriptsByMod, modId, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public HashSet<string> GetMergedRelicIdsUpToMod(string modId)
+        {
+            return GetMergedStringSet(_relicIdsByMod, modId, StringComparer.Ordinal);
+        }
+
+        public HashSet<string> GetMergedCardIdsUpToMod(string modId)
+        {
+            ModLayerInfo target = GetLayer(modId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var merged = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+                if (_cardsByMod.TryGetValue(layer.ModId, out var dict))
+                {
+                    foreach (string id in dict.Keys)
+                    {
+                        merged.Add(id);
+                    }
+                }
+            }
+
+            return merged;
+        }
+
+        public Dictionary<string, DialogueData> GetMergedDialoguesUpToMod(string modId)
+        {
+            ModLayerInfo target = GetLayer(modId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var merged = new Dictionary<string, DialogueData>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+                if (_dialoguesByMod.TryGetValue(layer.ModId, out var dict))
+                {
+                    foreach (var kvp in dict)
+                    {
+                        if (kvp.Value != null && kvp.Value.Data != null)
+                        {
+                            merged[kvp.Key] = kvp.Value.Data;
+                        }
+                    }
+                }
+            }
+
+            return merged;
+        }
+
+        public Dictionary<string, NarrativeFlagData> GetMergedNarrativeFlagsUpToMod(string modId)
+        {
+            ModLayerInfo target = GetLayer(modId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var merged = new Dictionary<string, NarrativeFlagData>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+                if (_narrativeFlagsByMod.TryGetValue(layer.ModId, out var dict))
+                {
+                    foreach (var kvp in dict)
+                    {
+                        if (kvp.Value != null && kvp.Value.Data != null)
+                        {
+                            merged[kvp.Key] = kvp.Value.Data;
+                        }
+                    }
+                }
+            }
+
+            return merged;
+        }
+
+        public Dictionary<string, DialogueRouteData> GetMergedDialogueRoutesUpToMod(string modId)
+        {
+            ModLayerInfo target = GetLayer(modId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var merged = new Dictionary<string, DialogueRouteData>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+                if (_dialogueRoutesByMod.TryGetValue(layer.ModId, out var dict))
+                {
+                    foreach (var kvp in dict)
+                    {
+                        if (kvp.Value != null && kvp.Value.Data != null)
+                        {
+                            kvp.Value.Data.modLoadOrder = layer.OrderIndex;
+                            kvp.Value.Data.sourceModId = layer.ModId;
+                            merged[kvp.Key] = kvp.Value.Data;
+                        }
+                    }
+                }
+            }
+
+            return merged;
+        }
+
+        public List<string> CollectKnownRouteTargetKeys(string modId = null)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "Hideout_Witch_MemoryAltar",
+                "Hideout_Guide",
+                "Hideout_Ascetic"
+            };
+
+            string effectiveMod = string.IsNullOrEmpty(modId) ? ActiveModId : modId;
+            foreach (string id in GetMergedStringSet(_interactableIdsByMod, effectiveMod, StringComparer.Ordinal))
+            {
+                if (!string.IsNullOrWhiteSpace(id)) set.Add(id);
+            }
+
+            foreach (DialogueRouteData route in GetMergedDialogueRoutesUpToMod(effectiveMod).Values)
+            {
+                if (route != null && !string.IsNullOrWhiteSpace(route.targetKey))
+                {
+                    set.Add(route.targetKey.Trim());
+                }
+            }
+
+            return set.OrderBy(k => k, StringComparer.Ordinal).ToList();
         }
 
         /// <summary>
@@ -439,6 +614,59 @@ namespace Project109.ModContentEditor.Core.Workspace
             return record;
         }
 
+        public ModRecord<NarrativeFlagData> AddNewNarrativeFlag(NarrativeFlagData flagData)
+        {
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (flagData == null || string.IsNullOrWhiteSpace(flagData.flagId))
+                throw new ArgumentException("flagId가 비어 있습니다.", nameof(flagData));
+
+            var dict = GetOrCreateDict(_narrativeFlagsByMod, active.ModId);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "NarrativeFlags", flagData.flagId + ".yaml");
+            var record = new ModRecord<NarrativeFlagData>(
+                flagData.flagId,
+                active.ModId,
+                targetPath,
+                flagData,
+                string.Empty,
+                DateTime.MinValue)
+            {
+                IsNewUnsaved = true
+            };
+
+            dict[record.Id] = record;
+            RefreshAllOverrideMetadata();
+            return record;
+        }
+
+        public ModRecord<DialogueRouteData> AddNewDialogueRoute(DialogueRouteData routeData)
+        {
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (routeData == null || string.IsNullOrWhiteSpace(routeData.routeId))
+                throw new ArgumentException("routeId가 비어 있습니다.", nameof(routeData));
+
+            routeData.modLoadOrder = active.OrderIndex;
+            routeData.sourceModId = active.ModId;
+
+            var dict = GetOrCreateDict(_dialogueRoutesByMod, active.ModId);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "DialogueRoutes", routeData.routeId + ".yaml");
+            var record = new ModRecord<DialogueRouteData>(
+                routeData.routeId,
+                active.ModId,
+                targetPath,
+                routeData,
+                string.Empty,
+                DateTime.MinValue)
+            {
+                IsNewUnsaved = true
+            };
+
+            dict[record.Id] = record;
+            RefreshAllOverrideMetadata();
+            return record;
+        }
+
         public ModRecord<CardData> DuplicateCardInActiveMod(ModRecord<CardData> source, string newCardName)
         {
             if (source == null || source.Data == null) throw new ArgumentNullException(nameof(source));
@@ -464,6 +692,24 @@ namespace Project109.ModContentEditor.Core.Workspace
             DialogueData cloned = _store.Deserialize<DialogueData>(yaml);
             cloned.dialogueID = newDialogueId;
             return AddNewDialogue(cloned);
+        }
+
+        public ModRecord<NarrativeFlagData> DuplicateNarrativeFlagInActiveMod(ModRecord<NarrativeFlagData> source, string newFlagId)
+        {
+            if (source == null || source.Data == null) throw new ArgumentNullException(nameof(source));
+            string yaml = _store.Serialize(source.Data);
+            NarrativeFlagData cloned = _store.Deserialize<NarrativeFlagData>(yaml);
+            cloned.flagId = newFlagId;
+            return AddNewNarrativeFlag(cloned);
+        }
+
+        public ModRecord<DialogueRouteData> DuplicateDialogueRouteInActiveMod(ModRecord<DialogueRouteData> source, string newRouteId)
+        {
+            if (source == null || source.Data == null) throw new ArgumentNullException(nameof(source));
+            string yaml = _store.Serialize(source.Data);
+            DialogueRouteData cloned = _store.Deserialize<DialogueRouteData>(yaml);
+            cloned.routeId = newRouteId;
+            return AddNewDialogueRoute(cloned);
         }
 
         public ModRecord<CardData> CreateCardOverrideInActiveMod(ModRecord<CardData> lowerLayerRecord)
@@ -553,6 +799,66 @@ namespace Project109.ModContentEditor.Core.Workspace
             return newRecord;
         }
 
+        public ModRecord<NarrativeFlagData> CreateNarrativeFlagOverrideInActiveMod(ModRecord<NarrativeFlagData> lowerLayerRecord)
+        {
+            if (lowerLayerRecord == null || lowerLayerRecord.Data == null)
+                throw new ArgumentNullException(nameof(lowerLayerRecord));
+
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (string.Equals(lowerLayerRecord.ModId, active.ModId, StringComparison.Ordinal))
+                return lowerLayerRecord;
+
+            string yaml = _store.Serialize(lowerLayerRecord.Data);
+            NarrativeFlagData cloned = _store.Deserialize<NarrativeFlagData>(yaml);
+            string targetPath = Path.Combine(active.RootPath, "YAML", "NarrativeFlags", cloned.flagId + ".yaml");
+            _store.Save(_fs, targetPath, cloned);
+
+            var dict = GetOrCreateDict(_narrativeFlagsByMod, active.ModId);
+            var newRecord = new ModRecord<NarrativeFlagData>(
+                cloned.flagId,
+                active.ModId,
+                targetPath,
+                cloned,
+                _store.Serialize(cloned),
+                _fs.GetLastWriteTimeUtc(targetPath));
+
+            dict[newRecord.Id] = newRecord;
+            RefreshAllOverrideMetadata();
+            return newRecord;
+        }
+
+        public ModRecord<DialogueRouteData> CreateDialogueRouteOverrideInActiveMod(ModRecord<DialogueRouteData> lowerLayerRecord)
+        {
+            if (lowerLayerRecord == null || lowerLayerRecord.Data == null)
+                throw new ArgumentNullException(nameof(lowerLayerRecord));
+
+            ModLayerInfo active = ActiveLayer;
+            if (active == null) throw new InvalidOperationException("활성 모드가 없습니다.");
+            if (string.Equals(lowerLayerRecord.ModId, active.ModId, StringComparison.Ordinal))
+                return lowerLayerRecord;
+
+            string yaml = _store.Serialize(lowerLayerRecord.Data);
+            DialogueRouteData cloned = _store.Deserialize<DialogueRouteData>(yaml);
+            cloned.modLoadOrder = active.OrderIndex;
+            cloned.sourceModId = active.ModId;
+            string targetPath = Path.Combine(active.RootPath, "YAML", "DialogueRoutes", cloned.routeId + ".yaml");
+            _store.Save(_fs, targetPath, cloned);
+
+            var dict = GetOrCreateDict(_dialogueRoutesByMod, active.ModId);
+            var newRecord = new ModRecord<DialogueRouteData>(
+                cloned.routeId,
+                active.ModId,
+                targetPath,
+                cloned,
+                _store.Serialize(cloned),
+                _fs.GetLastWriteTimeUtc(targetPath));
+
+            dict[newRecord.Id] = newRecord;
+            RefreshAllOverrideMetadata();
+            return newRecord;
+        }
+
         public void DeleteCard(ModRecord<CardData> record, bool deleteCompanionLua = false, bool deleteCompanionIcon = false)
         {
             if (record == null) return;
@@ -617,6 +923,30 @@ namespace Project109.ModContentEditor.Core.Workspace
             DeleteDialogue(overrideRecord);
         }
 
+        public void DeleteNarrativeFlag(ModRecord<NarrativeFlagData> record)
+        {
+            if (record == null) return;
+            DeleteRecordInternal(_narrativeFlagsByMod, record);
+            RefreshAllOverrideMetadata();
+        }
+
+        public void RevertNarrativeFlagOverride(ModRecord<NarrativeFlagData> overrideRecord)
+        {
+            DeleteNarrativeFlag(overrideRecord);
+        }
+
+        public void DeleteDialogueRoute(ModRecord<DialogueRouteData> record)
+        {
+            if (record == null) return;
+            DeleteRecordInternal(_dialogueRoutesByMod, record);
+            RefreshAllOverrideMetadata();
+        }
+
+        public void RevertDialogueRouteOverride(ModRecord<DialogueRouteData> overrideRecord)
+        {
+            DeleteDialogueRoute(overrideRecord);
+        }
+
         public void SaveRecord<T>(ModRecord<T> record) where T : class
         {
             if (record == null || record.Data == null) return;
@@ -669,6 +999,30 @@ namespace Project109.ModContentEditor.Core.Workspace
                 }
             }
 
+            foreach (var modDict in _narrativeFlagsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty)
+                    {
+                        SaveRecord(rec);
+                        savedCount++;
+                    }
+                }
+            }
+
+            foreach (var modDict in _dialogueRoutesByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty)
+                    {
+                        SaveRecord(rec);
+                        savedCount++;
+                    }
+                }
+            }
+
             return savedCount;
         }
 
@@ -691,6 +1045,22 @@ namespace Project109.ModContentEditor.Core.Workspace
             }
 
             foreach (var modDict in _dialoguesByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty) return true;
+                }
+            }
+
+            foreach (var modDict in _narrativeFlagsByMod.Values)
+            {
+                foreach (var rec in modDict.Values)
+                {
+                    if (rec != null && rec.IsDirty) return true;
+                }
+            }
+
+            foreach (var modDict in _dialogueRoutesByMod.Values)
             {
                 foreach (var rec in modDict.Values)
                 {
@@ -768,6 +1138,58 @@ namespace Project109.ModContentEditor.Core.Workspace
             if (_dialoguesByMod.TryGetValue(modId, out var dlgDict))
             {
                 foreach (string existingId in dlgDict.Keys)
+                {
+                    if (!string.IsNullOrEmpty(excludeId) && string.Equals(existingId, excludeId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(existingId, candidateId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public bool HasDuplicateNarrativeFlagIdInMod(string modId, string candidateId, string excludeId = null)
+        {
+            if (string.IsNullOrWhiteSpace(modId) || string.IsNullOrWhiteSpace(candidateId))
+            {
+                return false;
+            }
+
+            if (_narrativeFlagsByMod.TryGetValue(modId, out var dict))
+            {
+                foreach (string existingId in dict.Keys)
+                {
+                    if (!string.IsNullOrEmpty(excludeId) && string.Equals(existingId, excludeId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(existingId, candidateId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public bool HasDuplicateDialogueRouteIdInMod(string modId, string candidateId, string excludeId = null)
+        {
+            if (string.IsNullOrWhiteSpace(modId) || string.IsNullOrWhiteSpace(candidateId))
+            {
+                return false;
+            }
+
+            if (_dialogueRoutesByMod.TryGetValue(modId, out var dict))
+            {
+                foreach (string existingId in dict.Keys)
                 {
                     if (!string.IsNullOrEmpty(excludeId) && string.Equals(existingId, excludeId, StringComparison.Ordinal))
                     {
@@ -894,6 +1316,52 @@ namespace Project109.ModContentEditor.Core.Workspace
         }
 
         /// <summary>
+        /// Dialogue Predicate Lua 스크립트(Scripts/Predicates/&lt;name&gt;.lua)를 대상 모드부터 하위(Core) 레이어 순으로 탐색합니다.
+        /// </summary>
+        public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists)
+        {
+            string trimmed = (scriptName ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                exists = false;
+                return string.Empty;
+            }
+
+            ModLayerInfo targetLayer = GetLayer(modId);
+            int maxOrder = targetLayer != null ? targetLayer.OrderIndex : int.MaxValue;
+
+            for (int i = _layers.Count - 1; i >= 0; i--)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) continue;
+
+                string predDir = Path.Combine(layer.RootPath, "Scripts", "Predicates");
+                string directPath = Path.Combine(predDir, trimmed + ".lua");
+                if (_fs.FileExists(directPath))
+                {
+                    exists = true;
+                    return directPath;
+                }
+
+                string[] allLuaFiles = _fs.GetFiles(predDir, "*.lua", recursive: true);
+                for (int f = 0; f < allLuaFiles.Length; f++)
+                {
+                    string baseName = Path.GetFileNameWithoutExtension(allLuaFiles[f]);
+                    if (string.Equals(baseName, trimmed, StringComparison.OrdinalIgnoreCase))
+                    {
+                        exists = true;
+                        return allLuaFiles[f];
+                    }
+                }
+            }
+
+            exists = false;
+            return targetLayer != null
+                ? Path.Combine(targetLayer.RootPath, "Scripts", "Predicates", trimmed + ".lua")
+                : string.Empty;
+        }
+
+        /// <summary>
         /// 활성 모드부터 하위(Core) 레이어 순으로 카드 아이콘을 탐색합니다. 미존재 시 Default.png 폴백 경로를 반환합니다.
         /// </summary>
         public string ResolveCardIconPath(string modId, string cardId, out bool isFallbackDefault)
@@ -943,11 +1411,28 @@ namespace Project109.ModContentEditor.Core.Workspace
             LoadDomainRecords(layer, Path.Combine("YAML", "Enemies"), _unitsByMod, d => d.unitId);
             LoadDomainRecords(layer, Path.Combine("YAML", "CardUpgrades"), _upgradesByMod, d => d.upgradeId);
             LoadDomainRecords(layer, Path.Combine("YAML", "Dialogues"), _dialoguesByMod, d => d.dialogueID);
+            LoadDomainRecords(layer, Path.Combine("YAML", "NarrativeFlags"), _narrativeFlagsByMod, d => d.flagId);
+            LoadDomainRecords(layer, Path.Combine("YAML", "DialogueRoutes"), _dialogueRoutesByMod, d => d.routeId);
+
+            if (_dialogueRoutesByMod.TryGetValue(layer.ModId, out var routeDict))
+            {
+                foreach (var rec in routeDict.Values)
+                {
+                    if (rec?.Data != null)
+                    {
+                        rec.Data.modLoadOrder = layer.OrderIndex;
+                        rec.Data.sourceModId = layer.ModId;
+                    }
+                }
+            }
 
             _cardTagsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "CardTags"), "*.lua");
             _effectsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Effects"), "*.yaml");
             _keywordsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Keywords"), "*.yaml");
             _choiceScriptsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "Choices"), "*.lua");
+            _predicateScriptsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "Scripts", "Predicates"), "*.lua");
+            _relicIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Relics"), "*.yaml");
+            _interactableIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Interactables"), "*.yaml");
             _locKeysByMod[layer.ModId] = LoadLocalizationKeys(layer);
         }
 
@@ -1083,6 +1568,8 @@ namespace Project109.ModContentEditor.Core.Workspace
             RefreshDomainOverrideMetadata(_cardsByMod, locSources);
             RefreshDomainOverrideMetadata(_unitsByMod, locSources);
             RefreshDomainOverrideMetadata(_dialoguesByMod, locSources);
+            RefreshDomainOverrideMetadata(_narrativeFlagsByMod, locSources);
+            RefreshDomainOverrideMetadata(_dialogueRoutesByMod, locSources);
         }
 
         private void RefreshDomainOverrideMetadata<T>(

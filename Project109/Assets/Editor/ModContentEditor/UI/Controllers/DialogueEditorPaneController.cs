@@ -43,6 +43,7 @@ namespace Project109.ModContentEditor.UI.Controllers
         public event Action OnRequestCreateOverride;
         public event Action OnRequestRevertOverride;
         public event Action<string> OnStatusNotification;
+        public event Action<string, string> OnRequestJumpToDialogueAndPreview;
 
         public DialogueEditorPaneController(ModWorkspaceRepository repo)
         {
@@ -101,8 +102,10 @@ namespace Project109.ModContentEditor.UI.Controllers
             _nodeInspector.OnRequestDeleteNode += HandleDeleteNode;
             _nodeInspector.OnStatusNotification += msg => OnStatusNotification?.Invoke(msg);
 
-            _previewPlayer = new DialoguePreviewPlayerController();
+            _previewPlayer = new DialoguePreviewPlayerController(_repo);
             _previewPlayer.OnPreviewStateChanged += session => _graphView.SetPreviewHighlight(session);
+            _previewPlayer.OnRequestJumpToDialogueAndPreview += (dlgId, startNodeId) =>
+                OnRequestJumpToDialogueAndPreview?.Invoke(dlgId, startNodeId);
 
             split.Add(centerContainer);
             split.Add(rightContainer);
@@ -136,6 +139,12 @@ namespace Project109.ModContentEditor.UI.Controllers
                 _previewPlayer.ClearHighlightAndPause();
                 _graphView.SetPreviewHighlight(null);
             }
+        }
+
+        public void OpenPreviewAtNode(string entryNodeId)
+        {
+            SwitchRightTab(RightSubTab.Preview);
+            _previewPlayer.StartFromNode(string.IsNullOrWhiteSpace(entryNodeId) ? GetSelectedNodeIdOrDefault() : entryNodeId);
         }
 
         public void FocusField(string fieldKey)

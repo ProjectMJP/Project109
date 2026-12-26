@@ -16,6 +16,8 @@
             <ui:Button name="tab-enemy-cards" text="적 카드" class="mce-tab-button" />
             <ui:Button name="tab-units" text="유닛" class="mce-tab-button" />
             <ui:Button name="tab-dialogues" text="대화 (Dialogue)" class="mce-tab-button" />
+            <ui:Button name="tab-narrative-flags" text="서사 플래그" class="mce-tab-button" />
+            <ui:Button name="tab-dialogue-routes" text="대화 라우트" class="mce-tab-button" />
         </ui:VisualElement>
 
         <ui:TwoPaneSplitView name="split-view" fixed-pane-index="0" fixed-pane-initial-dimension="290" orientation="Horizontal" class="mce-split">
