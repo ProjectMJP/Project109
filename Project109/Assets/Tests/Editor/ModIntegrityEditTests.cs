@@ -217,6 +217,43 @@ public class ModIntegrityEditTests
                     }
                 }
             }
+
+            if (battle.rewards != null)
+            {
+                foreach (RewardItemConfig reward in battle.rewards)
+                {
+                    if (reward == null) continue;
+
+                    if (reward.rewardType == RewardType.SpecificCard)
+                    {
+                        if (string.IsNullOrWhiteSpace(reward.referenceID) || !cards.ContainsKey(reward.referenceID))
+                        {
+                            errors.Add($"[Battle:{battle.ID}] SpecificCard reward referenceID '{reward.referenceID}'가 Cards DB에 존재하지 않습니다.");
+                        }
+                    }
+                    else if (reward.rewardType == RewardType.SpecificRelic)
+                    {
+                        if (string.IsNullOrWhiteSpace(reward.referenceID) || !relics.ContainsKey(reward.referenceID))
+                        {
+                            errors.Add($"[Battle:{battle.ID}] SpecificRelic reward referenceID '{reward.referenceID}'가 Relics DB에 존재하지 않습니다.");
+                        }
+                    }
+                    else if ((reward.rewardType == RewardType.CardChoice ||
+                              reward.rewardType == RewardType.Card ||
+                              reward.rewardType == RewardType.Relic ||
+                              reward.rewardType == RewardType.RelicChoice) &&
+                             !string.IsNullOrEmpty(reward.referenceID))
+                    {
+                        bool exists = dropTables.ContainsKey(reward.referenceID) ||
+                                      cards.ContainsKey(reward.referenceID) ||
+                                      relics.ContainsKey(reward.referenceID);
+                        if (!exists)
+                        {
+                            errors.Add($"[Battle:{battle.ID}] reward referenceID '{reward.referenceID}'가 DropTables/Cards/Relics DB에 존재하지 않습니다.");
+                        }
+                    }
+                }
+            }
         }
 
         // 2-5. StarterKitData: 시작 카드/유물/이펙트
@@ -975,6 +1012,13 @@ public class ModIntegrityEditTests
         field.SetValue(null, value);
     }
 
+    private static void SetStaticAutoProperty<T>(string propertyName, object value)
+    {
+        FieldInfo backing = typeof(T).GetField($"<{propertyName}>k__BackingField", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(backing, $"{typeof(T).Name}.{propertyName} 자동 프로퍼티 백킹 필드를 찾을 수 없습니다.");
+        backing.SetValue(null, value);
+    }
+
     [Test]
     public void CoreMod_LakeEventAndEraseChoiceGuards_AndAct1BattleYamls_AreValid()
     {
@@ -1035,19 +1079,97 @@ public class ModIntegrityEditTests
         string choicesDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "Scripts", "Choices");
         string pickUpGoldPath = Path.Combine(choicesDir, "LakeEvent_PickUpGold.lua");
         Assert.IsTrue(File.Exists(pickUpGoldPath), "LakeEvent_PickUpGold.lua 파일이 존재해야 합니다.");
-        string pickUpGoldSource = File.ReadAllText(pickUpGoldPath);
-        Assert.IsTrue(pickUpGoldSource.Contains("AddGold("), "LakeEvent_PickUpGold.lua는 골드 지급을 호출해야 합니다.");
-        Assert.IsTrue(pickUpGoldSource.Contains("MarkActiveInteractableUsed()"), "LakeEvent_PickUpGold.lua는 상호작용 소비를 호출해야 합니다.");
 
-        // 2. 카드 제거 선택지 Lua 스크립트 0장 비활성화 가드 확인
-        string[] eraseChoices = { "AltarErase_Touch.lua", "LakeEvent_Bath.lua", "Bonfire_Erase.lua" };
-        foreach (string scriptName in eraseChoices)
+        string[] eraseChoices = { "AltarErase_Touch", "LakeEvent_Bath", "Bonfire_Erase" };
+        foreach (string scriptKey in eraseChoices)
         {
-            string scriptPath = Path.Combine(choicesDir, scriptName);
-            Assert.IsTrue(File.Exists(scriptPath), $"{scriptName} 파일이 존재해야 합니다.");
-            string source = File.ReadAllText(scriptPath);
-            Assert.IsTrue(source.Contains("GetCardCount() > 0"),
-                $"{scriptName}의 CanSelect(dm)에는 덱 0장 비활성화 가드(dm:GetCardCount() > 0)가 있어야 합니다.");
+            string scriptPath = Path.Combine(choicesDir, $"{scriptKey}.lua");
+            Assert.IsTrue(File.Exists(scriptPath), $"{scriptKey}.lua 파일이 존재해야 합니다.");
+        }
+
+        // 2. 실제 XLua 런타임 호출로 LakeEvent_PickUpGold(골드 +50 및 소비) 및 카드 제거 선택지 0장/1장 가드 검증
+        LuaManager luaManager = CreateIsolatedLuaManager();
+        Assert.IsTrue(luaManager.LoadChoiceScript(pickUpGoldPath), "LakeEvent_PickUpGold.lua 로드에 성공해야 합니다.");
+        foreach (string scriptKey in eraseChoices)
+        {
+            string scriptPath = Path.Combine(choicesDir, $"{scriptKey}.lua");
+            Assert.IsTrue(luaManager.LoadChoiceScript(scriptPath), $"{scriptKey}.lua 로드에 성공해야 합니다.");
+        }
+
+        GameObject charGo = new GameObject("TestChoiceGuardChar");
+        GameObject gsmGo = new GameObject("TestChoiceGuardGsm");
+        GameObject dmGo = new GameObject("TestChoiceGuardDm");
+        GameObject interactableGo = new GameObject("TestChoiceGuardInteractable");
+        Player testPlayer = null;
+        try
+        {
+            Character playerChar = charGo.AddComponent<Character>();
+            InvokePrivateMethod(playerChar, "Awake");
+            testPlayer = new Player(playerChar);
+
+            GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+            gsm.player = testPlayer;
+            SetStaticAutoProperty<GameSceneManager>("instance", gsm);
+
+            DialogueManager dm = dmGo.AddComponent<DialogueManager>();
+            InvokePrivateMethod(dm, "Awake");
+            InteractableObject interactable = interactableGo.AddComponent<InteractableObject>();
+            typeof(DialogueManager).GetProperty("ActiveInteractable", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .SetValue(dm, interactable);
+
+            // 2-1. LakeEvent_PickUpGold: 선택 가능, 설명 반환, 실행 시 골드 +50 및 상호작용 소비
+            Assert.IsTrue(luaManager.TryGetChoiceCallbacks("LakeEvent_PickUpGold", out var goldCanSelect, out var goldGetDesc, out var goldExecute, out _));
+            Assert.IsNotNull(goldCanSelect);
+            Assert.IsNotNull(goldGetDesc);
+            Assert.IsNotNull(goldExecute);
+            Assert.IsTrue(goldCanSelect(dm), "LakeEvent_PickUpGold.CanSelect(dm)는 true여야 합니다.");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(goldGetDesc(dm)), "LakeEvent_PickUpGold.GetDescription(dm)는 설명을 반환해야 합니다.");
+            Assert.AreEqual(0, testPlayer.playerStat.InGameCurrencyGold);
+            Assert.IsFalse(interactable.IsUsed);
+
+            goldExecute(dm);
+
+            Assert.AreEqual(50, testPlayer.playerStat.InGameCurrencyGold, "LakeEvent_PickUpGold.ExecuteChoice(dm)는 골드 50을 지급해야 합니다.");
+            Assert.IsTrue(interactable.IsUsed, "LakeEvent_PickUpGold.ExecuteChoice(dm)는 활성 상호작용 오브젝트를 소비 처리해야 합니다.");
+
+            // 2-2. 카드 제거 선택지 3종: 덱 0장 시 CanSelect == false & 경고 설명, 덱 1장 시 CanSelect == true & 일반 설명
+            foreach (string scriptKey in eraseChoices)
+            {
+                Assert.IsTrue(luaManager.TryGetChoiceCallbacks(scriptKey, out var canSelect, out var getDesc, out _, out _),
+                    $"{scriptKey} 콜백 조회에 실패했습니다.");
+                Assert.IsNotNull(canSelect);
+                Assert.IsNotNull(getDesc);
+
+                Assert.IsFalse(canSelect(dm), $"덱 0장일 때 {scriptKey}.CanSelect(dm)는 false여야 합니다.");
+                string emptyDesc = getDesc(dm);
+                Assert.AreEqual("제거할 카드가 없습니다.", emptyDesc, $"덱 0장일 때 {scriptKey}.GetDescription(dm)가 안내 문구를 반환해야 합니다.");
+            }
+
+            testPlayer.deck.AddCard(new Card(
+                new CardData { cardName = "Test_Choice_Dummy_Card", displayName = "더미 카드", stamina = 1 },
+                testPlayer.character,
+                null,
+                0,
+                bindCharacterEvents: false));
+
+            foreach (string scriptKey in eraseChoices)
+            {
+                Assert.IsTrue(luaManager.TryGetChoiceCallbacks(scriptKey, out var canSelect, out var getDesc, out _, out _));
+                Assert.IsTrue(canSelect(dm), $"덱 1장일 때 {scriptKey}.CanSelect(dm)는 true여야 합니다.");
+                string readyDesc = getDesc(dm);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(readyDesc));
+                Assert.AreNotEqual("제거할 카드가 없습니다.", readyDesc, $"덱 1장일 때 {scriptKey}.GetDescription(dm)는 정상 설명을 반환해야 합니다.");
+            }
+        }
+        finally
+        {
+            SetStaticAutoProperty<DialogueManager>("Instance", null);
+            SetStaticAutoProperty<GameSceneManager>("instance", null);
+            testPlayer?.Dispose();
+            UnityEngine.Object.DestroyImmediate(interactableGo);
+            UnityEngine.Object.DestroyImmediate(dmGo);
+            UnityEngine.Object.DestroyImmediate(gsmGo);
+            UnityEngine.Object.DestroyImmediate(charGo);
         }
 
         // 3. Act 1 기본 전투 YAML은 기본 보상 공식과 중복되는 rewards 블록을 갖지 않아야 함
