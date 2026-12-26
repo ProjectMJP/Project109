@@ -414,6 +414,14 @@ namespace Project109.ModContentEditor.UI.Controls
             }
         }
 
+        public void RemoveSessionPositionKey(string nodeId)
+        {
+            if (!string.IsNullOrEmpty(nodeId))
+            {
+                _sessionPositions.Remove(nodeId);
+            }
+        }
+
         public void AutoLayoutAndFrame()
         {
             _sessionPositions.Clear();

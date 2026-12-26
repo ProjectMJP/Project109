@@ -528,7 +528,7 @@ namespace Project109.ModContentEditor.UI.Controllers
                     BuildFloatValueFields(card, cond, isReadOnly);
                     break;
                 case NarrativeConditionValueType.String:
-                    List<string> strPool = def.TargetKind == NarrativeConditionTargetKind.WeaponClass
+                    List<string> strPool = def.ValueSuggestionKind == NarrativeConditionTargetKind.WeaponClass
                         ? weaponClasses
                         : new List<string>();
                     BuildStringValueFields(card, cond, isReadOnly, strPool);
@@ -690,7 +690,17 @@ namespace Project109.ModContentEditor.UI.Controllers
 
                 _inlineLuaFoldout.style.display = DisplayStyle.Flex;
                 string norm = ModContentValidator.NormalizeChoiceLuaScriptName(raw);
-                string path = _repo.ResolvePredicateLuaPath(modId, norm, out bool exists, out bool isCaseMismatch, out string actualBaseName);
+                string path = _repo.ResolvePredicateLuaPath(
+                    modId,
+                    norm,
+                    out bool exists,
+                    out bool isCaseMismatch,
+                    out string actualBaseName,
+                    out string resolvedModId);
+                bool isFromLowerLayer = exists &&
+                                        !string.IsNullOrEmpty(resolvedModId) &&
+                                        !string.Equals(resolvedModId, modId, StringComparison.OrdinalIgnoreCase);
+                bool effectiveReadOnly = isReadOnly || isFromLowerLayer;
                 var lintCtx = new LuaLintContext
                 {
                     Kind = ModLuaScriptKind.Predicate,
@@ -700,7 +710,7 @@ namespace Project109.ModContentEditor.UI.Controllers
                     ActualDiskBaseName = actualBaseName,
                     IsCaseMismatch = isCaseMismatch
                 };
-                _inlineLuaEditor.Bind(path, exists, isReadOnly, lintCtx, () => ModLuaScaffoldTemplates.BuildPredicateLuaTemplate(norm));
+                _inlineLuaEditor.Bind(path, exists, effectiveReadOnly, lintCtx, () => ModLuaScaffoldTemplates.BuildPredicateLuaTemplate(norm));
             }
 
             predField.RegisterValueChangedCallback(evt =>

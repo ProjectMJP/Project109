@@ -232,9 +232,10 @@ namespace Project109.ModContentEditor.Core.Validation
 
             string commentStripped = StripCommentsPreserveLines(sourceCode);
             string[] lines = commentStripped.Replace("\r\n", "\n").Split('\n');
+            string[] sandboxLines = MaskLongBracketStringsPreserveLines(commentStripped).Replace("\r\n", "\n").Split('\n');
 
             // 2. XLua 샌드박스 & ref 구조체 이벤트 return 검사 (Error)
-            LintSandboxAndRefReturns(lines, fieldPrefix, issues);
+            LintSandboxAndRefReturns(sandboxLines, fieldPrefix, issues);
 
             // 3. 콜백 함수명 계약 및 오타 검사 (Warning)
             LintCallbackContracts(lines, context.Kind, fieldPrefix, issues);
@@ -882,6 +883,69 @@ namespace Project109.ModContentEditor.Core.Validation
                         {
                             i++;
                         }
+                    }
+                    continue;
+                }
+
+                sb.Append(c);
+                i++;
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 긴 대괄호 문자열([[...]], [=[...]=])의 내부 텍스트를 개행만 보존한 공백으로 마스킹하여
+        /// 샌드박스/ref 검사 시 문자열 내부 키워드 오탐을 방지합니다.
+        /// </summary>
+        public static string MaskLongBracketStringsPreserveLines(string source)
+        {
+            if (string.IsNullOrEmpty(source)) return string.Empty;
+
+            int len = source.Length;
+            var sb = new StringBuilder(len);
+            int i = 0;
+
+            while (i < len)
+            {
+                char c = source[i];
+
+                if (c == '"' || c == '\'')
+                {
+                    char quote = c;
+                    sb.Append(c);
+                    i++;
+                    while (i < len)
+                    {
+                        char sc = source[i];
+                        sb.Append(sc);
+                        i++;
+                        if (sc == '\\' && i < len)
+                        {
+                            sb.Append(source[i]);
+                            i++;
+                        }
+                        else if (sc == quote || sc == '\n')
+                        {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+
+                if (c == '[' && TryMatchLongBracketOpen(source, i, out int strEqCount, out int strOpenLen))
+                {
+                    sb.Append("\"\"");
+                    i += strOpenLen;
+                    while (i < len)
+                    {
+                        if (source[i] == ']' && TryMatchLongBracketClose(source, i, strEqCount, out int closeLen))
+                        {
+                            i += closeLen;
+                            break;
+                        }
+                        if (source[i] == '\n') sb.Append('\n');
+                        i++;
                     }
                     continue;
                 }

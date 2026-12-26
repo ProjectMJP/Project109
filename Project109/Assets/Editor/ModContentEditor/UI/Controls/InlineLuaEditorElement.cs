@@ -96,6 +96,25 @@ namespace Project109.ModContentEditor.UI.Controls
             _currentText = _savedText;
             _isDirty = false;
 
+            if (!_isReadOnly && !string.IsNullOrEmpty(_filePath) &&
+                _repo.LuaDrafts.TryGetEntry(_filePath, out ModLuaDraftEntry draft) && draft != null)
+            {
+                if (string.Equals(draft.Text, _savedText, StringComparison.Ordinal))
+                {
+                    _repo.LuaDrafts.RemoveDraft(_filePath);
+                }
+                else
+                {
+                    _currentText = draft.Text;
+                    _isDirty = true;
+                    draft.LintContext = _lintContext;
+                    if (_fileExists && _lastLoadedWriteTimeUtc > draft.LoadedWriteTimeUtc.AddSeconds(1))
+                    {
+                        _hasExternalConflict = true;
+                    }
+                }
+            }
+
             RefreshAllUI();
         }
 
@@ -118,6 +137,14 @@ namespace Project109.ModContentEditor.UI.Controls
 
             _currentText = normalized;
             _isDirty = !string.Equals(_currentText, _savedText, StringComparison.Ordinal);
+            if (_isDirty && !_isReadOnly && !string.IsNullOrEmpty(_filePath))
+            {
+                _repo.LuaDrafts.SetDraft(_filePath, _currentText, _lastLoadedWriteTimeUtc, _lintContext);
+            }
+            else if (!string.IsNullOrEmpty(_filePath))
+            {
+                _repo.LuaDrafts.RemoveDraft(_filePath);
+            }
             RunLint();
             RefreshHeaderState();
             RefreshFooterAndIssues();
@@ -201,6 +228,7 @@ namespace Project109.ModContentEditor.UI.Controls
             _isDirty = false;
             _hasExternalConflict = false;
             _lastLoadedWriteTimeUtc = _repo.FileSystem.GetLastWriteTimeUtc(_filePath);
+            _repo.LuaDrafts.RemoveDraft(_filePath);
 
             _repo.RefreshLuaScriptIndices();
             RefreshAllUI();
@@ -229,17 +257,42 @@ namespace Project109.ModContentEditor.UI.Controls
 
             _currentText = _savedText;
             _isDirty = false;
+            if (!string.IsNullOrEmpty(_filePath))
+            {
+                _repo.LuaDrafts.RemoveDraft(_filePath);
+            }
             RefreshAllUI();
             OnBufferChanged?.Invoke();
         }
 
         /// <summary>
-        /// 에디터 창 포커스 복귀 시 외부 수정 여부를 감지합니다.
+        /// 에디터 창 포커스 복귀 시 외부 수정·생성·삭제 여부를 감지합니다.
         /// 미수정(clean) 상태면 자동으로 최신 디스크 내용을 반영하고, 미저장 편집 중이면 충돌 배너를 표시하고 true를 반환합니다.
         /// </summary>
         public bool CheckExternalModification()
         {
-            if (!_fileExists || string.IsNullOrEmpty(_filePath) || !_repo.FileSystem.FileExists(_filePath))
+            if (string.IsNullOrEmpty(_filePath))
+            {
+                return false;
+            }
+
+            bool diskExists = _repo.FileSystem.FileExists(_filePath);
+
+            // 1. 외부에서 파일이 신규 생성되거나 삭제된 경우 감지
+            if (diskExists != _fileExists)
+            {
+                if (!_isDirty)
+                {
+                    ReloadFromDisk();
+                    return false;
+                }
+
+                _hasExternalConflict = true;
+                RefreshHeaderState();
+                return true;
+            }
+
+            if (!_fileExists)
             {
                 return false;
             }
@@ -579,6 +632,7 @@ namespace Project109.ModContentEditor.UI.Controls
             _isDirty = false;
             _hasExternalConflict = false;
             _lastLoadedWriteTimeUtc = _repo.FileSystem.GetLastWriteTimeUtc(_filePath);
+            _repo.LuaDrafts.RemoveDraft(_filePath);
 
             _repo.RefreshLuaScriptIndices();
             RefreshAllUI();

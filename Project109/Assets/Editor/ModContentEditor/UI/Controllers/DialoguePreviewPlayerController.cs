@@ -116,6 +116,19 @@ namespace Project109.ModContentEditor.UI.Controllers
             StopTyping();
         }
 
+        public void SetTypingAnimationEnabled(bool enabled)
+        {
+            _useTypingAnimation = enabled;
+            if (_typingToggle != null)
+            {
+                _typingToggle.SetValueWithoutNotify(enabled);
+            }
+            if (!_useTypingAnimation && _isTyping)
+            {
+                CompleteTypingImmediately();
+            }
+        }
+
         public void Dispose()
         {
             StopTyping();
@@ -154,14 +167,7 @@ namespace Project109.ModContentEditor.UI.Controllers
             row2.Add(_backBtn);
 
             _typingToggle = new Toggle("타이핑 연출") { value = _useTypingAnimation };
-            _typingToggle.RegisterValueChangedCallback(evt =>
-            {
-                _useTypingAnimation = evt.newValue;
-                if (!_useTypingAnimation && _isTyping)
-                {
-                    CompleteTypingImmediately();
-                }
-            });
+            _typingToggle.RegisterValueChangedCallback(evt => SetTypingAnimationEnabled(evt.newValue));
             row2.Add(_typingToggle);
 
             controls.Add(row2);
@@ -220,7 +226,7 @@ namespace Project109.ModContentEditor.UI.Controllers
             // 하단 대화창
             _dialogueBox = new VisualElement();
             _dialogueBox.AddToClassList("mce-dg-preview-box");
-            _dialogueBox.RegisterCallback<ClickEvent>(_ => HandleDialogueBoxClicked());
+            _dialogueBox.RegisterCallback<ClickEvent>(HandleDialogueBoxClicked);
 
             var speakerHeader = new VisualElement();
             speakerHeader.AddToClassList("mce-dg-preview-speaker-header");
@@ -360,8 +366,14 @@ namespace Project109.ModContentEditor.UI.Controllers
             OnPreviewStateChanged?.Invoke(_session);
         }
 
-        private void HandleDialogueBoxClicked()
+        private void HandleDialogueBoxClicked(ClickEvent evt)
         {
+            if (evt != null && evt.target is VisualElement targetVe && _advanceBtn != null &&
+                (ReferenceEquals(targetVe, _advanceBtn) || _advanceBtn.Contains(targetVe)))
+            {
+                return;
+            }
+
             if (!_session.IsActive || _session.IsEnded || _session.IsChoiceMode) return;
             HandleAdvanceClicked();
         }
@@ -437,6 +449,12 @@ namespace Project109.ModContentEditor.UI.Controllers
 
             if (_session.IsEnded)
             {
+                if (_session.CurrentNode == null)
+                {
+                    UpdateSpeakerVisuals(string.Empty);
+                    _bodyTextLabel.text = "시작 노드를 찾을 수 없어 대화가 즉시 종료되었습니다.";
+                }
+
                 _dialogueBox.RemoveFromClassList("mce-dg-preview-box--dimmed");
                 _nodeProgressLabel.text = "[END]";
                 _advanceBtn.style.display = DisplayStyle.None;

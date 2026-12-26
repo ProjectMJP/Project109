@@ -119,14 +119,45 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         public void Bind(ModRecord<DialogueData> record, bool resetSessionPositions = true)
         {
+            string prevSelectedNodeId = null;
+            int prevSelectedIndex = _selectedNodeIndex;
+            bool isSameRecord = ReferenceEquals(_record, record);
+            if (!resetSessionPositions && isSameRecord &&
+                _record?.Data?.nodes != null &&
+                _selectedNodeIndex >= 0 && _selectedNodeIndex < _record.Data.nodes.Count)
+            {
+                prevSelectedNodeId = _record.Data.nodes[_selectedNodeIndex]?.nodeID;
+            }
+
             _record = record;
             _selectedNodeIndex = -1;
 
             if (record != null && record.Data != null && record.Data.nodes != null && record.Data.nodes.Count > 0)
             {
-                int startIdx = record.Data.nodes.FindIndex(n =>
-                    n != null && string.Equals(n.nodeID, record.Data.startNodeID, StringComparison.Ordinal));
-                _selectedNodeIndex = startIdx >= 0 ? startIdx : 0;
+                int preservedIdx = -1;
+                if (!resetSessionPositions && isSameRecord)
+                {
+                    if (!string.IsNullOrEmpty(prevSelectedNodeId))
+                    {
+                        preservedIdx = record.Data.nodes.FindIndex(n =>
+                            n != null && string.Equals(n.nodeID, prevSelectedNodeId, StringComparison.Ordinal));
+                    }
+                    if (preservedIdx < 0 && prevSelectedIndex >= 0 && prevSelectedIndex < record.Data.nodes.Count)
+                    {
+                        preservedIdx = prevSelectedIndex;
+                    }
+                }
+
+                if (preservedIdx >= 0)
+                {
+                    _selectedNodeIndex = preservedIdx;
+                }
+                else
+                {
+                    int startIdx = record.Data.nodes.FindIndex(n =>
+                        n != null && string.Equals(n.nodeID, record.Data.startNodeID, StringComparison.Ordinal));
+                    _selectedNodeIndex = startIdx >= 0 ? startIdx : 0;
+                }
             }
 
             BuildHeaderBar();
@@ -142,6 +173,12 @@ namespace Project109.ModContentEditor.UI.Controllers
                 _previewPlayer.ClearHighlightAndPause();
                 _graphView.SetPreviewHighlight(null);
             }
+        }
+
+        public void PausePreview()
+        {
+            _previewPlayer?.ClearHighlightAndPause();
+            _graphView?.SetPreviewHighlight(null);
         }
 
         public void OpenPreviewAtNode(string entryNodeId)
@@ -184,8 +221,20 @@ namespace Project109.ModContentEditor.UI.Controllers
                 string rest = baseKey.Substring("node:".Length);
                 int dotIdx = rest.IndexOf('.');
                 string nodeId = dotIdx >= 0 ? rest.Substring(0, dotIdx) : rest;
-                SwitchRightTab(RightSubTab.NodeInspector);
-                _graphView.SelectAndFrameNodeById(nodeId);
+                if (_rightTab != RightSubTab.NodeInspector)
+                {
+                    SwitchRightTab(RightSubTab.NodeInspector);
+                }
+
+                string curNodeId = (_record.Data.nodes != null &&
+                                    _selectedNodeIndex >= 0 &&
+                                    _selectedNodeIndex < _record.Data.nodes.Count)
+                    ? _record.Data.nodes[_selectedNodeIndex]?.nodeID
+                    : null;
+                if (!string.Equals(curNodeId, nodeId, StringComparison.Ordinal))
+                {
+                    _graphView.SelectAndFrameNodeById(nodeId);
+                }
 
                 if (focusLua && targetChoiceIdx.HasValue)
                 {
@@ -199,10 +248,17 @@ namespace Project109.ModContentEditor.UI.Controllers
                 {
                     if (_record.Data.nodes != null && idx >= 0 && idx < _record.Data.nodes.Count)
                     {
+                        bool needRebind = _selectedNodeIndex != idx || _rightTab != RightSubTab.NodeInspector;
                         _selectedNodeIndex = idx;
-                        SwitchRightTab(RightSubTab.NodeInspector);
-                        _graphView.RebuildGraph(_selectedNodeIndex);
-                        _nodeInspector.Bind(_record, _selectedNodeIndex);
+                        if (_rightTab != RightSubTab.NodeInspector)
+                        {
+                            SwitchRightTab(RightSubTab.NodeInspector);
+                        }
+                        if (needRebind)
+                        {
+                            _graphView.RebuildGraph(_selectedNodeIndex);
+                            _nodeInspector.Bind(_record, _selectedNodeIndex);
+                        }
                         if (focusLua && targetChoiceIdx.HasValue)
                         {
                             _nodeInspector.FocusChoiceLua(targetChoiceIdx.Value, targetLine);
@@ -485,7 +541,25 @@ namespace Project109.ModContentEditor.UI.Controllers
                 return;
             }
 
+            string deletedNodeId = target != null ? target.nodeID : null;
             dialogue.nodes.RemoveAt(nodeIndex);
+            if (!string.IsNullOrEmpty(deletedNodeId))
+            {
+                _graphView.RemoveSessionPositionKey(deletedNodeId);
+                for (int i = 0; i < dialogue.nodes.Count; i++)
+                {
+                    DialogueNode n = dialogue.nodes[i];
+                    if (n == null || n.choices == null) continue;
+                    for (int c = 0; c < n.choices.Count; c++)
+                    {
+                        ChoiceData ch = n.choices[c];
+                        if (ch != null && string.Equals(ch.nextNodeID, deletedNodeId, StringComparison.Ordinal))
+                        {
+                            ch.nextNodeID = string.Empty;
+                        }
+                    }
+                }
+            }
             ClampSelectedNodeIndex();
             RefreshAfterModelMutation(rebuildGraph: true, rebuildInspector: true);
         }

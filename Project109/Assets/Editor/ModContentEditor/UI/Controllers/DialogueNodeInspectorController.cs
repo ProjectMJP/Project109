@@ -29,6 +29,7 @@ namespace Project109.ModContentEditor.UI.Controllers
 
         private readonly Dictionary<int, InlineLuaEditorElement> _choiceLuaEditors = new Dictionary<int, InlineLuaEditorElement>();
         private readonly Dictionary<int, VisualElement> _choiceLuaContainers = new Dictionary<int, VisualElement>();
+        private readonly Dictionary<int, Button> _choiceLuaToggleButtons = new Dictionary<int, Button>();
         private readonly HashSet<int> _expandedChoiceLuaIndices = new HashSet<int>();
 
         public VisualElement Root => _root;
@@ -110,6 +111,10 @@ namespace Project109.ModContentEditor.UI.Controllers
             {
                 host.style.display = DisplayStyle.Flex;
             }
+            if (_choiceLuaToggleButtons.TryGetValue(choiceIndex, out Button toggleBtn) && toggleBtn != null)
+            {
+                toggleBtn.text = "인라인 ▲";
+            }
 
             if (_choiceLuaEditors.TryGetValue(choiceIndex, out InlineLuaEditorElement editor) && editor != null)
             {
@@ -131,11 +136,46 @@ namespace Project109.ModContentEditor.UI.Controllers
             RebuildUI();
         }
 
+        public void RenameSelectedNodeId(string rawNewId)
+        {
+            if (_isReadOnly || _record == null || _record.Data == null || _record.Data.nodes == null) return;
+            if (_selectedNodeIndex < 0 || _selectedNodeIndex >= _record.Data.nodes.Count) return;
+
+            DialogueData dialogue = _record.Data;
+            DialogueNode node = dialogue.nodes[_selectedNodeIndex];
+            if (node == null) return;
+
+            string oldId = node.nodeID ?? string.Empty;
+            string newId = (rawNewId ?? string.Empty).Trim();
+            if (string.Equals(oldId, newId, StringComparison.Ordinal)) return;
+
+            node.nodeID = newId;
+            SyncInternalNodeIdReferences(dialogue, oldId, newId);
+            OnNodeIdRenamed?.Invoke(oldId, newId);
+            OnNodeModified?.Invoke(true);
+            RebuildUI();
+        }
+
+        public void SetSelectedNodeAsStart()
+        {
+            if (_isReadOnly || _record == null || _record.Data == null || _record.Data.nodes == null) return;
+            if (_selectedNodeIndex < 0 || _selectedNodeIndex >= _record.Data.nodes.Count) return;
+
+            DialogueData dialogue = _record.Data;
+            DialogueNode node = dialogue.nodes[_selectedNodeIndex];
+            if (node == null || string.IsNullOrWhiteSpace(node.nodeID)) return;
+
+            dialogue.startNodeID = node.nodeID;
+            OnNodeModified?.Invoke(true);
+            RebuildUI();
+        }
+
         private void RebuildUI()
         {
             _root.Clear();
             _choiceLuaEditors.Clear();
             _choiceLuaContainers.Clear();
+            _choiceLuaToggleButtons.Clear();
 
             if (_record == null || _record.Data == null)
             {
@@ -175,17 +215,7 @@ namespace Project109.ModContentEditor.UI.Controllers
             // nodeID + 네이밍 권장 안내
             var nodeIdField = new TextField("nodeID") { value = node.nodeID ?? string.Empty, isDelayed = true };
             nodeIdField.SetEnabled(!_isReadOnly);
-            nodeIdField.RegisterValueChangedCallback(evt =>
-            {
-                string oldId = node.nodeID ?? string.Empty;
-                string newId = (evt.newValue ?? string.Empty).Trim();
-                if (string.Equals(oldId, newId, StringComparison.Ordinal)) return;
-
-                node.nodeID = newId;
-                SyncInternalNodeIdReferences(dialogue, oldId, newId);
-                OnNodeIdRenamed?.Invoke(oldId, newId);
-                OnNodeModified?.Invoke(true);
-            });
+            nodeIdField.RegisterValueChangedCallback(evt => RenameSelectedNodeId(evt.newValue));
             section.Add(nodeIdField);
 
             var namingHint = new Label("권장 네이밍: UPPER_SNAKE_CASE (예: START, ACCEPT_END, USED — 강제 차단 없음)");
@@ -201,12 +231,7 @@ namespace Project109.ModContentEditor.UI.Controllers
             bool isStart = !string.IsNullOrEmpty(node.nodeID) &&
                            string.Equals(dialogue.startNodeID, node.nodeID, StringComparison.Ordinal);
 
-            var setStartBtn = new Button(() =>
-            {
-                if (string.IsNullOrWhiteSpace(node.nodeID)) return;
-                dialogue.startNodeID = node.nodeID;
-                OnNodeModified?.Invoke(true);
-            })
+            var setStartBtn = new Button(SetSelectedNodeAsStart)
             {
                 text = isStart ? "★ 현재 START 노드" : "START 노드로 지정"
             };
@@ -574,6 +599,7 @@ namespace Project109.ModContentEditor.UI.Controllers
                     inlineToggleBtn.AddToClassList("mce-compact-btn");
                     inlineToggleBtn.style.marginLeft = 4;
                     inlineToggleBtn.style.flexShrink = 0;
+                    _choiceLuaToggleButtons[choiceIdx] = inlineToggleBtn;
 
                     var luaActionBtn = new Button();
                     luaActionBtn.style.marginLeft = 4;
@@ -606,7 +632,17 @@ namespace Project109.ModContentEditor.UI.Controllers
                         }
 
                         string norm = ModContentValidator.NormalizeChoiceLuaScriptName(raw);
-                        string luaPath = _repo.ResolveChoiceLuaPath(_record.ModId, norm, out bool exists, out bool isCaseMismatch, out string actualBaseName);
+                        string luaPath = _repo.ResolveChoiceLuaPath(
+                            _record.ModId,
+                            norm,
+                            out bool exists,
+                            out bool isCaseMismatch,
+                            out string actualBaseName,
+                            out string resolvedModId);
+                        bool isFromLowerLayer = exists &&
+                                                !string.IsNullOrEmpty(resolvedModId) &&
+                                                !string.Equals(resolvedModId, _record.ModId, StringComparison.OrdinalIgnoreCase);
+                        bool effectiveReadOnly = _isReadOnly || isFromLowerLayer;
                         string nodeKey = !string.IsNullOrWhiteSpace(node.nodeID) ? $"node:{node.nodeID}" : $"nodes[{_selectedNodeIndex}]";
                         var lintCtx = new LuaLintContext
                         {
@@ -622,7 +658,7 @@ namespace Project109.ModContentEditor.UI.Controllers
                         inlineEditor.Bind(
                             luaPath,
                             exists,
-                            _isReadOnly,
+                            effectiveReadOnly,
                             lintCtx,
                             () => ModLuaScaffoldTemplates.BuildChoiceLuaTemplate(norm));
                     }
@@ -658,7 +694,10 @@ namespace Project109.ModContentEditor.UI.Controllers
                         else
                         {
                             _expandedChoiceLuaIndices.Add(choiceIdx);
-                            BindInlineChoiceLua();
+                            if (string.IsNullOrEmpty(inlineEditor.FilePath))
+                            {
+                                BindInlineChoiceLua();
+                            }
                         }
                         RefreshChoiceLuaControls();
                     };

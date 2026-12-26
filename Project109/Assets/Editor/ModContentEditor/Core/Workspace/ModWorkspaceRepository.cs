@@ -66,12 +66,14 @@ namespace Project109.ModContentEditor.Core.Workspace
 
         private readonly HashSet<string> _enemyReferencedCardIds = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<string> _loadErrors = new List<string>();
+        private readonly ModLuaDraftStore _luaDrafts = new ModLuaDraftStore();
 
         public IModFileSystem FileSystem => _fs;
         public IYamlDocumentStore DocumentStore => _store;
         public IReadOnlyList<ModLayerInfo> Layers => _layers;
         public IReadOnlyList<string> LoadErrors => _loadErrors;
         public ISet<string> EnemyReferencedCardIds => _enemyReferencedCardIds;
+        public ModLuaDraftStore LuaDrafts => _luaDrafts;
 
         public ModLayerInfo ActiveLayer =>
             _layerMap.TryGetValue(ActiveModId ?? CoreModId, out ModLayerInfo layer)
@@ -110,6 +112,7 @@ namespace Project109.ModContentEditor.Core.Workspace
             _locKeysByMod.Clear();
             _enemyReferencedCardIds.Clear();
             _loadErrors.Clear();
+            _luaDrafts.Clear();
 
             int order = 0;
             if (!string.IsNullOrEmpty(coreModRoot) && _fs.DirectoryExists(coreModRoot))
@@ -1366,12 +1369,19 @@ namespace Project109.ModContentEditor.Core.Workspace
 
         /// <summary>
         /// Choice Lua 스크립트(Scripts/Choices/&lt;name&gt;.lua)를 대상 모드부터 하위(Core) 레이어 순으로 탐색합니다.
-        /// 실제 디스크 파일명의 대소문자 불일치 여부도 함께 반환합니다.
+        /// 실제 디스크 파일명의 대소문자 불일치 여부 및 실제 소유 모드 ID(resolvedModId)도 함께 반환합니다.
         /// </summary>
-        public string ResolveChoiceLuaPath(string modId, string scriptName, out bool exists, out bool isCaseMismatch, out string actualBaseName)
+        public string ResolveChoiceLuaPath(
+            string modId,
+            string scriptName,
+            out bool exists,
+            out bool isCaseMismatch,
+            out string actualBaseName,
+            out string resolvedModId)
         {
             isCaseMismatch = false;
             actualBaseName = string.Empty;
+            resolvedModId = string.Empty;
             string trimmed = (scriptName ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmed))
             {
@@ -1391,29 +1401,43 @@ namespace Project109.ModContentEditor.Core.Workspace
                 if (TryFindLuaFileWithActualCase(choicesDir, trimmed, out string actualPath, out actualBaseName, out isCaseMismatch))
                 {
                     exists = true;
+                    resolvedModId = layer.ModId;
                     return actualPath;
                 }
             }
 
             exists = false;
+            resolvedModId = targetLayer != null ? targetLayer.ModId : string.Empty;
             return targetLayer != null
                 ? Path.Combine(targetLayer.RootPath, "Scripts", "Choices", trimmed + ".lua")
                 : string.Empty;
         }
 
+        public string ResolveChoiceLuaPath(string modId, string scriptName, out bool exists, out bool isCaseMismatch, out string actualBaseName)
+        {
+            return ResolveChoiceLuaPath(modId, scriptName, out exists, out isCaseMismatch, out actualBaseName, out _);
+        }
+
         public string ResolveChoiceLuaPath(string modId, string scriptName, out bool exists)
         {
-            return ResolveChoiceLuaPath(modId, scriptName, out exists, out _, out _);
+            return ResolveChoiceLuaPath(modId, scriptName, out exists, out _, out _, out _);
         }
 
         /// <summary>
         /// Dialogue Predicate Lua 스크립트(Scripts/Predicates/&lt;name&gt;.lua)를 대상 모드부터 하위(Core) 레이어 순으로 탐색합니다.
-        /// 실제 디스크 파일명의 대소문자 불일치 여부도 함께 반환합니다.
+        /// 실제 디스크 파일명의 대소문자 불일치 여부 및 실제 소유 모드 ID(resolvedModId)도 함께 반환합니다.
         /// </summary>
-        public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists, out bool isCaseMismatch, out string actualBaseName)
+        public string ResolvePredicateLuaPath(
+            string modId,
+            string scriptName,
+            out bool exists,
+            out bool isCaseMismatch,
+            out string actualBaseName,
+            out string resolvedModId)
         {
             isCaseMismatch = false;
             actualBaseName = string.Empty;
+            resolvedModId = string.Empty;
             string trimmed = (scriptName ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmed))
             {
@@ -1433,19 +1457,26 @@ namespace Project109.ModContentEditor.Core.Workspace
                 if (TryFindLuaFileWithActualCase(predDir, trimmed, out string actualPath, out actualBaseName, out isCaseMismatch))
                 {
                     exists = true;
+                    resolvedModId = layer.ModId;
                     return actualPath;
                 }
             }
 
             exists = false;
+            resolvedModId = targetLayer != null ? targetLayer.ModId : string.Empty;
             return targetLayer != null
                 ? Path.Combine(targetLayer.RootPath, "Scripts", "Predicates", trimmed + ".lua")
                 : string.Empty;
         }
 
+        public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists, out bool isCaseMismatch, out string actualBaseName)
+        {
+            return ResolvePredicateLuaPath(modId, scriptName, out exists, out isCaseMismatch, out actualBaseName, out _);
+        }
+
         public string ResolvePredicateLuaPath(string modId, string scriptName, out bool exists)
         {
-            return ResolvePredicateLuaPath(modId, scriptName, out exists, out _, out _);
+            return ResolvePredicateLuaPath(modId, scriptName, out exists, out _, out _, out _);
         }
 
         /// <summary>
@@ -1822,6 +1853,102 @@ namespace Project109.ModContentEditor.Core.Workspace
                 map[modId] = dict;
             }
             return dict;
+        }
+    }
+
+    /// <summary>
+    /// 인라인 Lua 편집기의 파일 경로별 미저장 드래프트 엔트리입니다.
+    /// 탭/항목 전환·인스펙터 리빌드·검증 라인 점프 시에도 편집 중인 Lua 버퍼를 보존하고
+    /// 전체 저장(Ctrl+S) 전 일괄 정적 린트 검증에 사용합니다.
+    /// </summary>
+    public sealed class ModLuaDraftEntry
+    {
+        public string FilePath { get; }
+        public string Text { get; set; }
+        public DateTime LoadedWriteTimeUtc { get; set; }
+        public object LintContext { get; set; }
+
+        public ModLuaDraftEntry(string filePath, string text, DateTime loadedWriteTimeUtc, object lintContext)
+        {
+            FilePath = filePath ?? string.Empty;
+            Text = text ?? string.Empty;
+            LoadedWriteTimeUtc = loadedWriteTimeUtc;
+            LintContext = lintContext;
+        }
+    }
+
+    /// <summary>
+    /// 워크스페이스 단위로 인라인 Lua 미저장 드래프트를 관리하는 저장소입니다.
+    /// </summary>
+    public sealed class ModLuaDraftStore
+    {
+        private readonly Dictionary<string, ModLuaDraftEntry> _drafts =
+            new Dictionary<string, ModLuaDraftEntry>(StringComparer.OrdinalIgnoreCase);
+
+        public bool HasAnyDrafts => _drafts.Count > 0;
+        public int Count => _drafts.Count;
+
+        public void SetDraft(string filePath, string text, DateTime loadedWriteTimeUtc, object lintContext)
+        {
+            string key = NormalizeKey(filePath);
+            if (string.IsNullOrEmpty(key)) return;
+
+            if (_drafts.TryGetValue(key, out ModLuaDraftEntry existing))
+            {
+                existing.Text = text ?? string.Empty;
+                if (lintContext != null) existing.LintContext = lintContext;
+            }
+            else
+            {
+                _drafts[key] = new ModLuaDraftEntry(filePath, text, loadedWriteTimeUtc, lintContext);
+            }
+        }
+
+        public bool TryGetEntry(string filePath, out ModLuaDraftEntry entry)
+        {
+            entry = null;
+            string key = NormalizeKey(filePath);
+            return !string.IsNullOrEmpty(key) && _drafts.TryGetValue(key, out entry);
+        }
+
+        public bool TryGetDraft(string filePath, out string text)
+        {
+            text = null;
+            if (TryGetEntry(filePath, out ModLuaDraftEntry entry) && entry != null)
+            {
+                text = entry.Text;
+                return true;
+            }
+            return false;
+        }
+
+        public bool RemoveDraft(string filePath)
+        {
+            string key = NormalizeKey(filePath);
+            return !string.IsNullOrEmpty(key) && _drafts.Remove(key);
+        }
+
+        public List<ModLuaDraftEntry> GetAllDrafts()
+        {
+            return new List<ModLuaDraftEntry>(_drafts.Values);
+        }
+
+        public void Clear()
+        {
+            _drafts.Clear();
+        }
+
+        private static string NormalizeKey(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return string.Empty;
+            try
+            {
+                return Path.GetFullPath(filePath);
+            }
+            catch
+            {
+                return filePath.Trim();
+            }
         }
     }
 }
