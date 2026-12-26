@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using CardTypes;
 using GameItem.Types;
 using NUnit.Framework;
+using Project109.ModContentEditor.Core.Dialogue;
 using Project109.ModContentEditor.Core.IO;
 using Project109.ModContentEditor.Core.Preview;
 using Project109.ModContentEditor.Core.Validation;
@@ -745,6 +746,355 @@ specialUpgrades:
             Assert.IsNotNull(root.Q<DropdownField>("filter-weapon-class"));
             Assert.IsNotNull(root.Q<DropdownField>("filter-rarity"));
             Assert.IsNotNull(root.Q<DropdownField>("filter-card-type"));
+            Assert.IsNotNull(root.Q<Button>("tab-dialogues"));
+            Assert.IsNotNull(root.Q("dialogue-pane-host"));
+        }
+
+        // =====================================================================
+        // 9. Dialogue YAML 라운드트립, ValidateDialogue, 워크스페이스, 자동 정렬 및 정적 Preview 테스트
+        // =====================================================================
+        [Test]
+        public void CoreDialogues_RoundTrip_PreservesAllFieldsWithoutCoordinatesOrGetterId()
+        {
+            string dialoguesDir = Path.Combine(CoreModRoot, "YAML", "Dialogues");
+            string[] files = Directory.GetFiles(dialoguesDir, "*.yaml", SearchOption.AllDirectories);
+            Assert.Greater(files.Length, 0, "Core Dialogues YAML 파일이 존재해야 합니다.");
+
+            var diffs = new List<string>();
+            foreach (string file in files)
+            {
+                string raw = File.ReadAllText(file, Utf8NoBom);
+                DialogueData original = _store.Deserialize<DialogueData>(raw);
+                string serialized = _store.Serialize(original);
+
+                Assert.IsFalse(Regex.IsMatch(serialized, @"(?m)^id\s*:"),
+                    $"{Path.GetFileName(file)}: getter-only IIdentifiable.ID는 출력되면 안 됩니다.");
+                Assert.IsFalse(Regex.IsMatch(serialized, @"(?m)^\s*(x|y|position)\s*:"),
+                    $"{Path.GetFileName(file)}: 런타임 Dialogue YAML에 그래프 좌표가 기록되면 안 됩니다.");
+
+                DialogueData roundTripped = _store.Deserialize<DialogueData>(serialized);
+                CompareDialogues(Path.GetFileName(file), original, roundTripped, diffs);
+            }
+
+            Assert.IsEmpty(diffs, "Core Dialogues 라운드트립 불일치:\n" + string.Join("\n", diffs));
+        }
+
+        [Test]
+        public void ValidateDialogue_ChecksErrorsWarnings_UsedExternalEntry_EndDialogue_BrokenRef_DupNode_AndMissingLua()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            string modsDir = Path.Combine(root, "mods");
+            string userDir = Path.Combine(modsDir, "UserMod");
+
+            var fs = new LocalModFileSystem();
+            fs.EnsureDirectory(Path.Combine(coreDir, "Scripts", "Choices"));
+            fs.WriteAllText(Path.Combine(coreDir, "Scripts", "Choices", "Forge_Upgrade.lua"), "function ExecuteChoice(dm) end");
+
+            // 1. 정상 다이얼로그: USED 외부 진입 + 빈 choices 종료 노드 + "" 정식 종료 + Core Choice Lua 존재 -> 이슈 0건
+            var validDialogue = new DialogueData
+            {
+                dialogueID = "Forge_Test_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "고대의 대장간",
+                        lines = new List<string> { "환영합니다." },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "강화", nextNodeID = "AFTER", luaScript = "Forge_Upgrade" },
+                            new ChoiceData { description = "떠난다", nextNodeID = "", luaScript = "" }
+                        }
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "AFTER",
+                        speakerName = "고대의 대장간",
+                        lines = new List<string> { "완료." },
+                        choices = new List<ChoiceData>() // 선택지 0개 유효 종료 노드
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "USED",
+                        speakerName = "고대의 대장간",
+                        lines = new List<string> { "이미 사용됨." },
+                        choices = new List<ChoiceData>()
+                    }
+                }
+            };
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Dialogues", "Forge_Test_Dialogue.yaml"), validDialogue);
+
+            // 2. 오류 & 경고 집약 다이얼로그 (유저 모드)
+            var badDialogue = new DialogueData
+            {
+                dialogueID = "Bad_Event_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "테스트 화자",
+                        lines = new List<string>(), // Warning: NODE_LINES_EMPTY
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "끊어진 참조", nextNodeID = "NO_SUCH_NODE", luaScript = "" }, // Error: BROKEN_NEXT_NODE
+                            new ChoiceData { description = "레거시 종료", nextNodeID = "END_DIALOGUE", luaScript = "Scripts/Choices/Forge_Upgrade.lua" }, // Warning: LEGACY_END_DIALOGUE + CHOICE_LUA_FORMAT
+                            new ChoiceData { description = "없는 루아", nextNodeID = "", luaScript = "Missing_Choice_Script" } // Warning: CHOICE_LUA_MISSING
+                        }
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "DUP_NODE",
+                        speakerName = "화자",
+                        lines = new List<string> { "고립1" },
+                        choices = new List<ChoiceData>()
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "DUP_NODE", // Error: NODE_ID_DUPLICATE
+                        speakerName = "화자",
+                        lines = new List<string> { "중복" },
+                        choices = new List<ChoiceData>()
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "", // Error: NODE_ID_EMPTY
+                        speakerName = "화자",
+                        lines = new List<string> { "빈 ID" },
+                        choices = new List<ChoiceData>()
+                    }
+                }
+            };
+            _store.Save(fs, Path.Combine(userDir, "YAML", "Dialogues", "WrongFileName.yaml"), badDialogue); // Error: FILENAME_MISMATCH
+
+            // 3. startNodeID 미존재 다이얼로그
+            var missingStart = new DialogueData
+            {
+                dialogueID = "Missing_Start_Dialogue",
+                startNodeID = "NON_EXISTENT",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode { nodeID = "A", speakerName = "화자", lines = new List<string> { "hi" }, choices = new List<ChoiceData>() }
+                }
+            };
+            _store.Save(fs, Path.Combine(userDir, "YAML", "Dialogues", "Missing_Start_Dialogue.yaml"), missingStart);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreDir, modsDir, "UserMod");
+            var validator = new ModContentValidator(repo);
+
+            ModRecord<DialogueData> validRec = repo.GetAllDialogueRecordsInMod("Core").First(r => r.Id == "Forge_Test_Dialogue");
+            List<ValidationIssue> validIssues = validator.ValidateDialogue(validRec);
+            Assert.IsEmpty(validIssues, "정상 다이얼로그(USED/빈 choices/유효 Lua)는 경고/오류가 없어야 합니다: " + string.Join(", ", validIssues));
+
+            ModRecord<DialogueData> badRec = repo.GetAllDialogueRecordsInMod("UserMod").First(r => r.Id == "Bad_Event_Dialogue");
+            List<ValidationIssue> badIssues = validator.ValidateDialogue(badRec);
+
+            Assert.IsTrue(badIssues.Any(i => i.Code == "FILENAME_MISMATCH" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "NODE_ID_EMPTY" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "NODE_ID_DUPLICATE" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "BROKEN_NEXT_NODE" && i.Severity == ValidationSeverity.Error));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "NODE_LINES_EMPTY" && i.Severity == ValidationSeverity.Warning));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "LEGACY_END_DIALOGUE" && i.Severity == ValidationSeverity.Warning));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "CHOICE_LUA_FORMAT" && i.Severity == ValidationSeverity.Warning));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "CHOICE_LUA_MISSING" && i.Severity == ValidationSeverity.Warning));
+            Assert.IsTrue(badIssues.Any(i => i.Code == "ORPHAN_NODE" && i.Severity == ValidationSeverity.Warning));
+
+            ModRecord<DialogueData> startRec = repo.GetAllDialogueRecordsInMod("UserMod").First(r => r.Id == "Missing_Start_Dialogue");
+            List<ValidationIssue> startIssues = validator.ValidateDialogue(startRec);
+            Assert.IsTrue(startIssues.Any(i => i.Code == "START_NODE_NOT_FOUND" && i.Severity == ValidationSeverity.Error));
+        }
+
+        [Test]
+        public void DialogueWorkspace_CreateUserMod_Override_ChoiceLuaScaffold_AndSpeakerAutoComplete()
+        {
+            string root = CreateTempDir();
+            string coreDir = Path.Combine(root, "Core");
+            string modsDir = Path.Combine(root, "mods");
+            var fs = new LocalModFileSystem();
+
+            DialogueData coreDlg = CardTabClassifier.CreateNewDialogue("Hideout_Guide_Test");
+            coreDlg.nodes[0].speakerName = "인도자";
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Dialogues", "Hideout_Guide_Test.yaml"), coreDlg);
+
+            NPCUnitData enemy = CardTabClassifier.CreateNewUnit("Goblin_Test");
+            enemy.displayName = "고블린 척후병";
+            _store.Save(fs, Path.Combine(coreDir, "YAML", "Enemies", "Goblin_Test.yaml"), enemy);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreDir, modsDir, "Core");
+
+            // CreateUserMod가 YAML/Dialogues 및 Scripts/Choices 폴더를 생성하는지 검증
+            ModLayerInfo newMod = repo.CreateUserMod("StoryMod");
+            Assert.IsNotNull(newMod);
+            Assert.IsTrue(Directory.Exists(Path.Combine(newMod.RootPath, "YAML", "Dialogues")));
+            Assert.IsTrue(Directory.Exists(Path.Combine(newMod.RootPath, "Scripts", "Choices")));
+
+            // 하위 레이어 읽기 전용 + 오버라이드 생성 + 수정 저장 + 원복
+            ModRecord<DialogueData> inherited = repo.GetDialoguesForActiveMod(includeInheritedLowerLayers: true)
+                .First(r => r.Id == "Hideout_Guide_Test");
+            Assert.IsTrue(inherited.IsReadOnlyFromLowerLayer);
+
+            ModRecord<DialogueData> ovr = repo.CreateDialogueOverrideInActiveMod(inherited);
+            Assert.IsFalse(ovr.IsReadOnlyFromLowerLayer);
+            Assert.AreEqual(ModOverrideState.Override, ovr.OverrideMetadata.State);
+
+            ovr.Data.nodes[0].lines[0] = "수정된 대사";
+            ovr.RefreshDirtyState(_store);
+            Assert.IsTrue(ovr.IsDirty);
+            Assert.AreEqual(1, repo.SaveModifiedOnly());
+            Assert.IsFalse(ovr.IsDirty);
+
+            // 화자 자동완성 수집 (Dialogues + Enemies + 플레이어)
+            List<string> speakers = repo.CollectKnownSpeakerNames();
+            CollectionAssert.Contains(speakers, "플레이어");
+            CollectionAssert.Contains(speakers, "인도자");
+            CollectionAssert.Contains(speakers, "고블린 척후병");
+
+            // Choice Lua 스캐폴드 템플릿 규격 확인
+            string luaTemplate = ModLuaScaffoldTemplates.BuildChoiceLuaTemplate("Story_Reward");
+            StringAssert.Contains("function CanSelect(dm)", luaTemplate);
+            StringAssert.Contains("function ExecuteChoice(dm)", luaTemplate);
+            StringAssert.Contains("function GetDescription(dm)", luaTemplate);
+            StringAssert.DoesNotContain("CS.", luaTemplate);
+            StringAssert.DoesNotContain("io.", luaTemplate);
+            StringAssert.DoesNotContain("os.", luaTemplate);
+
+            // 오버라이드 원복
+            repo.RevertDialogueOverride(ovr);
+            ModRecord<DialogueData> afterRevert = repo.GetDialoguesForActiveMod(includeInheritedLowerLayers: true)
+                .First(r => r.Id == "Hideout_Guide_Test");
+            Assert.AreEqual("Core", afterRevert.ModId);
+            Assert.IsTrue(afterRevert.IsReadOnlyFromLowerLayer);
+        }
+
+        [Test]
+        public void DialogueGraphLayoutCalculator_DefendsCycles_AndSeparatesUsedGroup()
+        {
+            var cyclic = new DialogueData
+            {
+                dialogueID = "Cyclic_Test",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        lines = new List<string> { "1" },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "다음", nextNodeID = "LOOP_A", luaScript = "" }
+                        }
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "LOOP_A",
+                        lines = new List<string> { "2" },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "처음으로", nextNodeID = "START", luaScript = "" },
+                            new ChoiceData { description = "자기자신", nextNodeID = "LOOP_A", luaScript = "" }
+                        }
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "USED",
+                        lines = new List<string> { "외부 진입" },
+                        choices = new List<ChoiceData>()
+                    }
+                }
+            };
+
+            Dictionary<string, Vector2> layout = DialogueGraphLayoutCalculator.ComputeLayout(cyclic);
+            Assert.AreEqual(3, layout.Count);
+            Assert.Less(layout["START"].x, layout["LOOP_A"].x, "좌→우 레이어 배치되어야 합니다.");
+            Assert.Greater(layout["USED"].y, layout["START"].y, "외부 진입(USED) 그룹은 주 흐름 아래에 분리 배치되어야 합니다.");
+        }
+
+        [Test]
+        public void DialoguePreviewSession_SupportsArbitraryEntry_LuaVirtualTransition_AndHistoryStepBack()
+        {
+            var dlg = new DialogueData
+            {
+                dialogueID = "Preview_Test",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "플레이어",
+                        lines = new List<string> { "첫 번째 줄", "두 번째 줄" },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "대장간 강화", nextNodeID = "DONE", luaScript = "Forge_Upgrade" }
+                        }
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "DONE",
+                        speakerName = "대장간",
+                        lines = new List<string> { "강화 완료" },
+                        choices = new List<ChoiceData>() // 0개 선택지 종료 노드
+                    },
+                    new DialogueNode
+                    {
+                        nodeID = "USED",
+                        speakerName = "대장간",
+                        lines = new List<string> { "이미 사용됨" },
+                        choices = new List<ChoiceData>()
+                    }
+                }
+            };
+
+            var session = new DialoguePreviewSession();
+
+            // 1. 임의 노드(USED)에서 시작
+            session.Start(dlg, "USED");
+            Assert.AreEqual("USED", session.CurrentNodeId);
+            Assert.IsFalse(session.IsEnded);
+            Assert.AreEqual("이미 사용됨", session.CurrentLineText);
+
+            // 2. START에서 시작 -> 줄 넘기기 -> 선택지 모드 -> Lua 가상 전이
+            session.Start(dlg, "START");
+            Assert.AreEqual("START", session.CurrentNodeId);
+            Assert.AreEqual(0, session.CurrentLineIndex);
+            Assert.IsFalse(session.IsChoiceMode);
+            Assert.IsFalse(session.CanStepBack);
+
+            Assert.IsTrue(session.AdvanceLine());
+            Assert.AreEqual(1, session.CurrentLineIndex);
+            Assert.IsFalse(session.IsChoiceMode);
+
+            Assert.IsTrue(session.AdvanceLine());
+            Assert.IsTrue(session.IsChoiceMode);
+
+            Assert.IsTrue(session.SelectChoice(0));
+            Assert.AreEqual("DONE", session.CurrentNodeId);
+            Assert.IsTrue(session.LastTransitionUsedLua);
+            Assert.AreEqual("Forge_Upgrade", session.LastLuaScriptName);
+            Assert.IsTrue(session.IsVisitedNode("START"));
+            Assert.IsTrue(session.IsVisitedNode("DONE"));
+            Assert.IsTrue(session.IsVisitedEdge("START", 0, "DONE"));
+
+            // 3. 히스토리 스택 뒤로가기 (선택지 전이 롤백 포함)
+            Assert.IsTrue(session.StepBack());
+            Assert.AreEqual("START", session.CurrentNodeId);
+            Assert.IsTrue(session.IsChoiceMode);
+            Assert.IsFalse(session.LastTransitionUsedLua);
+            Assert.IsFalse(session.IsVisitedNode("DONE"), "뒤로가기 시 지나온 노드 하이라이트도 롤백되어야 합니다.");
+            Assert.IsFalse(session.IsVisitedEdge("START", 0, "DONE"));
+
+            // 4. 다시 전이 후 선택지 0개 노드 종료 확인
+            Assert.IsTrue(session.SelectChoice(0));
+            Assert.IsTrue(session.AdvanceLine()); // DONE 선택지 모드 진입
+            Assert.IsTrue(session.IsChoiceMode);
+            Assert.IsTrue(session.SelectChoice(0)); // "대화를 끝마친다."
+            Assert.IsTrue(session.IsEnded);
         }
 
         // =====================================================================
@@ -1115,6 +1465,49 @@ specialUpgrades:
                 var pa = ea.pattern ?? new List<string>();
                 var pb = eb.pattern ?? new List<string>();
                 if (!pa.SequenceEqual(pb)) diffs.Add($"{label}[{i}].pattern");
+            }
+        }
+
+        private static void CompareDialogues(string label, DialogueData a, DialogueData b, List<string> diffs)
+        {
+            if ((a.dialogueID ?? "") != (b.dialogueID ?? "")) diffs.Add($"{label}: dialogueID '{a.dialogueID}' != '{b.dialogueID}'");
+            if ((a.startNodeID ?? "") != (b.startNodeID ?? "")) diffs.Add($"{label}: startNodeID '{a.startNodeID}' != '{b.startNodeID}'");
+
+            var na = a.nodes ?? new List<DialogueNode>();
+            var nb = b.nodes ?? new List<DialogueNode>();
+            if (na.Count != nb.Count)
+            {
+                diffs.Add($"{label}: nodes.Count {na.Count} != {nb.Count}");
+                return;
+            }
+
+            for (int i = 0; i < na.Count; i++)
+            {
+                DialogueNode nodeA = na[i];
+                DialogueNode nodeB = nb[i];
+                string np = $"{label}.nodes[{i}]";
+                if ((nodeA.nodeID ?? "") != (nodeB.nodeID ?? "")) diffs.Add($"{np}.nodeID");
+                if ((nodeA.speakerName ?? "") != (nodeB.speakerName ?? "")) diffs.Add($"{np}.speakerName");
+
+                var la = nodeA.lines ?? new List<string>();
+                var lb = nodeB.lines ?? new List<string>();
+                if (!la.SequenceEqual(lb)) diffs.Add($"{np}.lines");
+
+                var ca = nodeA.choices ?? new List<ChoiceData>();
+                var cb = nodeB.choices ?? new List<ChoiceData>();
+                if (ca.Count != cb.Count)
+                {
+                    diffs.Add($"{np}.choices.Count {ca.Count} != {cb.Count}");
+                    continue;
+                }
+
+                for (int c = 0; c < ca.Count; c++)
+                {
+                    string cp = $"{np}.choices[{c}]";
+                    if ((ca[c].description ?? "") != (cb[c].description ?? "")) diffs.Add($"{cp}.description");
+                    if ((ca[c].nextNodeID ?? "") != (cb[c].nextNodeID ?? "")) diffs.Add($"{cp}.nextNodeID");
+                    if ((ca[c].luaScript ?? "") != (cb[c].luaScript ?? "")) diffs.Add($"{cp}.luaScript");
+                }
             }
         }
     }
