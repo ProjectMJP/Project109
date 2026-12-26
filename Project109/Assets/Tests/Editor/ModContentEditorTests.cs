@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using CardTypes;
@@ -1640,7 +1641,393 @@ specialUpgrades:
                 }
             }
 
+            foreach (ModRecord<DialogueRouteData> route in repo.GetAllDialogueRouteRecordsInMod("Core"))
+            {
+                string norm = ModContentValidator.NormalizeChoiceLuaScriptName(route.Data?.luaPredicate);
+                if (string.IsNullOrEmpty(norm)) continue;
+                string luaPath = repo.ResolvePredicateLuaPath("Core", norm, out bool exists, out bool caseMismatch, out string actualBase);
+                if (!exists) continue;
+                var issues = linter.Lint(fs.ReadAllText(luaPath), new LuaLintContext
+                {
+                    Kind = ModLuaScriptKind.Predicate,
+                    ModId = "Core",
+                    ExpectedBaseName = norm,
+                    ActualDiskBaseName = actualBase,
+                    IsCaseMismatch = caseMismatch
+                });
+                foreach (var issue in issues.Where(i => i.Severity == ValidationSeverity.Error))
+                {
+                    errors.Add($"[Predicate:{route.Id}/{norm}] {issue}");
+                }
+            }
+
             Assert.IsEmpty(errors, "Core 모드 Lua 스크립트에서 정적 린트 Error가 발생했습니다:\n" + string.Join("\n", errors));
+        }
+
+        [Test]
+        public void DialoguePreviewPlayer_AdvanceButtonClick_AdvancesSingleLine_AndBrokenStartClearsStaleText()
+        {
+            var fs = new LocalModFileSystem();
+            string tempRoot = CreateTempDir();
+            string coreRoot = Path.Combine(tempRoot, "Core");
+            Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "Dialogues"));
+
+            var dlg1 = new DialogueData
+            {
+                dialogueID = "Preview_MultiLine",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "고행자",
+                        lines = new List<string> { "첫 번째 줄", "두 번째 줄", "세 번째 줄" },
+                        choices = new List<ChoiceData>()
+                    }
+                }
+            };
+            var dlgBroken = new DialogueData
+            {
+                dialogueID = "Preview_Broken",
+                startNodeID = "MISSING_NODE",
+                nodes = new List<DialogueNode>()
+            };
+
+            _store.Save(fs, Path.Combine(coreRoot, "YAML", "Dialogues", "Preview_MultiLine.yaml"), dlg1);
+            _store.Save(fs, Path.Combine(coreRoot, "YAML", "Dialogues", "Preview_Broken.yaml"), dlgBroken);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreRoot, null);
+            List<ModRecord<DialogueData>> records = repo.GetDialoguesForActiveMod(true);
+            ModRecord<DialogueData> rec1 = records.Find(r => r.Id == "Preview_MultiLine");
+            ModRecord<DialogueData> recBroken = records.Find(r => r.Id == "Preview_Broken");
+
+            var controller = new DialoguePreviewPlayerController(repo);
+            try
+            {
+                // 타이핑 OFF 상태에서 버튼 클릭 시 대사가 1줄만 진행되는지 검증
+                controller.SetTypingAnimationEnabled(false);
+
+                controller.Bind(rec1, "START", autoStart: true);
+                Button advanceBtn = controller.Root.Q<Button>(className: "mce-dg-preview-advance-btn");
+                Label bodyLabel = controller.Root.Q<Label>(className: "mce-dg-preview-body");
+                Assert.IsNotNull(advanceBtn);
+                Assert.IsNotNull(bodyLabel);
+                Assert.AreEqual("첫 번째 줄", bodyLabel.text);
+
+                // _advanceBtn 클릭 시 Button.clicked(HandleAdvanceClicked)와 버블링 ClickEvent(HandleDialogueBoxClicked)가 동시에 발생해도 1회만 진행되어야 함
+                MethodInfo boxClick = typeof(DialoguePreviewPlayerController).GetMethod("HandleDialogueBoxClicked", BindingFlags.Instance | BindingFlags.NonPublic);
+                MethodInfo advClick = typeof(DialoguePreviewPlayerController).GetMethod("HandleAdvanceClicked", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.IsNotNull(boxClick);
+                Assert.IsNotNull(advClick);
+
+                using (ClickEvent evt = ClickEvent.GetPooled())
+                {
+                    PropertyInfo targetProp = typeof(EventBase).GetProperty("target", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    targetProp?.SetValue(evt, advanceBtn);
+                    advClick.Invoke(controller, null);
+                    boxClick.Invoke(controller, new object[] { evt });
+                }
+
+                Assert.AreEqual("두 번째 줄", bodyLabel.text, "다음 버튼 클릭 시 대사가 2줄 건너뛰지 않고 1줄만 진행되어야 합니다.");
+
+                // startNodeID가 깨진 대화로 전환 시 이전 대화 본문이 잔존하지 않아야 함
+                controller.Bind(recBroken, "MISSING_NODE", autoStart: true);
+                Assert.AreNotEqual("두 번째 줄", bodyLabel.text, "깨진 시작 노드 대화 전환 시 이전 대화 텍스트가 잔존하지 않아야 합니다.");
+            }
+            finally
+            {
+                controller.Dispose();
+            }
+        }
+
+        [Test]
+        public void DialogueNodeInspector_SetStartAndRenameNodeId_SynchronizesInspectorUI()
+        {
+            var fs = new LocalModFileSystem();
+            string tempRoot = CreateTempDir();
+            string coreRoot = Path.Combine(tempRoot, "Core");
+            Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "Dialogues"));
+
+            var dlg = new DialogueData
+            {
+                dialogueID = "Inspector_Sync_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode { nodeID = "START", speakerName = "화자", lines = new List<string> { "시작" }, choices = new List<ChoiceData>() },
+                    new DialogueNode
+                    {
+                        nodeID = "SECOND",
+                        speakerName = "화자",
+                        lines = new List<string> { "둘째" },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "자기 루프", nextNodeID = "SECOND", luaScript = "" }
+                        }
+                    }
+                }
+            };
+            _store.Save(fs, Path.Combine(coreRoot, "YAML", "Dialogues", "Inspector_Sync_Dialogue.yaml"), dlg);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreRoot, null);
+            ModRecord<DialogueData> rec = repo.GetDialoguesForActiveMod(true)[0];
+
+            var inspector = new DialogueNodeInspectorController(repo);
+            inspector.Bind(rec, 1);
+
+            // 1) "START 노드로 지정" 실행 후 즉시 인스펙터 UI가 "★ 현재 START 노드" 비활성 상태로 동기화되어야 함
+            Button setStartBtn = inspector.Root.Query<Button>().ToList().Find(b => b.text == "START 노드로 지정");
+            Assert.IsNotNull(setStartBtn);
+            inspector.SetSelectedNodeAsStart();
+
+            Assert.AreEqual("SECOND", rec.Data.startNodeID);
+            Button updatedStartBtn = inspector.Root.Query<Button>().ToList().Find(b => b.text == "★ 현재 START 노드");
+            Assert.IsNotNull(updatedStartBtn, "START 지정 직후 인스펙터 버튼 라벨이 갱신되어야 합니다.");
+            Assert.IsFalse(updatedStartBtn.enabledSelf, "이미 START인 노드는 START 지정 버튼이 비활성화되어야 합니다.");
+
+            // 2) nodeID 변경 후 자기참조 선택지 nextNodeID 필드 및 드롭다운이 즉시 새 ID를 반영해야 함
+            inspector.RenameSelectedNodeId("SECOND_RENAMED");
+
+            Assert.AreEqual("SECOND_RENAMED", rec.Data.startNodeID);
+            TextField nextField = inspector.Root.Query<TextField>().ToList().Find(f => f.label == "nextNodeID");
+            Assert.IsNotNull(nextField);
+            Assert.AreEqual("SECOND_RENAMED", nextField.value, "nodeID 변경 직후 인스펙터 내 자기참조 nextNodeID UI가 즉시 갱신되어야 합니다.");
+            DropdownField nextDrop = inspector.Root.Query<DropdownField>().ToList().Find(d => d.label == "대상 노드");
+            Assert.IsNotNull(nextDrop);
+            CollectionAssert.Contains(nextDrop.choices, "SECOND_RENAMED", "nodeID 변경 직후 인스펙터 드롭다운 후보 목록이 갱신되어야 합니다.");
+        }
+
+        [Test]
+        public void ValidateDialogue_DetectsDuplicateAndInvalidDialogueId()
+        {
+            var fs = new LocalModFileSystem();
+            string tempRoot = CreateTempDir();
+            string coreRoot = Path.Combine(tempRoot, "Core");
+            Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "Dialogues"));
+
+            var dlg1 = new DialogueData
+            {
+                dialogueID = "Town_Guide_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode> { new DialogueNode { nodeID = "START", lines = new List<string> { "hi" } } }
+            };
+            _store.Save(fs, Path.Combine(coreRoot, "YAML", "Dialogues", "Town_Guide_Dialogue.yaml"), dlg1);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreRoot, null);
+            var validator = new ModContentValidator(repo);
+
+            ModRecord<DialogueData> dupRec = repo.AddNewDialogue(new DialogueData
+            {
+                dialogueID = "town_guide_dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode> { new DialogueNode { nodeID = "START", lines = new List<string> { "dup" } } }
+            });
+            Assert.IsTrue(validator.ValidateDialogue(dupRec).Exists(i => i.Code == "ID_DUPLICATE"));
+
+            ModRecord<DialogueData> badRec = repo.AddNewDialogue(new DialogueData
+            {
+                dialogueID = "Invalid/Name!",
+                startNodeID = "START",
+                nodes = new List<DialogueNode> { new DialogueNode { nodeID = "START", lines = new List<string> { "bad" } } }
+            });
+            Assert.IsTrue(validator.ValidateDialogue(badRec).Exists(i => i.Code == "ID_INVALID"));
+        }
+
+        [Test]
+        public void InlineLuaDraftStore_PreservesBufferAcrossRebuildsAndDetectsCrossTabErrors()
+        {
+            var fs = new LocalModFileSystem();
+            string tempRoot = CreateTempDir();
+            string coreRoot = Path.Combine(tempRoot, "Core");
+            Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "Dialogues"));
+            Directory.CreateDirectory(Path.Combine(coreRoot, "Scripts", "Choices"));
+            Directory.CreateDirectory(Path.Combine(coreRoot, "Scripts", "Cards"));
+
+            string choicePath = Path.Combine(coreRoot, "Scripts", "Choices", "Draft_Choice.lua");
+            fs.WriteAllText(choicePath, "function ExecuteChoice(dm)\nend\n");
+            string cardPath = Path.Combine(coreRoot, "Scripts", "Cards", "Draft_Card.lua");
+            fs.WriteAllText(cardPath, "local card = {}\nfunction card:Execute(info)\nend\nreturn card\n");
+
+            var dlg = new DialogueData
+            {
+                dialogueID = "Draft_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "화자",
+                        lines = new List<string> { "테스트" },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "선택", nextNodeID = "", luaScript = "Draft_Choice" }
+                        }
+                    }
+                }
+            };
+            _store.Save(fs, Path.Combine(coreRoot, "YAML", "Dialogues", "Draft_Dialogue.yaml"), dlg);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreRoot, null);
+            var linter = new ModLuaStaticLinter(repo);
+
+            ModRecord<DialogueData> dlgRec = repo.GetDialoguesForActiveMod(true)[0];
+            var inspector = new DialogueNodeInspectorController(repo, linter);
+            inspector.Bind(dlgRec, 0);
+
+            InlineLuaEditorElement choiceEditor = inspector.Root.Q<InlineLuaEditorElement>();
+            Assert.IsNotNull(choiceEditor);
+            string editedLua = "function ExecuteChoice(dm)\n    local x = CS.System.IO\nend\n";
+            choiceEditor.SetBufferText(editedLua);
+            Assert.IsTrue(repo.LuaDrafts.HasAnyDrafts);
+
+            // 인스펙터 강제 재바인딩(RebuildUI) 및 FocusChoiceLua 호출 후에도 미저장 버퍼와 토글 텍스트가 보존되어야 함
+            inspector.Bind(dlgRec, 0);
+            inspector.FocusChoiceLua(0, 2);
+
+            InlineLuaEditorElement reboundEditor = inspector.Root.Q<InlineLuaEditorElement>();
+            Assert.IsNotNull(reboundEditor);
+            Assert.IsTrue(reboundEditor.HasUnsavedChanges, "리빌드 후에도 미저장 Lua 버퍼 상태가 유지되어야 합니다.");
+            Assert.AreEqual(editedLua, reboundEditor.CurrentText, "리빌드/라인 점프 시 편집 중이던 Lua 코드가 유실되지 않아야 합니다.");
+
+            Button toggleBtn = inspector.Root.Query<Button>().ToList().Find(b => b.text == "인라인 ▲");
+            Assert.IsNotNull(toggleBtn, "FocusChoiceLua로 펼칠 때 토글 버튼 텍스트가 '인라인 ▲'로 동기화되어야 합니다.");
+
+            // 교차 탭 Lua 드래프트 일괄 검증 확인 (카드 Lua 오류 등록 후 모든 드래프트 린트 시 검출)
+            var cardEditor = new InlineLuaEditorElement(repo, linter);
+            cardEditor.Bind(cardPath, true, false, new LuaLintContext { Kind = ModLuaScriptKind.Card, ModId = "Core" }, null);
+            cardEditor.SetBufferText("local card = {}\nfunction card:Execute(info)\n    local v = Vector3(1,2,3)\nend\nreturn card\n");
+
+            Assert.AreEqual(2, repo.LuaDrafts.Count);
+            int errorDraftCount = 0;
+            foreach (ModLuaDraftEntry draft in repo.LuaDrafts.GetAllDrafts())
+            {
+                var issues = linter.Lint(draft.Text, draft.LintContext as LuaLintContext);
+                if (ModContentValidator.HasErrors(issues)) errorDraftCount++;
+            }
+            Assert.AreEqual(2, errorDraftCount, "모든 탭의 미저장 Lua 드래프트 오류가 파일 쓰기 전 일괄 검출되어야 합니다.");
+        }
+
+        [Test]
+        public void UserMod_ReferencingCoreChoiceOrPredicateLua_LocksInlineEditorReadOnly()
+        {
+            var fs = new LocalModFileSystem();
+            string tempRoot = CreateTempDir();
+            string coreRoot = Path.Combine(tempRoot, "Core");
+            string userModsRoot = Path.Combine(tempRoot, "UserMods");
+            string modARoot = Path.Combine(userModsRoot, "ModA");
+
+            Directory.CreateDirectory(Path.Combine(coreRoot, "Scripts", "Choices"));
+            Directory.CreateDirectory(Path.Combine(coreRoot, "Scripts", "Predicates"));
+            Directory.CreateDirectory(Path.Combine(modARoot, "YAML", "Dialogues"));
+            Directory.CreateDirectory(Path.Combine(modARoot, "YAML", "DialogueRoutes"));
+
+            string coreChoicePath = Path.Combine(coreRoot, "Scripts", "Choices", "Core_SharedChoice.lua");
+            string corePredPath = Path.Combine(coreRoot, "Scripts", "Predicates", "Core_SharedPred.lua");
+            const string originalChoice = "function ExecuteChoice(dm)\nend\n";
+            const string originalPred = "function Evaluate(ctx)\n    return true\nend\n";
+            fs.WriteAllText(coreChoicePath, originalChoice);
+            fs.WriteAllText(corePredPath, originalPred);
+
+            var modDlg = new DialogueData
+            {
+                dialogueID = "ModA_Dialogue",
+                startNodeID = "START",
+                nodes = new List<DialogueNode>
+                {
+                    new DialogueNode
+                    {
+                        nodeID = "START",
+                        speakerName = "화자",
+                        lines = new List<string> { "유저 모드 대사" },
+                        choices = new List<ChoiceData>
+                        {
+                            new ChoiceData { description = "코어 선택지 참조", nextNodeID = "", luaScript = "Core_SharedChoice" }
+                        }
+                    }
+                }
+            };
+            _store.Save(fs, Path.Combine(modARoot, "YAML", "Dialogues", "ModA_Dialogue.yaml"), modDlg);
+
+            var modRoute = new DialogueRouteData
+            {
+                routeId = "ModA_Route",
+                targetKey = "Hideout_Guide",
+                dialogueID = "ModA_Dialogue",
+                luaPredicate = "Core_SharedPred"
+            };
+            _store.Save(fs, Path.Combine(modARoot, "YAML", "DialogueRoutes", "ModA_Route.yaml"), modRoute);
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreRoot, userModsRoot, "ModA");
+            var linter = new ModLuaStaticLinter(repo);
+
+            // 1) ResolveChoiceLuaPath / ResolvePredicateLuaPath가 실제 소유 모드("Core")를 반환해야 함
+            repo.ResolveChoiceLuaPath("ModA", "Core_SharedChoice", out bool cExists, out _, out _, out string cOwner);
+            Assert.IsTrue(cExists);
+            Assert.AreEqual("Core", cOwner);
+
+            repo.ResolvePredicateLuaPath("ModA", "Core_SharedPred", out bool pExists, out _, out _, out string pOwner);
+            Assert.IsTrue(pExists);
+            Assert.AreEqual("Core", pOwner);
+
+            // 2) 유저 모드 Dialogue/Route의 인라인 편집기가 Core Lua를 읽기 전용으로 잠그고 덮어쓰기를 차단해야 함
+            ModRecord<DialogueData> dlgRec = repo.GetAllDialogueRecordsInMod("ModA").First();
+            Assert.IsFalse(dlgRec.IsReadOnlyFromLowerLayer);
+            var inspector = new DialogueNodeInspectorController(repo, linter);
+            inspector.Bind(dlgRec, 0);
+            InlineLuaEditorElement choiceEditor = inspector.Root.Q<InlineLuaEditorElement>();
+            Assert.IsNotNull(choiceEditor);
+            Assert.IsFalse(choiceEditor.TrySave(out _), "유저 모드에서 하위(Core) Choice Lua 덮어쓰기는 차단되어야 합니다.");
+            Assert.AreEqual(originalChoice, fs.ReadAllText(coreChoicePath));
+
+            ModRecord<DialogueRouteData> routeRec = repo.GetAllDialogueRouteRecordsInMod("ModA").First();
+            Assert.IsFalse(routeRec.IsReadOnlyFromLowerLayer);
+            var routePane = new DialogueRouteEditorPaneController(repo, linter);
+            routePane.Bind(routeRec);
+            InlineLuaEditorElement predEditor = routePane.Root.Q<InlineLuaEditorElement>();
+            Assert.IsNotNull(predEditor);
+            Assert.IsFalse(predEditor.TrySave(out _), "유저 모드에서 하위(Core) Predicate Lua 덮어쓰기는 차단되어야 합니다.");
+            Assert.AreEqual(originalPred, fs.ReadAllText(corePredPath));
+        }
+
+        [Test]
+        public void LuaStaticLinter_LongBracketStrings_AndExternalCreateDeleteDetection()
+        {
+            var fs = new LocalModFileSystem();
+            string tempRoot = CreateTempDir();
+            string coreRoot = Path.Combine(tempRoot, "Core");
+            Directory.CreateDirectory(Path.Combine(coreRoot, "Scripts", "Cards"));
+
+            var repo = new ModWorkspaceRepository(fs, _store);
+            repo.LoadAll(coreRoot, null);
+            var linter = new ModLuaStaticLinter(repo);
+
+            // 1) 긴 대괄호 문자열([[...]], [=[...]=]) 내부의 CS./Vector3(는 오탐 Error가 나지 않아야 함
+            string longStrLua = "local card = {}\nlocal doc = [[\n  CS.System.IO.File.ReadAllText('x')\n  Vector3(1, 2, 3)\n]]\nfunction card:Execute(info)\nend\nreturn card\n";
+            List<ValidationIssue> issues = linter.Lint(longStrLua, new LuaLintContext { Kind = ModLuaScriptKind.Card, ModId = "Core" });
+            Assert.IsFalse(ModContentValidator.HasErrors(issues), "긴 대괄호 문자열 내부 텍스트는 샌드박스 오류로 오탐되지 않아야 합니다.");
+
+            // 2) 외부 파일 신규 생성 및 삭제 감지 확인
+            string luaPath = Path.Combine(coreRoot, "Scripts", "Cards", "ExtWatch.lua");
+            var editor = new InlineLuaEditorElement(repo, linter);
+            editor.Bind(luaPath, fileExists: false, isReadOnly: false, new LuaLintContext { Kind = ModLuaScriptKind.Card, ModId = "Core" }, null);
+            Assert.IsFalse(editor.FileExists);
+
+            string createdLua = "local card = {}\nfunction card:Execute(info)\nend\nreturn card\n";
+            fs.WriteAllText(luaPath, createdLua);
+            Assert.IsFalse(editor.CheckExternalModification(), "미수정 상태에서 외부 신규 생성 시 자동 리로드되어야 합니다.");
+            Assert.IsTrue(editor.FileExists);
+            Assert.AreEqual(createdLua, editor.CurrentText);
+
+            editor.SetBufferText("local card = {}\nfunction card:Execute(info)\n    -- dirty\nend\nreturn card\n");
+            fs.DeleteFile(luaPath);
+            Assert.IsTrue(editor.CheckExternalModification(), "편집 중 외부에서 파일이 삭제되면 충돌 true를 반환해야 합니다.");
         }
 
         private static byte[] CreateSolidColorPngBytes(int width, int height, Color color)

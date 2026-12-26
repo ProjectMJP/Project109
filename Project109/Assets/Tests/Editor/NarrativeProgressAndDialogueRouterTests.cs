@@ -553,4 +553,174 @@ public class NarrativeProgressAndDialogueRouterTests
         Assert.AreEqual("Route_Ascetic_BossClear", simPass.RouteId);
         Assert.AreEqual("SPECIAL_ENTRY", simPass.OverrideStartNodeId);
     }
+
+    [Test]
+    public void WeaponClassCondition_And_OnCompleteSetFlags_ValidateWithoutFalseErrors()
+    {
+        // 1) weaponClass는 targetId가 불필요하며 ValueSuggestionKind == WeaponClass여야 함
+        Assert.IsTrue(NarrativeConditionRegistry.TryGetDefinition(NarrativeConditionRegistry.KeyWeaponClass, out NarrativeConditionDefinition wcDef));
+        Assert.IsFalse(wcDef.RequiresTargetId, "weaponClass 동적 조건은 targetId를 요구하지 않아야 합니다.");
+        Assert.AreEqual(NarrativeConditionTargetKind.WeaponClass, wcDef.ValueSuggestionKind);
+
+        string root = CreateTempDirectory("WeaponClassRouteVal");
+        string coreRoot = Path.Combine(root, "Core");
+        Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "Dialogues"));
+        Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "NarrativeFlags"));
+        Directory.CreateDirectory(Path.Combine(coreRoot, "YAML", "DialogueRoutes"));
+
+        var fs = new LocalModFileSystem();
+        var store = new YamlDotNetDocumentStore();
+
+        var dlg = new DialogueData
+        {
+            dialogueID = "Weapon_Check_Dialogue",
+            startNodeID = "START",
+            nodes = new List<DialogueNode>
+            {
+                new DialogueNode { nodeID = "START", speakerName = "대장장이", lines = new List<string> { "검을 들고 있군." }, choices = new List<ChoiceData>() }
+            }
+        };
+        store.Save(fs, Path.Combine(coreRoot, "YAML", "Dialogues", "Weapon_Check_Dialogue.yaml"), dlg);
+
+        var boolFlag = new NarrativeFlagData
+        {
+            flagId = "met_smith",
+            displayName = "대장장이 조우",
+            valueType = NarrativeFlagValueType.Bool
+        };
+        store.Save(fs, Path.Combine(coreRoot, "YAML", "NarrativeFlags", "met_smith.yaml"), boolFlag);
+
+        var validRoute = new DialogueRouteData
+        {
+            routeId = "Route_Weapon_Sword",
+            targetKey = "Hideout_Smith",
+            dialogueID = "Weapon_Check_Dialogue",
+            priority = 20,
+            conditions = new List<NarrativeConditionData>
+            {
+                new NarrativeConditionData
+                {
+                    source = NarrativeConditionSource.DynamicQuery,
+                    key = NarrativeConditionRegistry.KeyWeaponClass,
+                    op = NarrativeComparisonOp.Equal,
+                    targetId = string.Empty,
+                    stringValue = "Sword"
+                }
+            }
+        };
+        store.Save(fs, Path.Combine(coreRoot, "YAML", "DialogueRoutes", "Route_Weapon_Sword.yaml"), validRoute);
+
+        var repo = new ModWorkspaceRepository(fs, store);
+        repo.LoadAll(coreRoot, null);
+        var validator = new ModContentValidator(repo);
+
+        // 유효한 weaponClass(targetId="", stringValue="Sword") 라우트는 Error 0건
+        ModRecord<DialogueRouteData> validRec = repo.GetDialogueRoutesForActiveMod(true)[0];
+        List<ValidationIssue> validIssues = validator.ValidateDialogueRoute(validRec);
+        Assert.IsFalse(ModContentValidator.HasErrors(validIssues), "유효한 weaponClass 라우트는 오류가 없어야 합니다.");
+
+        // stringValue 빈값 Error + 미정의 WeaponClass Warning + onCompleteSetFlags MarkSeen 누락/타입 불일치 Warning 검증
+        var invalidRec = repo.AddNewDialogueRoute(new DialogueRouteData
+        {
+            routeId = "Route_Weapon_Invalid",
+            targetKey = "Hideout_Smith",
+            dialogueID = "Weapon_Check_Dialogue",
+            conditions = new List<NarrativeConditionData>
+            {
+                new NarrativeConditionData { source = NarrativeConditionSource.DynamicQuery, key = "weaponClass", stringValue = "" },
+                new NarrativeConditionData { source = NarrativeConditionSource.DynamicQuery, key = "weaponClass", stringValue = "UnknownBlade" }
+            },
+            onCompleteSetFlags = new List<NarrativeFlagMutationData>
+            {
+                new NarrativeFlagMutationData { operation = NarrativeFlagMutationOp.MarkSeen, flagId = "Missing_Dialogue_Id" },
+                new NarrativeFlagMutationData { operation = NarrativeFlagMutationOp.AddInt, flagId = "met_smith", intValue = 1 }
+            }
+        });
+
+        List<ValidationIssue> invalidIssues = validator.ValidateDialogueRoute(invalidRec);
+        Assert.IsTrue(invalidIssues.Exists(i => i.Code == "DYNAMIC_QUERY_VALUE_EMPTY" && i.Severity == ValidationSeverity.Error));
+        Assert.IsTrue(invalidIssues.Exists(i => i.Code == "DYNAMIC_QUERY_WEAPON_CLASS_INVALID" && i.Severity == ValidationSeverity.Warning));
+        Assert.IsTrue(invalidIssues.Exists(i => i.Code == "MUTATION_SEEN_DIALOGUE_MISSING" && i.Severity == ValidationSeverity.Warning));
+        Assert.IsTrue(invalidIssues.Exists(i => i.Code == "MUTATION_FLAG_TYPE_MISMATCH" && i.Severity == ValidationSeverity.Warning));
+    }
+
+    [Test]
+    public void AddIntMutation_RespectsDefaultIntValue_AndVirtualStateNormalizesPredicateKey()
+    {
+        var state = new NarrativeProgressState();
+        var flagDefs = new Dictionary<string, NarrativeFlagData>(StringComparer.Ordinal)
+        {
+            ["npc_affinity"] = new NarrativeFlagData
+            {
+                flagId = "npc_affinity",
+                valueType = NarrativeFlagValueType.Int,
+                defaultIntValue = 50
+            }
+        };
+
+        var mutations = new List<NarrativeFlagMutationData>
+        {
+            new NarrativeFlagMutationData
+            {
+                flagId = "npc_affinity",
+                operation = NarrativeFlagMutationOp.AddInt,
+                intValue = 10
+            }
+        };
+
+        Assert.IsTrue(DialogueRouter.ApplyFlagMutations(mutations, state, flagDefs));
+        Assert.AreEqual(60, state.GetIntFlag("npc_affinity", 50), "미설정 정수 플래그 AddInt는 defaultIntValue(50) 기준으로 가산되어야 합니다.");
+
+        // DialogueVirtualNarrativeState luaPredicate 키 정규화 확인 (.lua/경로 포함 여부 무관하게 일치)
+        var virtualState = new DialogueVirtualNarrativeState();
+        virtualState.SetLuaPredicateToggle("CheckBoss", true);
+        Assert.IsTrue(virtualState.GetLuaPredicateToggle("CheckBoss.lua"));
+        Assert.IsTrue(virtualState.GetLuaPredicateToggle("Scripts/Predicates/CheckBoss.lua"));
+
+        var routeWithExt = new DialogueRouteData
+        {
+            routeId = "Route_PredExt",
+            targetKey = "Hideout_Guide",
+            dialogueID = "Guide_Special",
+            luaPredicate = "CheckBoss.lua"
+        };
+        DialogueRouteResolution res = virtualState.SimulateRoute("Hideout_Guide", new[] { routeWithExt });
+        Assert.IsTrue(res.Matched && !res.IsFallback, "확장자가 포함된 luaPredicate도 가상 토글 키 정규화로 매칭되어야 합니다.");
+    }
+
+    [Test]
+    public void DialogueManager_HideoutChoiceFlagAndOnceOnlySeen_PersistsToDiskOnEndDialogue()
+    {
+        Player player = CreateTestSession(out GameSceneManager gsm, out _);
+        gsm.SetInDungeonState(false);
+
+        GameObject dmGo = Track(new GameObject("TestDialogueManager_179"));
+        DialogueManager dm = dmGo.AddComponent<DialogueManager>();
+        MethodInfo dmAwake = typeof(DialogueManager).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
+        dmAwake?.Invoke(dm, null);
+
+        // 1) 은신처(비던전)에서 Choice Lua가 SetFlag 호출 후 EndDialogue -> 디스크 영속화 확인
+        dm.SetFlag("hideout_secret_unlocked", true);
+        dm.AddFlagInt("hideout_talk_count", 2);
+        dm.EndDialogue();
+
+        Assert.IsTrue(SaveSystem.HasSaveData(TestSaveSlot), "은신처에서 서사 플래그 변경 후 EndDialogue 시 세이브 파일이 저장되어야 합니다.");
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded1, forceReload: true));
+        Assert.IsNotNull(loaded1);
+        var restored1 = new NarrativeProgressState();
+        restored1.RestoreFromSave(loaded1.narrativeFlags, loaded1.seenDialogueIds);
+        Assert.IsTrue(restored1.GetBoolFlag("hideout_secret_unlocked"));
+        Assert.AreEqual(2, restored1.GetIntFlag("hideout_talk_count"));
+
+        // 2) 은신처에서 onCompleteSetFlags 없는 onceOnly 대화 열람(MarkDialogueSeen) 후 EndDialogue -> 디스크 영속화 확인
+        SaveSystem.DeleteSaveFile(TestSaveSlot);
+        dm.MarkDialogueSeen("Hideout_Ascetic_OnceOnly");
+        dm.EndDialogue();
+
+        Assert.IsTrue(SaveSystem.HasSaveData(TestSaveSlot), "은신처에서 신규 seenDialogueIds 기록 후 EndDialogue 시 세이브 파일이 저장되어야 합니다.");
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded2, forceReload: true));
+        Assert.IsNotNull(loaded2);
+        Assert.IsTrue(loaded2.seenDialogueIds != null && loaded2.seenDialogueIds.Contains("Hideout_Ascetic_OnceOnly"),
+            "열람한 onceOnly 대화 ID가 디스크 세이브에 영속화되어야 합니다.");
+    }
 }
