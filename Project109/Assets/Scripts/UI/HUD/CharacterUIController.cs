@@ -25,6 +25,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     private CharacterStatusBarUI statusBarUI;
     private CharacterEffectListUI effectListUI;
     private CharacterIntentUI intentUI;
+    private WorldUIRenderController _boundWorldUIRender;
     private bool _isBattleActive = false;
     private bool _isEventBusRegistered = false;
     private bool _isTimelineHighlighted = false;
@@ -160,44 +161,54 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
         UnregisterEvents();
 
+        CharacterStatusBarUI statusBarToRelease = statusBarUI;
+        CharacterEffectListUI effectListToRelease = effectListUI;
+        CharacterIntentUI intentToRelease = intentUI;
+        statusBarUI = null;
+        effectListUI = null;
+        intentUI = null;
+        UnbindWorldUIRenderController();
+
         // UIManager에 UI 해제 및 소멸 요청
         if (UIManager.instance != null)
         {
-            if (statusBarUI != null)
+            if (statusBarToRelease != null)
             {
-                UIManager.instance.ReleaseWorldUI(statusBarUI);
-                statusBarUI = null;
+                UIManager.instance.ReleaseWorldUI(statusBarToRelease);
             }
 
-            if (effectListUI != null)
+            if (effectListToRelease != null)
             {
-                UIManager.instance.ReleaseWorldUI(effectListUI);
-                effectListUI = null;
+                UIManager.instance.ReleaseWorldUI(effectListToRelease);
             }
 
-            if (intentUI != null)
+            if (intentToRelease != null)
             {
-                intentUI.StopTelegraph(restoreVisuals: true);
-                UIManager.instance.ReleaseWorldUI(intentUI);
-                intentUI = null;
+                intentToRelease.StopTelegraph(restoreVisuals: true);
+                UIManager.instance.ReleaseWorldUI(intentToRelease);
             }
         }
     }
 
     private void LateUpdate()
     {
+        DetachStaleViewsIfNeeded();
+
         // 에셋 캐시 초기 로딩이 진행 중일 때는 프리팹 미준비 상태이므로 재시도 횟수를 소모하지 않고 대기한다.
         bool isAssetCacheStillLoading = AssetCacheManager.instance != null && !AssetCacheManager.instance.isLoadComplete;
 
         // UIManager 타이밍 지연 대응: 뷰가 아직 생성되지 않은 경우 상한 내에서만 재시도
         bool needsIntentView = character != null && character.faction == CharacterFaction.Enemy && intentUI == null;
-        if (!isAssetCacheStillLoading && (statusBarUI == null || needsIntentView) && !_viewRequestExhausted && UIManager.instance != null)
+        if (!isAssetCacheStillLoading && (statusBarUI == null || effectListUI == null || needsIntentView) && !_viewRequestExhausted && UIManager.instance != null)
         {
             bool hadStatusBarBefore = statusBarUI != null;
+            bool hadEffectListBefore = effectListUI != null;
+            bool hadIntentBefore = intentUI != null;
             _viewRequestRetryCount++;
             RequestViewsFromUIManager();
 
             bool stillMissing = statusBarUI == null ||
+                                effectListUI == null ||
                                 (character != null && character.faction == CharacterFaction.Enemy && intentUI == null);
             if (!stillMissing)
             {
@@ -209,7 +220,10 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
                 Debug.LogError($"[CharacterUIController] 월드 UI 뷰 생성 재시도 상한({MaxViewRequestRetries}회)에 도달하여 자동 재시도를 중단합니다. ({name})", this);
             }
 
-            if (!hadStatusBarBefore && statusBarUI != null)
+            bool acquiredAnyView = (!hadStatusBarBefore && statusBarUI != null) ||
+                                   (!hadEffectListBefore && effectListUI != null) ||
+                                   (!hadIntentBefore && intentUI != null);
+            if (acquiredAnyView)
             {
                 if (_isBattleActive)
                 {
@@ -234,6 +248,9 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     private void RequestViewsFromUIManager()
     {
         if (UIManager.instance == null) return;
+
+        BindWorldUIRenderController(UIManager.instance.WorldUIRender);
+        DetachStaleViewsIfNeeded();
 
         if (statusBarUI == null)
         {
@@ -273,6 +290,187 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
         }
 
         ApplyWorldUIHighlightPresentation();
+    }
+
+    /// <summary>
+    /// 풀에 반납되었거나 레이어가 초기화된 월드 UI 참조를 컨트롤러에서 즉시 분리하고 재요청/강조 상태를 초기화합니다.
+    /// </summary>
+    public void DetachWorldUIViews()
+    {
+        statusBarUI = null;
+        effectListUI = null;
+        intentUI = null;
+        _viewRequestRetryCount = 0;
+        _viewRequestExhausted = false;
+        _hasDamagePreview = false;
+        _isTimelineHighlighted = false;
+
+        if (_isTargetingHighlighted || _targetingHighlighter.HasAppliedBlock ||
+            (targetingHighlightRingObj != null && targetingHighlightRingObj.activeSelf))
+        {
+            SetTargetingHighlight(false);
+        }
+        else
+        {
+            _isTargetingHighlighted = false;
+        }
+
+        UnbindWorldUIRenderController();
+    }
+
+    private void BindWorldUIRenderController(WorldUIRenderController renderController)
+    {
+        if (ReferenceEquals(_boundWorldUIRender, renderController))
+        {
+            return;
+        }
+
+        UnbindWorldUIRenderController();
+
+        if (renderController == null)
+        {
+            return;
+        }
+
+        _boundWorldUIRender = renderController;
+        _boundWorldUIRender.OnWorldUILayerCleared += HandleWorldUILayerCleared;
+        _boundWorldUIRender.OnWorldUIReleased += HandleWorldUIReleased;
+    }
+
+    private void UnbindWorldUIRenderController()
+    {
+        if (_boundWorldUIRender == null)
+        {
+            return;
+        }
+
+        _boundWorldUIRender.OnWorldUILayerCleared -= HandleWorldUILayerCleared;
+        _boundWorldUIRender.OnWorldUIReleased -= HandleWorldUIReleased;
+        _boundWorldUIRender = null;
+    }
+
+    private void HandleWorldUILayerCleared()
+    {
+        if (this == null)
+        {
+            UnbindWorldUIRenderController();
+            return;
+        }
+
+        DetachWorldUIViews();
+    }
+
+    private void HandleWorldUIReleased(Component releasedComponent)
+    {
+        if (this == null)
+        {
+            UnbindWorldUIRenderController();
+            return;
+        }
+
+        if (releasedComponent == null)
+        {
+            return;
+        }
+
+        bool detachedAny = false;
+        if (ReferenceEquals(statusBarUI, releasedComponent))
+        {
+            statusBarUI = null;
+            _hasDamagePreview = false;
+            detachedAny = true;
+        }
+
+        if (ReferenceEquals(effectListUI, releasedComponent))
+        {
+            effectListUI = null;
+            detachedAny = true;
+        }
+
+        if (ReferenceEquals(intentUI, releasedComponent))
+        {
+            intentUI = null;
+            detachedAny = true;
+        }
+
+        if (detachedAny)
+        {
+            _viewRequestRetryCount = 0;
+            _viewRequestExhausted = false;
+
+            if (statusBarUI == null && effectListUI == null && intentUI == null)
+            {
+                UnbindWorldUIRenderController();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 캐싱된 월드 UI 참조가 풀에 반납되었거나 다른 타깃·신규 WorldUIRenderController로 소유권이 이전된 경우 즉시 분리합니다.
+    /// </summary>
+    private void DetachStaleViewsIfNeeded()
+    {
+        if (_boundWorldUIRender != null && UIManager.instance != null &&
+            !ReferenceEquals(_boundWorldUIRender, UIManager.instance.WorldUIRender))
+        {
+            DetachWorldUIViews();
+            return;
+        }
+
+        bool detachedAny = false;
+        if (IsViewStale(statusBarUI))
+        {
+            statusBarUI = null;
+            _hasDamagePreview = false;
+            detachedAny = true;
+        }
+
+        if (IsViewStale(effectListUI))
+        {
+            effectListUI = null;
+            detachedAny = true;
+        }
+
+        if (IsViewStale(intentUI))
+        {
+            intentUI = null;
+            detachedAny = true;
+        }
+
+        if (detachedAny)
+        {
+            _viewRequestRetryCount = 0;
+            _viewRequestExhausted = false;
+        }
+    }
+
+    private bool IsViewStale(Component view)
+    {
+        if (view == null)
+        {
+            return false;
+        }
+
+        if (_boundWorldUIRender != null && _boundWorldUIRender.IsPooled(view))
+        {
+            return true;
+        }
+
+        if (view is IWorldFollowUI followUI)
+        {
+            Transform currentTarget = followUI.TargetTransform;
+            if (currentTarget != null && currentTarget != transform)
+            {
+                return true;
+            }
+
+            if (_boundWorldUIRender != null && currentTarget == null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     #region Event Registration
@@ -608,6 +806,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
     public void ShowUI()
     {
         _isBattleActive = true;
+        DetachStaleViewsIfNeeded();
         bool missingIntentView = character != null && character.faction == CharacterFaction.Enemy && intentUI == null;
         if (!_viewRequestExhausted && (statusBarUI == null || effectListUI == null || missingIntentView) && UIManager.instance != null)
         {

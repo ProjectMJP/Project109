@@ -58,6 +58,9 @@ public sealed class WorldUIRenderController : IDisposable
     private int _cachedWorldUiLayer = -1;
     private int _cachedWorldDepthLayer = -1;
 
+    public event Action OnWorldUILayerCleared;
+    public event Action<Component> OnWorldUIReleased;
+
     public int ActiveCount => _activeWorldUIs.Count;
     public int PooledCount
     {
@@ -105,9 +108,25 @@ public sealed class WorldUIRenderController : IDisposable
             _obstacleDepthClearPass.Dispose();
             _obstacleDepthClearPass = null;
         }
+        _activeWorldUIs.Clear();
+        _worldUIMetaByTransform.Clear();
+        _highlightedWorldUIs.Clear();
         DestroyAllPooledWorldUIs();
         _cachedRenderCamera = null;
         _cachedRenderCameraData = null;
+
+        Action clearedHandlers = OnWorldUILayerCleared;
+        OnWorldUILayerCleared = null;
+        OnWorldUIReleased = null;
+        clearedHandlers?.Invoke();
+    }
+
+    /// <summary>
+    /// 지정된 월드 UI 컴포넌트가 현재 비활성 풀에 반납되어 대기 중인 상태인지 확인합니다.
+    /// </summary>
+    public bool IsPooled(Component uiComponent)
+    {
+        return uiComponent != null && uiComponent.transform != null && _pooledTransforms.Contains(uiComponent.transform);
     }
 
     /// <summary>
@@ -524,7 +543,10 @@ public sealed class WorldUIRenderController : IDisposable
             typeOrder = ResolveWorldUITypeOrder(uiComponent)
         };
 
-        _activeWorldUIs.Add(uiComponent);
+        if (!_activeWorldUIs.Contains(uiComponent))
+        {
+            _activeWorldUIs.Add(uiComponent);
+        }
         return uiComponent;
     }
 
@@ -543,6 +565,10 @@ public sealed class WorldUIRenderController : IDisposable
                 T typed = candidate as T;
                 if (typed != null)
                 {
+                    if (_activeWorldUIs.Contains(candidate))
+                    {
+                        continue;
+                    }
                     return typed;
                 }
                 _worldUIPrefabKeys.Remove(candidate);
@@ -638,10 +664,12 @@ public sealed class WorldUIRenderController : IDisposable
             _worldUIMetaByTransform.Remove(uiComponent.transform);
         }
         ReturnToPoolOrDestroy(uiComponent);
+        OnWorldUIReleased?.Invoke(uiComponent);
     }
 
     /// <summary>
-    /// World UI Layer의 활성 월드 공간 UI 객체를 풀로 반납(미관리 잔여 자식만 파괴)합니다.
+    /// World UI Layer의 활성 월드 공간 UI 객체를 풀로 반납(미관리 잔여 자식만 파괴)하고
+    /// 구독 중인 컨트롤러에게 참조 해제를 통지합니다.
     /// </summary>
     public void ClearWorldUILayer()
     {
@@ -684,5 +712,7 @@ public sealed class WorldUIRenderController : IDisposable
                 }
             }
         }
+
+        OnWorldUILayerCleared?.Invoke();
     }
 }
