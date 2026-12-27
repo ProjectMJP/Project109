@@ -31,9 +31,17 @@ public class TopHUDPanel : UIPanelBase
     [SerializeField] private Button deckButton;
     [SerializeField] private Button pauseMenuButton;
 
+    [Header("Bottom Right Floating Actions")]
+    [SerializeField] private RectTransform bottomRightActionGroup;
+    [SerializeField] private Button proceedNextButton;
+    [SerializeField] private TextMeshProUGUI proceedNextButtonText;
+
     [Header("Node Reopen Button")]
     [SerializeField] private Button nodeReopenButton;
     [SerializeField] private TextMeshProUGUI nodeReopenButtonText;
+
+    private const string ProceedNextLocalizationKey = "hud.proceedToNextNode";
+    private const string ProceedNextDefaultLabel = "다음으로 진행";
 
     [Header("Battle Speed Toggle")]
     [SerializeField] private Button speedToggleButton;
@@ -89,6 +97,10 @@ public class TopHUDPanel : UIPanelBase
         RunManager.OnRunLocationChanged += RefreshLocationAndNavigationState;
         RunManager.OnNodeContextChanged -= RefreshNodeReopenButton;
         RunManager.OnNodeContextChanged += RefreshNodeReopenButton;
+        UIManager.OnModalStackChanged -= RefreshNodeReopenButton;
+        UIManager.OnModalStackChanged += RefreshNodeReopenButton;
+        LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
+        LocalizationManager.OnLanguageChanged += HandleLanguageChanged;
         BattleManager.OnBattleSpeedChanged -= RefreshSpeedToggleVisual;
         BattleManager.OnBattleSpeedChanged += RefreshSpeedToggleVisual;
         EnsureTierLayoutReferences();
@@ -104,6 +116,8 @@ public class TopHUDPanel : UIPanelBase
         GameSceneManager.OnSceneLocationChanged -= RefreshLocationAndNavigationState;
         RunManager.OnRunLocationChanged -= RefreshLocationAndNavigationState;
         RunManager.OnNodeContextChanged -= RefreshNodeReopenButton;
+        UIManager.OnModalStackChanged -= RefreshNodeReopenButton;
+        LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
         BattleManager.OnBattleSpeedChanged -= RefreshSpeedToggleVisual;
     }
 
@@ -112,6 +126,10 @@ public class TopHUDPanel : UIPanelBase
         base.OnOpen();
         RunManager.OnNodeContextChanged -= RefreshNodeReopenButton;
         RunManager.OnNodeContextChanged += RefreshNodeReopenButton;
+        UIManager.OnModalStackChanged -= RefreshNodeReopenButton;
+        UIManager.OnModalStackChanged += RefreshNodeReopenButton;
+        LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
+        LocalizationManager.OnLanguageChanged += HandleLanguageChanged;
         EnsureTierLayoutReferences();
         EnsureNodeReopenButtonBound();
         RefreshLocationAndNavigationState();
@@ -174,7 +192,14 @@ public class TopHUDPanel : UIPanelBase
         GameSceneManager.OnSceneLocationChanged -= RefreshLocationAndNavigationState;
         RunManager.OnRunLocationChanged -= RefreshLocationAndNavigationState;
         RunManager.OnNodeContextChanged -= RefreshNodeReopenButton;
+        UIManager.OnModalStackChanged -= RefreshNodeReopenButton;
+        LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
         BattleManager.OnBattleSpeedChanged -= RefreshSpeedToggleVisual;
+
+        if (proceedNextButton != null)
+        {
+            proceedNextButton.onClick.RemoveListener(HandleProceedNextClicked);
+        }
 
         if (nodeReopenButton != null)
         {
@@ -524,8 +549,24 @@ public class TopHUDPanel : UIPanelBase
         }
     }
 
+    private void HandleLanguageChanged(string _)
+    {
+        RefreshNodeReopenButton();
+    }
+
     private void EnsureNodeReopenButtonBound()
     {
+        if (proceedNextButton != null && proceedNextButtonText == null)
+        {
+            proceedNextButtonText = proceedNextButton.GetComponentInChildren<TextMeshProUGUI>(true);
+        }
+
+        if (proceedNextButton != null)
+        {
+            proceedNextButton.onClick.RemoveListener(HandleProceedNextClicked);
+            proceedNextButton.onClick.AddListener(HandleProceedNextClicked);
+        }
+
         if (nodeReopenButton != null && nodeReopenButtonText == null)
         {
             nodeReopenButtonText = nodeReopenButton.GetComponentInChildren<TextMeshProUGUI>(true);
@@ -536,6 +577,18 @@ public class TopHUDPanel : UIPanelBase
             nodeReopenButton.onClick.RemoveListener(HandleNodeReopenClicked);
             nodeReopenButton.onClick.AddListener(HandleNodeReopenClicked);
         }
+
+        if (bottomRightActionGroup == null)
+        {
+            if (proceedNextButton != null && proceedNextButton.transform.parent != null && proceedNextButton.transform.parent != transform)
+            {
+                bottomRightActionGroup = proceedNextButton.transform.parent as RectTransform;
+            }
+            else if (nodeReopenButton != null && nodeReopenButton.transform.parent != null && nodeReopenButton.transform.parent != transform)
+            {
+                bottomRightActionGroup = nodeReopenButton.transform.parent as RectTransform;
+            }
+        }
     }
 
     public void RefreshNodeReopenButton()
@@ -543,56 +596,124 @@ public class TopHUDPanel : UIPanelBase
         if (this == null)
         {
             RunManager.OnNodeContextChanged -= RefreshNodeReopenButton;
+            UIManager.OnModalStackChanged -= RefreshNodeReopenButton;
+            LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
             return;
         }
 
         EnsureNodeReopenButtonBound();
-        if (nodeReopenButton == null)
-        {
-            return;
-        }
 
         bool inDungeon = _currentDisplayMode == TopHUDDisplayMode.Dungeon &&
                          (GameSceneManager.instance == null || GameSceneManager.instance.isInDungeon);
         bool inBattle = RunManager.instance != null &&
-                        RunManager.instance.currentStage != null &&
-                        RunManager.instance.currentStage.currentMapState == MapState.Battle;
+                        ((RunManager.instance.currentStage != null &&
+                          RunManager.instance.currentStage.currentMapState == MapState.Battle) ||
+                         (RunManager.instance.battleManager != null &&
+                          RunManager.instance.battleManager.battleState != BattleState.None &&
+                          RunManager.instance.battleManager.battleState != BattleState.BattleEnd));
         bool isDialogueActive = DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive;
+        bool hasBlockingModal = HasBlockingModalOpen();
 
-        if (!inBattle && inDungeon && !isDialogueActive && RunManager.instance != null &&
-            RunManager.instance.CanReopenPendingRewards && !IsRewardListOpen())
+        bool layoutChanged = false;
+
+        // 1. 상단 슬롯: '다음으로 진행' 버튼 (ExploreMapUI 열기, 미수령 보상이 남아 있어도 보상 확인 버튼 위쪽에 병존 노출)
+        if (proceedNextButton != null)
         {
-            if (!nodeReopenButton.gameObject.activeSelf)
+            bool showProceedNext = !inBattle &&
+                                   inDungeon &&
+                                   !isDialogueActive &&
+                                   !hasBlockingModal &&
+                                   RunManager.instance != null &&
+                                   RunManager.instance.CanProceedToNextNode;
+
+            if (proceedNextButton.gameObject.activeSelf != showProceedNext)
             {
-                nodeReopenButton.gameObject.SetActive(true);
+                proceedNextButton.gameObject.SetActive(showProceedNext);
+                layoutChanged = true;
             }
 
-            if (nodeReopenButtonText != null)
+            if (showProceedNext && proceedNextButtonText != null)
+            {
+                proceedNextButtonText.text = LocalizationManager.GetOrDefault(ProceedNextLocalizationKey, ProceedNextDefaultLabel);
+            }
+        }
+
+        // 2. 하단 슬롯: '보상 확인(N)' / '재입장' 버튼 (양쪽 분기 모두 !isDialogueActive 및 전면 모달 차단 보장)
+        if (nodeReopenButton != null)
+        {
+            bool showPendingRewards = !inBattle &&
+                                      inDungeon &&
+                                      !isDialogueActive &&
+                                      !hasBlockingModal &&
+                                      RunManager.instance != null &&
+                                      RunManager.instance.CanReopenPendingRewards;
+
+            bool showShopReopen = !showPendingRewards &&
+                                  !inBattle &&
+                                  inDungeon &&
+                                  !isDialogueActive &&
+                                  !hasBlockingModal &&
+                                  RunManager.instance != null &&
+                                  RunManager.instance.CanReopenCurrentNodeShop;
+
+            bool showReopen = showPendingRewards || showShopReopen;
+            if (nodeReopenButton.gameObject.activeSelf != showReopen)
+            {
+                nodeReopenButton.gameObject.SetActive(showReopen);
+                layoutChanged = true;
+            }
+
+            if (showPendingRewards && nodeReopenButtonText != null)
             {
                 nodeReopenButtonText.text = $"보상 확인({RunManager.instance.PendingRewardCount})";
             }
-            return;
-        }
-
-        if (!inBattle && inDungeon && RunManager.instance != null &&
-            RunManager.instance.CanReopenCurrentNodeShop && !IsShopPanelOpen())
-        {
-            if (!nodeReopenButton.gameObject.activeSelf)
-            {
-                nodeReopenButton.gameObject.SetActive(true);
-            }
-
-            if (nodeReopenButtonText != null)
+            else if (showShopReopen && nodeReopenButtonText != null)
             {
                 nodeReopenButtonText.text = "재입장";
             }
-            return;
         }
 
-        if (nodeReopenButton.gameObject.activeSelf)
+        if (layoutChanged && bottomRightActionGroup != null)
         {
-            nodeReopenButton.gameObject.SetActive(false);
+            LayoutRebuilder.MarkLayoutForRebuild(bottomRightActionGroup);
         }
+    }
+
+    private static bool HasBlockingModalOpen()
+    {
+        if (IsRewardListOpen() || IsShopPanelOpen() || IsExploreMapOpen() || IsPauseMenuOpen())
+        {
+            return true;
+        }
+
+        if (UIManager.instance != null)
+        {
+            return UIManager.instance.HasActivePopup || UIManager.instance.IsWorldInputBlocked;
+        }
+
+        return false;
+    }
+
+    private static bool IsExploreMapOpen()
+    {
+        if (UIManager.instance == null)
+        {
+            return false;
+        }
+
+        ExploreMapUI panel = UIManager.instance.GetUI<ExploreMapUI>(UIConstants.PANEL_EXPLORE_MAP);
+        return panel != null && panel.IsPanelOpen && panel.gameObject.activeInHierarchy;
+    }
+
+    private static bool IsPauseMenuOpen()
+    {
+        if (UIManager.instance == null)
+        {
+            return false;
+        }
+
+        PauseMenuPanel panel = UIManager.instance.GetUI<PauseMenuPanel>(UIConstants.PANEL_PAUSE_MENU);
+        return panel != null && panel.gameObject.activeInHierarchy;
     }
 
     private static bool IsRewardListOpen()
@@ -615,6 +736,16 @@ public class TopHUDPanel : UIPanelBase
 
         ShopPanel panel = UIManager.instance.GetUI<ShopPanel>(UIConstants.PANEL_SHOP_NPC);
         return panel != null && panel.IsPanelOpen && panel.gameObject.activeInHierarchy;
+    }
+
+    private void HandleProceedNextClicked()
+    {
+        if (RunManager.instance == null || !RunManager.instance.CanProceedToNextNode)
+        {
+            return;
+        }
+
+        ToggleExploreMap();
     }
 
     private void HandleNodeReopenClicked()

@@ -52,6 +52,7 @@ public class ExploreMapUI : UIPanelBase
     public IReadOnlyList<List<ExploreNodeUI>> MapNodes => _exploreMap;
     public ExploreMapData BoundMapData => _boundMapData;
     public bool IsDebugRevealAllEnabled => _isDebugRevealAll;
+    public bool IsPanelOpen { get; private set; }
 
     /// <summary>
     /// 현재 생성된 UI 노드 트리가 지정된 탐험 맵 데이터 인스턴스와 일치하는지 확인합니다.
@@ -73,18 +74,23 @@ public class ExploreMapUI : UIPanelBase
     {
         uiLayerType = UILayerType.Popup;
         blockWorldInput = true;
+        EnsureControlListenersBound();
+        UpdateDebugRevealButtonLabel();
+    }
 
+    private void EnsureControlListenersBound()
+    {
         if (closeButton != null)
         {
+            closeButton.onClick.RemoveListener(Close);
             closeButton.onClick.AddListener(Close);
         }
 
         if (debugRevealAllButton != null)
         {
+            debugRevealAllButton.onClick.RemoveListener(ToggleDebugRevealAll);
             debugRevealAllButton.onClick.AddListener(ToggleDebugRevealAll);
         }
-
-        UpdateDebugRevealButtonLabel();
     }
 
     private void OnDestroy()
@@ -226,7 +232,9 @@ public class ExploreMapUI : UIPanelBase
     public override void OnOpen()
     {
         uiLayerType = UILayerType.Popup;
+        IsPanelOpen = true;
         base.OnOpen();
+        EnsureControlListenersBound();
 
         // 재출전 등으로 RunManager의 ExploreMapData가 교체되었거나 초기화된 경우 캐시 UI를 완전히 재구성
         if (RunManager.instance != null && RunManager.instance.exploreMapManager != null)
@@ -235,6 +243,7 @@ public class ExploreMapUI : UIPanelBase
             if (activeMapData == null || !IsSyncedWithMapData(activeMapData))
             {
                 CreateExploreMap(15);
+                RunManager.instance.NotifyNodeContextChanged();
                 return;
             }
         }
@@ -246,6 +255,28 @@ public class ExploreMapUI : UIPanelBase
         }
 
         RefreshMapVisuals();
+
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.NotifyNodeContextChanged();
+        }
+    }
+
+    public override void OnClose()
+    {
+        IsPanelOpen = false;
+        base.OnClose();
+
+        if (RunManager.instance != null)
+        {
+            RunManager.instance.NotifyNodeContextChanged();
+        }
+    }
+
+    protected override void OnDisable()
+    {
+        IsPanelOpen = false;
+        base.OnDisable();
     }
 
     /// <summary>

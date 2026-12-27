@@ -5,3 +5,4 @@ unitTag.Large.desc: "Immune to forced movement (knockback/Immovable). Takes wall
 settings.shakeStrength: "Screen Shake"
 settings.reduceFlashing: "Reduce Flashing"
 settings.reduceCameraMotion: "Reduce Camera Motion"
+hud.proceedToNextNode: "Proceed"

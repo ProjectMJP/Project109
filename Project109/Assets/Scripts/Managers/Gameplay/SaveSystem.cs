@@ -1385,6 +1385,7 @@ public static class SaveSystem
 
         runManager.RestorePendingRewardsFromSave(data.pendingRewards);
         runManager.RestoreActiveShopStateFromSave(data.activeShopState);
+        runManager.ReevaluateCurrentNodeProceedState(notify: true);
 
         Debug.Log($"[SaveSystem] 던전 런 진행도 복원 완료: Map={runManager.currentMapName}, Stage={runManager.currentStageLevel}, Floor={data.currentExploreMapFloor}");
     }

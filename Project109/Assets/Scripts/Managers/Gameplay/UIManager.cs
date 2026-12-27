@@ -102,6 +102,12 @@ public class UIManager : MonoBehaviour
     // 2. 현재 화면에 떠 있는 모달 팝업 스택 (LIFO)
     private readonly Stack<UIPanelBase> _popupStack = new Stack<UIPanelBase>();
 
+    /// <summary>
+    /// 모달 팝업 스택(열림/닫힘/파괴)이 변동되었을 때 발행되는 이벤트입니다.
+    /// TopHUDPanel 등 상시 HUD가 전면 모달 중 플로팅 액션 버튼을 차단·동기화하는 데 사용합니다.
+    /// </summary>
+    public static event Action OnModalStackChanged;
+
     private int _asyncLoadLockCount = 0;
     private int _lastCancelConsumedFrame = -1;
 
@@ -624,6 +630,7 @@ public class UIManager : MonoBehaviour
         panel.OnOpen();
 
         EvaluateWorldInputLock();
+        OnModalStackChanged?.Invoke();
     }
 
     public void PushActiveUIPanel(GameObject newObject)
@@ -670,6 +677,7 @@ public class UIManager : MonoBehaviour
         }
 
         EvaluateWorldInputLock();
+        OnModalStackChanged?.Invoke();
     }
 
     public void CloseUI(GameObject targetObject)
@@ -720,6 +728,7 @@ public class UIManager : MonoBehaviour
                 }
             }
             EvaluateWorldInputLock();
+            OnModalStackChanged?.Invoke();
         }
     }
 
@@ -866,6 +875,7 @@ public class UIManager : MonoBehaviour
                 _asyncLoadLockCount++;
                 acquiredPreLock = true;
                 EvaluateWorldInputLock();
+                OnModalStackChanged?.Invoke();
             }
 
             if (AssetCacheManager.instance == null)
@@ -941,6 +951,7 @@ public class UIManager : MonoBehaviour
             {
                 _asyncLoadLockCount = Mathf.Max(0, _asyncLoadLockCount - 1);
                 EvaluateWorldInputLock();
+                OnModalStackChanged?.Invoke();
             }
 
             if (linkedCts != null)

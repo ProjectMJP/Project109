@@ -892,7 +892,7 @@ public class GameSceneManager : MonoBehaviour
         {
             if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
             {
-                DialogueManager.Instance.EndDialogue();
+                DialogueManager.Instance.EndDialogue(markNodeInteractionFinished: false);
             }
 
             if (UIManager.instance != null)

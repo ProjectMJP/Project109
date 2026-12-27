@@ -599,7 +599,14 @@ public class DialogueManager : MonoBehaviour
 
     public void EndDialogue()
     {
-        bool shouldCloseUI = activeDialogue != null || (dialogueUI != null && dialogueUI.gameObject.activeSelf);
+        EndDialogue(markNodeInteractionFinished: true);
+    }
+
+    public void EndDialogue(bool markNodeInteractionFinished)
+    {
+        bool hadActiveDialogue = activeDialogue != null;
+        bool shouldCloseUI = hadActiveDialogue || (dialogueUI != null && dialogueUI.gameObject.activeSelf);
+        InteractableObject endedInteractable = ActiveInteractable;
         DialogueRouteData completedRoute = activeRoute;
         bool narrativeMutated = _narrativeStateMutatedDuringDialogue;
 
@@ -626,6 +633,11 @@ public class DialogueManager : MonoBehaviour
 
         if (RunManager.instance != null)
         {
+            if (markNodeInteractionFinished && hadActiveDialogue)
+            {
+                RunManager.instance.NotifyCurrentNodeDialogueEnded(endedInteractable);
+            }
+
             if (RunManager.instance.HasPendingRewards)
             {
                 if (RunManager.instance.OpenPendingRewardUI() == null)
@@ -809,14 +821,14 @@ public class DialogueManager : MonoBehaviour
     public void OpenShop()
     {
         InteractableObject targetInteractable = ActiveInteractable;
-        EndDialogue();
+        EndDialogue(markNodeInteractionFinished: false);
         actionExecutor.OpenShop(targetInteractable);
     }
 
     public void OpenRestore()
     {
         InteractableObject targetInteractable = ActiveInteractable;
-        EndDialogue();
+        EndDialogue(markNodeInteractionFinished: false);
         actionExecutor.OpenRestore(targetInteractable);
     }
 
@@ -834,7 +846,7 @@ public class DialogueManager : MonoBehaviour
     public void OpenChest()
     {
         InteractableObject targetInteractable = ActiveInteractable;
-        EndDialogue();
+        EndDialogue(markNodeInteractionFinished: false);
         actionExecutor.OpenChest(targetInteractable);
     }
 

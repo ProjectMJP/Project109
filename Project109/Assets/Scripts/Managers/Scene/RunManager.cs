@@ -110,7 +110,201 @@ public class RunManager : MonoBehaviour
     public ShopNPC ActiveNodeShopNPC { get; private set; }
     private ActiveShopSaveData _restoredShopState;
     private bool _isNodeTransitioning;
+    private bool _isResettingOrTransitioningNode;
+    private bool _isCurrentNodeProceedReady;
     public bool CanReopenCurrentNodeShop => ActiveNodeShopNPC != null && ActiveNodeShopNPC.gameObject != null && ActiveNodeShopNPC.gameObject.activeInHierarchy;
+
+    /// <summary>
+    /// 현재 노드의 전투 또는 주요 상호작용을 마쳐 '다음으로 진행' 버튼으로 탐험 맵을 열 수 있는 상태인지 여부입니다.
+    /// 전투 진행 중, 보스 노드(은신처 귀환 대상), 씬/노드 전환 중, 은신처 상태에서는 항상 false를 반환합니다.
+    /// </summary>
+    public bool CanProceedToNextNode
+    {
+        get
+        {
+            if (_isNodeTransitioning || _isResettingOrTransitioningNode)
+            {
+                return false;
+            }
+
+            if (GameSceneManager.instance != null && !GameSceneManager.instance.isInDungeon)
+            {
+                return false;
+            }
+
+            if (SceneLoadManager.instance != null && SceneLoadManager.instance.IsTransitionActive)
+            {
+                return false;
+            }
+
+            if (IsCurrentNodeBoss())
+            {
+                return false;
+            }
+
+            if (IsBattleInProgress())
+            {
+                return false;
+            }
+
+            return _isCurrentNodeProceedReady || (currentExploreNode != null && currentExploreNode.isCleared);
+        }
+    }
+
+    public bool IsCurrentNodeBoss()
+    {
+        if (currentExploreNode != null &&
+            currentExploreNode.encounterData != null &&
+            currentExploreNode.encounterData.encountType == EncountType.Boss)
+        {
+            return true;
+        }
+
+        if (currentStage != null &&
+            currentStage.currentMapData != null &&
+            currentStage.currentMapData.EncountType == EncountType.Boss)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsBattleInProgress()
+    {
+        if (currentStage != null && currentStage.currentMapState == MapState.Battle)
+        {
+            return true;
+        }
+
+        if (battleManager != null &&
+            battleManager.battleState != BattleState.None &&
+            battleManager.battleState != BattleState.BattleEnd)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 현재 노드의 주요 상호작용/전투 완료 상태를 확정하고 필요 시 자동 저장 및 HUD 갱신 이벤트를 발행합니다.
+    /// </summary>
+    public void MarkCurrentNodeCompleted(bool saveIfInDungeon = true, bool notify = true)
+    {
+        if (_isResettingOrTransitioningNode)
+        {
+            return;
+        }
+
+        if (currentExploreNode != null)
+        {
+            currentExploreNode.isCleared = true;
+        }
+
+        _isCurrentNodeProceedReady = !IsCurrentNodeBoss();
+
+        if (saveIfInDungeon && GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+        {
+            SaveGame();
+        }
+
+        if (notify)
+        {
+            NotifyNodeContextChanged();
+        }
+    }
+
+    /// <summary>
+    /// 상점 창을 닫았을 때 현재 상점 노드의 진행 가능 상태를 활성화하고 필요 시 저장합니다.
+    /// (상점 최초 입장 전에는 미노출 기본값을 유지하며, 창 닫기 이후 '재입장' 버튼과 함께 노출됩니다.)
+    /// </summary>
+    public void NotifyCurrentNodeShopClosed()
+    {
+        if (_isResettingOrTransitioningNode)
+        {
+            return;
+        }
+
+        bool isStoreNode = currentExploreNode != null &&
+                           currentExploreNode.encounterData != null &&
+                           currentExploreNode.encounterData.encountType == EncountType.Store;
+        bool hasActiveShop = ActiveNodeShopNPC != null;
+        if (!isStoreNode && !hasActiveShop)
+        {
+            NotifyNodeContextChanged();
+            return;
+        }
+
+        bool shouldSave = false;
+        if (isStoreNode && !currentExploreNode.isCleared)
+        {
+            currentExploreNode.isCleared = true;
+            shouldSave = true;
+        }
+
+        _isCurrentNodeProceedReady = !IsCurrentNodeBoss();
+
+        if (shouldSave && GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
+        {
+            SaveGame();
+        }
+
+        NotifyNodeContextChanged();
+    }
+
+    /// <summary>
+    /// 던전 비전투 노드의 이벤트·시설 대화가 정상 종료되었을 때 진행 가능 상태를 갱신합니다.
+    /// (상점 노드·보스 노드·전투 개시 대화·은신처 대화에서는 오활성화를 차단합니다.)
+    /// </summary>
+    public void NotifyCurrentNodeDialogueEnded(InteractableObject trigger = null)
+    {
+        if (_isResettingOrTransitioningNode)
+        {
+            return;
+        }
+
+        if (GameSceneManager.instance != null && !GameSceneManager.instance.isInDungeon)
+        {
+            return;
+        }
+
+        if (IsBattleInProgress() || IsCurrentNodeBoss())
+        {
+            return;
+        }
+
+        bool isStoreContext = trigger is ShopNPC ||
+                              (currentExploreNode != null &&
+                               currentExploreNode.encounterData != null &&
+                               currentExploreNode.encounterData.encountType == EncountType.Store);
+        if (isStoreContext)
+        {
+            return;
+        }
+
+        _isCurrentNodeProceedReady = true;
+        NotifyNodeContextChanged();
+    }
+
+    /// <summary>
+    /// 세이브 복원 또는 스테이지 로드 직후 현재 노드의 완료 상태를 재평가해 '다음으로 진행' 노출 플래그를 동기화합니다.
+    /// </summary>
+    public void ReevaluateCurrentNodeProceedState(bool notify = true)
+    {
+        bool shouldBeReady = currentExploreNode != null &&
+                             currentExploreNode.isCleared &&
+                             !IsCurrentNodeBoss() &&
+                             !IsBattleInProgress() &&
+                             (GameSceneManager.instance == null || GameSceneManager.instance.isInDungeon);
+
+        _isCurrentNodeProceedReady = shouldBeReady;
+
+        if (notify)
+        {
+            NotifyNodeContextChanged();
+        }
+    }
 
     public void SetActiveNodeShop(ShopNPC shopNpc)
     {
@@ -268,17 +462,26 @@ public class RunManager : MonoBehaviour
             battleManager.ClearBattle(disposePlayerBattleDeck: true, preserveDeathFeedback: preserveDeathFeedback);
         }
 
-        if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+        _isResettingOrTransitioningNode = true;
+        try
         {
-            DialogueManager.Instance.EndDialogue();
-        }
+            if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+            {
+                DialogueManager.Instance.EndDialogue(markNodeInteractionFinished: false);
+            }
 
-        ActiveNodeShopNPC = null;
-        _restoredShopState = null;
-        _activeBattleData = null;
-        _isNodeTransitioning = false;
-        CloseNodeRewardAndShopPanels();
-        ClearPendingRewards(notify: false);
+            ActiveNodeShopNPC = null;
+            _restoredShopState = null;
+            _activeBattleData = null;
+            _isNodeTransitioning = false;
+            CloseNodeRewardAndShopPanels();
+            ClearPendingRewards(notify: false);
+            _isCurrentNodeProceedReady = false;
+        }
+        finally
+        {
+            _isResettingOrTransitioningNode = false;
+        }
 
         currentMapName = "Temple";
         currentStageLevel = 1;
@@ -453,13 +656,15 @@ public class RunManager : MonoBehaviour
         if (currentExploreNode != null)
         {
             LoadCurrentNodeDataInMap();
-            if (currentExploreNode.isCleared && !HasPendingRewards)
+            ReevaluateCurrentNodeProceedState(notify: false);
+            if (currentExploreNode.isCleared && !HasPendingRewards && !IsCurrentNodeBoss())
             {
                 OpenOrShowExploreMap();
             }
         }
         else
         {
+            ReevaluateCurrentNodeProceedState(notify: false);
             OpenOrShowExploreMap();
         }
 
@@ -515,6 +720,7 @@ public class RunManager : MonoBehaviour
                 return;
             }
 
+            _isCurrentNodeProceedReady = false;
             _activePlayerController = playerBattleController;
 
             // 이전 전투 잔여 상태를 먼저 정리한 뒤, 동기 인트로 경로에서도 BattleDeck·IOnBattleEnd 구독이 선행 완료되도록 OnBattleStart 호출
@@ -653,9 +859,11 @@ public class RunManager : MonoBehaviour
                 GameSceneManager.instance.player.MarkWeaponClassCleared(GameSceneManager.instance.player.CurrentWeaponClass);
             }
         }
+        _isCurrentNodeProceedReady = !IsCurrentNodeBoss();
         SaveGame();
 
         OnMapStateChanged(MapState.None);
+        NotifyNodeContextChanged();
         OpenPendingRewardUI();
     }
 
@@ -757,6 +965,8 @@ public class RunManager : MonoBehaviour
         _restoredShopState = null;
         _activeBattleData = null;
         _isNodeTransitioning = false;
+        _isResettingOrTransitioningNode = false;
+        _isCurrentNodeProceedReady = false;
         ClearPendingRewards(notify: false);
     }
 
@@ -882,12 +1092,21 @@ public class RunManager : MonoBehaviour
             CleanupActiveBattleForForcedMove();
         }
 
-        ActiveNodeShopNPC = null;
-        _restoredShopState = null;
-        _activeBattleData = null;
-        _isNodeTransitioning = false;
-        CloseNodeRewardAndShopPanels();
-        ClearPendingRewards(notify: false);
+        _isResettingOrTransitioningNode = true;
+        try
+        {
+            ActiveNodeShopNPC = null;
+            _restoredShopState = null;
+            _activeBattleData = null;
+            _isNodeTransitioning = false;
+            CloseNodeRewardAndShopPanels();
+            ClearPendingRewards(notify: false);
+            _isCurrentNodeProceedReady = false;
+        }
+        finally
+        {
+            _isResettingOrTransitioningNode = false;
+        }
 
         if (UIManager.instance != null)
         {
@@ -919,15 +1138,20 @@ public class RunManager : MonoBehaviour
             exploreMapManager.RevealNodesByFloor(currentExploreMapFloor, checkLength);
         }
 
+        bool willTransitionWithFade = SceneLoadManager.instance != null;
+        if (willTransitionWithFade)
+        {
+            _isNodeTransitioning = true;
+        }
+
         // 이동 시작 시 화면에 열려있는 ExploreMap 창 닫기 요청
         if (UIManager.instance != null)
         {
             UIManager.instance.CloseUI(UIConstants.PANEL_EXPLORE_MAP);
         }
 
-        if (SceneLoadManager.instance != null)
+        if (willTransitionWithFade)
         {
-            _isNodeTransitioning = true;
             TransitionCurrentNodeWithFadeAsync(this.GetCancellationTokenOnDestroy()).Forget();
         }
         else
@@ -967,6 +1191,7 @@ public class RunManager : MonoBehaviour
         finally
         {
             _isNodeTransitioning = false;
+            NotifyNodeContextChanged();
             if (!fadeOutTriggered &&
                 SceneLoadManager.instance != null &&
                 !SceneLoadManager.instance.IsTransitionActive &&
@@ -1022,7 +1247,9 @@ public class RunManager : MonoBehaviour
 
             // 맵 생성이 끝난 후 RunManager에게 상태 전이 알림
             OnMapStateChanged(currentStage.currentMapState);
+            ReevaluateCurrentNodeProceedState(notify: false);
             OnRunLocationChanged?.Invoke();
+            NotifyNodeContextChanged();
         }
 
         if (SceneLoadManager.instance != null)
@@ -1040,14 +1267,17 @@ public class RunManager : MonoBehaviour
 
         int currentFloor = currentExploreNode != null ? currentExploreNode.floor : -1;
         _activeBattleData = nodeData;
+        _isCurrentNodeProceedReady = false;
         currentStage.GenerateStage(loc, EncountType.Battle, playerChar, null, nodeData, floor: currentFloor);
         if (currentStage.currentMapState != MapState.Battle)
         {
             _activeBattleData = null;
             OnMapStateChanged(currentStage.currentMapState);
+            NotifyNodeContextChanged();
             return;
         }
         OnMapStateChanged(MapState.Battle);
+        NotifyNodeContextChanged();
     }
 
     private BattleData ResolveCurrentBattleData()
@@ -1108,14 +1338,6 @@ public class RunManager : MonoBehaviour
 
     private void MarkRestoreNodeCompletedAndSave()
     {
-        if (currentExploreNode != null)
-        {
-            currentExploreNode.isCleared = true;
-        }
-
-        if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
-        {
-            SaveGame();
-        }
+        MarkCurrentNodeCompleted(saveIfInDungeon: true, notify: true);
     }
 }

@@ -463,7 +463,7 @@ public class ExploreMapAndWeaponClassTests
     }
 
     [Test]
-    public void ExploreMapPrefab_HasTextCloseButtonStraddlingTopRightBorder_AndDebugRevealToggleBinding()
+    public void ExploreMapPrefab_HasBottomRightSymmetricCloseButton_AndDebugRevealToggleBinding()
     {
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/NPC/Map/ExploreMap.prefab");
         Assert.IsNotNull(prefab, "ExploreMap.prefab을 찾을 수 없습니다.");
@@ -479,21 +479,27 @@ public class ExploreMapAndWeaponClassTests
         Assert.IsNotNull(debugBtn, "ExploreMapUI.debugRevealAllButton 직렬화 바인딩이 누락되었습니다.");
         Assert.IsNotNull(debugBtnText, "ExploreMapUI.debugRevealAllButtonText 직렬화 바인딩이 누락되었습니다.");
 
-        // 닫기 버튼: 아이콘(RawImage/BackImage) 제거, "닫기" 텍스트 버튼, 우측 상단 패널 경계 걸침 배치 확인
+        // 닫기 버튼: 아이콘(RawImage) 제거, "닫기" 텍스트 버튼, 루트 우하단 (-36, 28), (220, 64) 1:1 대칭 스왑 슬롯 배치 확인
         Assert.IsNull(closeBtn.GetComponentInChildren<RawImage>(true), "닫기 버튼의 기존 아이콘(RawImage)은 제거되어야 합니다.");
         TMP_Text closeLabel = closeBtn.GetComponentInChildren<TMP_Text>(true);
         Assert.IsNotNull(closeLabel, "닫기 버튼에 TMP_Text 라벨이 존재해야 합니다.");
         Assert.AreEqual("닫기", closeLabel.text);
+        Assert.AreSame(prefab.transform, closeBtn.transform.parent,
+            "ExploreMap CloseUI Button은 TopHUDPanel과 동일한 SafeArea 좌표계에서 1:1 대칭 스왑되도록 루트 직계에 배치되어야 합니다.");
 
         RectTransform closeRect = closeBtn.GetComponent<RectTransform>();
-        Assert.AreEqual(new Vector2(1f, 1f), closeRect.anchorMin);
-        Assert.AreEqual(new Vector2(1f, 1f), closeRect.anchorMax);
-        Assert.AreEqual(new Vector2(0.5f, 0.5f), closeRect.pivot);
-        // 패널 경계(바깥쪽과 안쪽)에 걸치므로 버튼 중심이 경계선(0,0) 또는 절반 이내에 위치해야 함
-        Assert.LessOrEqual(Mathf.Abs(closeRect.anchoredPosition.x), closeRect.sizeDelta.x * 0.5f - 1f,
-            "닫기 버튼이 우측 패널 경계 안팎에 걸쳐 배치되어야 합니다.");
-        Assert.LessOrEqual(Mathf.Abs(closeRect.anchoredPosition.y), closeRect.sizeDelta.y * 0.5f - 1f,
-            "닫기 버튼이 상단 패널 경계 안팎에 걸쳐 배치되어야 합니다.");
+        Assert.AreEqual(new Vector2(1f, 0f), closeRect.anchorMin);
+        Assert.AreEqual(new Vector2(1f, 0f), closeRect.anchorMax);
+        Assert.AreEqual(new Vector2(1f, 0f), closeRect.pivot);
+        Assert.AreEqual(-36f, closeRect.anchoredPosition.x, 0.01f);
+        Assert.AreEqual(28f, closeRect.anchoredPosition.y, 0.01f);
+        Assert.AreEqual(220f, closeRect.sizeDelta.x, 0.01f);
+        Assert.AreEqual(64f, closeRect.sizeDelta.y, 0.01f);
+
+        UIStyledButton styledClose = closeBtn.GetComponent<UIStyledButton>();
+        Assert.IsNotNull(styledClose, "ExploreMap CloseUI Button에 UIStyledButton이 부착되어야 합니다.");
+        Assert.AreEqual(UIButtonStyleVariant.Secondary, styledClose.Variant);
+        Assert.IsNotNull(closeBtn.GetComponent<Outline>(), "ExploreMap CloseUI Button에 Outline이 부착되어야 합니다.");
 
         // 디버그 토글 버튼 활성 및 초기 라벨 확인
         Assert.IsTrue(debugBtn.gameObject.activeSelf);

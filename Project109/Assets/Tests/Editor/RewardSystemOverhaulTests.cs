@@ -386,7 +386,8 @@ public class RewardSystemOverhaulTests
 
         Assert.AreEqual(0, rewardListPrefab.transform.Find("CloseUI Button").GetComponent<Button>().onClick.GetPersistentEventCount());
         Assert.AreEqual(0, cardRewardPrefab.transform.Find("CloseUI Button").GetComponent<Button>().onClick.GetPersistentEventCount());
-        Assert.IsNotNull(topHudPrefab.transform.Find("NodeReopenButton"), "TopHUDPanel 프리팹에 NodeReopenButton이 배치되어야 합니다.");
+        Assert.IsNotNull(topHudPrefab.transform.Find("BottomRightActionGroup/NodeReopenButton"), "TopHUDPanel 프리팹의 BottomRightActionGroup 하위에 NodeReopenButton이 배치되어야 합니다.");
+        Assert.IsNotNull(topHudPrefab.transform.Find("BottomRightActionGroup/ProceedNextButton"), "TopHUDPanel 프리팹의 BottomRightActionGroup 하위에 ProceedNextButton이 배치되어야 합니다.");
     }
 
     [Test]

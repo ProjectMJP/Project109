@@ -80,7 +80,7 @@ public class ShopPanel : UIPanelBase
 
         if (RunManager.instance != null)
         {
-            RunManager.instance.NotifyNodeContextChanged();
+            RunManager.instance.NotifyCurrentNodeShopClosed();
         }
     }
 

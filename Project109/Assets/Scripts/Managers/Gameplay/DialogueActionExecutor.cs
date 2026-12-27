@@ -420,18 +420,14 @@ public class DialogueActionExecutor
             activeInteractable.MarkAsUsed();
         }
 
-        if (RunManager.instance != null && RunManager.instance.currentExploreNode != null)
+        if (RunManager.instance != null)
         {
             ExploreNode currentNode = RunManager.instance.currentExploreNode;
-            currentNode.isCleared = true;
-            if (currentNode.encounterData != null && currentNode.encounterData.extraEncountType != ExtraEncountType.None)
+            if (currentNode != null && currentNode.encounterData != null && currentNode.encounterData.extraEncountType != ExtraEncountType.None)
             {
                 currentNode.isExtraInteractableUsed = true;
             }
-            if (GameSceneManager.instance != null && GameSceneManager.instance.isInDungeon)
-            {
-                RunManager.instance.SaveGame();
-            }
+            RunManager.instance.MarkCurrentNodeCompleted(saveIfInDungeon: true, notify: true);
         }
     }
 
