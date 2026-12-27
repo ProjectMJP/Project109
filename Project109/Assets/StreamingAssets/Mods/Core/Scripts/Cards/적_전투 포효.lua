@@ -14,15 +14,7 @@ function card:Execute(info)
     local shield = self.base:GetEffectiveValue("shield")
     caster:TakeEffect(caster, "Strength", 2, 999)
     caster:TakeShield(caster, shield)
-    caster:AddOrRefreshStatModifier(
-        "Enemy_BattleRoar_Move",
-        EventStructs.StatModifierTarget.MoveRange,
-        EventStructs.StatModifierOp.Flat,
-        1,
-        EventStructs.StatModifierLifetime.TurnCount,
-        2,
-        true
-    )
+    caster:TakeEffect(caster, "MoveBoost", 2, 1)
 end
 
 return card
