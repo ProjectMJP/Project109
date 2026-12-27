@@ -379,4 +379,76 @@ public class Act1EnemiesAndEncounterPoolTests
         Assert.GreaterOrEqual(avgCombats, 5.5f, $"15층 경로 평균 전투 수가 너무 낮습니다: {avgCombats:F2}");
         Assert.LessOrEqual(avgCombats, 7.5f, $"15층 경로 평균 전투 수가 목표(6~7회)를 초과했습니다: {avgCombats:F2}");
     }
+
+    // =========================================================================
+    // 5. 적_전투 포효: Strength +2, 방어도, MoveBoost(시전 턴 유지 -> 다음 턴 +1 -> 만료) 검증
+    // =========================================================================
+    [Test]
+    public void EnemyBattleRoar_AppliesStrengthShieldAndNextTurnMoveBoostWithoutException()
+    {
+        GameMap map = CreateGridMap(5, 5);
+        NPCUnitData chargerData = ModLoader.Instance.NPCUnitDatabase["FrenziedCharger"];
+        Character charger = CreateUnit("FrenziedCharger", CharacterFaction.Enemy, map.GetTile(new Vector2Int(2, 2)), chargerData.characterStat);
+        int baseMoveRange = charger.curCharacterStat.moveRange;
+
+        Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("적_전투 포효", out CardData roarData));
+        Assert.IsTrue(ModLoader.Instance.EffectDatabase.TryGetValue("MoveBoost", out EffectData moveBoostData));
+        Assert.AreEqual(EffectType.Buff, moveBoostData.effectType);
+        Assert.AreEqual(EffectClockType.Turn, moveBoostData.clockType);
+        Assert.IsFalse(moveBoostData.isPermanent);
+
+        Card roarCard = ModObjectFactory.CreateCard(roarData, charger);
+        Assert.IsNotNull(roarCard);
+        try
+        {
+            int updatedNotifications = 0;
+            charger.effectManager.OnEffectStacked += (eff) =>
+            {
+                if (eff != null && eff.Data != null && eff.Data.effectName == "MoveBoost")
+                {
+                    updatedNotifications++;
+                }
+            };
+
+            int expectedShield = Mathf.RoundToInt(roarCard.GetEffectiveValue("shield"));
+            Assert.DoesNotThrow(() => roarCard.Execute(new CardInfo(charger, roarCard)));
+
+            // 시전 직후: Strength +2, 방어도 {shield}, MoveBoost 2스택 부여 및 시전 턴 curMoveRange 즉시 미증가
+            Effect strength = charger.effectManager.GetEffect("Strength");
+            Assert.IsNotNull(strength, "적_전투 포효 시전 후 Strength가 부여되어야 합니다.");
+            Assert.AreEqual(2, strength.currentStack);
+            Assert.AreEqual(expectedShield, charger.shield, 0.01f, "적_전투 포효 시전 후 방어도가 부여되어야 합니다.");
+
+            Effect moveBoost = charger.effectManager.GetEffect("MoveBoost");
+            Assert.IsNotNull(moveBoost, "적_전투 포효 시전 후 MoveBoost가 부여되어야 합니다.");
+            Assert.AreEqual(2, moveBoost.currentStack, "시전 직후 MoveBoost는 2스택이어야 합니다.");
+            Assert.AreEqual(baseMoveRange, charger.curMoveRange, "시전한 현재 턴 잔여 이동력(curMoveRange)은 즉시 증가하지 않아야 합니다.");
+            Assert.AreEqual(baseMoveRange + 1, charger.curCharacterStat.moveRange, "MoveBoost의 Permanent 모디파이어로 기본 이동력이 +1 반영되어야 합니다.");
+            Assert.AreEqual("이동력이 1 증가합니다. (2턴 지속)", moveBoost.GetDescription());
+
+            // 시전 턴 종료: 2 -> 1 유지 및 UI 갱신 알림 발생
+            CombatEventDispatcher.DispatchTurnEnd(charger.eventBus);
+            Assert.AreSame(moveBoost, charger.effectManager.GetEffect("MoveBoost"), "시전 턴 종료 시 MoveBoost가 유지되어야 합니다.");
+            Assert.AreEqual(1, moveBoost.currentStack, "시전 턴 종료 시 MoveBoost 스택이 2 -> 1로 감소해야 합니다.");
+            Assert.AreEqual(1, updatedNotifications, "시전 턴 종료 시 NotifyEffectUpdated 알림이 발생해야 합니다.");
+            Assert.AreEqual(baseMoveRange + 1, charger.curCharacterStat.moveRange);
+
+            // 다음 자기 턴 시작: ResetMoveStat()로 이동력 +1 실제 적용
+            charger.ResetMoveStat();
+            Assert.AreEqual(baseMoveRange + 1, charger.curMoveRange, "다음 자기 턴 시작 시 이동력 +1이 실제 적용되어야 합니다.");
+
+            // 다음 자기 턴 종료: 1 -> 0 만료·제거 및 모디파이어 해제
+            CombatEventDispatcher.DispatchTurnEnd(charger.eventBus);
+            Assert.IsNull(charger.effectManager.GetEffect("MoveBoost"), "다음 턴 종료 시 MoveBoost가 제거되어야 합니다.");
+            Assert.AreEqual(baseMoveRange, charger.curCharacterStat.moveRange, "MoveBoost 만료 후 기본 이동력이 원래대로 복원되어야 합니다.");
+
+            // 그 다음 턴 시작: 기본 이동력 복원 확인
+            charger.ResetMoveStat();
+            Assert.AreEqual(baseMoveRange, charger.curMoveRange, "만료 이후 다음 턴 시작 시 기본 이동력으로 복원되어야 합니다.");
+        }
+        finally
+        {
+            roarCard.Dispose();
+        }
+    }
 }
