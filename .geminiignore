@@ -68,3 +68,13 @@ Project109/Packages/packages-lock.json
 *.dll
 *.pdb
 *.unitypackage
+
+# 5. 위키 이관 완료 구 기획서 및 과거 에이전트 아카이브 (Stale Context 차단)
+# - 주의: .Docs/UI_PREFAB_GUIDELINE.md, .Docs/UI_STYLE_GUIDE.md 등 활성 기술 가이드는 유지합니다.
+.Docs/AgentHistory/
+.Docs/Archive/
+.Docs/Completed/
+.Docs/AUDIT_BACKLOG.md
+.Docs/게임시스템기획.md
+.Docs/game_story.md
+.Docs/game_story2.md
