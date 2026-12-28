@@ -1202,10 +1202,11 @@ public class BattleHandPanel : UIPanelBase
             entry.cardUI.OnHoverZoomStarted -= HandleCardHoverZoomStarted;
             entry.cardUI.OnHoverZoomEnded -= HandleCardHoverZoomEnded;
             entry.cardUI.OnCardClick.RemoveAllListeners();
+            // bShowEffectAreaUI 해제 전 SetCasting(true)를 먼저 호출해 전장 범위 타일 정리가 우회되지 않도록 보장
+            entry.cardUI.SetCasting(true);
             entry.cardUI.OffSelectHighlight();
             entry.cardUI.bIsCardHighlight = false;
             entry.cardUI.bShowEffectAreaUI = false;
-            entry.cardUI.SetCasting(true);
         }
 
         entry.cardObj.transform.SetAsLastSibling();
@@ -1278,10 +1279,11 @@ public class BattleHandPanel : UIPanelBase
             entry.cardUI.OnHoverZoomStarted -= HandleCardHoverZoomStarted;
             entry.cardUI.OnHoverZoomEnded -= HandleCardHoverZoomEnded;
             entry.cardUI.OnCardClick.RemoveAllListeners();
+            // bShowEffectAreaUI 해제 전 SetDiscarding(true)를 먼저 호출해 전장 범위 타일 정리가 우회되지 않도록 보장
+            entry.cardUI.SetDiscarding(true);
             entry.cardUI.OffSelectHighlight();
             entry.cardUI.bIsCardHighlight = false;
             entry.cardUI.bShowEffectAreaUI = false;
-            entry.cardUI.SetDiscarding(true);
         }
 
         entry.cardObj.transform.SetAsLastSibling();
@@ -1531,16 +1533,11 @@ public class BattleHandPanel : UIPanelBase
             cardUI.OnHoverZoomStarted -= HandleCardHoverZoomStarted;
             cardUI.OnHoverZoomEnded -= HandleCardHoverZoomEnded;
             cardUI.OnCardClick.RemoveAllListeners();
-            cardUI.OffSelectHighlight();
-            cardUI.enableZoom = false;
-            cardUI.bIsCardHighlight = false;
-            cardUI.bShowEffectAreaUI = false;
-            cardUI.usePlayGesture = false;
         }
 
         if (allowPoolReturn && ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
         {
-            // ObjectPoolManager.OnReturnCardUIToPool()이 ResetForPool()의 단일 소유자
+            // ObjectPoolManager.OnReturnCardUIToPool()이 ResetForPool()을 호출해 범위 타일·플래그·시각 상태를 일괄 초기화
             ObjectPoolManager.instance.ReturnCardUI(cardObj);
         }
         else if (cardObj != null)

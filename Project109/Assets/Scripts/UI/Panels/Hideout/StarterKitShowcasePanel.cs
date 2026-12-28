@@ -80,6 +80,8 @@ public class StarterKitShowcasePanel : UIPanelBase
             TooltipManager.Instance.HideTooltip();
         }
 
+        ClearStatusMessage();
+
         for (int i = 0; i < _spawnedSlots.Count; i++)
         {
             if (_spawnedSlots[i] != null && _spawnedSlots[i].IsHistoryOpen)
@@ -88,11 +90,20 @@ public class StarterKitShowcasePanel : UIPanelBase
             }
         }
 
-        // Start Cards 보기용으로 열어두었던 CardDeckViewPanel 참조를 정리합니다.
-        if (_openedDeckPanel != null && !_openedDeckPanel.gameObject.activeSelf)
+        // Start Cards 보기용으로 열어두었던 CardDeckViewPanel을 먼저 닫고 참조를 정리합니다.
+        if (_openedDeckPanel != null)
         {
+            CardDeckViewPanel openedDeckPanel = _openedDeckPanel;
             _openedDeckPanel = null;
+            if (openedDeckPanel.gameObject.activeSelf)
+            {
+                openedDeckPanel.Close();
+            }
         }
+
+        // 미리보기용 임시 Lua Card 인스턴스 정리 후 베이스 닫기 모션 종료 수행
+        DisposePreviewCards();
+        base.OnClose();
     }
 
     private void OnDestroy()
@@ -267,6 +278,7 @@ public class StarterKitShowcasePanel : UIPanelBase
         CardDeckViewPanel deckPanel = UIManager.instance.OpenUI<CardDeckViewPanel>(UIConstants.PANEL_CARD_DECK, UILayerType.Popup, false);
         if (deckPanel == null)
         {
+            DisposePreviewCards();
             ShowStatusMessage("시작 카드 보기 패널을 열 수 없습니다.", isError: true);
             return;
         }

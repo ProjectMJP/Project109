@@ -94,6 +94,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     private CardPlayabilityVisualState _playabilityVisualState = CardPlayabilityVisualState.Default;
     private Color _defaultStaminaTextColor = Color.white;
     private bool _hasDefaultStaminaTextColor = false;
+    private Sprite _defaultCardSprite;
+    private bool _hasDefaultCardSprite = false;
     private bool _isKeyboardSelected = false;
     private bool _hasAppliedHotkeyBadgeLayout = false;
 
@@ -391,6 +393,12 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             _hasDefaultStaminaTextColor = true;
         }
 
+        if (!_hasDefaultCardSprite && cardImage != null)
+        {
+            _defaultCardSprite = cardImage.sprite;
+            _hasDefaultCardSprite = true;
+        }
+
         if (_componentsCached) return;
         _componentsCached = true;
 
@@ -541,17 +549,20 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                 OffSelectHighlight();
             }
 
-            if (isZoomed || wasDragging)
+            if (isZoomed || wasDragging || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
             {
-                if (bShowEffectAreaUI && UIManager.instance != null && !IsPlayerTargetSelectionActive())
+                if (bShowEffectAreaUI || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
                 {
-                    UIManager.instance.ClearEffectAreaTiles();
+                    ClearCardHoverEffectAreaAndRestoreMoveRange();
                 }
 
-                isZoomed = false;
-                if (!_isDiscarding)
+                if (isZoomed || wasDragging)
                 {
-                    RestoreRestingTransformImmediate();
+                    isZoomed = false;
+                    if (!_isDiscarding)
+                    {
+                        RestoreRestingTransformImmediate();
+                    }
                 }
             }
         }
@@ -582,6 +593,12 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         _isDiscarding = discarding;
         if (discarding)
         {
+            // bShowEffectAreaUI 플래그 해제 전 전장 공격 범위 타일 정리 및 이동 범위 복원 선행 평가
+            if (bShowEffectAreaUI || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+            {
+                ClearCardHoverEffectAreaAndRestoreMoveRange();
+            }
+
             _isKeyboardSelected = false;
             _isEntering = false;
             SetDraggingState(false);
@@ -631,17 +648,34 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     /// </summary>
     public void ResetForPool()
     {
-        if (ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+        EnsureCachedComponents();
+
+        // bShowEffectAreaUI 플래그를 내리기 전에 전장 공격 범위 타일을 먼저 정리하고 필요 시 이동 범위를 복원
+        if (bShowEffectAreaUI || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
         {
-            _activeEffectAreaPreviewOwner = null;
+            ClearCardHoverEffectAreaAndRestoreMoveRange();
         }
+
         HideCardKeywordTooltips();
         ClearTimelineCardPreview();
         CancelHoverMotions();
         ApplyHoverRaycastBridge(false);
 
+        // 단일 진입점만으로 클릭 리스너와 호버 줌 델리게이트를 완전히 정리
+        if (OnCardClick != null)
+        {
+            OnCardClick.RemoveAllListeners();
+        }
+        OnHoverZoomStarted = null;
+        OnHoverZoomEnded = null;
+
         cardInstance = null;
         cardData = null;
+
+        if (cardImage != null && _hasDefaultCardSprite)
+        {
+            cardImage.sprite = _defaultCardSprite;
+        }
 
         enableZoom = false;
         zoomScale = DefaultZoomScale;
@@ -854,9 +888,10 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         UpdateCardDescription();
 
-        if (cardImage != null && cardData.cardSprite != null)
+        EnsureCachedComponents();
+        if (cardImage != null)
         {
-            cardImage.sprite = cardData.cardSprite;
+            cardImage.sprite = cardData.cardSprite != null ? cardData.cardSprite : _defaultCardSprite;
         }
 
         if (playableGlowObject != null)
@@ -909,9 +944,10 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         UpdateCardDescription();
 
-        if (cardImage != null && cardData != null && cardData.cardSprite != null)
+        EnsureCachedComponents();
+        if (cardImage != null)
         {
-            cardImage.sprite = cardData.cardSprite;
+            cardImage.sprite = (cardData != null && cardData.cardSprite != null) ? cardData.cardSprite : _defaultCardSprite;
         }
     }
 

@@ -33,6 +33,38 @@ public class RestoreUIHandler : UIPanelBase
         }
     }
 
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        ClearDescriptionText();
+    }
+
+    public override void OnOpen()
+    {
+        base.OnOpen();
+        ClearDescriptionText();
+    }
+
+    public override void OnClose()
+    {
+        ClearDescriptionText();
+        base.OnClose();
+    }
+
+    protected override void OnDisable()
+    {
+        ClearDescriptionText();
+        base.OnDisable();
+    }
+
+    private void ClearDescriptionText()
+    {
+        if (description != null)
+        {
+            description.text = string.Empty;
+        }
+    }
+
     public void EnableEraseCardUI()
     {
         if (UIManager.instance != null && GameSceneManager.instance != null && GameSceneManager.instance.player != null)
