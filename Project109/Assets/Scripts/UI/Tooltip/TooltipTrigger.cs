@@ -11,10 +11,12 @@ public class TooltipTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitH
     private string _bodyText;
     private IDescribable _describableSource; // Card, Effect 등 GetDescription()이 구현된 인터페이스 소스
     private TooltipSemanticCategory _category = TooltipSemanticCategory.Default;
+    private bool _isShowingTooltip;
 
     public TooltipSemanticCategory Category => _category;
     public string HeaderText => _headerText;
     public string BodyText => _bodyText;
+    public bool IsShowingTooltip => _isShowingTooltip;
 
     /// <summary>
     /// 툴팁 위치 기준 RectTransform과 배치 모드를 지정합니다.
@@ -61,20 +63,29 @@ public class TooltipTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitH
         {
             RectTransform rect = anchorRectOverride != null ? anchorRectOverride : (transform as RectTransform);
             TooltipManager.Instance.ShowTooltip(_headerText, finalBody, rect, placementMode, _category);
+            _isShowingTooltip = true;
         }
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
-        if (TooltipManager.HasInstance)
-        {
-            TooltipManager.Instance.HideTooltip();
-        }
+        HideOwnedTooltip();
     }
 
     private void OnDisable()
     {
-        // UI가 비활성화될 때 툴팁이 화면에 찌꺼기로 남는 현상 방지
+        // 본인이 표시해 소유 중인 툴팁만 닫아 타 UI의 활성 툴팁 간섭을 방지
+        HideOwnedTooltip();
+    }
+
+    /// <summary>
+    /// 이 트리거가 직접 표시해 소유 중인 툴팁이 있을 때만 닫습니다.
+    /// </summary>
+    public void HideOwnedTooltip()
+    {
+        if (!_isShowingTooltip) return;
+
+        _isShowingTooltip = false;
         if (TooltipManager.HasInstance && TooltipManager.Instance.gameObject.activeSelf)
         {
             TooltipManager.Instance.HideTooltip();

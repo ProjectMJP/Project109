@@ -15,8 +15,58 @@ public class RelicUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
     public UnityEvent OnRelicClick; //클릭 시 호출될 이벤트
 
     private bool _isInteractable = true;
+    private bool _isShowingTooltip;
+    private Sprite _defaultRelicSprite;
+    private bool _defaultRelicImageEnabled = true;
+    private bool _defaultIconCaptured;
 
     public bool IsInteractable => _isInteractable;
+    public bool IsShowingTooltip => _isShowingTooltip;
+
+    private void Awake()
+    {
+        CacheDefaultIconVisuals();
+    }
+
+    private void CacheDefaultIconVisuals()
+    {
+        if (_defaultIconCaptured || relicImage == null) return;
+
+        _defaultRelicSprite = relicImage.sprite;
+        _defaultRelicImageEnabled = relicImage.enabled;
+        _defaultIconCaptured = true;
+    }
+
+    private void ApplyRelicIcon()
+    {
+        CacheDefaultIconVisuals();
+        if (relicImage == null) return;
+
+        if (relicData != null && relicData.iconSprite != null)
+        {
+            relicImage.sprite = relicData.iconSprite;
+            relicImage.enabled = true;
+        }
+        else
+        {
+            relicImage.sprite = _defaultRelicSprite;
+            relicImage.enabled = _defaultRelicImageEnabled;
+        }
+    }
+
+    /// <summary>
+    /// 이 유물 슬롯이 직접 표시해 소유 중인 툴팁이 있을 때만 닫습니다.
+    /// </summary>
+    public void HideOwnedTooltip()
+    {
+        if (!_isShowingTooltip) return;
+
+        _isShowingTooltip = false;
+        if (TooltipManager.HasInstance && TooltipManager.Instance.gameObject.activeSelf)
+        {
+            TooltipManager.Instance.HideTooltip();
+        }
+    }
 
     /// <summary>
     /// 유물 슬롯의 포인터 클릭 및 호버 툴팁 상호작용 가능 여부를 설정합니다.
@@ -30,35 +80,28 @@ public class RelicUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
             relicImage.raycastTarget = interactable;
         }
 
-        if (!interactable && TooltipManager.HasInstance)
+        if (!interactable)
         {
-            TooltipManager.Instance.HideTooltip();
+            HideOwnedTooltip();
         }
     }
 
     public void UpdateRelicData(RelicData newRelicData)
     {
+        CacheDefaultIconVisuals();
         relicData = newRelicData;
         relicInstance = null;
 
-        if (relicData != null && relicData.iconSprite != null && relicImage != null)
-        {
-            relicImage.sprite = relicData.iconSprite;
-        }
+        ApplyRelicIcon();
     }
 
     public void UpdateRelicData(Relic instance)
     {
+        CacheDefaultIconVisuals();
         relicInstance = instance;
-        if (instance != null)
-        {
-            relicData = instance.Data;
-        }
+        relicData = instance != null ? instance.Data : null;
 
-        if (relicData != null && relicData.iconSprite != null && relicImage != null)
-        {
-            relicImage.sprite = relicData.iconSprite;
-        }
+        ApplyRelicIcon();
     }
 
     public void OnPointerClick(PointerEventData eventData)
@@ -77,25 +120,21 @@ public class RelicUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
             descriptionText = relicInstance.GetDescription();
         }
 
-        if (TooltipManager.Instance != null)
+        if (TooltipManager.Instance != null &&
+            (!string.IsNullOrEmpty(relicData.relicName) || !string.IsNullOrEmpty(descriptionText)))
         {
             TooltipManager.Instance.ShowTooltip(relicData.relicName, descriptionText, transform as RectTransform);
+            _isShowingTooltip = true;
         }
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
-        if (TooltipManager.HasInstance)
-        {
-            TooltipManager.Instance.HideTooltip();
-        }
+        HideOwnedTooltip();
     }
 
     private void OnDisable()
     {
-        if (TooltipManager.HasInstance)
-        {
-            TooltipManager.Instance.HideTooltip();
-        }
+        HideOwnedTooltip();
     }
 }

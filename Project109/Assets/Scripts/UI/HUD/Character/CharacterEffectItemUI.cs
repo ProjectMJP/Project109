@@ -19,9 +19,12 @@ public class CharacterEffectItemUI : MonoBehaviour
     private Effect targetEffect;
     private UnitTag targetUnitTag;
     private TooltipTrigger tooltipTrigger;
+    private Sprite _defaultIconSprite;
+    private bool _defaultIconEnabled = true;
     private Color _defaultIconColor = Color.white;
     private Color _defaultStackColor = Color.white;
-    private bool _hasCachedDefaults;
+    private bool _iconDefaultsCaptured;
+    private bool _stackDefaultsCaptured;
 
     private void Awake()
     {
@@ -41,16 +44,33 @@ public class CharacterEffectItemUI : MonoBehaviour
 
     private void CacheDefaultVisuals()
     {
-        if (_hasCachedDefaults) return;
+        if (!_iconDefaultsCaptured && iconImage != null)
+        {
+            _defaultIconSprite = iconImage.sprite;
+            _defaultIconEnabled = iconImage.enabled;
+            _defaultIconColor = iconImage.color;
+            _iconDefaultsCaptured = true;
+        }
+        if (!_stackDefaultsCaptured && stackText != null)
+        {
+            _defaultStackColor = stackText.color;
+            _stackDefaultsCaptured = true;
+        }
+    }
+
+    private void RestoreDefaultIconAndStackVisuals()
+    {
+        CacheDefaultVisuals();
         if (iconImage != null)
         {
-            _defaultIconColor = iconImage.color;
+            iconImage.color = _defaultIconColor;
+            iconImage.sprite = _defaultIconSprite;
+            iconImage.enabled = _defaultIconEnabled;
         }
         if (stackText != null)
         {
-            _defaultStackColor = stackText.color;
+            stackText.color = _defaultStackColor;
         }
-        _hasCachedDefaults = true;
     }
 
     public Effect TargetEffect => targetEffect;
@@ -61,23 +81,33 @@ public class CharacterEffectItemUI : MonoBehaviour
     /// </summary>
     public void Setup(Effect effect)
     {
-        bool wasUnitTag = targetUnitTag != null;
+        CacheDefaultVisuals();
         targetUnitTag = null;
         targetEffect = effect;
 
-        if (wasUnitTag)
+        if (tooltipTrigger == null)
         {
-            CacheDefaultVisuals();
-            if (iconImage != null)
+            tooltipTrigger = GetComponent<TooltipTrigger>();
+        }
+
+        RestoreDefaultIconAndStackVisuals();
+
+        if (targetEffect == null || targetEffect.Data == null)
+        {
+            if (durationFillImage != null)
             {
-                iconImage.color = _defaultIconColor;
-                iconImage.sprite = null;
-                iconImage.enabled = false;
+                durationFillImage.gameObject.SetActive(false);
             }
             if (stackText != null)
             {
-                stackText.color = _defaultStackColor;
+                stackText.gameObject.SetActive(false);
             }
+            if (tooltipTrigger != null)
+            {
+                tooltipTrigger.HideOwnedTooltip();
+                tooltipTrigger.SetStaticContent(string.Empty, string.Empty, TooltipSemanticCategory.Default);
+            }
+            return;
         }
 
         Refresh();
@@ -100,6 +130,7 @@ public class CharacterEffectItemUI : MonoBehaviour
 
         if (unitTag == null)
         {
+            RestoreDefaultIconAndStackVisuals();
             if (stackText != null)
             {
                 stackText.gameObject.SetActive(false);
@@ -110,6 +141,7 @@ public class CharacterEffectItemUI : MonoBehaviour
             }
             if (tooltipTrigger != null)
             {
+                tooltipTrigger.HideOwnedTooltip();
                 tooltipTrigger.SetStaticContent(string.Empty, string.Empty, TooltipSemanticCategory.UnitTag);
             }
             return;
@@ -158,26 +190,11 @@ public class CharacterEffectItemUI : MonoBehaviour
     /// </summary>
     public void ResetForPool()
     {
-        bool wasUnitTag = targetUnitTag != null;
+        CacheDefaultVisuals();
         targetEffect = null;
         targetUnitTag = null;
 
-        if (_hasCachedDefaults)
-        {
-            if (iconImage != null)
-            {
-                iconImage.color = _defaultIconColor;
-                if (wasUnitTag)
-                {
-                    iconImage.sprite = null;
-                    iconImage.enabled = false;
-                }
-            }
-            if (stackText != null)
-            {
-                stackText.color = _defaultStackColor;
-            }
-        }
+        RestoreDefaultIconAndStackVisuals();
 
         if (durationFillImage != null)
         {
@@ -189,8 +206,13 @@ public class CharacterEffectItemUI : MonoBehaviour
             stackText.gameObject.SetActive(false);
         }
 
+        if (tooltipTrigger == null)
+        {
+            tooltipTrigger = GetComponent<TooltipTrigger>();
+        }
         if (tooltipTrigger != null)
         {
+            tooltipTrigger.HideOwnedTooltip();
             tooltipTrigger.SetStaticContent(string.Empty, string.Empty, TooltipSemanticCategory.Default);
         }
     }
@@ -201,16 +223,28 @@ public class CharacterEffectItemUI : MonoBehaviour
     public void Refresh()
     {
         if (targetEffect == null || targetEffect.Data == null) return;
-        // 1. 아이콘 스프라이트 갱신
-        if (iconImage != null && targetEffect.Data.iconSprite != null)
+        CacheDefaultVisuals();
+
+        // 1. 아이콘 스프라이트 갱신 (스프라이트 미보유 시 직전 항목 잔류를 막고 프리팹 기본 상태로 복원)
+        if (iconImage != null)
         {
-            iconImage.sprite = targetEffect.Data.iconSprite;
-            iconImage.enabled = true;
+            iconImage.color = _defaultIconColor;
+            if (targetEffect.Data.iconSprite != null)
+            {
+                iconImage.sprite = targetEffect.Data.iconSprite;
+                iconImage.enabled = true;
+            }
+            else
+            {
+                iconImage.sprite = _defaultIconSprite;
+                iconImage.enabled = _defaultIconEnabled;
+            }
         }
         // 2. 중첩(Stack) 및 시계 유형(EffectClockType) 표시 분기
         EffectClockType clockType = targetEffect.Data.clockType;
         if (stackText != null)
         {
+            stackText.color = _defaultStackColor;
             if (clockType == EffectClockType.Turn)
             {
                 if (targetEffect.currentStack >= 1)
@@ -258,6 +292,10 @@ public class CharacterEffectItemUI : MonoBehaviour
             };
         }
         // 5. 툴팁 연동 갱신
+        if (tooltipTrigger == null)
+        {
+            tooltipTrigger = GetComponent<TooltipTrigger>();
+        }
         if (tooltipTrigger != null)
         {
             string header = string.IsNullOrEmpty(targetEffect.Data.displayName) ? targetEffect.Data.effectName : targetEffect.Data.displayName;

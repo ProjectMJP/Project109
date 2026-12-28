@@ -367,15 +367,10 @@ public class BattleSideUnitHUDPanel : UIPanelBase
             }
         }
 
-        // 사망/제거된 유닛 카드는 풀에 반납
+        // 사망/제거된 유닛 카드는 풀에 반납 (호버 참조 조기 소거로 외부 하이라이트 해제 통지가 우회되지 않도록 ReturnCardToPool에서 순서 보장)
         for (int i = 0; i < activeCards.Count; i++)
         {
-            BattleSideUnitCardUI leftover = activeCards[i];
-            if (ReferenceEquals(_hoveredCard, leftover))
-            {
-                _hoveredCard = null;
-            }
-            ReturnCardToPool(leftover);
+            ReturnCardToPool(activeCards[i]);
         }
 
         activeCards.Clear();
@@ -428,12 +423,24 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     private void ReturnCardToPool(BattleSideUnitCardUI card)
     {
         if (card == null) return;
+
+        bool wasHovered = ReferenceEquals(_hoveredCard, card);
         card.Unbind();
+        if (wasHovered && ReferenceEquals(_hoveredCard, card))
+        {
+            // 직접 NotifyCardPointerEnter 호출 등으로 ClearPointerHover가 NotifyCardPointerExit를 경유하지 못한 경우에도 외부 하이라이트 해제 보장
+            _hoveredCard = null;
+            PushHoverToExternalSystems(null);
+        }
+
         if (card.gameObject != null)
         {
             card.gameObject.SetActive(false);
         }
-        _cardPool.Add(card);
+        if (!_cardPool.Contains(card))
+        {
+            _cardPool.Add(card);
+        }
     }
 
     private void ReturnAllCardsToPool()

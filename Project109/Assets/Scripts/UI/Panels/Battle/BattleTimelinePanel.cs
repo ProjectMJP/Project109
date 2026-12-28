@@ -735,17 +735,30 @@ public class BattleTimelinePanel : UIPanelBase
         slot.targetX = 0f;
         slot.hasSnapshot = false;
         slot.lastOrderIndex = -1;
-        if (slot.ui != null)
+
+        BattleTimelineSlotUI slotUi = slot.ui;
+        bool wasUiHovered = slotUi != null && ReferenceEquals(_uiHoveredSlot, slotUi);
+        if (slotUi != null)
         {
-            slot.ui.ResetForPool();
+            slotUi.ResetForPool();
+            if (wasUiHovered && ReferenceEquals(_uiHoveredSlot, slotUi))
+            {
+                // 직접 NotifySlotPointerEnter 호출 등으로 ClearHoverVisuals가 NotifySlotPointerExit를 경유하지 못한 경우에도 호버 참조·외부 하이라이트 정리 보장
+                _uiHoveredSlot = null;
+                RefreshSlotHighlights();
+            }
+
             if (_slotPool.Count >= MaxSlotPoolSize)
             {
-                Destroy(slot.ui.gameObject);
+                if (Application.isPlaying) Destroy(slotUi.gameObject); else DestroyImmediate(slotUi.gameObject);
                 return;
             }
-            slot.ui.gameObject.SetActive(false);
+            slotUi.gameObject.SetActive(false);
         }
-        _slotPool.Add(slot);
+        if (!_slotPool.Contains(slot))
+        {
+            _slotPool.Add(slot);
+        }
     }
 
     private void ReturnAllSlotsToPool()
@@ -1211,6 +1224,10 @@ public class BattleTimelinePanel : UIPanelBase
         if (_externalHoveredCharacter == c)
         {
             _externalHoveredCharacter = null;
+        }
+        if (_uiHoveredSlot != null && _uiHoveredSlot.BoundCharacter == c)
+        {
+            _uiHoveredSlot = null;
         }
         if (_lastFocusedWorldChar == c)
         {
