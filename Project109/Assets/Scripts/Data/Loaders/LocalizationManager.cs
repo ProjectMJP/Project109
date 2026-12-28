@@ -43,6 +43,7 @@ public static class LocalizationManager
     {
         GameItem.Types.WeaponClassRegistry.SetLocalizationResolver(GetOrDefault);
         LocationTypeRegistry.SetLocalizationResolver(GetOrDefault);
+        StatTargetRegistry.SetLocalizationResolver(GetOrDefault);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -53,6 +54,7 @@ public static class LocalizationManager
         OnLanguageChanged = null;
         GameItem.Types.WeaponClassRegistry.SetLocalizationResolver(GetOrDefault);
         LocationTypeRegistry.SetLocalizationResolver(GetOrDefault);
+        StatTargetRegistry.SetLocalizationResolver(GetOrDefault);
     }
 
     /// <summary>

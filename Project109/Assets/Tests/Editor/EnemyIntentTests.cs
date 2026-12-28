@@ -72,10 +72,11 @@ public class EnemyIntentTests
                 CardFlag = CS.EventStructs.CardFlag,
                 MoveFlag = CS.EventStructs.MoveFlag,
                 EffectFlag = CS.EventStructs.EffectFlag,
-                StatModifierTarget = CS.StatModifierTarget,
+                StatTargetRegistry = CS.StatTargetRegistry,
                 StatModifierOp = CS.StatModifierOp,
                 StatModifierLifetime = CS.StatModifierLifetime,
             }
+            StatTargets = CS.StatTargetRegistry
             UnityEngine = {
                 Debug = CS.UnityEngine.Debug,
                 Mathf = CS.UnityEngine.Mathf,

@@ -2,14 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-public enum StatModifierTarget
-{
-    MaxStamina = 0,
-    StaminaRegen = 1,
-    MaxHealth = 2,
-    MoveRange = 3,
-}
-
 public enum StatModifierOp
 {
     Flat = 0,
@@ -26,6 +18,7 @@ public enum StatModifierLifetime
 
 /// <summary>
 /// 캐릭터 스탯에 적용되는 수명형 보정치(Modifier) 데이터입니다.
+/// 대상 스탯은 StatTargetRegistry의 정수 ID(targetStatId)로 저장하여 전투 핫패스의 GC 할당을 차단하고,
 /// 시간 제한 버프/디버프와 1턴성 유물 효과가 만료 시점을 스스로 보유하여
 /// 타임라인 예측기가 부작용 없이 미래 구간의 스탯을 계산할 수 있습니다.
 /// </summary>
@@ -33,7 +26,7 @@ public enum StatModifierLifetime
 public struct StatModifier
 {
     public string sourceId;
-    public StatModifierTarget target;
+    public int targetStatId;
     public StatModifierOp op;
     public float value;
     public StatModifierLifetime lifetime;
@@ -42,7 +35,7 @@ public struct StatModifier
 
     public StatModifier(
         string sourceId,
-        StatModifierTarget target,
+        int targetStatId,
         StatModifierOp op,
         float value,
         StatModifierLifetime lifetime = StatModifierLifetime.Permanent,
@@ -50,7 +43,7 @@ public struct StatModifier
         bool isBattleScoped = true)
     {
         this.sourceId = sourceId ?? string.Empty;
-        this.target = target;
+        this.targetStatId = targetStatId;
         this.op = op;
         this.value = value;
         this.lifetime = lifetime;
@@ -85,13 +78,14 @@ public static class StatModifierEvaluator
 
     public static float EvaluateStat(
         float baseValue,
-        StatModifierTarget target,
+        int targetStatId,
         IReadOnlyList<StatModifier> modifiers,
         float atFutureTime = -1f,
         bool excludeUntilTurnEnd = false,
         float extraFlat = 0f,
         float extraPercent = 0f,
-        float minClamp = 0f)
+        float minClamp = 0f,
+        float maxClamp = float.PositiveInfinity)
     {
         float flatSum = extraFlat;
         float percentSum = extraPercent;
@@ -102,7 +96,7 @@ public static class StatModifierEvaluator
             for (int i = 0; i < modifiers.Count; i++)
             {
                 StatModifier mod = modifiers[i];
-                if (mod.target != target) continue;
+                if (mod.targetStatId != targetStatId) continue;
                 if (filterFuture && !mod.IsActiveAtFutureTime(atFutureTime, excludeUntilTurnEnd)) continue;
 
                 if (mod.op == StatModifierOp.Flat)
@@ -113,7 +107,8 @@ public static class StatModifierEvaluator
         }
 
         float evaluated = (baseValue + flatSum) * Mathf.Max(0f, 1f + percentSum);
-        return Mathf.Max(minClamp, evaluated);
+        float clamped = Mathf.Max(minClamp, evaluated);
+        return float.IsPositiveInfinity(maxClamp) ? clamped : Mathf.Min(maxClamp, clamped);
     }
 
     /// <summary>
@@ -146,7 +141,7 @@ public static class StatModifierEvaluator
         // 1. t = 0 기준 즉시 턴 획득 여부 점검 (기절 중이면 즉시 턴 획득 불가)
         float maxAtZero = EvaluateStat(
             baseStat.maxStamina,
-            StatModifierTarget.MaxStamina,
+            StatTargetRegistry.MaxStaminaId,
             modifiers,
             atFutureTime: 0f,
             excludeUntilTurnEnd: excludeUntilTurnEnd,
@@ -172,7 +167,7 @@ public static class StatModifierEvaluator
             {
                 StatModifier mod = modifiers[i];
                 if (mod.lifetime != StatModifierLifetime.DurationSeconds) continue;
-                if (mod.target != StatModifierTarget.MaxStamina && mod.target != StatModifierTarget.StaminaRegen) continue;
+                if (mod.targetStatId != StatTargetRegistry.MaxStaminaId && mod.targetStatId != StatTargetRegistry.StaminaRegenId) continue;
                 if (mod.remainingDuration > TimeEpsilon)
                 {
                     AddUniqueBreakpoint(breakpointBuffer, mod.remainingDuration);
@@ -210,7 +205,7 @@ public static class StatModifierEvaluator
 
             float maxInInterval = EvaluateStat(
                 baseStat.maxStamina,
-                StatModifierTarget.MaxStamina,
+                StatTargetRegistry.MaxStaminaId,
                 modifiers,
                 atFutureTime: tStart,
                 excludeUntilTurnEnd: excludeUntilTurnEnd,
@@ -226,7 +221,7 @@ public static class StatModifierEvaluator
             bool applyPreview = hasUntimedPreviewRegen || (hasTimedPreviewRegen && previewRegenDuration > tStart + TimeEpsilon);
             float regenInInterval = EvaluateStat(
                 baseStat.staminaRegenPerSecond,
-                StatModifierTarget.StaminaRegen,
+                StatTargetRegistry.StaminaRegenId,
                 modifiers,
                 atFutureTime: tStart,
                 excludeUntilTurnEnd: excludeUntilTurnEnd,
@@ -256,7 +251,7 @@ public static class StatModifierEvaluator
         effectiveOverflow = 0f;
         arrivalMaxStamina = EvaluateStat(
             baseStat.maxStamina,
-            StatModifierTarget.MaxStamina,
+            StatTargetRegistry.MaxStaminaId,
             modifiers,
             atFutureTime: tStart,
             excludeUntilTurnEnd: excludeUntilTurnEnd,

@@ -738,14 +738,7 @@ public class Character : MonoBehaviour, IDamageable
 
     private static CharacterStat CloneStat(CharacterStat source)
     {
-        if (source == null) return null;
-        return new CharacterStat
-        {
-            maxHealth = source.maxHealth,
-            maxStamina = source.maxStamina,
-            staminaRegenPerSecond = source.staminaRegenPerSecond,
-            moveRange = source.moveRange,
-        };
+        return source != null ? source.Clone() : null;
     }
 
     public void InitializeStat(CharacterStat characterStat)
@@ -777,7 +770,7 @@ public class Character : MonoBehaviour, IDamageable
         if (_baseCharacterStat == null) return;
 
         _baseCharacterStat.maxHealth = Mathf.Max(1f, _baseCharacterStat.maxHealth + delta);
-        RecalculateStatTarget(StatModifierTarget.MaxHealth, notifyListeners: false);
+        RecalculateStatTarget(StatTargetRegistry.MaxHealthId, notifyListeners: false);
         if (curHealth > _characterStat.maxHealth)
         {
             curHealth = _characterStat.maxHealth;
@@ -785,17 +778,123 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 수명형 스탯 모디파이어를 추가하거나, 동일한 sourceId+target+op 모디파이어를 갱신합니다.
+    /// 정수 스탯 ID(StatTargetRegistry)로 현재 런타임 스탯 값(기본값 + 활성 StatModifier)을 무할당 조회합니다.
+    /// </summary>
+    public float GetStat(int statId)
+    {
+        EnsureBaseStatInitialized();
+        return _characterStat != null ? _characterStat.GetStatValue(statId) : 0f;
+    }
+
+    /// <summary>
+    /// 문자열 스탯 키로 현재 런타임 스탯 값을 조회합니다.
+    /// </summary>
+    public float GetStat(string statKey)
+    {
+        EnsureBaseStatInitialized();
+        return _characterStat != null ? _characterStat.GetStatValue(statKey) : 0f;
+    }
+
+    /// <summary>
+    /// 정수 스탯 ID로 영구 기본 스탯 값을 무할당 조회합니다.
+    /// </summary>
+    public float GetBaseStat(int statId)
+    {
+        EnsureBaseStatInitialized();
+        return _baseCharacterStat != null ? _baseCharacterStat.GetStatValue(statId) : 0f;
+    }
+
+    /// <summary>
+    /// 문자열 스탯 키로 영구 기본 스탯 값을 조회합니다.
+    /// </summary>
+    public float GetBaseStat(string statKey)
+    {
+        EnsureBaseStatInitialized();
+        return _baseCharacterStat != null ? _baseCharacterStat.GetStatValue(statKey) : 0f;
+    }
+
+    /// <summary>
+    /// 정수 스탯 ID의 영구 기본 값을 설정하고 현재 스탯을 재계산합니다.
+    /// </summary>
+    public void SetBaseStat(int statId, float value)
+    {
+        EnsureBaseStatInitialized();
+        if (_baseCharacterStat == null || !StatTargetRegistry.IsRegistered(statId)) return;
+
+        if (statId == StatTargetRegistry.MaxHealthId)
+        {
+            _baseCharacterStat.maxHealth = Mathf.Max(1f, value);
+        }
+        else
+        {
+            _baseCharacterStat.SetStatValue(statId, value, syncSerializedEntries: true);
+        }
+
+        RecalculateStatTarget(statId, notifyListeners: true);
+    }
+
+    /// <summary>
+    /// 문자열 스탯 키의 영구 기본 값을 설정하고 현재 스탯을 재계산합니다.
+    /// </summary>
+    public void SetBaseStat(string statKey, float value)
+    {
+        int statId = StatTargetRegistry.GetId(statKey);
+        if (statId >= 0)
+        {
+            SetBaseStat(statId, value);
+        }
+    }
+
+    /// <summary>
+    /// 정수 스탯 ID의 영구 기본 값을 delta만큼 증감하고 현재 스탯을 재계산합니다.
+    /// </summary>
+    public void ModifyBaseStat(int statId, float delta)
+    {
+        EnsureBaseStatInitialized();
+        if (_baseCharacterStat == null || !StatTargetRegistry.IsRegistered(statId)) return;
+
+        if (statId == StatTargetRegistry.MaxHealthId)
+        {
+            ModifyBaseMaxHealth(delta);
+            return;
+        }
+
+        float currentBase = _baseCharacterStat.GetStatValue(statId);
+        _baseCharacterStat.SetStatValue(statId, currentBase + delta, syncSerializedEntries: true);
+        RecalculateStatTarget(statId, notifyListeners: true);
+    }
+
+    /// <summary>
+    /// 문자열 스탯 키의 영구 기본 값을 delta만큼 증감하고 현재 스탯을 재계산합니다.
+    /// </summary>
+    public void ModifyBaseStat(string statKey, float delta)
+    {
+        int statId = StatTargetRegistry.GetId(statKey);
+        if (statId >= 0)
+        {
+            ModifyBaseStat(statId, delta);
+        }
+    }
+
+    /// <summary>
+    /// 수명형 스탯 모디파이어를 정수 스탯 ID(StatTargetRegistry) 기준으로 추가하거나,
+    /// 동일한 sourceId+targetStatId+op 모디파이어를 갱신합니다.
     /// </summary>
     public void AddOrRefreshStatModifier(
         string sourceId,
-        StatModifierTarget target,
+        int targetStatId,
         StatModifierOp op,
         float value,
         StatModifierLifetime lifetime = StatModifierLifetime.Permanent,
         float duration = 0f,
         bool isBattleScoped = true)
     {
+        if (!StatTargetRegistry.IsRegistered(targetStatId))
+        {
+            Debug.LogWarning($"[Character] 미등록 스탯 ID({targetStatId})에 대한 StatModifier '{sourceId}' 적용이 무시되었습니다.");
+            return;
+        }
+
         EnsureBaseStatInitialized();
         string key = sourceId ?? string.Empty;
 
@@ -804,7 +903,7 @@ public class Character : MonoBehaviour, IDamageable
             for (int i = 0; i < _statModifiers.Count; i++)
             {
                 StatModifier existing = _statModifiers[i];
-                if (existing.sourceId == key && existing.target == target && existing.op == op)
+                if (existing.sourceId == key && existing.targetStatId == targetStatId && existing.op == op)
                 {
                     existing.value = value;
                     existing.lifetime = lifetime;
@@ -818,14 +917,36 @@ public class Character : MonoBehaviour, IDamageable
                         existing.remainingDuration = 0f;
                     }
                     _statModifiers[i] = existing;
-                    RecalculateStatTarget(target, notifyListeners: true);
+                    RecalculateStatTarget(targetStatId, notifyListeners: true);
                     return;
                 }
             }
         }
 
-        _statModifiers.Add(new StatModifier(key, target, op, value, lifetime, duration, isBattleScoped));
-        RecalculateStatTarget(target, notifyListeners: true);
+        _statModifiers.Add(new StatModifier(key, targetStatId, op, value, lifetime, duration, isBattleScoped));
+        RecalculateStatTarget(targetStatId, notifyListeners: true);
+    }
+
+    /// <summary>
+    /// 수명형 스탯 모디파이어를 문자열 스탯 키(StatTargetRegistry) 기준으로 추가하거나 갱신합니다.
+    /// </summary>
+    public void AddOrRefreshStatModifier(
+        string sourceId,
+        string targetStatKey,
+        StatModifierOp op,
+        float value,
+        StatModifierLifetime lifetime = StatModifierLifetime.Permanent,
+        float duration = 0f,
+        bool isBattleScoped = true)
+    {
+        int statId = StatTargetRegistry.GetId(targetStatKey);
+        if (statId < 0)
+        {
+            Debug.LogWarning($"[Character] 미등록 스탯 키('{targetStatKey}')에 대한 StatModifier '{sourceId}' 적용이 무시되었습니다.");
+            return;
+        }
+
+        AddOrRefreshStatModifier(sourceId, statId, op, value, lifetime, duration, isBattleScoped);
     }
 
     /// <summary>
@@ -835,19 +956,20 @@ public class Character : MonoBehaviour, IDamageable
     {
         if (string.IsNullOrEmpty(sourceId)) return;
 
-        int dirtyMask = 0;
+        ulong dirtyLowMask = 0UL;
+        List<int> dirtyHighIds = null;
         for (int i = _statModifiers.Count - 1; i >= 0; i--)
         {
             if (_statModifiers[i].sourceId == sourceId)
             {
-                dirtyMask |= (1 << (int)_statModifiers[i].target);
+                MarkDirtyStatId(_statModifiers[i].targetStatId, ref dirtyLowMask, ref dirtyHighIds);
                 _statModifiers.RemoveAt(i);
             }
         }
 
-        if (dirtyMask != 0)
+        if (dirtyLowMask != 0UL || dirtyHighIds != null)
         {
-            RecalculateDirtyTargets(dirtyMask, notifyListeners: true);
+            RecalculateDirtyTargets(dirtyLowMask, dirtyHighIds, notifyListeners: true);
         }
     }
 
@@ -858,7 +980,8 @@ public class Character : MonoBehaviour, IDamageable
     {
         if (_statModifiers.Count == 0 || dt <= 0f) return;
 
-        int dirtyMask = 0;
+        ulong dirtyLowMask = 0UL;
+        List<int> dirtyHighIds = null;
         for (int i = _statModifiers.Count - 1; i >= 0; i--)
         {
             StatModifier mod = _statModifiers[i];
@@ -867,7 +990,7 @@ public class Character : MonoBehaviour, IDamageable
             mod.remainingDuration -= dt;
             if (mod.remainingDuration <= 0f)
             {
-                dirtyMask |= (1 << (int)mod.target);
+                MarkDirtyStatId(mod.targetStatId, ref dirtyLowMask, ref dirtyHighIds);
                 _statModifiers.RemoveAt(i);
             }
             else
@@ -876,9 +999,9 @@ public class Character : MonoBehaviour, IDamageable
             }
         }
 
-        if (dirtyMask != 0)
+        if (dirtyLowMask != 0UL || dirtyHighIds != null)
         {
-            RecalculateDirtyTargets(dirtyMask, notifyListeners: true);
+            RecalculateDirtyTargets(dirtyLowMask, dirtyHighIds, notifyListeners: true);
         }
     }
 
@@ -896,19 +1019,20 @@ public class Character : MonoBehaviour, IDamageable
     {
         if (_statModifiers.Count == 0) return;
 
-        int dirtyMask = 0;
+        ulong dirtyLowMask = 0UL;
+        List<int> dirtyHighIds = null;
         for (int i = _statModifiers.Count - 1; i >= 0; i--)
         {
             if (_statModifiers[i].isBattleScoped)
             {
-                dirtyMask |= (1 << (int)_statModifiers[i].target);
+                MarkDirtyStatId(_statModifiers[i].targetStatId, ref dirtyLowMask, ref dirtyHighIds);
                 _statModifiers.RemoveAt(i);
             }
         }
 
-        if (dirtyMask != 0)
+        if (dirtyLowMask != 0UL || dirtyHighIds != null)
         {
-            RecalculateDirtyTargets(dirtyMask, notifyListeners: false);
+            RecalculateDirtyTargets(dirtyLowMask, dirtyHighIds, notifyListeners: false);
         }
     }
 
@@ -916,45 +1040,80 @@ public class Character : MonoBehaviour, IDamageable
     {
         if (_statModifiers.Count == 0) return;
 
-        int dirtyMask = 0;
+        ulong dirtyLowMask = 0UL;
+        List<int> dirtyHighIds = null;
         for (int i = _statModifiers.Count - 1; i >= 0; i--)
         {
             if (_statModifiers[i].lifetime == lifetime)
             {
-                dirtyMask |= (1 << (int)_statModifiers[i].target);
+                MarkDirtyStatId(_statModifiers[i].targetStatId, ref dirtyLowMask, ref dirtyHighIds);
                 _statModifiers.RemoveAt(i);
             }
         }
 
-        if (dirtyMask != 0)
+        if (dirtyLowMask != 0UL || dirtyHighIds != null)
         {
-            RecalculateDirtyTargets(dirtyMask, notifyListeners: true);
+            RecalculateDirtyTargets(dirtyLowMask, dirtyHighIds, notifyListeners: true);
         }
     }
 
-    private void RecalculateDirtyTargets(int dirtyMask, bool notifyListeners)
+    private static void MarkDirtyStatId(int statId, ref ulong dirtyLowMask, ref List<int> dirtyHighIds)
     {
-        if ((dirtyMask & (1 << (int)StatModifierTarget.MaxStamina)) != 0)
-            RecalculateStatTarget(StatModifierTarget.MaxStamina, notifyListeners);
-        if ((dirtyMask & (1 << (int)StatModifierTarget.StaminaRegen)) != 0)
-            RecalculateStatTarget(StatModifierTarget.StaminaRegen, notifyListeners);
-        if ((dirtyMask & (1 << (int)StatModifierTarget.MaxHealth)) != 0)
-            RecalculateStatTarget(StatModifierTarget.MaxHealth, notifyListeners);
-        if ((dirtyMask & (1 << (int)StatModifierTarget.MoveRange)) != 0)
-            RecalculateStatTarget(StatModifierTarget.MoveRange, notifyListeners);
+        if (statId < 0) return;
+
+        if (statId < 64)
+        {
+            dirtyLowMask |= (1UL << statId);
+            return;
+        }
+
+        if (dirtyHighIds == null)
+        {
+            dirtyHighIds = new List<int>(4);
+        }
+        if (!dirtyHighIds.Contains(statId))
+        {
+            dirtyHighIds.Add(statId);
+        }
     }
 
-    private void RecalculateStatTarget(StatModifierTarget target, bool notifyListeners)
+    private void RecalculateDirtyTargets(ulong dirtyLowMask, List<int> dirtyHighIds, bool notifyListeners)
+    {
+        if (dirtyLowMask != 0UL)
+        {
+            ulong remaining = dirtyLowMask;
+            int bitIndex = 0;
+            while (remaining != 0UL)
+            {
+                if ((remaining & 1UL) != 0UL)
+                {
+                    RecalculateStatTarget(bitIndex, notifyListeners);
+                }
+                remaining >>= 1;
+                bitIndex++;
+            }
+        }
+
+        if (dirtyHighIds != null)
+        {
+            for (int i = 0; i < dirtyHighIds.Count; i++)
+            {
+                RecalculateStatTarget(dirtyHighIds[i], notifyListeners);
+            }
+        }
+    }
+
+    private void RecalculateStatTarget(int targetStatId, bool notifyListeners)
     {
         EnsureBaseStatInitialized();
-        if (_baseCharacterStat == null || _characterStat == null) return;
+        if (_baseCharacterStat == null || _characterStat == null || !StatTargetRegistry.IsRegistered(targetStatId)) return;
 
-        switch (target)
+        switch (targetStatId)
         {
-            case StatModifierTarget.MaxStamina:
+            case StatTargetRegistry.MaxStaminaId:
                 float prevMaxStam = _characterStat.maxStamina;
                 _characterStat.maxStamina = StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.maxStamina, StatModifierTarget.MaxStamina, _statModifiers, minClamp: MinMaxStamina);
+                    _baseCharacterStat.maxStamina, StatTargetRegistry.MaxStaminaId, _statModifiers, minClamp: MinMaxStamina);
                 // Combat 중 디버프 등으로 MaxStamina가 감소한 경우 curStamina = newMaxStamina 클램프(공짜 overflowStamina 미생성)
                 bool clampedCurStamina = false;
                 if (_characterStat.maxStamina < prevMaxStam && _curStamina > _characterStat.maxStamina)
@@ -965,34 +1124,49 @@ public class Character : MonoBehaviour, IDamageable
                 if (notifyListeners && (!Mathf.Approximately(prevMaxStam, _characterStat.maxStamina) || clampedCurStamina))
                 {
                     OnCharacterStaminaChanged?.Invoke(this);
+                    if (!Mathf.Approximately(prevMaxStam, _characterStat.maxStamina))
+                    {
+                        OnCharacterStatChanged?.Invoke(this, targetStatId);
+                    }
                 }
                 break;
 
-            case StatModifierTarget.StaminaRegen:
+            case StatTargetRegistry.StaminaRegenId:
+                float prevRegen = _characterStat.staminaRegenPerSecond;
                 _characterStat.staminaRegenPerSecond = StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.staminaRegenPerSecond, StatModifierTarget.StaminaRegen, _statModifiers, minClamp: MinStaminaRegenPerSecond);
+                    _baseCharacterStat.staminaRegenPerSecond, StatTargetRegistry.StaminaRegenId, _statModifiers, minClamp: MinStaminaRegenPerSecond);
+                if (notifyListeners && !Mathf.Approximately(prevRegen, _characterStat.staminaRegenPerSecond))
+                {
+                    OnCharacterStatChanged?.Invoke(this, targetStatId);
+                }
                 break;
 
-            case StatModifierTarget.MaxHealth:
+            case StatTargetRegistry.MaxHealthId:
                 float prevMaxHp = _characterStat.maxHealth;
                 _characterStat.maxHealth = StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.maxHealth, StatModifierTarget.MaxHealth, _statModifiers, minClamp: 1f);
+                    _baseCharacterStat.maxHealth, StatTargetRegistry.MaxHealthId, _statModifiers, minClamp: 1f);
                 if (_curHealth > _characterStat.maxHealth)
                 {
                     curHealth = _characterStat.maxHealth;
+                    if (notifyListeners && !Mathf.Approximately(prevMaxHp, _characterStat.maxHealth))
+                    {
+                        OnCharacterStatChanged?.Invoke(this, targetStatId);
+                    }
                 }
                 else if (notifyListeners && !Mathf.Approximately(prevMaxHp, _characterStat.maxHealth))
                 {
                     OnCharacterHealthChanged?.Invoke(this);
+                    OnCharacterStatChanged?.Invoke(this, targetStatId);
                 }
                 break;
 
-            case StatModifierTarget.MoveRange:
+            case StatTargetRegistry.MoveRangeId:
+                int prevMoveRange = _characterStat.moveRange;
                 bool hasZeroLock = false;
                 for (int i = 0; i < _statModifiers.Count; i++)
                 {
                     StatModifier mod = _statModifiers[i];
-                    if (mod.target == StatModifierTarget.MoveRange && mod.op == StatModifierOp.Percent && mod.value <= -1f)
+                    if (mod.targetStatId == StatTargetRegistry.MoveRangeId && mod.op == StatModifierOp.Percent && mod.value <= -1f)
                     {
                         hasZeroLock = true;
                         break;
@@ -1000,10 +1174,35 @@ public class Character : MonoBehaviour, IDamageable
                 }
                 float minMove = (!hasZeroLock && _baseCharacterStat.moveRange > 0) ? 1f : 0f;
                 _characterStat.moveRange = Mathf.RoundToInt(StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.moveRange, StatModifierTarget.MoveRange, _statModifiers, minClamp: minMove));
+                    _baseCharacterStat.moveRange, StatTargetRegistry.MoveRangeId, _statModifiers, minClamp: minMove));
                 if (hasZeroLock)
                 {
                     curMoveRange = 0;
+                }
+                if (notifyListeners && prevMoveRange != _characterStat.moveRange)
+                {
+                    OnCharacterStatChanged?.Invoke(this, targetStatId);
+                }
+                break;
+
+            default:
+                float prevCustom = _characterStat.GetStatValue(targetStatId);
+                float baseCustom = _baseCharacterStat.GetStatValue(targetStatId);
+                StatTargetMetadata meta = StatTargetRegistry.GetMetadataOrDefault(targetStatId);
+                float evaluatedCustom = StatModifierEvaluator.EvaluateStat(
+                    baseCustom,
+                    targetStatId,
+                    _statModifiers,
+                    minClamp: meta.MinClamp,
+                    maxClamp: meta.HasMaxClamp ? meta.MaxClamp : float.PositiveInfinity);
+                if (meta.IsInteger)
+                {
+                    evaluatedCustom = Mathf.Round(evaluatedCustom);
+                }
+                _characterStat.SetStatValue(targetStatId, evaluatedCustom, syncSerializedEntries: false);
+                if (notifyListeners && !Mathf.Approximately(prevCustom, evaluatedCustom))
+                {
+                    OnCharacterStatChanged?.Invoke(this, targetStatId);
                 }
                 break;
         }
@@ -1018,6 +1217,7 @@ public class Character : MonoBehaviour, IDamageable
     public event Action<Character> OnCharacterHealthChanged;
     public event Action<Character> OnCharacterStaminaChanged;
     public event Action<Character> OnCharacterShieldChanged;
+    public event Action<Character, int> OnCharacterStatChanged;
     public event Action<Character> OnCharacterDied;
     public event Action<Character> OnCharacterJoinedBattle;
     public event Action<Character> OnCharacterLeftBattle;

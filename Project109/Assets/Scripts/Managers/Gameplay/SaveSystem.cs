@@ -182,7 +182,7 @@ public static class SaveSystem
             {
                 CharacterStat permanentStat = player.character.baseCharacterStat ?? player.character.curCharacterStat;
                 data.playerCurHealth = player.character.curHealth;
-                data.playerCharacterStat = permanentStat;
+                data.playerCharacterStat = permanentStat != null ? CloneCharacterStat(permanentStat) : null;
             }
 
             // 플레이어 덱 저장 (인스턴스별 영속 runtimeId + cardId + appliedUpgradeId + 확정 동적 배율 appliedUpgradeRatio)
@@ -1573,13 +1573,7 @@ public static class SaveSystem
             };
         }
 
-        return new CharacterStat
-        {
-            maxHealth = source.maxHealth,
-            maxStamina = source.maxStamina,
-            staminaRegenPerSecond = source.staminaRegenPerSecond,
-            moveRange = source.moveRange
-        };
+        return source.Clone();
     }
 
     /// <summary>

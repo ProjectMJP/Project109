@@ -668,8 +668,8 @@ public class LuaManager : MonoBehaviour
                 EffectFlag = CS.EventStructs.EffectFlag,
                 EventPriority = CS.EventPriority,
                 DamageTypeRegistry = CS.EventStructs.DamageTypeRegistry,
+                StatTargetRegistry = CS.StatTargetRegistry,
 
-                StatModifierTarget = CS.StatModifierTarget,
                 StatModifierOp = CS.StatModifierOp,
                 StatModifierLifetime = CS.StatModifierLifetime,
                 FacingZone = CS.FacingZone,
@@ -680,10 +680,11 @@ public class LuaManager : MonoBehaviour
                 UnitTag = CS.UnitTag,
             }
 
-            -- 피해 유형, 무기군, 지역 문자열 <-> 정수 ID 양방향 레지스트리 헬퍼 (DamageTypes.GetId(""Bleeding""), WeaponClasses.GetId(""Sword""), LocationTypes.GetId(""Temple"") 등)
+            -- 피해 유형, 무기군, 지역, 스탯 대상 문자열 <-> 정수 ID 양방향 레지스트리 헬퍼 (DamageTypes.GetId(""Bleeding""), WeaponClasses.GetId(""Sword""), LocationTypes.GetId(""Temple""), StatTargets.GetId(""MaxStamina"") 등)
             DamageTypes = CS.EventStructs.DamageTypeRegistry
             WeaponClasses = CS.GameItem.Types.WeaponClassRegistry
             LocationTypes = CS.LocationTypeRegistry
+            StatTargets = CS.StatTargetRegistry
 
             -- 루아 스크립트에서의 연산 및 디버깅을 위해 필수 유니티 유틸리티 클래스 주입
             UnityEngine = {

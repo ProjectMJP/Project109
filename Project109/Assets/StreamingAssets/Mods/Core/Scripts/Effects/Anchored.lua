@@ -10,7 +10,7 @@ function effect:OnAdded(effectInstance, caster, target, stack, duration)
     if target ~= nil then
         target:AddOrRefreshStatModifier(
             MODIFIER_SOURCE_ID,
-            EventStructs.StatModifierTarget.MoveRange,
+            StatTargets.GetId("MoveRange"),
             EventStructs.StatModifierOp.Percent,
             -1.0,
             EventStructs.StatModifierLifetime.Permanent,

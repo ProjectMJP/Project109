@@ -24,7 +24,7 @@ function effect:OnAdded(effectInstance, caster, target, stack, duration)
     if target ~= nil then
         target:AddOrRefreshStatModifier(
             MODIFIER_SOURCE_ID,
-            EventStructs.StatModifierTarget.StaminaRegen,
+            StatTargets.GetId("StaminaRegen"),
             EventStructs.StatModifierOp.Percent,
             REGEN_PERCENT_DELTA,
             EventStructs.StatModifierLifetime.DurationSeconds,
@@ -43,7 +43,7 @@ function effect:OnStacked(effectInstance, stack, duration)
     if self.base.target ~= nil then
         self.base.target:AddOrRefreshStatModifier(
             MODIFIER_SOURCE_ID,
-            EventStructs.StatModifierTarget.StaminaRegen,
+            StatTargets.GetId("StaminaRegen"),
             EventStructs.StatModifierOp.Percent,
             REGEN_PERCENT_DELTA,
             EventStructs.StatModifierLifetime.DurationSeconds,

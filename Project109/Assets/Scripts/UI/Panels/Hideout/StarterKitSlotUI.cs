@@ -356,7 +356,33 @@ public class StarterKitSlotUI : MonoBehaviour
         int moveRange = stat != null ? stat.moveRange : 3;
         int drawCount = _kitData.baseDrawCount > 0 ? _kitData.baseDrawCount : 5;
 
-        statsSummaryText.text = $"체력 {maxHp}  |  스태미나 {maxStamina}  |  이동력 {moveRange}\n기본 드로우 {drawCount}장  |  시작 골드 {_kitData.startGold}G";
+        string hpLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MaxHealthId);
+        string staminaLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MaxStaminaId);
+        string moveLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MoveRangeId);
+
+        var sb = new System.Text.StringBuilder(96);
+        sb.Append(hpLabel).Append(' ').Append(maxHp)
+          .Append("  |  ").Append(staminaLabel).Append(' ').Append(maxStamina)
+          .Append("  |  ").Append(moveLabel).Append(' ').Append(moveRange);
+
+        if (stat != null && stat.CustomStatEntries != null && stat.CustomStatEntries.Count > 0)
+        {
+            for (int i = 0; i < stat.CustomStatEntries.Count; i++)
+            {
+                CustomStatEntry entry = stat.CustomStatEntries[i];
+                if (entry == null || string.IsNullOrWhiteSpace(entry.statId)) continue;
+
+                bool isInt = StatTargetRegistry.TryGetMetadata(entry.statId, out StatTargetMetadata meta) && meta.IsInteger;
+                string label = StatTargetRegistry.GetDisplayName(entry.statId);
+                string formatted = isInt ? Mathf.RoundToInt(entry.value).ToString() : entry.value.ToString("0.##");
+                sb.Append("  |  ").Append(label).Append(' ').Append(formatted);
+            }
+        }
+
+        sb.Append('\n')
+          .Append("기본 드로우 ").Append(drawCount).Append("장  |  시작 골드 ").Append(_kitData.startGold).Append('G');
+
+        statsSummaryText.text = sb.ToString();
     }
 
     private void RebuildHistoryEntries()

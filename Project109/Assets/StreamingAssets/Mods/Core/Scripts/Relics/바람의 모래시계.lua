@@ -15,7 +15,7 @@ function relic:OnInit(relicBase, owner)
     if owner ~= nil and owner.character ~= nil then
         owner.character:AddOrRefreshStatModifier(
             self.sourceId,
-            EventStructs.StatModifierTarget.StaminaRegen,
+            StatTargets.GetId("StaminaRegen"),
             EventStructs.StatModifierOp.Percent,
             0.15,
             EventStructs.StatModifierLifetime.Permanent,

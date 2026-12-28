@@ -86,7 +86,7 @@ public class TimedTileZone : ITileHazard
         {
             unit.AddOrRefreshStatModifier(
                 _slowModifierId,
-                StatModifierTarget.MoveRange,
+                StatTargetRegistry.MoveRangeId,
                 StatModifierOp.Flat,
                 -MoveRangePenalty,
                 StatModifierLifetime.UntilTurnEnd,

@@ -66,13 +66,14 @@ public class FacingDamagePreviewUITests
                 CardFlag = CS.EventStructs.CardFlag,
                 MoveFlag = CS.EventStructs.MoveFlag,
                 EffectFlag = CS.EventStructs.EffectFlag,
-                StatModifierTarget = CS.StatModifierTarget,
+                StatTargetRegistry = CS.StatTargetRegistry,
                 StatModifierOp = CS.StatModifierOp,
                 StatModifierLifetime = CS.StatModifierLifetime,
                 FacingZone = CS.FacingZone,
                 FacingHitRelation = CS.FacingHitRelation,
                 FacingOriginMode = CS.FacingOriginMode,
             }
+            StatTargets = CS.StatTargetRegistry
             UnityEngine = {
                 Debug = CS.UnityEngine.Debug,
                 Mathf = CS.UnityEngine.Mathf,

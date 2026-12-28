@@ -66,10 +66,11 @@ public class TimelineAndStaminaModifierTests
                 CardFlag = CS.EventStructs.CardFlag,
                 MoveFlag = CS.EventStructs.MoveFlag,
                 EffectFlag = CS.EventStructs.EffectFlag,
-                StatModifierTarget = CS.StatModifierTarget,
+                StatTargetRegistry = CS.StatTargetRegistry,
                 StatModifierOp = CS.StatModifierOp,
                 StatModifierLifetime = CS.StatModifierLifetime,
             }
+            StatTargets = CS.StatTargetRegistry
             UnityEngine = {
                 Debug = CS.UnityEngine.Debug,
                 Mathf = CS.UnityEngine.Mathf,
@@ -113,6 +114,9 @@ public class TimelineAndStaminaModifierTests
             }
         }
         _createdObjects.Clear();
+        StatTargetRegistry.Reset();
+        LocalizationManager.Clear();
+        LocalizationManager.CurrentLanguage = LocalizationManager.DEFAULT_LANGUAGE;
     }
 
     private Character CreateCharacter(string name, CharacterFaction faction, float maxStamina, float regenPerSec)
@@ -208,7 +212,7 @@ public class TimelineAndStaminaModifierTests
         Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 120f, regenPerSec: 40f);
         playerChar.AddOrRefreshStatModifier(
             "TempBoost",
-            StatModifierTarget.MaxStamina,
+            StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
             30f,
             StatModifierLifetime.UntilTurnEnd,
@@ -239,7 +243,7 @@ public class TimelineAndStaminaModifierTests
             function relic:OnBattleStart()
                 self.used = true
                 local c = self.owner.character
-                c:AddOrRefreshStatModifier('MockDrug', EventStructs.StatModifierTarget.MaxStamina, EventStructs.StatModifierOp.Flat, 20, EventStructs.StatModifierLifetime.UntilTurnEnd, 0, true)
+                c:AddOrRefreshStatModifier('MockDrug', StatTargets.GetId('MaxStamina'), EventStructs.StatModifierOp.Flat, 20, EventStructs.StatModifierLifetime.UntilTurnEnd, 0, true)
                 c:TakeStamina(c, 20, EventStructs.StaminaFlag.Normal)
             end
             function relic:OnCalculateTurnEndStamina(info)
@@ -436,7 +440,7 @@ public class TimelineAndStaminaModifierTests
         // Combat 중 디버프로 MaxStamina 감소 (100 -> 70): curStamina(90)는 70으로 클램프, 공짜 overflowStamina 미생성
         unit.AddOrRefreshStatModifier(
             "Debuff_MaxStam_Drop",
-            StatModifierTarget.MaxStamina,
+            StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
             -30f,
             StatModifierLifetime.Permanent);
@@ -447,13 +451,13 @@ public class TimelineAndStaminaModifierTests
         // 극단적 디버프에도 MaxStamina 하한 40f, StaminaRegen 하한 5f/s 유지
         unit.AddOrRefreshStatModifier(
             "Debuff_MaxStam_Extreme",
-            StatModifierTarget.MaxStamina,
+            StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
             -999f,
             StatModifierLifetime.Permanent);
         unit.AddOrRefreshStatModifier(
             "Debuff_Regen_Extreme",
-            StatModifierTarget.StaminaRegen,
+            StatTargetRegistry.StaminaRegenId,
             StatModifierOp.Flat,
             -999f,
             StatModifierLifetime.Permanent);
@@ -469,7 +473,7 @@ public class TimelineAndStaminaModifierTests
         unit.RemoveStatModifier("Debuff_MaxStam_Extreme");
         unit.AddOrRefreshStatModifier(
             "Buff_MaxStam_Huge",
-            StatModifierTarget.MaxStamina,
+            StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
             250f,
             StatModifierLifetime.Permanent);
@@ -703,5 +707,275 @@ public class TimelineAndStaminaModifierTests
         Assert.AreEqual(1, enemyCtrl.TurnStartCount);
 
         battleManager.Dispose();
+    }
+
+    [Test]
+    public void StatTargetRegistry_BuiltInFourStats_AndDeterministicUserModRegistration()
+    {
+        StatTargetRegistry.Reset();
+        LocalizationManager.Clear();
+        StatTargetRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
+
+        // 1. 기본 4종 스탯 고정 ID 및 양방향 매핑 검증
+        Assert.AreEqual(4, StatTargetRegistry.Count);
+        Assert.AreEqual(StatTargetRegistry.MaxStaminaId, StatTargetRegistry.GetId("MaxStamina"));
+        Assert.AreEqual(StatTargetRegistry.MaxStaminaId, StatTargetRegistry.GetId("Core:MaxStamina"));
+        Assert.AreEqual(StatTargetRegistry.StaminaRegenId, StatTargetRegistry.GetId("StaminaRegen"));
+        Assert.AreEqual(StatTargetRegistry.MaxHealthId, StatTargetRegistry.GetId("MaxHealth"));
+        Assert.AreEqual(StatTargetRegistry.MoveRangeId, StatTargetRegistry.GetId("MoveRange"));
+        Assert.AreEqual("MaxStamina", StatTargetRegistry.GetName(StatTargetRegistry.MaxStaminaId));
+        Assert.AreEqual("MoveRange", StatTargetRegistry.GetName(StatTargetRegistry.MoveRangeId));
+
+        // 2. 임시 유저 모드 2개(alpha_mod, zeta_mod) YAML/Stats + Localization 오름차순 적재 검증
+        string tempRoot = Path.Combine(Path.GetTempPath(), "p109_stat_registry_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string alphaStatsDir = Path.Combine(tempRoot, "alpha_mod", "YAML", "Stats");
+            string alphaLocDir = Path.Combine(tempRoot, "alpha_mod", "Localization");
+            string zetaStatsDir = Path.Combine(tempRoot, "zeta_mod", "YAML", "Stats");
+            Directory.CreateDirectory(alphaStatsDir);
+            Directory.CreateDirectory(alphaLocDir);
+            Directory.CreateDirectory(zetaStatsDir);
+
+            File.WriteAllText(Path.Combine(alphaStatsDir, "stats.yaml"), @"
+entries:
+  - statId: ""critRate""
+    displayName: ""치명타율""
+    defaultValue: 0.05
+    minValue: 0.0
+    maxValue: 1.0
+    showInUI: true
+    sortOrder: 10
+");
+            File.WriteAllText(Path.Combine(alphaLocDir, "ko.yaml"), "stat.alpha_mod:critRate.name: \"치명타 확률\"\n");
+            File.WriteAllText(Path.Combine(alphaLocDir, "en.yaml"), "stat.alpha_mod:critRate.name: \"Crit Chance\"\n");
+
+            File.WriteAllText(Path.Combine(zetaStatsDir, "armor.yaml"), @"
+statId: ""armor""
+displayName: ""방어력""
+defaultValue: 2
+minValue: 0
+isInteger: true
+showInUI: true
+sortOrder: 20
+");
+
+            ModLoader.LoadStatTargetsFromPath(alphaStatsDir, "alpha_mod");
+            ModLoader.LoadStatTargetsFromPath(zetaStatsDir, "zeta_mod");
+            LocalizationManager.LoadFromModDirectory(Path.Combine(tempRoot, "alpha_mod"));
+
+            int critId = StatTargetRegistry.GetId("alpha_mod:critRate");
+            int armorId = StatTargetRegistry.GetId("zeta_mod:armor");
+
+            Assert.GreaterOrEqual(critId, StatTargetRegistry.BuiltInStatCount);
+            Assert.Greater(armorId, critId, "alpha_mod 스탯이 zeta_mod 스탯보다 먼저 결정론적 등록되어야 합니다.");
+            Assert.AreEqual("alpha_mod:critRate", StatTargetRegistry.GetName(critId));
+            Assert.AreEqual("zeta_mod:armor", StatTargetRegistry.GetName(armorId));
+
+            Assert.IsTrue(StatTargetRegistry.TryGetMetadata(critId, out StatTargetMetadata critMeta));
+            Assert.AreEqual(0.05f, critMeta.DefaultBaseValue, 0.0001f);
+            Assert.IsTrue(critMeta.HasMaxClamp);
+            Assert.AreEqual(1.0f, critMeta.MaxClamp, 0.0001f);
+
+            Assert.IsTrue(StatTargetRegistry.TryGetMetadata(armorId, out StatTargetMetadata armorMeta));
+            Assert.IsTrue(armorMeta.IsInteger);
+
+            // 3. LocalizationManager.GetOrDefault("stat.<key>.name", fallback) 경유 다국어 표시명 검증
+            LocalizationManager.CurrentLanguage = "ko";
+            Assert.AreEqual("치명타 확률", StatTargetRegistry.GetDisplayName(critId));
+            Assert.AreEqual("방어력", StatTargetRegistry.GetDisplayName(armorId));
+
+            LocalizationManager.CurrentLanguage = "en";
+            Assert.AreEqual("Crit Chance", StatTargetRegistry.GetDisplayName(critId));
+            Assert.AreEqual("방어력", StatTargetRegistry.GetDisplayName(armorId));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public void DynamicCustomStat_LuaStatTargetsGetId_ApplyRefreshExpireAndRevert()
+    {
+        StatTargetRegistry.Reset();
+        int critId = StatTargetRegistry.RegisterForMod(
+            "mymod",
+            "critRate",
+            displayName: "치명타율",
+            defaultBaseValue: 0.05f,
+            minClamp: 0f,
+            hasMaxClamp: true,
+            maxClamp: 1f);
+        int resistId = StatTargetRegistry.RegisterForMod(
+            "mymod",
+            "fireResist",
+            displayName: "화염 저항",
+            defaultBaseValue: 0.1f,
+            minClamp: -0.5f,
+            hasMaxClamp: true,
+            maxClamp: 0.9f);
+
+        Character unit = CreateCharacter("ModdedHero", CharacterFaction.Player, maxStamina: 120f, regenPerSec: 30f);
+        unit.SetBaseStat("mymod:critRate", 0.10f);
+
+        Assert.AreEqual(0.10f, unit.GetStat(critId), 0.0001f);
+        Assert.AreEqual(0.10f, unit.GetStat("mymod:fireResist"), 0.0001f, "명시 미설정 커스텀 스탯은 메타데이터 defaultBaseValue를 반환해야 합니다.");
+
+        int statChangedCount = 0;
+        int lastChangedStatId = -1;
+        unit.OnCharacterStatChanged += (_, changedId) =>
+        {
+            statChangedCount++;
+            lastChangedStatId = changedId;
+        };
+
+        // Lua 샌드박스에서 StatTargets.GetId("...")로 커스텀 스탯 ID 조회 및 모디파이어 적용
+        LuaFunction applyFromLua = _luaEnv.DoString(@"
+            return function(c)
+                local critStatId = StatTargets.GetId('mymod:critRate')
+                local resistStatId = StatTargets.GetId('mymod:fireResist')
+                c:AddOrRefreshStatModifier('ModRelic_Crit', critStatId, EventStructs.StatModifierOp.Flat, 0.25, EventStructs.StatModifierLifetime.Permanent, 0, false)
+                c:AddOrRefreshStatModifier('ModBuff_CritTimed', critStatId, EventStructs.StatModifierOp.Percent, 0.50, EventStructs.StatModifierLifetime.DurationSeconds, 3.0, true)
+                c:AddOrRefreshStatModifier('ModDebuff_FireWeak', resistStatId, EventStructs.StatModifierOp.Flat, -0.80, EventStructs.StatModifierLifetime.UntilTurnEnd, 0, true)
+                return critStatId, resistStatId
+            end
+        ")[0] as LuaFunction;
+
+        try
+        {
+            object[] ids = applyFromLua.Call(unit);
+            Assert.AreEqual(critId, Convert.ToInt32(ids[0]));
+            Assert.AreEqual(resistId, Convert.ToInt32(ids[1]));
+        }
+        finally
+        {
+            applyFromLua?.Dispose();
+        }
+
+        // critRate = (0.10 + 0.25) * 1.50 = 0.525, fireResist = max(-0.50, 0.10 - 0.80) = -0.50
+        Assert.AreEqual(0.525f, unit.GetStat(critId), 0.0001f);
+        Assert.AreEqual(-0.50f, unit.GetStat(resistId), 0.0001f);
+        Assert.GreaterOrEqual(statChangedCount, 3);
+        Assert.AreEqual(resistId, lastChangedStatId);
+
+        // 1. DurationSeconds 만료 -> Percent +0.50 제거, Permanent Flat +0.25만 유지 (0.35)
+        unit.TickStatModifiers(3.1f);
+        Assert.AreEqual(0.35f, unit.GetStat(critId), 0.0001f);
+
+        // 2. UntilTurnEnd 만료 -> fireResist 원복 (0.10)
+        unit.ExpireTurnEndModifiers();
+        Assert.AreEqual(0.10f, unit.GetStat(resistId), 0.0001f);
+
+        // 3. 전투 종료(ClearBattleStatModifiers) 시 non-battle-scoped 유물 모디파이어는 유지, RemoveStatModifier로 완전 원복
+        unit.ClearBattleStatModifiers();
+        Assert.AreEqual(0.35f, unit.GetStat(critId), 0.0001f);
+        unit.RemoveStatModifier("ModRelic_Crit");
+        Assert.AreEqual(0.10f, unit.GetStat(critId), 0.0001f);
+        Assert.AreEqual(0.10f, unit.GetBaseStat(critId), 0.0001f);
+    }
+
+    [Test]
+    public void DynamicStatDirtyTracking_Exceeds32And64BitMask_SafelyRecalculatesAndReverts()
+    {
+        StatTargetRegistry.Reset();
+        var ids = new List<int>(70);
+        for (int i = 0; i < 70; i++)
+        {
+            ids.Add(StatTargetRegistry.RegisterForMod("bulkmod", $"customStat_{i}", defaultBaseValue: 10f, minClamp: 0f));
+        }
+
+        // ID 35(>31), ID 63(64비트 경계), ID 64(>=64 오버플로 경계), ID 72(64 초과) 동시 검증
+        int idOver32 = ids[31]; // 4 + 31 = 35
+        int idAt63 = ids[59];   // 4 + 59 = 63
+        int idAt64 = ids[60];   // 4 + 60 = 64
+        int idOver64 = ids[68]; // 4 + 68 = 72
+        Assert.AreEqual(35, idOver32);
+        Assert.AreEqual(63, idAt63);
+        Assert.AreEqual(64, idAt64);
+        Assert.AreEqual(72, idOver64);
+
+        Character unit = CreateCharacter("HighIdUnit", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
+        unit.AddOrRefreshStatModifier("SharedHighSource", idOver32, StatModifierOp.Flat, 5f, StatModifierLifetime.Permanent, 0f, false);
+        unit.AddOrRefreshStatModifier("SharedHighSource", idAt63, StatModifierOp.Flat, 7f, StatModifierLifetime.Permanent, 0f, false);
+        unit.AddOrRefreshStatModifier("SharedHighSource", idAt64, StatModifierOp.Flat, 11f, StatModifierLifetime.Permanent, 0f, false);
+        unit.AddOrRefreshStatModifier("TimedHighSource", idOver64, StatModifierOp.Flat, 19f, StatModifierLifetime.DurationSeconds, 2.0f, true);
+
+        Assert.AreEqual(15f, unit.GetStat(idOver32), 0.0001f);
+        Assert.AreEqual(17f, unit.GetStat(idAt63), 0.0001f);
+        Assert.AreEqual(21f, unit.GetStat(idAt64), 0.0001f);
+        Assert.AreEqual(29f, unit.GetStat(idOver64), 0.0001f);
+        Assert.AreEqual(100f, unit.curCharacterStat.maxStamina, 0.0001f, "고번호 스탯 모디파이어가 기본 4종 스탯에 비트 래핑 오염을 일으키지 않아야 합니다.");
+
+        // 1. 64 초과 스탯의 시간 만료 재계산 및 원복
+        unit.TickStatModifiers(2.5f);
+        Assert.AreEqual(10f, unit.GetStat(idOver64), 0.0001f);
+
+        // 2. 32/64 경계 스탯 일괄 RemoveStatModifier 재계산 및 원복
+        unit.RemoveStatModifier("SharedHighSource");
+        Assert.AreEqual(10f, unit.GetStat(idOver32), 0.0001f);
+        Assert.AreEqual(10f, unit.GetStat(idAt63), 0.0001f);
+        Assert.AreEqual(10f, unit.GetStat(idAt64), 0.0001f);
+        Assert.AreEqual(100f, unit.curCharacterStat.maxStamina, 0.0001f);
+    }
+
+    [Test]
+    public void CharacterStat_SaveJsonRoundTrip_StoresStringKeysOnly_AndSurvivesModIdReordering()
+    {
+        StatTargetRegistry.Reset();
+        StatTargetRegistry.RegisterForMod("mymod", "critRate", defaultBaseValue: 0f);
+        StatTargetRegistry.RegisterForMod("mymod", "armor", defaultBaseValue: 0f, isInteger: true);
+
+        // YAML 맵 스타일 customStats 입력 -> 동기화 및 JsonUtility 세이브 직렬화
+        var originalStat = new CharacterStat
+        {
+            maxHealth = 110f,
+            maxStamina = 130f,
+            staminaRegenPerSecond = 35f,
+            moveRange = 4,
+            customStats = new Dictionary<string, float>
+            {
+                ["critRate"] = 0.25f,
+                ["armor"] = 12f
+            }
+        };
+        originalStat.SyncFromYamlCustomStats("mymod", registerMissing: true);
+
+        var saveData = new RunSaveData
+        {
+            version = RunSaveData.CurrentVersion,
+            playerCharacterStat = SaveSystem.CloneCharacterStat(originalStat)
+        };
+        string json = JsonUtility.ToJson(saveData, true);
+
+        // 세이브 JSON에는 정수 ID가 아닌 정규 문자열 키만 기록되어야 함
+        StringAssert.Contains("\"mymod:critRate\"", json);
+        StringAssert.Contains("\"mymod:armor\"", json);
+        StringAssert.DoesNotContain("\"targetStatId\"", json);
+
+        // 모드 로드 순서 변동 시뮬레이션: 다른 모드가 먼저 등록되어 정수 ID가 완전히 달라짐
+        StatTargetRegistry.Reset();
+        StatTargetRegistry.RegisterForMod("other_mod", "luck");
+        StatTargetRegistry.RegisterForMod("other_mod", "dodge");
+        int reorderedArmorId = StatTargetRegistry.RegisterForMod("mymod", "armor", isInteger: true);
+        int reorderedCritId = StatTargetRegistry.RegisterForMod("mymod", "critRate");
+        Assert.AreEqual(6, reorderedArmorId);
+        Assert.AreEqual(7, reorderedCritId);
+
+        RunSaveData loaded = JsonUtility.FromJson<RunSaveData>(json);
+        Assert.IsNotNull(loaded?.playerCharacterStat);
+
+        Character restoredUnit = CreateCharacter("RestoredHero", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
+        restoredUnit.InitializeStat(SaveSystem.CloneCharacterStat(loaded.playerCharacterStat));
+
+        Assert.AreEqual(110f, restoredUnit.GetStat(StatTargetRegistry.MaxHealthId), 0.0001f);
+        Assert.AreEqual(130f, restoredUnit.GetStat(StatTargetRegistry.MaxStaminaId), 0.0001f);
+        Assert.AreEqual(35f, restoredUnit.GetStat(StatTargetRegistry.StaminaRegenId), 0.0001f);
+        Assert.AreEqual(4f, restoredUnit.GetStat(StatTargetRegistry.MoveRangeId), 0.0001f);
+        Assert.AreEqual(0.25f, restoredUnit.GetStat(reorderedCritId), 0.0001f);
+        Assert.AreEqual(12f, restoredUnit.GetStat(reorderedArmorId), 0.0001f);
     }
 }

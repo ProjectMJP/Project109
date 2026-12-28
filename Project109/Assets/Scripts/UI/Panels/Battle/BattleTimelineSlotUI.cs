@@ -656,7 +656,7 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
         {
             return StatModifierEvaluator.EvaluateStat(
                 unit.baseCharacterStat.maxStamina,
-                StatModifierTarget.MaxStamina,
+                StatTargetRegistry.MaxStaminaId,
                 unit.StatModifiers,
                 atFutureTime: 0f,
                 excludeUntilTurnEnd: true,

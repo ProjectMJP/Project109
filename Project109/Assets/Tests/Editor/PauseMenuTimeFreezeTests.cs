@@ -397,7 +397,7 @@ public class PauseMenuTimeFreezeTests
             playerChar.effectManager.AddEffect(enemyChar, timedEffect, stack: 1, duration: 2.0f);
             playerChar.AddOrRefreshStatModifier(
                 "TestSpeedBuff",
-                StatModifierTarget.StaminaRegen,
+                StatTargetRegistry.StaminaRegenId,
                 StatModifierOp.Flat,
                 0f,
                 StatModifierLifetime.DurationSeconds,

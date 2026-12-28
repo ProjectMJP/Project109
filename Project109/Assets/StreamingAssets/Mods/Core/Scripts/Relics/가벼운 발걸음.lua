@@ -13,7 +13,7 @@ function relic:OnInit(relicBase, owner)
     self.owner = owner
     self.sourceId = resolveSourceId(self, relicBase)
     if owner ~= nil and owner.character ~= nil then
-        owner.character:AddOrRefreshStatModifier(self.sourceId .. "_MaxStam", EventStructs.StatModifierTarget.MaxStamina, EventStructs.StatModifierOp.Flat, -20, EventStructs.StatModifierLifetime.Permanent, 0, false)
+        owner.character:AddOrRefreshStatModifier(self.sourceId .. "_MaxStam", StatTargets.GetId("MaxStamina"), EventStructs.StatModifierOp.Flat, -20, EventStructs.StatModifierLifetime.Permanent, 0, false)
     end
 end
 

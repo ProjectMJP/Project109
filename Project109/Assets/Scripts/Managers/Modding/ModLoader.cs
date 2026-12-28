@@ -175,6 +175,8 @@ public class ModLoader
         WeaponClassRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
         LocationTypeRegistry.Reset();
         LocationTypeRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
+        StatTargetRegistry.Reset();
+        StatTargetRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
         _loadedModIds.Clear();
         _currentModLoadOrder = 0;
 
@@ -300,6 +302,14 @@ public class ModLoader
             LoadLocationsFromPath(locationsPath, modId);
         }
 
+        // [스탯 대상(Stats) 레지스트리 등록]
+        // Core -> 유저 모드 오름차순으로 YAML/Stats/*.yaml을 결정론적 등록합니다.
+        string statsPath = Path.Combine(modDir, "YAML", "Stats");
+        if (Directory.Exists(statsPath))
+        {
+            LoadStatTargetsFromPath(statsPath, modId);
+        }
+
         // [루아 스크립트 경로 등록]
         // 모드가 가진 Scripts 폴더를 LuaManager에 검색 경로로 등록합니다.
         // (LuaManager는 내부적으로 하위 폴더(Scripts/Effects, Scripts/Relics 등)를 모두 자동 탐색합니다)
@@ -355,6 +365,7 @@ public class ModLoader
                 kit.isCoreMod = isCoreMod;
                 kit.loadOrder = _starterKitLoadOrder++;
                 kit.weaponClass = ResolveAndRegisterStarterKitWeaponClass(modId, kit.weaponClass);
+                kit.characterStat?.SyncFromYamlCustomStats(modId, registerMissing: true);
             });
         }
 
@@ -409,7 +420,10 @@ public class ModLoader
         string enemiesPath = Path.Combine(modDir, "YAML", "Enemies");
         if (Directory.Exists(enemiesPath))
         {
-            LoadDataFromPath(enemiesPath, modDir, NPCUnitDatabase, d => d.unitId, "적");
+            LoadDataFromPath(enemiesPath, modDir, NPCUnitDatabase, d => d.unitId, "적", npc =>
+            {
+                npc.characterStat?.SyncFromYamlCustomStats(modId, registerMissing: true);
+            });
         }
 
         // [전투(Battle) 로딩]
@@ -694,6 +708,83 @@ public class ModLoader
             catch (Exception e)
             {
                 Debug.LogError($"[ModLoader] 지역 YAML 파싱 에러 ({file}):\n{e.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 지정한 YAML/Stats 디렉터리에서 모든 *.yaml 파일을 알파벳 오름차순으로 읽어
+    /// StatTargetRegistry에 등록합니다.
+    /// </summary>
+    public static void LoadStatTargetsFromPath(string statsPath, string modId)
+    {
+        if (string.IsNullOrEmpty(statsPath) || !Directory.Exists(statsPath))
+        {
+            return;
+        }
+
+        string[] yamlFiles = Directory.GetFiles(statsPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
+
+        foreach (string file in yamlFiles)
+        {
+            try
+            {
+                string yamlContent = File.ReadAllText(file);
+                StatTargetData data = _yamlDeserializer.Deserialize<StatTargetData>(yamlContent);
+                if (data == null) continue;
+
+                if (!string.IsNullOrWhiteSpace(data.statId))
+                {
+                    StatTargetRegistry.RegisterForMod(
+                        modId,
+                        data.statId,
+                        data.displayName,
+                        data.defaultValue,
+                        data.minValue,
+                        data.maxValue.HasValue,
+                        data.maxValue ?? float.PositiveInfinity,
+                        data.isInteger,
+                        data.showInUI,
+                        data.sortOrder);
+                }
+
+                if (data.stats != null)
+                {
+                    for (int i = 0; i < data.stats.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(data.stats[i]))
+                        {
+                            StatTargetRegistry.RegisterForMod(modId, data.stats[i]);
+                        }
+                    }
+                }
+
+                if (data.entries != null)
+                {
+                    for (int i = 0; i < data.entries.Count; i++)
+                    {
+                        StatTargetEntryData entry = data.entries[i];
+                        if (entry != null && !string.IsNullOrWhiteSpace(entry.statId))
+                        {
+                            StatTargetRegistry.RegisterForMod(
+                                modId,
+                                entry.statId,
+                                entry.displayName,
+                                entry.defaultValue,
+                                entry.minValue,
+                                entry.maxValue.HasValue,
+                                entry.maxValue ?? float.PositiveInfinity,
+                                entry.isInteger,
+                                entry.showInUI,
+                                entry.sortOrder);
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[ModLoader] 스탯 대상 YAML 파싱 에러 ({file}):\n{e.Message}");
             }
         }
     }
