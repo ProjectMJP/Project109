@@ -5,6 +5,7 @@ using EventStructs;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using NUnit.Framework;
 
@@ -1034,6 +1035,335 @@ public class BattleSideHUDAndTooltipTests
             cacheProp?.SetValue(null, prevCache);
             PropertyInfo uiProp = typeof(UIManager).GetProperty("instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             uiProp?.SetValue(null, null);
+        }
+    }
+
+    private Sprite CreateProceduralTestSprite(string spriteName)
+    {
+        Texture2D tex = Track(new Texture2D(4, 4, TextureFormat.RGBA32, false));
+        tex.name = spriteName + "_Tex";
+        Sprite sprite = Track(Sprite.Create(tex, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f)));
+        sprite.name = spriteName;
+        return sprite;
+    }
+
+    [Test]
+    public void CharacterEffectItemUI_ReassignedToEffectWithoutIcon_RestoresPrefabDefaultSpriteAndEnabled()
+    {
+        GameObject itemPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterEffectItemUI.prefab");
+        Assert.IsNotNull(itemPrefab, "CharacterEffectItemUI.prefab을 찾을 수 없습니다.");
+
+        Canvas canvas = CreateTestCanvas("EffectIconReuseCanvas");
+        GameObject itemGo = Track(UnityEngine.Object.Instantiate(itemPrefab, canvas.transform, false));
+        CharacterEffectItemUI itemUI = itemGo.GetComponent<CharacterEffectItemUI>();
+        Image iconImage = GetPrivateField<Image>(itemUI, "iconImage");
+        Assert.IsNotNull(iconImage);
+
+        Sprite defaultSprite = CreateProceduralTestSprite("DefaultEffectSprite");
+        Sprite strengthSprite = CreateProceduralTestSprite("StrengthEffectSprite");
+        iconImage.sprite = defaultSprite;
+        iconImage.enabled = false;
+        InvokePrivateMethod(itemUI, "Awake");
+
+        Effect strengthEffect = CreateTestEffect("Strength", "힘", EffectType.Buff, stack: 2, duration: 5f);
+        strengthEffect.Data.iconSprite = strengthSprite;
+
+        Effect noIconEffect = CreateTestEffect("NoIconDebuff", "아이콘없음", EffectType.Debuff, stack: 1, duration: 3f);
+        noIconEffect.Data.iconSprite = null;
+
+        // 1. 아이콘 보유 이펙트 바인딩 확인
+        itemUI.Setup(strengthEffect);
+        Assert.AreSame(strengthSprite, iconImage.sprite);
+        Assert.IsTrue(iconImage.enabled);
+
+        // 2. 풀 반납 시 프리팹 초기 스프라이트·활성 상태로 결정론적 복원
+        itemUI.ResetForPool();
+        Assert.AreSame(defaultSprite, iconImage.sprite, "ResetForPool()은 직전 Strength 스프라이트를 제거하고 기본 스프라이트로 복원해야 합니다.");
+        Assert.IsFalse(iconImage.enabled, "ResetForPool()은 초기 iconImage.enabled 상태를 복원해야 합니다.");
+
+        // 3. 아이콘 미보유 이펙트 재할당 시 직전 아이콘 잔류 차단
+        itemUI.Setup(noIconEffect);
+        Assert.AreSame(defaultSprite, iconImage.sprite, "iconSprite == null 이펙트 재할당 시 이전 스프라이트가 남으면 안 됩니다.");
+        Assert.IsFalse(iconImage.enabled);
+
+        // 4. ResetForPool 없이 직접 Refresh() 경로에서도 iconSprite == null 분기가 기본 상태로 복원
+        itemUI.Setup(strengthEffect);
+        Assert.AreSame(strengthSprite, iconImage.sprite);
+        Assert.IsTrue(iconImage.enabled);
+
+        strengthEffect.Data.iconSprite = null;
+        itemUI.Refresh();
+        Assert.AreSame(defaultSprite, iconImage.sprite, "Refresh()에서 iconSprite == null일 때 이전 스프라이트가 잔류하면 안 됩니다.");
+        Assert.IsFalse(iconImage.enabled);
+    }
+
+    [Test]
+    public void TooltipTrigger_And_RelicUI_PreserveExternalTooltipWhenNotOwned_AndRestoreRelicDefaultSprite()
+    {
+        GameObject itemPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterEffectItemUI.prefab");
+        GameObject relicPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Relic/Relic.prefab");
+        Assert.IsNotNull(itemPrefab, "CharacterEffectItemUI.prefab을 찾을 수 없습니다.");
+        Assert.IsNotNull(relicPrefab, "Relic.prefab을 찾을 수 없습니다.");
+
+        Canvas canvas = CreateTestCanvas("TooltipOwnershipCanvas");
+        TooltipManager tooltipManager = CreateTestTooltipManager(canvas);
+
+        // 1. 비호버 이펙트 아이템 풀 반납·비활성화 시 무관한 전역 활성 툴팁 유지 검증
+        GameObject itemGo = Track(UnityEngine.Object.Instantiate(itemPrefab, canvas.transform, false));
+        CharacterEffectItemUI itemUI = itemGo.GetComponent<CharacterEffectItemUI>();
+        InvokePrivateMethod(itemUI, "Awake");
+        TooltipTrigger trigger = itemUI.GetComponent<TooltipTrigger>();
+        Assert.IsNotNull(trigger);
+        trigger.SetStaticContent("출혈", "지속 피해");
+
+        tooltipManager.ShowTooltip("카드 툴팁", "타 UI가 표시 중인 활성 툴팁");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+        Assert.IsFalse(trigger.IsShowingTooltip);
+
+        itemUI.ResetForPool();
+        itemGo.SetActive(false);
+        InvokePrivateMethod(trigger, "OnDisable");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비호버 TooltipTrigger 비활성화로 인해 타 UI의 활성 툴팁이 닫히면 안 됩니다.");
+
+        // 2. 본인 소유 툴팁 표시 중인 TooltipTrigger 비활성화 시 정상 종료 검증
+        itemGo.SetActive(true);
+        trigger.SetStaticContent("출혈", "지속 피해");
+        trigger.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(trigger.IsShowingTooltip);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+        itemGo.SetActive(false);
+        InvokePrivateMethod(trigger, "OnDisable");
+        Assert.IsFalse(trigger.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인이 표시해 소유 중인 TooltipTrigger가 비활성화되면 툴팁이 닫혀야 합니다.");
+
+        // 3. RelicUI 기본 스프라이트 복원 및 비소유 툴팁 간섭 차단 검증
+        GameObject relicGo = Track(UnityEngine.Object.Instantiate(relicPrefab, canvas.transform, false));
+        RelicUI relicUI = relicGo.GetComponent<RelicUI>();
+        Assert.IsNotNull(relicUI);
+        Assert.IsNotNull(relicUI.relicImage);
+
+        Sprite defaultRelicSprite = CreateProceduralTestSprite("DefaultRelicSprite");
+        Sprite relicSpriteA = CreateProceduralTestSprite("RelicSpriteA");
+        relicUI.relicImage.sprite = defaultRelicSprite;
+        relicUI.relicImage.enabled = false;
+        InvokePrivateMethod(relicUI, "Awake");
+
+        RelicData relicWithIcon = new RelicData { relicName = "RelicA", description = "설명 A", iconSprite = relicSpriteA };
+        RelicData relicWithoutIcon = new RelicData { relicName = "RelicNoIcon", description = "설명 B", iconSprite = null };
+
+        relicUI.UpdateRelicData(relicWithIcon);
+        Assert.AreSame(relicSpriteA, relicUI.relicImage.sprite);
+        Assert.IsTrue(relicUI.relicImage.enabled);
+
+        // 비호버 RelicUI의 SetInteractable(false) 및 OnDisable()이 외부 툴팁을 닫지 않아야 함
+        tooltipManager.ShowTooltip("타임라인 툴팁", "타 UI가 표시 중");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+        Assert.IsFalse(relicUI.IsShowingTooltip);
+
+        relicUI.SetInteractable(false);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비호버 RelicUI.SetInteractable(false)는 외부 활성 툴팁을 닫으면 안 됩니다.");
+
+        relicGo.SetActive(false);
+        InvokePrivateMethod(relicUI, "OnDisable");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비호버 RelicUI.OnDisable()은 외부 활성 툴팁을 닫으면 안 됩니다.");
+
+        // 본인 소유 툴팁 표시 중 SetInteractable(false) / OnDisable() 시 정상 종료
+        relicGo.SetActive(true);
+        relicUI.SetInteractable(true);
+        relicUI.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(relicUI.IsShowingTooltip);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+        relicUI.SetInteractable(false);
+        Assert.IsFalse(relicUI.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 RelicUI.SetInteractable(false)는 툴팁을 닫아야 합니다.");
+
+        relicUI.SetInteractable(true);
+        relicUI.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(relicUI.IsShowingTooltip);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+        relicGo.SetActive(false);
+        InvokePrivateMethod(relicUI, "OnDisable");
+        Assert.IsFalse(relicUI.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 RelicUI.OnDisable()은 툴팁을 닫아야 합니다.");
+
+        // 아이콘 없는 유물 데이터 및 null 인스턴스 재할당 시 기본 스프라이트·활성 상태 복원
+        relicGo.SetActive(true);
+        relicUI.UpdateRelicData(relicWithoutIcon);
+        Assert.AreSame(defaultRelicSprite, relicUI.relicImage.sprite, "iconSprite == null 유물 재할당 시 이전 스프라이트가 남으면 안 됩니다.");
+        Assert.IsFalse(relicUI.relicImage.enabled);
+
+        relicUI.UpdateRelicData(relicWithIcon);
+        Assert.AreSame(relicSpriteA, relicUI.relicImage.sprite);
+        relicUI.UpdateRelicData((Relic)null);
+        Assert.IsNull(relicUI.relicData);
+        Assert.AreSame(defaultRelicSprite, relicUI.relicImage.sprite, "null Relic 전달 시 기본 스프라이트로 복원되어야 합니다.");
+        Assert.IsFalse(relicUI.relicImage.enabled);
+    }
+
+    [Test]
+    public void BattleSideUnitHUDPanel_ReturningHoveredCardToPool_ClearsHoverAndNotifiesExternalSystems()
+    {
+        GameObject timelinePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleTimelinePanel.prefab");
+        GameObject sideHudPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitHUDPanel.prefab");
+        GameObject statusBarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterStatusBarUI.prefab");
+        Assert.IsNotNull(timelinePrefab);
+        Assert.IsNotNull(sideHudPrefab);
+        Assert.IsNotNull(statusBarPrefab);
+
+        Canvas mainCanvas = CreateTestCanvas("SideHoverPoolMainCanvas");
+        Canvas worldCanvas = CreateTestCanvas("SideHoverPoolWorldCanvas");
+
+        BattleTimelinePanel timelinePanel = Track(UnityEngine.Object.Instantiate(timelinePrefab, mainCanvas.transform, false)).GetComponent<BattleTimelinePanel>();
+        InvokePrivateMethod(timelinePanel, "Awake");
+
+        BattleSideUnitHUDPanel sidePanel = Track(UnityEngine.Object.Instantiate(sideHudPrefab, mainCanvas.transform, false)).GetComponent<BattleSideUnitHUDPanel>();
+        InvokePrivateMethod(sidePanel, "Awake");
+
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, 100f, 100f);
+        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, 50f, 100f);
+        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, 50f, 100f);
+
+        CharacterUIController enemyAUiCtrl = enemyA.gameObject.AddComponent<CharacterUIController>();
+        InvokePrivateMethod(enemyAUiCtrl, "Awake");
+        CharacterStatusBarUI enemyAStatus = Track(UnityEngine.Object.Instantiate(statusBarPrefab, worldCanvas.transform, false)).GetComponent<CharacterStatusBarUI>();
+        BindCharacterWorldViews(enemyAUiCtrl, enemyAStatus, null, null);
+
+        var battleManager = new BattleManager();
+        try
+        {
+            battleManager.InitBattle(
+                new List<ICharacterController> { new StubCharacterController(playerChar) },
+                new List<ICharacterController> { new StubCharacterController(enemyA), new StubCharacterController(enemyB) });
+            battleManager.StartCombat();
+
+            timelinePanel.BindBattle(battleManager);
+            InvokePrivateMethod(timelinePanel, "LateUpdate");
+            sidePanel.BindBattle(battleManager);
+
+            // 경로 A: 실제 OnPointerEnter로 호버 중인 enemyA 카드가 사망으로 풀 반납될 때 외부 하이라이트 해제 통지 확인
+            BattleSideUnitCardUI enemyACard = sidePanel.ActiveRightCards[0];
+            enemyACard.OnPointerEnter(new PointerEventData(null));
+            Assert.AreSame(enemyACard, GetPrivateField<BattleSideUnitCardUI>(sidePanel, "_hoveredCard"));
+            Assert.AreSame(enemyA, GetPrivateField<Character>(timelinePanel, "_externalHoveredCharacter"));
+            Assert.AreEqual(new Vector3(1.12f, 1.12f, 1.12f), enemyAStatus.transform.localScale);
+
+            enemyA.isDead = true;
+            sidePanel.RebuildRoster();
+
+            Assert.IsNull(GetPrivateField<BattleSideUnitCardUI>(sidePanel, "_hoveredCard"), "호버 카드 반납 후 _hoveredCard가 소거되어야 합니다.");
+            Assert.IsNull(GetPrivateField<Character>(timelinePanel, "_externalHoveredCharacter"), "호버 카드 반납 시 PushHoverToExternalSystems(null)로 타임라인 외부 호버가 해제되어야 합니다.");
+            Assert.AreEqual(Vector3.one, enemyAStatus.transform.localScale, "호버 카드 반납 시 월드 캐릭터 하이라이트 스케일이 원복되어야 합니다.");
+
+            // 경로 B: NotifyCardPointerEnter 직접 호출(_isPointerHovering=false) 후 enemyB 카드 풀 반납 시에도 외부 호버 정리 확인
+            BattleSideUnitCardUI enemyBCard = sidePanel.ActiveRightCards[0];
+            sidePanel.NotifyCardPointerEnter(enemyBCard);
+            Assert.AreSame(enemyBCard, GetPrivateField<BattleSideUnitCardUI>(sidePanel, "_hoveredCard"));
+            Assert.AreSame(enemyB, GetPrivateField<Character>(timelinePanel, "_externalHoveredCharacter"));
+
+            enemyB.isDead = true;
+            sidePanel.RebuildRoster();
+
+            Assert.IsNull(GetPrivateField<BattleSideUnitCardUI>(sidePanel, "_hoveredCard"));
+            Assert.IsNull(GetPrivateField<Character>(timelinePanel, "_externalHoveredCharacter"), "직접 호버 등록 카드 반납 시에도 타임라인 외부 호버가 해제되어야 합니다.");
+        }
+        finally
+        {
+            battleManager.Dispose();
+        }
+    }
+
+    [Test]
+    public void BattleTimelinePanel_ReturningHoveredSlotToPool_ClearsUiHoveredSlotAndExternalHighlight()
+    {
+        GameObject timelinePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleTimelinePanel.prefab");
+        GameObject sideHudPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/BattleSideUnitHUDPanel.prefab");
+        GameObject statusBarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Battle/CharacterStatusBarUI.prefab");
+        Assert.IsNotNull(timelinePrefab);
+        Assert.IsNotNull(sideHudPrefab);
+        Assert.IsNotNull(statusBarPrefab);
+
+        Canvas mainCanvas = CreateTestCanvas("TimelineHoverPoolMainCanvas");
+        Canvas worldCanvas = CreateTestCanvas("TimelineHoverPoolWorldCanvas");
+        TooltipManager tooltipManager = CreateTestTooltipManager(mainCanvas);
+
+        BattleTimelinePanel timelinePanel = Track(UnityEngine.Object.Instantiate(timelinePrefab, mainCanvas.transform, false)).GetComponent<BattleTimelinePanel>();
+        InvokePrivateMethod(timelinePanel, "Awake");
+
+        BattleSideUnitHUDPanel sidePanel = Track(UnityEngine.Object.Instantiate(sideHudPrefab, mainCanvas.transform, false)).GetComponent<BattleSideUnitHUDPanel>();
+        InvokePrivateMethod(sidePanel, "Awake");
+
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, 100f, 100f);
+        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, 50f, 100f);
+        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, 50f, 100f);
+
+        CharacterUIController enemyAUiCtrl = enemyA.gameObject.AddComponent<CharacterUIController>();
+        InvokePrivateMethod(enemyAUiCtrl, "Awake");
+        CharacterStatusBarUI enemyAStatus = Track(UnityEngine.Object.Instantiate(statusBarPrefab, worldCanvas.transform, false)).GetComponent<CharacterStatusBarUI>();
+        BindCharacterWorldViews(enemyAUiCtrl, enemyAStatus, null, null);
+
+        var battleManager = new BattleManager();
+        try
+        {
+            battleManager.InitBattle(
+                new List<ICharacterController> { new StubCharacterController(playerChar) },
+                new List<ICharacterController> { new StubCharacterController(enemyA), new StubCharacterController(enemyB) });
+            battleManager.StartCombat();
+
+            timelinePanel.BindBattle(battleManager);
+            InvokePrivateMethod(timelinePanel, "LateUpdate");
+            sidePanel.BindBattle(battleManager);
+
+            BattleTimelineSlotUI FindSlotFor(Character target)
+            {
+                var slots = GetPrivateField<System.Collections.IList>(timelinePanel, "_activeSlots");
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    object slotInst = slots[i];
+                    Character boundChar = slotInst.GetType().GetField("boundCharacter").GetValue(slotInst) as Character;
+                    if (boundChar == target)
+                    {
+                        return slotInst.GetType().GetField("ui").GetValue(slotInst) as BattleTimelineSlotUI;
+                    }
+                }
+                return null;
+            }
+
+            // 경로 A: NotifySlotPointerEnter 직접 등록(_isPointerHovering=false) 후 슬롯 풀 반납 시 _uiHoveredSlot 및 외부 하이라이트 정리
+            BattleTimelineSlotUI enemyASlot = FindSlotFor(enemyA);
+            Assert.IsNotNull(enemyASlot);
+            timelinePanel.NotifySlotPointerEnter(enemyASlot);
+            Assert.AreSame(enemyASlot, GetPrivateField<BattleTimelineSlotUI>(timelinePanel, "_uiHoveredSlot"));
+            Assert.AreSame(enemyA, GetPrivateField<Character>(sidePanel, "_externalHoveredCharacter"));
+            Assert.AreEqual(new Vector3(1.12f, 1.12f, 1.12f), enemyAStatus.transform.localScale);
+
+            enemyA.isDead = true;
+            timelinePanel.MarkDirty();
+            InvokePrivateMethod(timelinePanel, "LateUpdate");
+
+            Assert.IsNull(GetPrivateField<BattleTimelineSlotUI>(timelinePanel, "_uiHoveredSlot"), "호버 중이던 슬롯이 풀에 반납되면 _uiHoveredSlot 참조가 정리되어야 합니다.");
+            Assert.IsNull(GetPrivateField<Character>(sidePanel, "_externalHoveredCharacter"), "타임라인 호버 슬롯 반납 시 사이드 HUD 외부 호버가 해제되어야 합니다.");
+            Assert.AreEqual(Vector3.one, enemyAStatus.transform.localScale, "타임라인 호버 슬롯 반납 시 월드 하이라이트가 해제되어야 합니다.");
+
+            // 경로 B: 실제 OnPointerEnter로 툴팁 + 호버 중인 enemyB 슬롯이 사망·반납될 때 툴팁 및 호버 참조 일괄 정리
+            BattleTimelineSlotUI enemyBSlot = FindSlotFor(enemyB);
+            Assert.IsNotNull(enemyBSlot);
+            enemyBSlot.OnPointerEnter(new PointerEventData(null));
+            Assert.AreSame(enemyBSlot, GetPrivateField<BattleTimelineSlotUI>(timelinePanel, "_uiHoveredSlot"));
+            Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+            enemyB.TakeDamage(new DamageInfo(null, enemyB, 999f, DamageFlag.Normal));
+            InvokePrivateMethod(timelinePanel, "LateUpdate");
+
+            Assert.IsNull(GetPrivateField<BattleTimelineSlotUI>(timelinePanel, "_uiHoveredSlot"));
+            Assert.IsNull(GetPrivateField<Character>(sidePanel, "_externalHoveredCharacter"));
+            Assert.IsFalse(tooltipManager.gameObject.activeSelf, "호버 중이던 타임라인 슬롯이 반납되면 본인 소유 툴팁도 닫혀야 합니다.");
+        }
+        finally
+        {
+            battleManager.Dispose();
         }
     }
 
