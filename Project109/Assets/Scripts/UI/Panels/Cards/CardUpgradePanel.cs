@@ -11,12 +11,16 @@ public class CardUpgradePanel : UIPanelBase
     public Transform contentTransform;
     [SerializeField] private Button cancelButton;
 
-    private Dictionary<int, GameObject> activeCardUIs = new Dictionary<int, GameObject>();
+    private readonly List<GameObject> activeCardUIs = new List<GameObject>();
     private Action _onUpgradeCompleted;
     private Action _onCanceled;
     private bool _upgradeCompletedThisOpen = false;
     private int _stageSeed = 0;
     private bool _guaranteeSpecialSlot = false;
+
+    public Func<Transform, GameObject> CardUIFactoryOverrideForTest { get; set; }
+    public Action<GameObject> CardUIReturnOverrideForTest { get; set; }
+    public int ActiveCardUICount => activeCardUIs.Count;
 
     public void ConfigureCallbacks(
         Action onUpgradeCompleted,
@@ -52,13 +56,20 @@ public class CardUpgradePanel : UIPanelBase
         }
     }
 
+    protected override void OnDisable()
+    {
+        // OnDisable() 중 SetParent 풀 반환 금지: 비정상 비활성화 폴백 정리만 수행
+        ClearAllCardUIs(allowPoolReturn: false);
+        base.OnDisable();
+    }
+
     private void OnDestroy()
     {
         if (cancelButton != null)
         {
             cancelButton.onClick.RemoveListener(Close);
         }
-        ClearAllCardUIs();
+        ClearAllCardUIs(allowPoolReturn: false);
     }
 
     private void EnsureCancelButtonBound()
@@ -70,40 +81,90 @@ public class CardUpgradePanel : UIPanelBase
         }
     }
 
-    private void ClearAllCardUIs()
+    private static void DestroyOrImmediate(GameObject target)
     {
-        foreach (GameObject uiObject in activeCardUIs.Values)
+        if (target == null) return;
+        if (Application.isPlaying)
         {
-            if (uiObject == null) continue;
+            Destroy(target);
+        }
+        else
+        {
+            DestroyImmediate(target);
+        }
+    }
 
-            if (ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
+    private void ReturnOrDestroyCardUI(GameObject uiObject, bool allowPoolReturn)
+    {
+        if (uiObject == null) return;
+
+        if (allowPoolReturn)
+        {
+            if (CardUIReturnOverrideForTest != null)
+            {
+                if (uiObject.TryGetComponent<CardUI>(out CardUI testCardUI))
+                {
+                    testCardUI.ResetForPool();
+                }
+                CardUIReturnOverrideForTest(uiObject);
+                return;
+            }
+
+            if (ObjectPoolManager.HasInstance && ObjectPoolManager.instance != null && gameObject.scene.isLoaded)
             {
                 ObjectPoolManager.instance.ReturnCardUI(uiObject);
+                return;
             }
-            else
-            {
-                Destroy(uiObject);
-            }
+        }
+
+        if (uiObject.TryGetComponent<CardUI>(out CardUI cardUI))
+        {
+            cardUI.ResetForPool();
+        }
+        DestroyOrImmediate(uiObject);
+    }
+
+    private void ClearAllCardUIs(bool allowPoolReturn = true)
+    {
+        for (int i = 0; i < activeCardUIs.Count; i++)
+        {
+            ReturnOrDestroyCardUI(activeCardUIs[i], allowPoolReturn);
         }
         activeCardUIs.Clear();
     }
 
     private void HandleCardAdded(Card card)
     {
-        if (ObjectPoolManager.instance == null)
+        if (card == null) return;
+
+        GameObject uiObject;
+        if (CardUIFactoryOverrideForTest != null)
         {
-            Debug.LogError("ObjectPoolManager is not initialized. Check ObjewctPoolManager In Hierarchy");
-            return;
+            uiObject = CardUIFactoryOverrideForTest(contentTransform);
+        }
+        else
+        {
+            if (ObjectPoolManager.instance == null)
+            {
+                Debug.LogError("ObjectPoolManager is not initialized. Check ObjewctPoolManager In Hierarchy");
+                return;
+            }
+            uiObject = ObjectPoolManager.instance.GetCardUI(contentTransform);
         }
 
-        CardUI cardUI = ObjectPoolManager.instance.GetCardUI(contentTransform).GetComponent<CardUI>();
+        if (uiObject == null) return;
 
+        CardUI cardUI = uiObject.GetComponent<CardUI>();
         if (cardUI != null)
         {
             cardUI.UpdateCardInstance(card);
             AddCardClickEvent(cardUI);
 
-            activeCardUIs.Add(card.runtimeID, cardUI.gameObject);
+            activeCardUIs.Add(uiObject);
+        }
+        else
+        {
+            ReturnOrDestroyCardUI(uiObject, allowPoolReturn: true);
         }
     }
 
@@ -181,7 +242,7 @@ public class CardUpgradePanel : UIPanelBase
 
     public override void OnClose()
     {
-        ClearAllCardUIs();
+        ClearAllCardUIs(allowPoolReturn: true);
 
         Action completedCallback = _onUpgradeCompleted;
         Action canceledCallback = _onCanceled;

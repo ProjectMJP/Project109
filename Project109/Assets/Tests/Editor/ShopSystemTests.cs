@@ -1109,6 +1109,8 @@ public class ShopSystemTests
 
         // 창 닫기 후 재오픈 시 품절 슬롯 자리 및 비활성 유지 확인
         panel.Close();
+        Assert.IsNull(panel.BoundShop, "ShopPanel.OnClose() 시 _boundShop 참조가 해제되어야 합니다.");
+        panel.BindShop(shopNpc);
         panel.OnOpen();
         Canvas.ForceUpdateCanvases();
         LayoutRebuilder.ForceRebuildLayoutImmediate(panel.cardCollection.GetComponent<RectTransform>());

@@ -179,9 +179,42 @@ public class GaugeUI : MonoBehaviour
     /// </summary>
     public void SetGaugeColor(Color color)
     {
+        if (gaugeImageFilled == null)
+        {
+            gaugeImageFilled = GetComponent<Image>();
+        }
         if (gaugeImageFilled != null)
         {
             gaugeImageFilled.color = color;
+        }
+    }
+
+    /// <summary>
+    /// 풀 반납 전 게이지 채우기 비율, 차분 캐시 플래그, 텍스트 및 예상 피해 미리보기를 초기 상태로 복원합니다.
+    /// </summary>
+    public void ResetForPool()
+    {
+        ClearDamagePreview();
+
+        _lastFillAmount = -1f;
+        _hasCachedNumericText = false;
+        _lastCurValue = 0;
+        _lastMaxValue = 0;
+        _lastShieldValue = 0;
+
+        if (gaugeImageFilled == null)
+        {
+            gaugeImageFilled = GetComponent<Image>();
+        }
+        if (gaugeImageFilled != null)
+        {
+            gaugeImageFilled.fillAmount = 0f;
+        }
+
+        EnsureGaugeTextResolved();
+        if (gaugeText != null)
+        {
+            gaugeText.text = string.Empty;
         }
     }
 
@@ -287,9 +320,11 @@ public class GaugeUI : MonoBehaviour
         _isLethalPreview = false;
         _previewStartRate = 0f;
         _previewEndRate = 0f;
+        _activePreviewBaseColor = default;
 
         if (damagePreviewOverlayImage != null)
         {
+            damagePreviewOverlayImage.color = damagePreviewColor;
             damagePreviewOverlayImage.gameObject.SetActive(false);
         }
     }

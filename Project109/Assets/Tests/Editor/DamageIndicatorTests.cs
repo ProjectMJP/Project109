@@ -23,6 +23,7 @@ public class DamageIndicatorTests
             }
         }
         _createdObjects.Clear();
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     [Test]
@@ -198,6 +199,80 @@ public class DamageIndicatorTests
         Assert.AreEqual(1.25f, indicator.ActivePunchScaleMultiplier, 0.001f);
     }
 
+    [Test]
+    public void DamageIndicatorManager_OnDisable_RecallsActiveIndicatorsAndSkipsDestroyedPoolEntries()
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DamageIndicatorPrefabPath);
+        Assert.IsNotNull(prefab, $"프리팹을 찾을 수 없습니다: {DamageIndicatorPrefabPath}");
+        DamageIndicator indicatorPrefab = prefab.GetComponent<DamageIndicator>();
+        Assert.IsNotNull(indicatorPrefab);
+
+        GameObject managerGo = new GameObject("TestDamageIndicatorManager");
+        _createdObjects.Add(managerGo);
+        DamageIndicatorManager manager = managerGo.AddComponent<DamageIndicatorManager>();
+
+        FieldInfo prefabField = typeof(DamageIndicatorManager).GetField("_indicatorPrefab", BindingFlags.Instance | BindingFlags.NonPublic);
+        FieldInfo defaultSizeField = typeof(DamageIndicatorManager).GetField("_defaultPoolSize", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(prefabField);
+        Assert.IsNotNull(defaultSizeField);
+        prefabField.SetValue(manager, indicatorPrefab);
+        defaultSizeField.SetValue(manager, 2);
+
+        InvokeManagerLifecycle(manager, "Awake");
+        Assert.AreEqual(0, manager.ActiveIndicatorCount);
+
+        // 1. 데미지 + 힐 인디케이터 2개 활성 상태에서 매니저 비활성화(OnDisable) 시 즉시 풀 일괄 회수
+        EventStructs.DamageInfo dmgInfo = new EventStructs.DamageInfo { hpDamageAmount = 14f };
+        manager.ShowIndicator(Vector3.zero, in dmgInfo);
+        manager.ShowHealIndicator(Vector3.one, 8f);
+        Assert.AreEqual(2, manager.ActiveIndicatorCount);
+
+        DamageIndicator[] spawned = managerGo.GetComponentsInChildren<DamageIndicator>(true);
+        int activeBeforeDisable = 0;
+        for (int i = 0; i < spawned.Length; i++)
+        {
+            if (spawned[i].gameObject.activeSelf) activeBeforeDisable++;
+        }
+        Assert.AreEqual(2, activeBeforeDisable, "표시 중인 2개의 인디케이터가 활성 상태여야 합니다.");
+
+        managerGo.SetActive(false);
+        InvokeManagerLifecycle(manager, "OnDisable");
+
+        Assert.AreEqual(0, manager.ActiveIndicatorCount, "OnDisable() 시 모든 활성 인디케이터가 추적 목록에서 비워지고 풀로 회수되어야 합니다.");
+        for (int i = 0; i < spawned.Length; i++)
+        {
+            Assert.IsFalse(spawned[i].gameObject.activeSelf, "OnDisable() 이후 모든 자식 인디케이터는 비활성화되어야 합니다.");
+            Assert.IsFalse(spawned[i].IsPlaying);
+            Assert.AreEqual(DamageIndicator.IndicatorPhase.Idle, spawned[i].CurrentPhase);
+        }
+
+        // 2. 재활성화 후에도 이전 인디케이터가 공중에 고착되어 재노출되지 않아야 함
+        managerGo.SetActive(true);
+        for (int i = 0; i < spawned.Length; i++)
+        {
+            Assert.IsFalse(spawned[i].gameObject.activeSelf, "재활성화 직후 이전에 회수된 인디케이터가 공중에 다시 나타나면 안 됩니다.");
+        }
+
+        // 3. 풀 내부 엔트리가 외부 파괴되어 Fake Null이 되어도 건너뛰고 정상 인스턴스를 생성/반환해야 함
+        for (int i = 0; i < spawned.Length; i++)
+        {
+            UnityEngine.Object.DestroyImmediate(spawned[i].gameObject);
+        }
+
+        manager.ShowIndicator(Vector3.zero, in dmgInfo);
+        Assert.AreEqual(1, manager.ActiveIndicatorCount, "파괴된 Fake Null 풀 엔트리를 건너뛰고 신규 인디케이터를 정상 표시해야 합니다.");
+
+        DamageIndicator recovered = managerGo.GetComponentInChildren<DamageIndicator>(false);
+        Assert.IsNotNull(recovered);
+        Assert.IsTrue(recovered.IsPlaying);
+
+        // 4. 정상 완료 및 중복 완료 콜백 호출 시에도 예외 없이 안전하게 1회만 반환되어야 함
+        recovered.AdvanceMotionForTest(recovered.TotalDuration + 0.1f);
+        Assert.AreEqual(0, manager.ActiveIndicatorCount);
+        Assert.IsFalse(recovered.gameObject.activeSelf);
+        Assert.DoesNotThrow(() => manager.RecallAllActiveIndicators());
+    }
+
     private (DamageIndicator indicator, TextMeshPro textMesh) CreateIndicator()
     {
         GameObject go = new GameObject("TestDamageIndicator");
@@ -220,5 +295,12 @@ public class DamageIndicatorTests
         MethodInfo method = typeof(DamageIndicator).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.IsNotNull(method, $"{methodName} 메서드를 찾을 수 없습니다.");
         method.Invoke(indicator, null);
+    }
+
+    private static void InvokeManagerLifecycle(DamageIndicatorManager manager, string methodName)
+    {
+        MethodInfo method = typeof(DamageIndicatorManager).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(method, $"{methodName} 메서드를 찾을 수 없습니다.");
+        method.Invoke(manager, null);
     }
 }

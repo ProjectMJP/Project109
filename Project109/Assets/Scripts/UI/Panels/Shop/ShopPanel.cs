@@ -54,6 +54,7 @@ public class ShopPanel : UIPanelBase
     private void OnDestroy()
     {
         UnbindButtonListeners();
+        _boundShop = null;
         _slotOverlays.Clear();
         _slotCanvasGroups.Clear();
     }
@@ -75,6 +76,7 @@ public class ShopPanel : UIPanelBase
     public override void OnClose()
     {
         IsPanelOpen = false;
+        _boundShop = null;
         base.OnClose();
         HideFeedback();
 
@@ -440,7 +442,7 @@ public class ShopPanel : UIPanelBase
             for (int i = 0; i < cardList.Count; i++)
             {
                 CardUI cardUI = cardList[i];
-                if (cardUI == null || !cardUI.gameObject.activeSelf) continue;
+                if (cardUI == null || !cardUI.gameObject.activeSelf || !cardUI.IsInteractable) continue;
                 if (_boundShop != null && _boundShop.IsCardSlotPurchased(i)) continue;
 
                 CardData data = cardUI.GetCardData();
@@ -463,7 +465,7 @@ public class ShopPanel : UIPanelBase
             for (int i = 0; i < relicList.Count; i++)
             {
                 RelicUI relicUI = relicList[i];
-                if (relicUI == null || !relicUI.gameObject.activeSelf) continue;
+                if (relicUI == null || !relicUI.gameObject.activeSelf || !relicUI.IsInteractable) continue;
                 if (_boundShop != null && _boundShop.IsRelicSlotPurchased(i)) continue;
 
                 RelicData data = relicUI.relicData;

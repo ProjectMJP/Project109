@@ -38,9 +38,27 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     public int targetSelectCount { get; private set; } = 1;
     public readonly List<Card> selectedCards = new List<Card>();
 
-    private readonly Dictionary<int, GameObject> activeCardUIs = new Dictionary<int, GameObject>();
+    private readonly struct ActiveCardUIEntry
+    {
+        public readonly Card card;
+        public readonly GameObject uiObject;
+        public readonly CardUI cardUI;
+
+        public ActiveCardUIEntry(Card card, GameObject uiObject, CardUI cardUI)
+        {
+            this.card = card;
+            this.uiObject = uiObject;
+            this.cardUI = cardUI;
+        }
+    }
+
+    private readonly List<ActiveCardUIEntry> _activeCardUIs = new List<ActiveCardUIEntry>();
     private readonly List<Card> _sourceCards = new List<Card>();
     private readonly List<Card> currentDisplayedCards = new List<Card>();
+
+    public Func<Transform, GameObject> CardUIFactoryOverrideForTest { get; set; }
+    public Action<GameObject> CardUIReturnOverrideForTest { get; set; }
+    public int ActiveCardUICount => _activeCardUIs.Count;
 
     private Action<List<Card>> _onConfirmCallback;
     private Action _onCancelCallback;
@@ -441,34 +459,82 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     #region Card UI Lifecycle & Pooling
 
-    private void ClearAllCardUIs(bool allowPoolReturn = true)
+    private int FindActiveCardUIIndex(Card card)
     {
-        foreach (GameObject cardUIObject in activeCardUIs.Values)
-        {
-            if (cardUIObject != null)
-            {
-                CardUI cardUI = cardUIObject.GetComponent<CardUI>();
-                if (cardUI != null)
-                {
-                    cardUI.OffSelectHighlight();
-                    cardUI.bIsCardHighlight = false;
-                }
+        if (card == null) return -1;
 
-                if (allowPoolReturn && ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
+        for (int i = 0; i < _activeCardUIs.Count; i++)
+        {
+            if (ReferenceEquals(_activeCardUIs[i].card, card))
+            {
+                return i;
+            }
+        }
+
+        if (card.runtimeID >= 0)
+        {
+            for (int i = 0; i < _activeCardUIs.Count; i++)
+            {
+                Card entryCard = _activeCardUIs[i].card;
+                if (entryCard != null && entryCard.runtimeID == card.runtimeID)
                 {
-                    ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
-                }
-                else
-                {
-                    if (cardUI != null)
-                    {
-                        cardUI.ResetForPool();
-                    }
-                    DestroyOrImmediate(cardUIObject);
+                    return i;
                 }
             }
         }
-        activeCardUIs.Clear();
+
+        return -1;
+    }
+
+    private void ReturnOrDestroyCardUI(GameObject cardUIObject, CardUI cardUI, bool allowPoolReturn)
+    {
+        if (cardUIObject == null) return;
+
+        if (cardUI == null)
+        {
+            cardUI = cardUIObject.GetComponent<CardUI>();
+        }
+
+        if (cardUI != null)
+        {
+            cardUI.OffSelectHighlight();
+            cardUI.bIsCardHighlight = false;
+        }
+
+        if (allowPoolReturn)
+        {
+            if (CardUIReturnOverrideForTest != null)
+            {
+                if (cardUI != null)
+                {
+                    cardUI.ResetForPool();
+                }
+                CardUIReturnOverrideForTest(cardUIObject);
+                return;
+            }
+
+            if (ObjectPoolManager.HasInstance && ObjectPoolManager.instance != null && gameObject.scene.isLoaded)
+            {
+                ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
+                return;
+            }
+        }
+
+        if (cardUI != null)
+        {
+            cardUI.ResetForPool();
+        }
+        DestroyOrImmediate(cardUIObject);
+    }
+
+    private void ClearAllCardUIs(bool allowPoolReturn = true)
+    {
+        for (int i = 0; i < _activeCardUIs.Count; i++)
+        {
+            ActiveCardUIEntry entry = _activeCardUIs[i];
+            ReturnOrDestroyCardUI(entry.uiObject, entry.cardUI, allowPoolReturn);
+        }
+        _activeCardUIs.Clear();
     }
 
     private void RefreshAllCardUIs()
@@ -481,7 +547,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             return;
         }
 
-        if (currentDisplayedCards.Count > 0 && ObjectPoolManager.instance == null)
+        if (currentDisplayedCards.Count > 0 && CardUIFactoryOverrideForTest == null && ObjectPoolManager.instance == null)
         {
             Debug.LogError("[CardDeckViewPanel] ObjectPoolManager is not initialized.");
             return;
@@ -497,13 +563,21 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     {
         if (card == null) return;
 
-        if (ObjectPoolManager.instance == null)
+        GameObject cardUIObject;
+        if (CardUIFactoryOverrideForTest != null)
         {
-            Debug.LogError("[CardDeckViewPanel] ObjectPoolManager is not initialized.");
-            return;
+            cardUIObject = CardUIFactoryOverrideForTest(contentTransform);
+        }
+        else
+        {
+            if (ObjectPoolManager.instance == null)
+            {
+                Debug.LogError("[CardDeckViewPanel] ObjectPoolManager is not initialized.");
+                return;
+            }
+            cardUIObject = ObjectPoolManager.instance.GetCardUI(contentTransform);
         }
 
-        GameObject cardUIObject = ObjectPoolManager.instance.GetCardUI(contentTransform);
         if (cardUIObject == null) return;
 
         CardUI cardUI = cardUIObject.GetComponent<CardUI>();
@@ -527,11 +601,11 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             cardUI.OnCardClick.RemoveAllListeners();
             cardUI.OnCardClick.AddListener(() => OnCardClicked(cardUI, card));
 
-            activeCardUIs[card.runtimeID] = cardUIObject;
+            _activeCardUIs.Add(new ActiveCardUIEntry(card, cardUIObject, cardUI));
         }
         else
         {
-            ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
+            ReturnOrDestroyCardUI(cardUIObject, null, allowPoolReturn: true);
         }
     }
 
@@ -582,15 +656,13 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             if (selectedCards.Count > 0)
             {
                 Card prevCard = selectedCards[0];
-                if (activeCardUIs.TryGetValue(prevCard.runtimeID, out GameObject prevObj))
+                int prevIdx = FindActiveCardUIIndex(prevCard);
+                if (prevIdx >= 0)
                 {
-                    if (prevObj != null)
+                    CardUI prevUI = _activeCardUIs[prevIdx].cardUI;
+                    if (prevUI != null)
                     {
-                        CardUI prevUI = prevObj.GetComponent<CardUI>();
-                        if (prevUI != null)
-                        {
-                            prevUI.OffSelectHighlight();
-                        }
+                        prevUI.OffSelectHighlight();
                     }
                 }
                 selectedCards.Clear();
@@ -747,20 +819,12 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
         _sourceCards.Remove(card);
         currentDisplayedCards.Remove(card);
-        if (activeCardUIs.TryGetValue(card.runtimeID, out GameObject cardUIObject))
+        int idx = FindActiveCardUIIndex(card);
+        if (idx >= 0)
         {
-            if (cardUIObject != null)
-            {
-                if (ObjectPoolManager.HasInstance && gameObject.scene.isLoaded)
-                {
-                    ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
-                }
-                else
-                {
-                    DestroyOrImmediate(cardUIObject);
-                }
-            }
-            activeCardUIs.Remove(card.runtimeID);
+            ActiveCardUIEntry entry = _activeCardUIs[idx];
+            _activeCardUIs.RemoveAt(idx);
+            ReturnOrDestroyCardUI(entry.uiObject, entry.cardUI, allowPoolReturn: true);
         }
     }
 
@@ -769,15 +833,13 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         if (!_isMasterDeckMode) return;
         if (card == null) return;
 
-        if (activeCardUIs.TryGetValue(card.runtimeID, out GameObject cardUIObject))
+        int idx = FindActiveCardUIIndex(card);
+        if (idx >= 0)
         {
-            if (cardUIObject != null)
+            CardUI cardUI = _activeCardUIs[idx].cardUI;
+            if (cardUI != null)
             {
-                CardUI cardUI = cardUIObject.GetComponent<CardUI>();
-                if (cardUI != null)
-                {
-                    cardUI.UpdateCardInstance(card);
-                }
+                cardUI.UpdateCardInstance(card);
             }
         }
     }

@@ -224,9 +224,20 @@ public class ObjectPoolManager : MonoBehaviour
 
     private void OnDestroyCardUIPoolObject(GameObject ui)
     {
-        if (ui != null)
+        DestroySafe(ui);
+    }
+
+    private static void DestroySafe(GameObject ui)
+    {
+        if (ui == null) return;
+
+        if (Application.isPlaying)
         {
             Destroy(ui);
+        }
+        else
+        {
+            DestroyImmediate(ui);
         }
     }
 
@@ -243,7 +254,24 @@ public class ObjectPoolManager : MonoBehaviour
             return null;
         }
 
-        GameObject ui = cardUIPool.Get();
+        GameObject ui = null;
+        int maxAttempts = Mathf.Max(maxPoolSize, 1) + 16;
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            bool poolWasEmpty = cardUIPool.CountInactive <= 0;
+            ui = cardUIPool.Get();
+            if (ui != null)
+            {
+                break;
+            }
+
+            // 풀이 비어 있던 상태에서 신규 생성(CreatePooledCardUI)까지 실패한 경우 무한 루프 방지
+            if (poolWasEmpty)
+            {
+                break;
+            }
+        }
+
         if (ui != null)
         {
             if (parent != null)
@@ -264,7 +292,7 @@ public class ObjectPoolManager : MonoBehaviour
 
         if (_isShuttingDown || !Application.isPlaying)
         {
-            Destroy(uiObject);
+            DestroySafe(uiObject);
             return;
         }
 
@@ -279,12 +307,12 @@ public class ObjectPoolManager : MonoBehaviour
             catch (Exception ex)
             {
                 Debug.LogWarning($"[ObjectPoolManager] 카드 UI 풀 반환 중 예외 발생 (객체 직접 파괴 처리): {ex.Message}");
-                Destroy(uiObject);
+                DestroySafe(uiObject);
             }
         }
         else
         {
-            Destroy(uiObject);
+            DestroySafe(uiObject);
         }
     }
 }

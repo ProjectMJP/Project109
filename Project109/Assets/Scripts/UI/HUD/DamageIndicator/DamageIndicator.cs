@@ -268,6 +268,33 @@ public class DamageIndicator : MonoBehaviour
         callback?.Invoke(this);
     }
 
+    /// <summary>
+    /// 풀 반납 전 진행 중인 트윈과 콜백을 중단하고 시각 상태(스케일·알파·강조 스타일·텍스트)를 기본값으로 복원합니다.
+    /// </summary>
+    public void ResetForPool()
+    {
+        CancelMotion(clearCallback: true);
+        _elapsed = 0f;
+        _currentAlpha = 1f;
+        _isEmphasized = false;
+        _baseScale = Vector3.one;
+        _activePunchScaleMultiplier = Mathf.Max(1f, _punchScaleMultiplier);
+        transform.localScale = Vector3.one;
+
+        if (_textMesh != null)
+        {
+            if (_hasCapturedDefaultFontStyle)
+            {
+                _textMesh.fontStyle = _defaultFontStyle;
+            }
+            _textMesh.text = string.Empty;
+            Color c = _originalColor;
+            c.a = 1f;
+            _textMesh.color = c;
+            _textMesh.alpha = 1f;
+        }
+    }
+
     private void CancelMotion(bool clearCallback)
     {
         if (_motionHandle.IsActive())

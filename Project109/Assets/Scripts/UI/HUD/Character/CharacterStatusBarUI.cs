@@ -86,6 +86,8 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoola
     private bool _hasCachedHealth;
     private DamagePreviewInfo _currentDamagePreview;
     private int _lastPreviewDamageInt = int.MinValue;
+    private bool _defaultShowValueText;
+    private bool _defaultsCaptured;
 
     public Transform TargetTransform => targetTransform;
     public bool ShowValueText => showValueText;
@@ -103,6 +105,7 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoola
 
     private void Awake()
     {
+        CacheDefaultsIfNeeded();
         cachedCamera = Camera.main;
 
         // 프리팹 직렬화 바인딩 검증 (Fail-Fast)
@@ -133,11 +136,19 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoola
         ClearDamagePreview();
     }
 
+    private void CacheDefaultsIfNeeded()
+    {
+        if (_defaultsCaptured) return;
+        _defaultShowValueText = showValueText;
+        _defaultsCaptured = true;
+    }
+
     /// <summary>
     /// 상태바 게이지 수치 텍스트 표시 여부를 동적으로 전환합니다.
     /// </summary>
     public void SetShowValueText(bool visible)
     {
+        CacheDefaultsIfNeeded();
         showValueText = visible;
         if (healthGaugeUI != null)
         {
@@ -388,6 +399,11 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoola
             damagePreviewContainer.SetActive(false);
         }
 
+        if (damagePreviewText != null)
+        {
+            damagePreviewText.text = string.Empty;
+        }
+
         if (lethalIndicatorContainer != null)
         {
             lethalIndicatorContainer.SetActive(false);
@@ -503,15 +519,32 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoola
     }
 
     /// <summary>
-    /// 풀 반납 전 타깃 참조, 체력 캐시, 예상 피해 미리보기 및 스케일을 초기화합니다.
+    /// 풀 반납 전 타깃 참조, 체력 캐시, 게이지 초기 색상·차분 캐시, 예상 피해 미리보기 및 스케일을 초기화합니다.
     /// </summary>
     public void ResetForPool()
     {
+        CacheDefaultsIfNeeded();
         ClearDamagePreview();
         _hasCachedHealth = false;
         _lastCurHealth = 0f;
         _lastMaxHealth = 0f;
         _lastShield = 0f;
+        showValueText = _defaultShowValueText;
+
+        if (healthGaugeUI != null)
+        {
+            healthGaugeUI.ResetForPool();
+            healthGaugeUI.SetGaugeColor(healthColor);
+            healthGaugeUI.SetTextVisible(showValueText);
+        }
+
+        if (staminaGaugeUI != null)
+        {
+            staminaGaugeUI.ResetForPool();
+            staminaGaugeUI.SetGaugeColor(staminaColor);
+            staminaGaugeUI.SetTextVisible(showValueText);
+        }
+
         targetTransform = null;
         transform.localScale = Vector3.one;
     }

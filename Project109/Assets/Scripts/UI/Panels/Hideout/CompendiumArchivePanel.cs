@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using GameItem.Types;
 using TMPro;
@@ -68,7 +69,11 @@ public class CompendiumArchivePanel : UIPanelBase
     public CompendiumClassFilter CurrentClassFilter => _classFilter;
     public IReadOnlyList<Card> CurrentDisplayedCards => _displayedCards;
     public IReadOnlyList<RelicData> CurrentDisplayedRelics => _displayedRelics;
+    public int ActiveCardUICount => _activeCardUIs.Count;
     public override bool DestroyOnClose => false;
+
+    public Func<Transform, GameObject> CardUIFactoryOverrideForTest { get; set; }
+    public Action<GameObject> CardUIReturnOverrideForTest { get; set; }
 
     private void Awake()
     {
@@ -86,14 +91,22 @@ public class CompendiumArchivePanel : UIPanelBase
 
     public override void OnClose()
     {
-        ClearSpawnedCardUIs();
+        ClearSpawnedCardUIs(allowPoolReturn: true);
         ClearSpawnedRelicUIs();
         base.OnClose();
     }
 
+    protected override void OnDisable()
+    {
+        // OnDisable() 중 SetParent 풀 반환 금지: 비정상 비활성화 폴백 정리만 수행
+        ClearSpawnedCardUIs(allowPoolReturn: false);
+        ClearSpawnedRelicUIs();
+        base.OnDisable();
+    }
+
     private void OnDestroy()
     {
-        ClearSpawnedCardUIs();
+        ClearSpawnedCardUIs(allowPoolReturn: false);
         ClearSpawnedRelicUIs();
     }
 
@@ -388,7 +401,7 @@ public class CompendiumArchivePanel : UIPanelBase
 
     private void RebuildCardGrid()
     {
-        ClearSpawnedCardUIs();
+        ClearSpawnedCardUIs(allowPoolReturn: true);
         if (cardContentTransform == null)
         {
             return;
@@ -396,8 +409,8 @@ public class CompendiumArchivePanel : UIPanelBase
 
         // 은신처 등 최초 진입 시점에는 ObjectPoolManager가 아직 지연 생성되지 않았을 수 있으므로
         // HasInstance 대신 instance 프로퍼티를 직접 조회해 PlayMode 지연 초기화를 허용합니다.
-        ObjectPoolManager poolManager = ObjectPoolManager.instance;
-        if (poolManager == null)
+        ObjectPoolManager poolManager = CardUIFactoryOverrideForTest == null ? ObjectPoolManager.instance : null;
+        if (CardUIFactoryOverrideForTest == null && poolManager == null)
         {
             return;
         }
@@ -407,7 +420,9 @@ public class CompendiumArchivePanel : UIPanelBase
             Card card = _displayedCards[i];
             if (card == null) continue;
 
-            GameObject cardObj = poolManager.GetCardUI(cardContentTransform);
+            GameObject cardObj = CardUIFactoryOverrideForTest != null
+                ? CardUIFactoryOverrideForTest(cardContentTransform)
+                : poolManager.GetCardUI(cardContentTransform);
             if (cardObj == null) continue;
 
             CardUI cardUI = cardObj.GetComponent<CardUI>();
@@ -415,8 +430,12 @@ public class CompendiumArchivePanel : UIPanelBase
             {
                 cardUI.UpdateCardInstance(card);
                 cardUI.OnCardClick.RemoveAllListeners();
+                _activeCardUIs.Add(cardObj);
             }
-            _activeCardUIs.Add(cardObj);
+            else
+            {
+                ReturnOrDestroyCardUI(cardObj, allowPoolReturn: true);
+            }
         }
     }
 
@@ -452,21 +471,54 @@ public class CompendiumArchivePanel : UIPanelBase
         }
     }
 
-    private void ClearSpawnedCardUIs()
+    private static void DestroyOrImmediate(GameObject target)
     {
-        for (int i = 0; i < _activeCardUIs.Count; i++)
+        if (target == null) return;
+        if (Application.isPlaying)
         {
-            GameObject cardObj = _activeCardUIs[i];
-            if (cardObj == null) continue;
+            Destroy(target);
+        }
+        else
+        {
+            DestroyImmediate(target);
+        }
+    }
+
+    private void ReturnOrDestroyCardUI(GameObject cardObj, bool allowPoolReturn)
+    {
+        if (cardObj == null) return;
+
+        if (allowPoolReturn)
+        {
+            if (CardUIReturnOverrideForTest != null)
+            {
+                if (cardObj.TryGetComponent<CardUI>(out CardUI testCardUI))
+                {
+                    testCardUI.ResetForPool();
+                }
+                CardUIReturnOverrideForTest(cardObj);
+                return;
+            }
 
             if (ObjectPoolManager.HasInstance && ObjectPoolManager.instance != null && gameObject.scene.isLoaded)
             {
                 ObjectPoolManager.instance.ReturnCardUI(cardObj);
+                return;
             }
-            else
-            {
-                Destroy(cardObj);
-            }
+        }
+
+        if (cardObj.TryGetComponent<CardUI>(out CardUI cardUI))
+        {
+            cardUI.ResetForPool();
+        }
+        DestroyOrImmediate(cardObj);
+    }
+
+    private void ClearSpawnedCardUIs(bool allowPoolReturn = true)
+    {
+        for (int i = 0; i < _activeCardUIs.Count; i++)
+        {
+            ReturnOrDestroyCardUI(_activeCardUIs[i], allowPoolReturn);
         }
         _activeCardUIs.Clear();
     }
@@ -478,7 +530,7 @@ public class CompendiumArchivePanel : UIPanelBase
             RelicCompendiumItemUI item = _activeRelicUIs[i];
             if (item != null && item.gameObject != null)
             {
-                Destroy(item.gameObject);
+                DestroyOrImmediate(item.gameObject);
             }
         }
         _activeRelicUIs.Clear();

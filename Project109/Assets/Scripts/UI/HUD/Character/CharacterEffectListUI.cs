@@ -399,12 +399,18 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI, IWorldUIPool
             {
                 pooled.transform.SetParent(effectContainer, false);
                 pooled.transform.SetAsLastSibling();
+                WorldUIRenderController.SetLayerRecursively(pooled.gameObject, gameObject.layer);
                 pooled.gameObject.SetActive(true);
                 return pooled;
             }
         }
 
-        return InstantiateEffectItem();
+        CharacterEffectItemUI created = InstantiateEffectItem();
+        if (created != null && created.gameObject != null)
+        {
+            WorldUIRenderController.SetLayerRecursively(created.gameObject, gameObject.layer);
+        }
+        return created;
     }
 
     private void ReleaseEffectItem(CharacterEffectItemUI item)
@@ -517,6 +523,10 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI, IWorldUIPool
                     pooled.rect.SetAsLastSibling();
                     pooled.rect.sizeDelta = new Vector2(dotSize, dotSize);
                 }
+                if (pooled.go.layer != gameObject.layer)
+                {
+                    WorldUIRenderController.SetLayerRecursively(pooled.go, gameObject.layer);
+                }
                 pooled.go.SetActive(true);
                 return pooled;
             }
@@ -530,7 +540,7 @@ public class CharacterEffectListUI : MonoBehaviour, IWorldFollowUI, IWorldUIPool
 
         Image img = Instantiate(effectDotPrefab, effectContainer, false);
         GameObject go = img.gameObject;
-        go.layer = gameObject.layer;
+        WorldUIRenderController.SetLayerRecursively(go, gameObject.layer);
 
         RectTransform rect = img.rectTransform;
         rect.sizeDelta = new Vector2(dotSize, dotSize);

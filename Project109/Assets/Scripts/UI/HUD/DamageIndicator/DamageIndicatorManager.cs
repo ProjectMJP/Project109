@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Pool;
 using EventStructs;
@@ -26,6 +27,10 @@ public class DamageIndicatorManager : MonoBehaviour
     [SerializeField] private int _maxPoolSize = 50;
 
     private IObjectPool<DamageIndicator> _pool;
+    private readonly HashSet<DamageIndicator> _activeIndicators = new HashSet<DamageIndicator>();
+    private readonly List<DamageIndicator> _recallBuffer = new List<DamageIndicator>();
+
+    public int ActiveIndicatorCount => _activeIndicators.Count;
 
     private void Awake()
     {
@@ -52,10 +57,15 @@ public class DamageIndicatorManager : MonoBehaviour
         Character.OnCharacterDamagedIndicator -= HandleCharacterDamaged;
         Character.OnCharacterHealedIndicator -= HandleCharacterHealed;
         DestructibleObject.OnAnyDamagedIndicator -= HandleDestructibleDamaged;
+        RecallAllActiveIndicators();
     }
 
     private void OnDestroy()
     {
+        _activeIndicators.Clear();
+        _recallBuffer.Clear();
+        _pool = null;
+
         if (_instance == this)
         {
             _instance = null;
@@ -115,10 +125,24 @@ public class DamageIndicatorManager : MonoBehaviour
                 if (target != null) target.gameObject.SetActive(true);
             },
             actionOnRelease: target => {
-                if (target != null) target.gameObject.SetActive(false);
+                if (target != null)
+                {
+                    target.ResetForPool();
+                    target.gameObject.SetActive(false);
+                }
             },
             actionOnDestroy: target => {
-                if (target != null) Destroy(target.gameObject);
+                if (target != null)
+                {
+                    if (Application.isPlaying)
+                    {
+                        Destroy(target.gameObject);
+                    }
+                    else
+                    {
+                        DestroyImmediate(target.gameObject);
+                    }
+                }
             },
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             collectionCheck: true,
@@ -280,13 +304,76 @@ public class DamageIndicatorManager : MonoBehaviour
         ShowIndicator(worldPos, in info);
     }
 
+    private DamageIndicator AcquireIndicator()
+    {
+        if (_pool == null) return null;
+
+        int maxAttempts = Mathf.Max(_maxPoolSize, 1) + 16;
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            bool poolWasEmpty = _pool.CountInactive <= 0;
+            DamageIndicator indicator = _pool.Get();
+            if (indicator != null)
+            {
+                return indicator;
+            }
+
+            if (poolWasEmpty)
+            {
+                break;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 현재 활성 상태인 미완료 데미지 인디케이터를 모두 중단하고 풀로 일괄 회수합니다.
+    /// 매니저 비활성화 후 재활성화 시 트윈이 끊긴 인디케이터가 공중에 고착되는 현상을 방지합니다.
+    /// </summary>
+    public void RecallAllActiveIndicators()
+    {
+        if (_activeIndicators.Count == 0)
+        {
+            return;
+        }
+
+        _recallBuffer.Clear();
+        foreach (DamageIndicator indicator in _activeIndicators)
+        {
+            _recallBuffer.Add(indicator);
+        }
+        _activeIndicators.Clear();
+
+        for (int i = 0; i < _recallBuffer.Count; i++)
+        {
+            DamageIndicator indicator = _recallBuffer[i];
+            if (indicator == null)
+            {
+                continue;
+            }
+
+            if (_pool != null)
+            {
+                _pool.Release(indicator);
+            }
+            else
+            {
+                indicator.ResetForPool();
+                indicator.gameObject.SetActive(false);
+            }
+        }
+
+        _recallBuffer.Clear();
+    }
+
     /// <summary>
     /// 캐릭터 상세 피격 정보(DamageInfo) 기반으로 강조 스타일을 적용한 데미지 표시기를 생성합니다.
     /// </summary>
     public void ShowIndicator(Vector3 worldPos, in DamageInfo info)
     {
         if (_pool == null || (info.damageFlags & DamageFlag.Preview) != 0) return;
-        DamageIndicator indicator = _pool.Get();
+        DamageIndicator indicator = AcquireIndicator();
         if (indicator == null) return;
 
         ResolveDamageStyle(
@@ -304,13 +391,14 @@ public class DamageIndicatorManager : MonoBehaviour
         {
             _onIndicatorFinishedCallback = OnIndicatorFinished;
         }
+        _activeIndicators.Add(indicator);
         indicator.Setup(text, color, scale, spawnPos, _onIndicatorFinishedCallback, emphasized, punchScaleOverride);
     }
 
     public void ShowHealIndicator(Vector3 worldPos, float amount)
     {
         if (_pool == null) return;
-        DamageIndicator indicator = _pool.Get();
+        DamageIndicator indicator = AcquireIndicator();
         if (indicator == null) return;
 
         string text = "+" + Mathf.RoundToInt(amount).ToString();
@@ -321,14 +409,25 @@ public class DamageIndicatorManager : MonoBehaviour
         {
             _onIndicatorFinishedCallback = OnIndicatorFinished;
         }
+        _activeIndicators.Add(indicator);
         indicator.Setup(text, color, 1.0f, spawnPos, _onIndicatorFinishedCallback);
     }
 
     private void OnIndicatorFinished(DamageIndicator indicator)
     {
-        if (_pool != null && indicator != null)
+        if (indicator == null || !_activeIndicators.Remove(indicator))
+        {
+            return;
+        }
+
+        if (_pool != null)
         {
             _pool.Release(indicator);
+        }
+        else
+        {
+            indicator.ResetForPool();
+            indicator.gameObject.SetActive(false);
         }
     }
 }
