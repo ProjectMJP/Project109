@@ -40,7 +40,7 @@ public class RunManager : MonoBehaviour
 
             if (string.IsNullOrEmpty(currentMapName))
             {
-                currentMapName = "Temple";
+                currentMapName = LocationTypeRegistry.DefaultLocationKey;
             }
             if (currentStageLevel <= 0)
             {
@@ -77,7 +77,7 @@ public class RunManager : MonoBehaviour
 
     [Header("Stage & Map")]
     //맵 관련 변수
-    public string currentMapName = "Temple";
+    public string currentMapName = LocationTypeRegistry.DefaultLocationKey;
     public int currentStageLevel = 1;
     public int currentExploreMapFloor = 0;
     public int CurrentRunSeed { get; set; }
@@ -483,7 +483,7 @@ public class RunManager : MonoBehaviour
             _isResettingOrTransitioningNode = false;
         }
 
-        currentMapName = "Temple";
+        currentMapName = LocationTypeRegistry.DefaultLocationKey;
         currentStageLevel = 1;
         currentExploreMapFloor = 0;
         CurrentRunSeed = 0;
@@ -1227,17 +1227,17 @@ public class RunManager : MonoBehaviour
                     break;
             }
 
-            if (currentStage.currentMapData != null)
+            if (currentStage.currentMapData != null && !string.IsNullOrWhiteSpace(currentStage.currentMapData.locationType))
             {
-                currentMapName = currentStage.currentMapData.locationType.ToString();
+                currentMapName = LocationTypeRegistry.GetCanonicalKey(currentStage.currentMapData.locationType);
             }
-            else if (currentExploreNode.encounterData != null)
+            else if (currentExploreNode.encounterData != null && !string.IsNullOrWhiteSpace(currentExploreNode.encounterData.locationType))
             {
-                currentMapName = currentExploreNode.encounterData.locationType.ToString();
+                currentMapName = LocationTypeRegistry.GetCanonicalKey(currentExploreNode.encounterData.locationType);
             }
             else if (string.IsNullOrEmpty(currentMapName))
             {
-                currentMapName = "Temple";
+                currentMapName = LocationTypeRegistry.DefaultLocationKey;
             }
 
             if (currentStageLevel <= 0)
@@ -1262,7 +1262,9 @@ public class RunManager : MonoBehaviour
     {
         if (nodeData == null || currentStage == null) return;
 
-        LocationType loc = (currentStage.currentMapData != null) ? currentStage.currentMapData.locationType : LocationType.Temple;
+        string loc = (currentStage.currentMapData != null && !string.IsNullOrWhiteSpace(currentStage.currentMapData.locationType))
+            ? LocationTypeRegistry.GetCanonicalKey(currentStage.currentMapData.locationType)
+            : LocationTypeRegistry.DefaultLocationKey;
         Character playerChar = (GameSceneManager.instance != null && GameSceneManager.instance.player != null) ? GameSceneManager.instance.player.character : null;
 
         int currentFloor = currentExploreNode != null ? currentExploreNode.floor : -1;

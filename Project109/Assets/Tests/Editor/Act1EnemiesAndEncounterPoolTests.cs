@@ -328,7 +328,7 @@ public class Act1EnemiesAndEncounterPoolTests
 
         for (int t = 0; t < trials; t++)
         {
-            manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+            manager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false);
 
             // 1. 모든 전투 노드의 조우 풀 엄격 분리 검증
             for (int f = 0; f < manager.MapData.floors.Count; f++)

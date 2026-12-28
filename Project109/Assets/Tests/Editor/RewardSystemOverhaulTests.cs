@@ -228,7 +228,7 @@ public class RewardSystemOverhaulTests
         MapDataSO testMap = Track(ScriptableObject.CreateInstance<MapDataSO>());
         testMap.name = "Temple_SecretBox_Test";
         testMap.stageName = "Temple";
-        testMap.locationType = LocationType.Temple;
+        testMap.locationType = LocationTypeRegistry.DefaultLocationKey;
         testMap.EncountType = EncountType.SecretBox;
         testMap.width = 4;
         testMap.height = 4;
@@ -240,7 +240,7 @@ public class RewardSystemOverhaulTests
         SetPrivateField(cache, "stageMapDataDict", new Dictionary<string, StageMapDataBundle>
         {
             {
-                LocationType.Temple.ToString(),
+                LocationTypeRegistry.DefaultLocationKey,
                 new StageMapDataBundle
                 {
                     stageName = "Temple",
@@ -320,7 +320,7 @@ public class RewardSystemOverhaulTests
             encounterData = new EncounterData
             {
                 encountType = encountType,
-                locationType = LocationType.Temple,
+                locationType = LocationTypeRegistry.DefaultLocationKey,
                 battleExtraRewardType = extraRewardType,
                 mapDataId = testMap.ID
             }
@@ -518,7 +518,7 @@ public class RewardSystemOverhaulTests
             encounterData = new EncounterData
             {
                 encountType = EncountType.SecretBox,
-                locationType = LocationType.Temple,
+                locationType = LocationTypeRegistry.DefaultLocationKey,
                 mapDataId = "Temple_SecretBox_Test"
             }
         });

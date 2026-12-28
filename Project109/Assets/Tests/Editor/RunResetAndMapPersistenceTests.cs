@@ -203,7 +203,7 @@ public class RunResetAndMapPersistenceTests
                 isVisited = f == 0,
                 isCleared = false
             };
-            node.encounterData.locationType = LocationType.Temple;
+            node.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
             node.encounterData.encountType = f == 0 ? EncountType.None : EncountType.Battle;
             node.encounterData.stageSeed = seedBase + f;
             if (f < floorCount - 1)

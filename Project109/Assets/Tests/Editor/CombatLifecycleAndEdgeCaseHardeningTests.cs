@@ -564,7 +564,7 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
         ExploreMapManager mapManager = new ExploreMapManager();
         for (int seed = 0; seed < 10; seed++)
         {
-            mapManager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+            mapManager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false);
             foreach (ExploreFloorData floor in mapManager.MapData.floors)
             {
                 foreach (ExploreNode node in floor.nodes)

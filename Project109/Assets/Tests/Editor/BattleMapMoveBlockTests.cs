@@ -203,7 +203,7 @@ public class BattleMapMoveBlockTests
         {
             mapData = Track(ScriptableObject.CreateInstance<MapDataSO>());
             mapData.stageName = "TestMap";
-            mapData.locationType = LocationType.Temple;
+            mapData.locationType = LocationTypeRegistry.DefaultLocationKey;
             mapData.width = width;
             mapData.height = height;
             mapData.cellSize = 1f;
@@ -449,7 +449,7 @@ public class BattleMapMoveBlockTests
             isRevealed = true,
             isVisited = true
         };
-        startNode.encounterData.locationType = LocationType.Temple;
+        startNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         startNode.encounterData.encountType = EncountType.Battle;
         startNode.nextNodeIndices.Add(0);
         floor0.nodes.Add(startNode);
@@ -459,14 +459,14 @@ public class BattleMapMoveBlockTests
         {
             isRevealed = true
         };
-        connectedNext.encounterData.locationType = LocationType.Temple;
+        connectedNext.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         connectedNext.encounterData.encountType = EncountType.None;
 
         ExploreNode unconnectedNode = new ExploreNode(1, 1)
         {
             isRevealed = true
         };
-        unconnectedNode.encounterData.locationType = LocationType.Temple;
+        unconnectedNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         unconnectedNode.encounterData.encountType = EncountType.None;
 
         floor1.nodes.Add(connectedNext);
@@ -712,7 +712,7 @@ public class BattleMapMoveBlockTests
         SetStaticAutoProperty<AssetCacheManager>("instance", cache);
         MapDataSO nextStageMapData = Track(ScriptableObject.CreateInstance<MapDataSO>());
         nextStageMapData.stageName = "NextStageTestMap";
-        nextStageMapData.locationType = LocationType.Temple;
+        nextStageMapData.locationType = LocationTypeRegistry.DefaultLocationKey;
         nextStageMapData.width = 3;
         nextStageMapData.height = 3;
         nextStageMapData.cellSize = 1f;

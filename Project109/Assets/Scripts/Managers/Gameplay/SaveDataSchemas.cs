@@ -168,6 +168,7 @@ public sealed class SaveOrphanValidationResult
     public List<string> MissingInteractableIds { get; } = new List<string>();
     public List<string> MissingDropTableIds { get; } = new List<string>();
     public List<string> MissingMapIds { get; } = new List<string>();
+    public List<string> MissingLocationIds { get; } = new List<string>();
 
     public bool HasOrphanContentIds =>
         !string.IsNullOrEmpty(MissingStarterKitId) ||
@@ -178,7 +179,8 @@ public sealed class SaveOrphanValidationResult
         MissingBattleIds.Count > 0 ||
         MissingInteractableIds.Count > 0 ||
         MissingDropTableIds.Count > 0 ||
-        MissingMapIds.Count > 0;
+        MissingMapIds.Count > 0 ||
+        MissingLocationIds.Count > 0;
 
     public bool HasOrphans => HasOrphanContentIds;
 
@@ -209,6 +211,8 @@ public sealed class SaveOrphanValidationResult
             lines.Add($"• 드롭 테이블({MissingDropTableIds.Count}건): {FormatPreview(MissingDropTableIds)}");
         if (MissingMapIds.Count > 0)
             lines.Add($"• 맵 데이터({MissingMapIds.Count}건): {FormatPreview(MissingMapIds)}");
+        if (MissingLocationIds.Count > 0)
+            lines.Add($"• 지역 데이터({MissingLocationIds.Count}건): {FormatPreview(MissingLocationIds)}");
 
         lines.Add(string.Empty);
         lines.Add("• [타이틀로 돌아가기]: 세이브를 보존한 채 타이틀로 복귀합니다.");

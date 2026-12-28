@@ -95,20 +95,21 @@ public static class SaveSystem
 
             if (data.isInDungeon && runManager != null)
             {
-                string resolvedMapName = runManager.currentMapName;
+                string resolvedMapName = LocationTypeRegistry.GetCanonicalKey(runManager.currentMapName);
                 if (string.IsNullOrEmpty(resolvedMapName))
                 {
                     if (runManager.currentStage != null && runManager.currentStage.currentMapData != null)
                     {
-                        resolvedMapName = runManager.currentStage.currentMapData.locationType.ToString();
+                        resolvedMapName = LocationTypeRegistry.GetCanonicalKey(runManager.currentStage.currentMapData.locationType);
                     }
                     else if (runManager.currentExploreNode != null && runManager.currentExploreNode.encounterData != null)
                     {
-                        resolvedMapName = runManager.currentExploreNode.encounterData.locationType.ToString();
+                        resolvedMapName = LocationTypeRegistry.GetCanonicalKey(runManager.currentExploreNode.encounterData.locationType);
                     }
-                    else
+
+                    if (string.IsNullOrEmpty(resolvedMapName))
                     {
-                        resolvedMapName = "Temple";
+                        resolvedMapName = LocationTypeRegistry.DefaultLocationKey;
                     }
                 }
 
@@ -150,7 +151,7 @@ public static class SaveSystem
             else
             {
                 // 은신처(비던전) 상태인 경우 런 진행도 데이터 초기화 저장
-                data.currentMapName = "Temple";
+                data.currentMapName = LocationTypeRegistry.DefaultLocationKey;
                 data.currentStageLevel = 1;
                 data.currentExploreMapFloor = 0;
                 data.exploreMapData = null;
@@ -443,6 +444,12 @@ public static class SaveSystem
         // 5. 던전 진행 중 데이터(탐험 맵, 미수령 보상, 활성 상점) 검증
         if (data.isInDungeon)
         {
+            if (!string.IsNullOrWhiteSpace(data.currentMapName) &&
+                !LocationTypeRegistry.IsRegistered(data.currentMapName))
+            {
+                AddUnique(result.MissingLocationIds, LocationTypeRegistry.GetCanonicalKey(data.currentMapName));
+            }
+
             if (data.exploreMapData != null && data.exploreMapData.floors != null)
             {
                 for (int f = 0; f < data.exploreMapData.floors.Count; f++)
@@ -454,6 +461,13 @@ public static class SaveSystem
                     {
                         ExploreNode node = floorData.nodes[n];
                         if (node == null || node.encounterData == null) continue;
+
+                        string nodeLocation = node.encounterData.locationType;
+                        if (!string.IsNullOrWhiteSpace(nodeLocation) &&
+                            !LocationTypeRegistry.IsRegistered(nodeLocation))
+                        {
+                            AddUnique(result.MissingLocationIds, LocationTypeRegistry.GetCanonicalKey(nodeLocation));
+                        }
 
                         string battleId = node.encounterData.battleDataId;
                         if (!string.IsNullOrEmpty(battleId) &&
@@ -728,7 +742,7 @@ public static class SaveSystem
         {
             version = RunSaveData.CurrentVersion,
             isInDungeon = false,
-            currentMapName = "Temple",
+            currentMapName = LocationTypeRegistry.DefaultLocationKey,
             currentStageLevel = 1,
             currentExploreMapFloor = 0,
             playerGold = 0,
@@ -1376,6 +1390,11 @@ public static class SaveSystem
             GameItemRewardManager.instance.SetRunSeed(restoredSeed, Mathf.Max(0, data.rewardRollCount));
         }
 
+        if (data.exploreMapData != null && data.exploreMapData.floors != null)
+        {
+            SanitizeExploreMapLocations(data.exploreMapData);
+        }
+
         if (runManager.exploreMapManager != null)
         {
             runManager.exploreMapManager.RestoreMapData(data.exploreMapData);
@@ -1406,16 +1425,22 @@ public static class SaveSystem
             runManager.beforeExploreNode = null;
         }
 
-        string resolvedMapName = data.currentMapName;
+        string resolvedMapName = LocationTypeRegistry.GetCanonicalKey(data.currentMapName);
+        if (!string.IsNullOrEmpty(resolvedMapName) && !LocationTypeRegistry.IsRegistered(resolvedMapName))
+        {
+            Debug.LogWarning($"[SaveSystem] 미등록 고아 지역 ID '{data.currentMapName}'을(를) 감지해 기본 지역('{LocationTypeRegistry.DefaultLocationKey}')으로 안전 폴백합니다.");
+            resolvedMapName = LocationTypeRegistry.DefaultLocationKey;
+        }
+
         if (string.IsNullOrEmpty(resolvedMapName))
         {
             if (runManager.currentExploreNode != null && runManager.currentExploreNode.encounterData != null)
             {
-                resolvedMapName = runManager.currentExploreNode.encounterData.locationType.ToString();
+                resolvedMapName = LocationTypeRegistry.ResolveSafeKey(runManager.currentExploreNode.encounterData.locationType);
             }
             else
             {
-                resolvedMapName = "Temple";
+                resolvedMapName = LocationTypeRegistry.DefaultLocationKey;
             }
         }
 
@@ -1427,6 +1452,51 @@ public static class SaveSystem
         runManager.ReevaluateCurrentNodeProceedState(notify: true);
 
         Debug.Log($"[SaveSystem] 던전 런 진행도 복원 완료: Map={runManager.currentMapName}, Stage={runManager.currentStageLevel}, Floor={data.currentExploreMapFloor}");
+    }
+
+    /// <summary>
+    /// 탐험 맵 노드의 지역 키를 정규화하고, 삭제된 모드 등으로 미등록(고아) 지역 ID가 남아 있으면 기본 지역("Temple")으로 안전 폴백합니다.
+    /// </summary>
+    private static void SanitizeExploreMapLocations(ExploreMapData mapData)
+    {
+        if (mapData == null || mapData.floors == null)
+        {
+            return;
+        }
+
+        HashSet<string> warnedOrphans = null;
+        for (int f = 0; f < mapData.floors.Count; f++)
+        {
+            ExploreFloorData floorData = mapData.floors[f];
+            if (floorData == null || floorData.nodes == null) continue;
+
+            for (int n = 0; n < floorData.nodes.Count; n++)
+            {
+                ExploreNode node = floorData.nodes[n];
+                if (node == null || node.encounterData == null) continue;
+
+                string rawLocation = node.encounterData.locationType;
+                if (string.IsNullOrWhiteSpace(rawLocation))
+                {
+                    node.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
+                    continue;
+                }
+
+                string safeLocation = LocationTypeRegistry.ResolveSafeKey(rawLocation, out bool fellBack);
+                if (fellBack)
+                {
+                    if (warnedOrphans == null)
+                    {
+                        warnedOrphans = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    }
+                    if (warnedOrphans.Add(rawLocation))
+                    {
+                        Debug.LogWarning($"[SaveSystem] 탐험 노드의 미등록 고아 지역 ID '{rawLocation}'을(를) 감지해 기본 지역('{LocationTypeRegistry.DefaultLocationKey}')으로 안전 폴백합니다.");
+                    }
+                }
+                node.encounterData.locationType = safeLocation;
+            }
+        }
     }
 
     /// <summary>
@@ -1658,7 +1728,7 @@ public static class SaveSystem
         {
             version = RunSaveData.CurrentVersion,
             isInDungeon = false,
-            currentMapName = "Temple",
+            currentMapName = LocationTypeRegistry.DefaultLocationKey,
             currentStageLevel = 1,
             playerGold = 123,
             playerCurHealth = 100f,

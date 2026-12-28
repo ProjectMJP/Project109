@@ -125,7 +125,7 @@ public class StageSaveVariationConsistencyTests
         method.Invoke(target, args);
     }
 
-    private MapDataSO CreateBattleMapData(string mapName, LocationType locationType, EncountType encountType, Vector2Int[] enemySpawns, Vector2Int[] playerSpawns)
+    private MapDataSO CreateBattleMapData(string mapName, string locationType, EncountType encountType, Vector2Int[] enemySpawns, Vector2Int[] playerSpawns)
     {
         MapDataSO mapData = Track(ScriptableObject.CreateInstance<MapDataSO>());
         mapData.name = mapName;
@@ -185,7 +185,7 @@ public class StageSaveVariationConsistencyTests
 
             mapDict[m.ID] = m;
 
-            string locKey = m.locationType.ToString();
+            string locKey = LocationTypeRegistry.GetCanonicalKey(m.locationType);
             if (!stageMapDataDict.ContainsKey(locKey))
             {
                 stageMapDataDict[locKey] = new StageMapDataBundle
@@ -383,7 +383,7 @@ public class StageSaveVariationConsistencyTests
         ExploreMapData mapData = new ExploreMapData();
         ExploreFloorData floor0 = new ExploreFloorData();
         ExploreNode battleNode = new ExploreNode(0, 0);
-        battleNode.encounterData.locationType = LocationType.Temple;
+        battleNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         battleNode.encounterData.encountType = EncountType.Battle;
         battleNode.encounterData.battleDataId = "Battle_Save_Test";
         battleNode.encounterData.mapDataId = "Map_Temple_Battle_2";
@@ -416,7 +416,7 @@ public class StageSaveVariationConsistencyTests
         Assert.AreEqual("Battle_Save_Test", runManager.currentExploreNode.encounterData.battleDataId);
 
         // 2. 구버전 세이브(stageSeed 필드 누락 JSON) 역직렬화 시 기본값 0으로 안전 복원 검증
-        string legacyJson = "{\"floors\":[{\"nodes\":[{\"floor\":1,\"index\":2,\"encounterData\":{\"locationType\":2,\"encountType\":5,\"mapDataId\":\"\",\"battleDataId\":\"Battle_Legacy\"}}]}]}";
+        string legacyJson = "{\"floors\":[{\"nodes\":[{\"floor\":1,\"index\":2,\"encounterData\":{\"locationType\":\"Temple\",\"encountType\":5,\"mapDataId\":\"\",\"battleDataId\":\"Battle_Legacy\"}}]}]}";
         ExploreMapData legacyDeserialized = JsonUtility.FromJson<ExploreMapData>(legacyJson);
         Assert.IsNotNull(legacyDeserialized);
         Assert.AreEqual(string.Empty, legacyDeserialized.floors[0].nodes[0].encounterData.mapDataId);
@@ -449,7 +449,7 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO battleMap1 = CreateBattleMapData(
             "Map_Temple_Battle_1",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[]
             {
@@ -463,7 +463,7 @@ public class StageSaveVariationConsistencyTests
 
         MapDataSO battleMap2 = CreateBattleMapData(
             "Map_Temple_Battle_2",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[]
             {
@@ -491,7 +491,7 @@ public class StageSaveVariationConsistencyTests
         // 1차 진입: 맵 및 스폰 생성 후 JSON 직렬화 (실제 다층 탐험 맵 구조 0..2 구성)
         var (_, runManager1, stageManager1, playerChar1) = CreateTestSession();
         ExploreNode initialNode = new ExploreNode(2, 1);
-        initialNode.encounterData.locationType = LocationType.Temple;
+        initialNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         initialNode.encounterData.encountType = EncountType.Battle;
         initialNode.encounterData.battleDataId = "Battle_MultiMap_Test";
         initialNode.encounterData.mapDataId = "Map_Temple_Battle_2";
@@ -556,14 +556,14 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO battleMap1 = CreateBattleMapData(
             "Map_Temple_Battle_1",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[] { new Vector2Int(3, 0), new Vector2Int(3, 1), new Vector2Int(4, 0) },
             new[] { new Vector2Int(0, 0), new Vector2Int(0, 1) });
 
         MapDataSO battleMap2 = CreateBattleMapData(
             "Map_Temple_Battle_2",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[] { new Vector2Int(4, 2), new Vector2Int(4, 3), new Vector2Int(5, 2) },
             new[] { new Vector2Int(1, 0), new Vector2Int(1, 1) });
@@ -576,7 +576,7 @@ public class StageSaveVariationConsistencyTests
         var (_, _, stageManager, _) = CreateTestSession();
 
         ExploreNode node = new ExploreNode(1, 0);
-        node.encounterData.locationType = LocationType.Temple;
+        node.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         node.encounterData.encountType = EncountType.Battle;
         node.encounterData.battleDataId = "Battle_Fallback_Test";
         node.encounterData.mapDataId = "Deleted_Or_Invalid_Map_Id";
@@ -605,14 +605,14 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO battleMap1 = CreateBattleMapData(
             "Map_Temple_Battle_1",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[] { new Vector2Int(3, 0), new Vector2Int(3, 1), new Vector2Int(4, 0), new Vector2Int(4, 1) },
             new[] { new Vector2Int(0, 0), new Vector2Int(0, 1), new Vector2Int(0, 2) });
 
         MapDataSO battleMap2 = CreateBattleMapData(
             "Map_Temple_Battle_2",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[] { new Vector2Int(4, 2), new Vector2Int(4, 3), new Vector2Int(5, 2), new Vector2Int(5, 3) },
             new[] { new Vector2Int(1, 0), new Vector2Int(1, 1), new Vector2Int(1, 2) });
@@ -627,12 +627,12 @@ public class StageSaveVariationConsistencyTests
 
         // 시드와 mapDataId가 모두 비어있는 두 개의 독립된 구버전 세이브 노드 시뮬레이션
         ExploreNode legacyNodeA = new ExploreNode(3, 2);
-        legacyNodeA.encounterData.locationType = LocationType.Temple;
+        legacyNodeA.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         legacyNodeA.encounterData.encountType = EncountType.Battle;
         legacyNodeA.encounterData.battleDataId = "Battle_Legacy_Test";
 
         ExploreNode legacyNodeB = new ExploreNode(3, 2);
-        legacyNodeB.encounterData.locationType = LocationType.Temple;
+        legacyNodeB.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         legacyNodeB.encounterData.encountType = EncountType.Battle;
         legacyNodeB.encounterData.battleDataId = "Battle_Legacy_Test";
 
@@ -658,14 +658,14 @@ public class StageSaveVariationConsistencyTests
     [Test]
     public void ExploreMapManager_GenerateMap_PreAssignsStageSeedAndMapDataIdWhenCacheReady()
     {
-        MapDataSO startMap = CreateBattleMapData("Map_Temple_Start_1", LocationType.Temple, EncountType.None, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
-        MapDataSO battleMap1 = CreateBattleMapData("Map_Temple_Battle_1", LocationType.Temple, EncountType.Battle, new[] { new Vector2Int(3, 0) }, new[] { new Vector2Int(0, 0) });
-        MapDataSO battleMap2 = CreateBattleMapData("Map_Temple_Battle_2", LocationType.Temple, EncountType.Battle, new[] { new Vector2Int(4, 1) }, new[] { new Vector2Int(1, 0) });
-        MapDataSO eliteMap = CreateBattleMapData("Map_Temple_Elite_1", LocationType.Temple, EncountType.Elite, new[] { new Vector2Int(3, 1) }, new[] { new Vector2Int(0, 0) });
-        MapDataSO bossMap = CreateBattleMapData("Map_Temple_Boss_1", LocationType.Temple, EncountType.Boss, new[] { new Vector2Int(4, 2) }, new[] { new Vector2Int(0, 0) });
-        MapDataSO secretMap = CreateBattleMapData("Map_Temple_Secret_1", LocationType.Temple, EncountType.Secret, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
-        MapDataSO storeMap = CreateBattleMapData("Map_Temple_Store_1", LocationType.Temple, EncountType.Store, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
-        MapDataSO restoreMap = CreateBattleMapData("Map_Temple_Restore_1", LocationType.Temple, EncountType.Restore, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
+        MapDataSO startMap = CreateBattleMapData("Map_Temple_Start_1", LocationTypeRegistry.DefaultLocationKey, EncountType.None, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
+        MapDataSO battleMap1 = CreateBattleMapData("Map_Temple_Battle_1", LocationTypeRegistry.DefaultLocationKey, EncountType.Battle, new[] { new Vector2Int(3, 0) }, new[] { new Vector2Int(0, 0) });
+        MapDataSO battleMap2 = CreateBattleMapData("Map_Temple_Battle_2", LocationTypeRegistry.DefaultLocationKey, EncountType.Battle, new[] { new Vector2Int(4, 1) }, new[] { new Vector2Int(1, 0) });
+        MapDataSO eliteMap = CreateBattleMapData("Map_Temple_Elite_1", LocationTypeRegistry.DefaultLocationKey, EncountType.Elite, new[] { new Vector2Int(3, 1) }, new[] { new Vector2Int(0, 0) });
+        MapDataSO bossMap = CreateBattleMapData("Map_Temple_Boss_1", LocationTypeRegistry.DefaultLocationKey, EncountType.Boss, new[] { new Vector2Int(4, 2) }, new[] { new Vector2Int(0, 0) });
+        MapDataSO secretMap = CreateBattleMapData("Map_Temple_Secret_1", LocationTypeRegistry.DefaultLocationKey, EncountType.Secret, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
+        MapDataSO storeMap = CreateBattleMapData("Map_Temple_Store_1", LocationTypeRegistry.DefaultLocationKey, EncountType.Store, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
+        MapDataSO restoreMap = CreateBattleMapData("Map_Temple_Restore_1", LocationTypeRegistry.DefaultLocationKey, EncountType.Restore, Array.Empty<Vector2Int>(), new[] { new Vector2Int(0, 0) });
 
         CreateSeededAssetCache(new List<MapDataSO>
         {
@@ -673,7 +673,7 @@ public class StageSaveVariationConsistencyTests
         });
 
         ExploreMapManager exploreMapManager = new ExploreMapManager();
-        exploreMapManager.GenerateMap(6, 0, LocationType.Temple);
+        exploreMapManager.GenerateMap(6, 0, LocationTypeRegistry.DefaultLocationKey);
 
         Assert.IsNotNull(exploreMapManager.MapData);
         Assert.AreEqual(6, exploreMapManager.MapData.floors.Count);
@@ -702,7 +702,7 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO battleMap1 = CreateBattleMapData(
             "Map_Temple_Battle_1",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[]
             {
@@ -716,7 +716,7 @@ public class StageSaveVariationConsistencyTests
 
         MapDataSO battleMap2 = CreateBattleMapData(
             "Map_Temple_Battle_2",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[]
             {
@@ -745,7 +745,7 @@ public class StageSaveVariationConsistencyTests
 
         ExploreFloorData floor1 = new ExploreFloorData();
         ExploreNode targetNode = new ExploreNode(1, 0);
-        targetNode.encounterData.locationType = LocationType.Temple;
+        targetNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         targetNode.encounterData.encountType = EncountType.Battle;
         targetNode.encounterData.battleDataId = "Battle_MoveNode_Test";
         targetNode.encounterData.mapDataId = string.Empty;
@@ -834,7 +834,7 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO battleMap = CreateBattleMapData(
             "Map_Temple_Battle_Cleared",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Battle,
             new[] { new Vector2Int(3, 0), new Vector2Int(3, 1), new Vector2Int(4, 0) },
             new[] { new Vector2Int(0, 0), new Vector2Int(0, 1) });
@@ -855,7 +855,7 @@ public class StageSaveVariationConsistencyTests
             isCleared = true,
             isVisited = true
         };
-        clearedBattleNode.encounterData.locationType = LocationType.Temple;
+        clearedBattleNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         clearedBattleNode.encounterData.encountType = EncountType.Battle;
         clearedBattleNode.encounterData.battleDataId = "Battle_ClearedRoom_Test";
         clearedBattleNode.encounterData.mapDataId = "Map_Temple_Battle_Cleared";
@@ -906,7 +906,7 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO secretMap = CreateBattleMapData(
             "Map_Temple_Secret_Cleared",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.Secret,
             Array.Empty<Vector2Int>(),
             new[] { new Vector2Int(0, 0) });
@@ -941,7 +941,7 @@ public class StageSaveVariationConsistencyTests
             isCleared = true,
             isVisited = true
         };
-        secretNode.encounterData.locationType = LocationType.Temple;
+        secretNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         secretNode.encounterData.encountType = EncountType.Secret;
         secretNode.encounterData.interactableDataId = secretEvent.ID;
         secretNode.encounterData.mapDataId = "Map_Temple_Secret_Cleared";
@@ -983,7 +983,7 @@ public class StageSaveVariationConsistencyTests
     {
         MapDataSO startMap = CreateBattleMapData(
             "Map_Temple_Start_Altar",
-            LocationType.Temple,
+            LocationTypeRegistry.DefaultLocationKey,
             EncountType.None,
             Array.Empty<Vector2Int>(),
             new[] { new Vector2Int(0, 0) });

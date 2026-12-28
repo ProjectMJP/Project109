@@ -408,7 +408,7 @@ public class CodebaseAuditCriticalFixesTests
         int secretCount = 0;
         for (int trial = 0; trial < 5; trial++)
         {
-            manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+            manager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false);
             for (int f = 0; f < manager.MapData.floors.Count; f++)
             {
                 List<ExploreNode> nodes = manager.MapData.floors[f].nodes;

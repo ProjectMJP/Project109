@@ -70,6 +70,7 @@ public static class EditorTestResetUtility
         NarrativeConditionRegistry.ResetToBuiltInDefaults();
         EventStructs.DamageTypeRegistry.Reset();
         GameItem.Types.WeaponClassRegistry.Reset();
+        LocationTypeRegistry.Reset();
 
         if (resetLocalization)
         {

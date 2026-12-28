@@ -314,7 +314,7 @@ public class ReloadLifecycleTests
             };
             battleDb[testBattle.ID] = testBattle;
 
-            manager.GenerateMap(5, 0, LocationType.Temple);
+            manager.GenerateMap(5, 0, LocationTypeRegistry.DefaultLocationKey);
 
             bool foundAssignedCombatId = false;
             foreach (ExploreFloorData floor in manager.MapData.floors)

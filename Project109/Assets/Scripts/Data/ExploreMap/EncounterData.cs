@@ -58,7 +58,7 @@ public enum BattleExtraRewardType
 [System.Serializable]
 public class EncounterData
 {
-    public LocationType locationType;
+    public string locationType;
     public EncountType encountType;
     public ExtraEncountType extraEncountType;
     public BattleExtraRewardType battleExtraRewardType;
@@ -71,7 +71,7 @@ public class EncounterData
 
     public EncounterData()
     {
-        locationType = LocationType.Temple;
+        locationType = LocationTypeRegistry.DefaultLocationKey;
         encountType = EncountType.None;
         extraEncountType = ExtraEncountType.None;
         battleExtraRewardType = BattleExtraRewardType.None;

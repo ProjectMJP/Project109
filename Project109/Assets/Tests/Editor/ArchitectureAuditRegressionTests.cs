@@ -322,7 +322,7 @@ public class ArchitectureAuditRegressionTests
         ExploreMapData mapData = new ExploreMapData();
         ExploreFloorData floor0 = new ExploreFloorData();
         ExploreNode shopNode = new ExploreNode(0, 0);
-        shopNode.encounterData.locationType = LocationType.Temple;
+        shopNode.encounterData.locationType = LocationTypeRegistry.DefaultLocationKey;
         shopNode.encounterData.encountType = EncountType.Store;
         floor0.nodes.Add(shopNode);
         mapData.floors.Add(floor0);

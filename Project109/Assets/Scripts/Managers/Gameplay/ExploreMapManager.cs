@@ -108,10 +108,16 @@ public class ExploreMapManager
     public void GenerateMap(
         int mapLength,
         int currentMapFloor,
-        LocationType locationType = LocationType.Temple,
+        string locationType = LocationTypeRegistry.DefaultLocationKey,
         bool? enableTruthKeysOverride = null,
         int? runSeedOverride = null)
     {
+        string resolvedLocation = LocationTypeRegistry.GetCanonicalKey(locationType);
+        if (string.IsNullOrEmpty(resolvedLocation))
+        {
+            resolvedLocation = LocationTypeRegistry.DefaultLocationKey;
+        }
+
         int resolvedRunSeed = (runSeedOverride.HasValue && runSeedOverride.Value != 0)
             ? runSeedOverride.Value
             : GenerateNonZeroRunSeed();
@@ -170,7 +176,7 @@ public class ExploreMapManager
             {
                 ExploreNode node = new ExploreNode(index, 0);
                 node.isVisited = true;
-                node.encounterData.locationType = locationType;
+                node.encounterData.locationType = resolvedLocation;
                 node.encounterData.encountType = EncountType.None;
                 node.encounterData.interactableDataId = "Region_Start_Shrine_Data";
                 floorData.nodes.Add(node);
@@ -178,14 +184,14 @@ public class ExploreMapManager
             else if (index == mapLength - 1)
             {
                 ExploreNode node = new ExploreNode(index, 0);
-                node.encounterData.locationType = locationType;
+                node.encounterData.locationType = resolvedLocation;
                 node.encounterData.encountType = EncountType.Boss;
                 floorData.nodes.Add(node);
             }
             else if (index == mapLength / 2)
             {
                 ExploreNode nodeRestore = new ExploreNode(index, 0);
-                nodeRestore.encounterData.locationType = locationType;
+                nodeRestore.encounterData.locationType = resolvedLocation;
                 nodeRestore.encounterData.encountType = EncountType.Restore;
                 nodeRestore.encounterData.interactableDataId = "Restore_Bonfire_Data";
                 floorData.nodes.Add(nodeRestore);
@@ -199,7 +205,7 @@ public class ExploreMapManager
                 for (int nIdx = 0; nIdx < createNodeCount; nIdx++)
                 {
                     ExploreNode node = new ExploreNode(index, nIdx);
-                    node.encounterData.locationType = locationType;
+                    node.encounterData.locationType = resolvedLocation;
                     node.encounterData.encountType = EncountType.Battle;
                     floorData.nodes.Add(node);
                     // 1층(고정 일반 전투) 및 보스 직전 층(고정 망각의 샘)은 반구간 특수 노드 덮어쓰기 대상에서 제외
@@ -526,7 +532,11 @@ public class ExploreMapManager
                 var enc = node.encounterData;
                 if (!enc.encountType.IsCombat()) continue;
 
-                string locationKey = enc.locationType.ToString();
+                string locationKey = LocationTypeRegistry.GetCanonicalKey(enc.locationType);
+                if (string.IsNullOrEmpty(locationKey))
+                {
+                    locationKey = LocationTypeRegistry.DefaultLocationKey;
+                }
                 bool isEarlyNormal = enc.encountType == EncountType.Battle && node.floor <= 5;
                 EncounterProgressionTier tier = EncounterSpawnResolver.GetProgressionTier(node.floor);
                 string tierKey = enc.encountType == EncountType.Battle
@@ -631,7 +641,7 @@ public class ExploreMapManager
     private static bool MatchesBattleLocation(BattleData battle, string locationKey)
     {
         if (string.IsNullOrEmpty(battle.battleLocation) || string.IsNullOrEmpty(locationKey)) return true;
-        return string.Equals(battle.battleLocation, locationKey, System.StringComparison.OrdinalIgnoreCase);
+        return LocationTypeRegistry.AreEqual(battle.battleLocation, locationKey);
     }
 
     private static bool MatchesBattleEncountType(BattleData battle, string expectedTypeStr)
@@ -671,8 +681,14 @@ public class ExploreMapManager
 
                 if (string.IsNullOrEmpty(enc.mapDataId))
                 {
+                    string canonicalLocation = LocationTypeRegistry.GetCanonicalKey(enc.locationType);
+                    if (string.IsNullOrEmpty(canonicalLocation))
+                    {
+                        canonicalLocation = LocationTypeRegistry.DefaultLocationKey;
+                    }
+
                     MapDataSO resolved = StageManager.ResolveMapData(
-                        enc.locationType.ToString(),
+                        canonicalLocation,
                         enc.encountType,
                         preferredMapDataId: null,
                         stageSeed: enc.stageSeed,

@@ -157,7 +157,7 @@ public class StageManager : IInitializable, System.IDisposable
 
     // 이 함수는 노드에 진입할 때 호출됩니다.
     public void GenerateStage(
-        LocationType mapLocation,
+        string mapLocation,
         EncountType EncountType,
         Character playerCharacter = null,
         InteractableData secretEventData = null,
@@ -167,6 +167,12 @@ public class StageManager : IInitializable, System.IDisposable
         bool isNodeCleared = false,
         int floor = -1)
     {
+        string resolvedLocation = LocationTypeRegistry.GetCanonicalKey(mapLocation);
+        if (string.IsNullOrEmpty(resolvedLocation))
+        {
+            resolvedLocation = LocationTypeRegistry.DefaultLocationKey;
+        }
+
         // 플레이어 캐릭터가 인자로 오지 않은 경우 GameSceneManager에서 자동 조회
         Character targetPlayer = playerCharacter != null ? playerCharacter
             : (GameSceneManager.instance != null && GameSceneManager.instance.player != null ? GameSceneManager.instance.player.character : null);
@@ -174,7 +180,7 @@ public class StageManager : IInitializable, System.IDisposable
         ClearStage();
 
         //이전의 맵 타일 및 생성된 오브젝트 제거 후 새롭게 맵 데이터 업데이트 및 타일 생성하도록 코딩 진행
-        UpdateMapData(mapLocation.ToString(), EncountType, preferredMapDataId, stageSeed);
+        UpdateMapData(resolvedLocation, EncountType, preferredMapDataId, stageSeed);
 
         // 1. 이미 존재하는 currentGameMap 인스턴스가 있다면 재사용
         if (currentGameMap == null)
@@ -655,8 +661,27 @@ public class StageManager : IInitializable, System.IDisposable
             }
         }
 
-        // 2. 스테이지 번들에서 해당 EncountType 맵 풀 조회
-        if (AssetCacheManager.instance.TryGetStageMapData(stageName, out StageMapDataBundle stageMapData))
+        string canonicalStage = LocationTypeRegistry.GetCanonicalKey(stageName);
+        if (string.IsNullOrEmpty(canonicalStage))
+        {
+            canonicalStage = LocationTypeRegistry.DefaultLocationKey;
+        }
+
+        // 2. 스테이지 번들에서 해당 EncountType 맵 풀 조회 (미등록 지역 번들 부재 시 기본 지역으로 안전 폴백)
+        bool hasBundle = AssetCacheManager.instance.TryGetStageMapData(canonicalStage, out StageMapDataBundle stageMapData);
+        if (!hasBundle && !LocationTypeRegistry.AreEqual(canonicalStage, LocationTypeRegistry.DefaultLocationKey))
+        {
+            if (AssetCacheManager.instance.TryGetStageMapData(LocationTypeRegistry.DefaultLocationKey, out stageMapData))
+            {
+                hasBundle = true;
+                if (logDiagnostics)
+                {
+                    Debug.LogWarning($"[StageManager] 지역('{canonicalStage}')에 등록된 맵 번들이 없어 기본 지역('{LocationTypeRegistry.DefaultLocationKey}') 번들로 폴백합니다.");
+                }
+            }
+        }
+
+        if (hasBundle)
         {
             List<MapDataSO> targetList = GetMapPoolForEncounter(stageMapData, encountType);
             if (targetList != null && targetList.Count > 0)
@@ -703,7 +728,7 @@ public class StageManager : IInitializable, System.IDisposable
             for (int i = 0; i < AssetCacheManager.instance.mapList.Count; i++)
             {
                 MapDataSO m = AssetCacheManager.instance.mapList[i];
-                if (m != null && m.locationType.ToString() == stageName)
+                if (m != null && LocationTypeRegistry.AreEqual(m.locationType, canonicalStage))
                 {
                     fallbackMap = m;
                     break;

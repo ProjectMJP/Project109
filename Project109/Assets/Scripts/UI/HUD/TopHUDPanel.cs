@@ -509,7 +509,11 @@ public class TopHUDPanel : UIPanelBase
         }
 
         RefreshNodeReopenButton();
+        RefreshLocationFloorText(isDungeonMode);
+    }
 
+    private void RefreshLocationFloorText(bool isDungeonMode)
+    {
         if (locationFloorText == null)
         {
             return;
@@ -517,7 +521,7 @@ public class TopHUDPanel : UIPanelBase
 
         if (!isDungeonMode)
         {
-            locationFloorText.text = "은신처";
+            locationFloorText.text = LocalizationManager.GetOrDefault("location.Hideout.name", "은신처");
             return;
         }
 
@@ -533,7 +537,7 @@ public class TopHUDPanel : UIPanelBase
                 RunManager.instance.currentStage != null &&
                 RunManager.instance.currentStage.currentMapData != null)
             {
-                stageRaw = RunManager.instance.currentStage.currentMapData.locationType.ToString();
+                stageRaw = LocationTypeRegistry.GetCanonicalKey(RunManager.instance.currentStage.currentMapData.locationType);
             }
         }
 
@@ -552,6 +556,7 @@ public class TopHUDPanel : UIPanelBase
     private void HandleLanguageChanged(string _)
     {
         RefreshNodeReopenButton();
+        RefreshLocationFloorText(_currentDisplayMode == TopHUDDisplayMode.Dungeon);
     }
 
     private void EnsureNodeReopenButtonBound()
@@ -767,24 +772,7 @@ public class TopHUDPanel : UIPanelBase
 
     private static string FormatStageDisplayName(string rawStage)
     {
-        if (string.IsNullOrEmpty(rawStage))
-        {
-            return "던전";
-        }
-
-        switch (rawStage)
-        {
-            case "Temple":
-                return "사원 (Temple)";
-            case "Dungeon":
-                return "던전 (Dungeon)";
-            case "Dock":
-                return "항구 (Dock)";
-            case "Hideout":
-                return "은신처";
-            default:
-                return rawStage;
-        }
+        return LocationTypeRegistry.GetDisplayName(rawStage);
     }
 
     private void EnsureTierLayoutReferences()

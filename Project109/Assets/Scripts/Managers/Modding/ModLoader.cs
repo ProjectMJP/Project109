@@ -173,6 +173,8 @@ public class ModLoader
         DamageTypeRegistry.Reset();
         WeaponClassRegistry.Reset();
         WeaponClassRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
+        LocationTypeRegistry.Reset();
+        LocationTypeRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
         _loadedModIds.Clear();
         _currentModLoadOrder = 0;
 
@@ -288,6 +290,14 @@ public class ModLoader
         if (Directory.Exists(weaponClassesPath))
         {
             LoadWeaponClassesFromPath(weaponClassesPath, modId);
+        }
+
+        // [지역(Locations) 레지스트리 등록]
+        // Core -> 유저 모드 오름차순으로 YAML/Locations/*.yaml을 결정론적 등록합니다.
+        string locationsPath = Path.Combine(modDir, "YAML", "Locations");
+        if (Directory.Exists(locationsPath))
+        {
+            LoadLocationsFromPath(locationsPath, modId);
         }
 
         // [루아 스크립트 경로 등록]
@@ -406,7 +416,13 @@ public class ModLoader
         string battlesPath = Path.Combine(modDir, "YAML", "Battles");
         if (Directory.Exists(battlesPath))
         {
-            LoadDataFromPath(battlesPath, modDir, BattleDatabase, d => d.ID, "전투");
+            LoadDataFromPath(battlesPath, modDir, BattleDatabase, d => d.ID, "전투", battle =>
+            {
+                if (!string.IsNullOrWhiteSpace(battle.battleLocation))
+                {
+                    battle.battleLocation = LocationTypeRegistry.ResolveKeyForMod(modId, battle.battleLocation);
+                }
+            });
         }
 
         // [다이얼로그(Dialogue) 로딩]
@@ -613,6 +629,71 @@ public class ModLoader
             catch (Exception e)
             {
                 Debug.LogError($"[ModLoader] 무기군 YAML 파싱 에러 ({file}):\n{e.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 지정한 YAML/Locations 디렉터리에서 모든 *.yaml 파일을 알파벳 오름차순으로 읽어
+    /// LocationTypeRegistry에 등록합니다.
+    /// </summary>
+    public static void LoadLocationsFromPath(string locationsPath, string modId)
+    {
+        if (string.IsNullOrEmpty(locationsPath) || !Directory.Exists(locationsPath))
+        {
+            return;
+        }
+
+        string[] yamlFiles = Directory.GetFiles(locationsPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
+
+        foreach (string file in yamlFiles)
+        {
+            try
+            {
+                string yamlContent = File.ReadAllText(file);
+                LocationTypeData data = _yamlDeserializer.Deserialize<LocationTypeData>(yamlContent);
+                if (data == null) continue;
+
+                if (!string.IsNullOrWhiteSpace(data.locationId))
+                {
+                    LocationTypeRegistry.RegisterForMod(
+                        modId,
+                        data.locationId,
+                        data.displayName,
+                        data.sortOrder);
+                }
+
+                if (data.locations != null)
+                {
+                    for (int i = 0; i < data.locations.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(data.locations[i]))
+                        {
+                            LocationTypeRegistry.RegisterForMod(modId, data.locations[i]);
+                        }
+                    }
+                }
+
+                if (data.entries != null)
+                {
+                    for (int i = 0; i < data.entries.Count; i++)
+                    {
+                        LocationTypeEntryData entry = data.entries[i];
+                        if (entry != null && !string.IsNullOrWhiteSpace(entry.locationId))
+                        {
+                            LocationTypeRegistry.RegisterForMod(
+                                modId,
+                                entry.locationId,
+                                entry.displayName,
+                                entry.sortOrder);
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[ModLoader] 지역 YAML 파싱 에러 ({file}):\n{e.Message}");
             }
         }
     }

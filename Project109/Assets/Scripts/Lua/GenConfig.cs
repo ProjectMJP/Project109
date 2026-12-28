@@ -99,6 +99,7 @@ public static class GenConfig
         typeof(HazardTargetFaction),
         typeof(EventStructs.DamageTypeRegistry),
         typeof(GameItem.Types.WeaponClassRegistry),
+        typeof(LocationTypeRegistry),
         typeof(EventPriority),
 
         // Collections

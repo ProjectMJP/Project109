@@ -71,7 +71,7 @@ public class ExploreMapAndWeaponClassTests
 
         for (int trial = 0; trial < 10; trial++)
         {
-            manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+            manager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false);
 
             Assert.IsNotNull(manager.MapData);
             Assert.AreEqual(15, manager.MapData.floors.Count);
@@ -132,7 +132,7 @@ public class ExploreMapAndWeaponClassTests
     public void ExploreMapManager_TruthKeyNodes_PersistInJsonAndShowGlobalMarkerThroughFog()
     {
         ExploreMapManager manager = new ExploreMapManager();
-        manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true);
+        manager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: true);
 
         ExploreNode emeraldNode = null;
         ExploreNode sapphireNode = null;
@@ -283,7 +283,7 @@ public class ExploreMapAndWeaponClassTests
     public void ExploreMapManager_FogOfWar_RevealsCurrentFloorPlusThreeFloorsAhead_AndMidFloor()
     {
         ExploreMapManager manager = new ExploreMapManager();
-        manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false);
+        manager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false);
 
         // 0층 기준 현재 층(0층) + 앞 3층(1, 2, 3층) 및 중간 거점(7층)만 공개되어야 함
         for (int f = 0; f < manager.MapData.floors.Count; f++)
@@ -531,7 +531,7 @@ public class ExploreMapAndWeaponClassTests
         ExploreMapManager manager = new ExploreMapManager();
         for (int seed = 1; seed <= 250; seed++)
         {
-            manager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: seed);
+            manager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: true, runSeedOverride: seed);
             Assert.AreEqual(seed, manager.CurrentRunSeed);
             Assert.AreEqual(seed, manager.MapData.runSeed);
             Assert.IsTrue(
@@ -558,13 +558,13 @@ public class ExploreMapAndWeaponClassTests
 
         UnityEngine.Random.InitState(98765);
         ExploreMapManager managerA = new ExploreMapManager();
-        managerA.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+        managerA.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
         int actualUnityNext = UnityEngine.Random.Range(0, 100000);
 
         Assert.AreEqual(expectedUnityNext, actualUnityNext, "ExploreMapManager.GenerateMap이 전역 UnityEngine.Random 상태를 오염시키면 안 됩니다.");
 
         ExploreMapManager managerB = new ExploreMapManager();
-        managerB.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+        managerB.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
 
         Assert.AreEqual(managerA.MapData.floors.Count, managerB.MapData.floors.Count);
         for (int f = 0; f < managerA.MapData.floors.Count; f++)
@@ -895,7 +895,7 @@ public class ExploreMapAndWeaponClassTests
             for (int i = 0; i < sampleEvents.Count; i++) loader.InteractableDatabase[sampleEvents[i].ID] = sampleEvents[i];
 
             ExploreMapManager mapFwd = new ExploreMapManager();
-            mapFwd.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+            mapFwd.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
 
             // 역순 삽입
             loader.BattleDatabase.Clear();
@@ -904,7 +904,7 @@ public class ExploreMapAndWeaponClassTests
             for (int i = sampleEvents.Count - 1; i >= 0; i--) loader.InteractableDatabase[sampleEvents[i].ID] = sampleEvents[i];
 
             ExploreMapManager mapRev = new ExploreMapManager();
-            mapRev.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
+            mapRev.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: true, runSeedOverride: testRunSeed);
 
             Assert.AreEqual(mapFwd.MapData.floors.Count, mapRev.MapData.floors.Count);
             for (int f = 0; f < mapFwd.MapData.floors.Count; f++)

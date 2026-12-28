@@ -646,7 +646,7 @@ public class ShopSystemTests
 
         // 새 지역 탐험 맵 생성(ExploreMapManager.GenerateMap) 시 ShopRerollCount가 0으로 초기화되는지 검증
         ExploreMapManager exploreMapManager = new ExploreMapManager();
-        exploreMapManager.GenerateMap(15, 1, LocationType.Temple);
+        exploreMapManager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey);
         Assert.AreEqual(0, player.playerStat.ShopRerollCount);
         Assert.AreEqual(50, secondShop.GetCurrentRerollCost(player));
 
@@ -697,7 +697,7 @@ public class ShopSystemTests
     public void ExploreMapManager_GenerateMap15_Floor7IsSingleRestoreNode()
     {
         ExploreMapManager manager = new ExploreMapManager();
-        manager.GenerateMap(15, 0, LocationType.Temple);
+        manager.GenerateMap(15, 0, LocationTypeRegistry.DefaultLocationKey);
 
         Assert.IsNotNull(manager.MapData);
         Assert.AreEqual(15, manager.MapData.floors.Count);
@@ -918,7 +918,7 @@ public class ShopSystemTests
         MapDataSO nextMap = Track(ScriptableObject.CreateInstance<MapDataSO>());
         nextMap.name = "Temple_Store_Next_Test";
         nextMap.stageName = "Temple";
-        nextMap.locationType = LocationType.Temple;
+        nextMap.locationType = LocationTypeRegistry.DefaultLocationKey;
         nextMap.EncountType = EncountType.Store;
         nextMap.width = 4;
         nextMap.height = 4;
@@ -930,7 +930,7 @@ public class ShopSystemTests
         SetPrivateField(cache, "stageMapDataDict", new Dictionary<string, StageMapDataBundle>
         {
             {
-                LocationType.Temple.ToString(),
+                LocationTypeRegistry.DefaultLocationKey,
                 new StageMapDataBundle
                 {
                     stageName = "Temple",
@@ -1020,7 +1020,7 @@ public class ShopSystemTests
             encounterData = new EncounterData
             {
                 encountType = EncountType.Store,
-                locationType = LocationType.Temple,
+                locationType = LocationTypeRegistry.DefaultLocationKey,
                 mapDataId = nextMap.ID
             }
         });

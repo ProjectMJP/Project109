@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Map_Temple_Start_1
   m_EditorClassIdentifier: Assembly-CSharp::MapDataSO
   stageName: Map_Temple_Start_1
-  locationType: 2
+  locationType: Temple
   EncountType: 0
   width: 9
   height: 9

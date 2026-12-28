@@ -102,7 +102,7 @@ public class AssetCacheManager : MonoBehaviour
 
     public IList<MapDataSO> mapList;
     private Dictionary<string, MapDataSO> mapDict = new Dictionary<string, MapDataSO>();
-    private Dictionary<string, StageMapDataBundle> stageMapDataDict = new Dictionary<string, StageMapDataBundle>();
+    private Dictionary<string, StageMapDataBundle> stageMapDataDict = new Dictionary<string, StageMapDataBundle>(StringComparer.OrdinalIgnoreCase);
 
     public IList<GameObject> modelList;
     private Dictionary<string, GameObject> modelDict = new Dictionary<string, GameObject>();
@@ -181,7 +181,11 @@ public class AssetCacheManager : MonoBehaviour
             }
 
             Debug.Log($"mapData : {mapData.stageName}");
-            string locationKey = mapData.locationType.ToString();
+            string locationKey = LocationTypeRegistry.GetCanonicalKey(mapData.locationType);
+            if (string.IsNullOrEmpty(locationKey))
+            {
+                locationKey = LocationTypeRegistry.DefaultLocationKey;
+            }
             if (!stageMapDataDict.ContainsKey(locationKey))
             {
                 Debug.Log($"stageMapData 추가 : {locationKey}");
@@ -477,7 +481,16 @@ public class AssetCacheManager : MonoBehaviour
 
 
     public bool TryGetMap(string name, out MapDataSO mapData) => mapDict.TryGetValue(name, out mapData);
-    public bool TryGetStageMapData(string name, out StageMapDataBundle stageMapData) => stageMapDataDict.TryGetValue(name, out stageMapData);
+    public bool TryGetStageMapData(string name, out StageMapDataBundle stageMapData)
+    {
+        string canonical = LocationTypeRegistry.GetCanonicalKey(name);
+        if (string.IsNullOrEmpty(canonical))
+        {
+            stageMapData = default;
+            return false;
+        }
+        return stageMapDataDict.TryGetValue(canonical, out stageMapData);
+    }
     public bool TryGetModel(string name, out GameObject model) => modelDict.TryGetValue(name, out model);
     public bool TryGetTexture(string name, out Sprite texture) => textureDict.TryGetValue(name, out texture);
     public bool TryGetUI(string name, out GameObject uiPrefab) => uiDict.TryGetValue(name, out uiPrefab);

@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Map_Hideout
   m_EditorClassIdentifier: Assembly-CSharp::MapDataSO
   stageName: Hideout
-  locationType: 0
+  locationType: Hideout
   EncountType: 0
   width: 9
   height: 9

@@ -584,7 +584,7 @@ public class TopHUDModeSeparationTests
         GameObject runGo = Track(new GameObject("[TestRunManager]"));
         RunManager runManager = runGo.AddComponent<RunManager>();
         InvokePrivateMethod(runManager, "Awake");
-        runManager.exploreMapManager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false, runSeedOverride: 18101);
+        runManager.exploreMapManager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false, runSeedOverride: 18101);
         runManager.currentExploreNode = runManager.exploreMapManager.MapData.floors[0].nodes[0];
         topHud.SetDisplayMode(TopHUDDisplayMode.Dungeon);
 
@@ -670,7 +670,7 @@ public class TopHUDModeSeparationTests
         GameObject runGo = Track(new GameObject("[TestRunManager]"));
         RunManager runManager = runGo.AddComponent<RunManager>();
         InvokePrivateMethod(runManager, "Awake");
-        runManager.exploreMapManager.GenerateMap(15, 1, LocationType.Temple, enableTruthKeysOverride: false, runSeedOverride: 18102);
+        runManager.exploreMapManager.GenerateMap(15, 1, LocationTypeRegistry.DefaultLocationKey, enableTruthKeysOverride: false, runSeedOverride: 18102);
         runManager.currentExploreNode = runManager.exploreMapManager.MapData.floors[0].nodes[0];
         runManager.currentExploreMapFloor = 0;
         topHud.SetDisplayMode(TopHUDDisplayMode.Dungeon);

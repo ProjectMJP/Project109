@@ -52,13 +52,16 @@
     <type fullname="StarterKitData" preserve="all"/>
     <type fullname="WeaponClassEntryData" preserve="all"/>
     <type fullname="WeaponClassData" preserve="all"/>
+    <type fullname="LocationTypeEntryData" preserve="all"/>
+    <type fullname="LocationTypeData" preserve="all"/>
 
     <!-- YAML 및 Lua에서 참조하는 전역 열거형/구조체 -->
     <type fullname="LookDirection" preserve="all"/>
     <type fullname="FacingZone" preserve="all"/>
     <type fullname="FacingHitRelation" preserve="all"/>
     <type fullname="FacingOriginMode" preserve="all"/>
-    <type fullname="LocationType" preserve="all"/>
+    <type fullname="LocationTypeMetadata" preserve="all"/>
+    <type fullname="LocationTypeRegistry" preserve="all"/>
     <type fullname="EncountType" preserve="all"/>
     <type fullname="TruthKeyType" preserve="all"/>
     <type fullname="ExtraEncountType" preserve="all"/>
