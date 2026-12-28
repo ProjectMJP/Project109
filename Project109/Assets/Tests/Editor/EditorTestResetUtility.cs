@@ -72,6 +72,7 @@ public static class EditorTestResetUtility
         GameItem.Types.WeaponClassRegistry.Reset();
         LocationTypeRegistry.Reset();
         StatTargetRegistry.Reset();
+        CombatVFXPresetRegistry.Reset();
 
         if (resetLocalization)
         {

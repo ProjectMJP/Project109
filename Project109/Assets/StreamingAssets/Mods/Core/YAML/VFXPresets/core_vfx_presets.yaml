@@ -1,0 +1,19 @@
+# Core 모드 기본 공용 전투 VFX 프리셋 15종 정의 (SSOT)
+# 엔진 기본 16개 슬롯(0=None, 1..15=공용 프로시저럴 프리셋)은 불변 ID로 선등록되며,
+# 유저 모드는 자체 YAML/VFXPresets/*.yaml에 커스텀 프리셋을 선언하면 "modId:presetName"으로 결정론적 등록됩니다.
+presets:
+  - Slash
+  - Thrust
+  - Projectile
+  - AoEWave
+  - HitImpact
+  - ShieldGain
+  - ShieldBlock
+  - ShieldBreak
+  - Heal
+  - BuffAura
+  - DebuffMark
+  - StepDust
+  - DashDust
+  - DeathBurst
+  - PlayerDeath

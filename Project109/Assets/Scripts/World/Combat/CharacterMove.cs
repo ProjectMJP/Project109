@@ -567,7 +567,7 @@ public class CharacterMove
             {
                 lastDustStepIndex = currentIndex;
                 Vector3 dir = stepTile.transform.position - this.character.transform.position;
-                EmitMoveDustVfx(CombatVFXPreset.DashDust, dir);
+                EmitMoveDustVfx(CombatVFXPresetRegistry.DashDustId, dir);
             }
 
             float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
@@ -606,24 +606,24 @@ public class CharacterMove
     /// 이동 플래그와 속도 배율에 따라 일반 이동 먼지(StepDust)와 돌진·강제 이동 먼지(DashDust)를 구분합니다.
     /// 순간이동(Teleport)은 이동 먼지를 생성하지 않습니다.
     /// </summary>
-    public static CombatVFXPreset ResolveMoveDustPreset(MoveFlag moveFlags, float speedMultiplier)
+    public static int ResolveMoveDustPreset(MoveFlag moveFlags, float speedMultiplier)
     {
         if (moveFlags.HasFlag(MoveFlag.Teleport))
         {
-            return CombatVFXPreset.None;
+            return CombatVFXPresetRegistry.NoneId;
         }
 
         if (moveFlags.HasFlag(MoveFlag.Forced) || moveFlags.HasFlag(MoveFlag.Dash) || speedMultiplier >= 1.5f)
         {
-            return CombatVFXPreset.DashDust;
+            return CombatVFXPresetRegistry.DashDustId;
         }
 
-        return CombatVFXPreset.StepDust;
+        return CombatVFXPresetRegistry.StepDustId;
     }
 
-    private void EmitMoveDustVfx(CombatVFXPreset preset, Vector3 travelDirection)
+    private void EmitMoveDustVfx(int presetId, Vector3 travelDirection)
     {
-        if (preset == CombatVFXPreset.None || this.character == null || CombatVFXServiceLocator.Current == null)
+        if (presetId == CombatVFXPresetRegistry.NoneId || this.character == null || CombatVFXServiceLocator.Current == null)
         {
             return;
         }
@@ -635,10 +635,10 @@ public class CharacterMove
 
         float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
         CombatVFXRequest req = CombatVFXRequest.Create(
-            preset,
+            presetId,
             this.character.transform.position + Vector3.up * 0.06f,
             rot,
-            scale: preset == CombatVFXPreset.DashDust ? 1.05f : 0.85f,
+            scale: presetId == CombatVFXPresetRegistry.DashDustId ? 1.05f : 0.85f,
             speedScale: battleSpeed);
         CombatVFXServiceLocator.Play(in req);
     }
@@ -722,7 +722,7 @@ public class CharacterMove
         Vector3 targetPosXZ = new Vector3(targetTile.transform.position.x, startPos.y, targetTile.transform.position.z);
         Vector3 midPoint = Vector3.Lerp(startPos, targetPosXZ, 0.5f);
         float baseEffectiveSpeed = moveSpeed * Mathf.Max(0.1f, speedMultiplier);
-        EmitMoveDustVfx(CombatVFXPreset.DashDust, targetPosXZ - startPos);
+        EmitMoveDustVfx(CombatVFXPresetRegistry.DashDustId, targetPosXZ - startPos);
 
         while (Vector3.Distance(this.character.transform.position, midPoint) > 0.02f)
         {
@@ -898,7 +898,7 @@ public class CharacterMove
         int currentIndex = 0;
         int lastSidestepTriggeredIndex = -1;
         int lastDustStepIndex = -1;
-        CombatVFXPreset moveDustPreset = ResolveMoveDustPreset(moveFlags, speedMultiplier);
+        int moveDustPresetId = ResolveMoveDustPreset(moveFlags, speedMultiplier);
         bool interruptedMidPath = false;
         while (currentIndex < movePath.Count)
         {
@@ -916,11 +916,11 @@ public class CharacterMove
                 continue;
             }
 
-            if (currentIndex != lastDustStepIndex && moveDustPreset != CombatVFXPreset.None)
+            if (currentIndex != lastDustStepIndex && moveDustPresetId != CombatVFXPresetRegistry.NoneId)
             {
                 lastDustStepIndex = currentIndex;
                 Vector3 dustDir = stepTile.transform.position - this.character.transform.position;
-                EmitMoveDustVfx(moveDustPreset, dustDir);
+                EmitMoveDustVfx(moveDustPresetId, dustDir);
             }
 
             // 아군 점유 타일 경유 통과 시 서 있던 아군 모델 비켜서기 오프셋 연출 1회 트리거

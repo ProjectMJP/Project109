@@ -5,58 +5,24 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
-/// 카테고리별 공용 경량 전투 VFX 프리셋 15종(및 미지정/비활성 None) 열거형입니다.
-/// 시전/공격 측은 CardData YAML의 vfxPreset으로 지정하고,
-/// 피격·이동·사망 결과 측은 전투 이벤트/액션에서 자동 분기합니다.
-/// </summary>
-public enum CombatVFXPreset
-{
-    None = 0,
-    Slash = 1,
-    Thrust = 2,
-    Projectile = 3,
-    AoEWave = 4,
-    HitImpact = 5,
-    ShieldGain = 6,
-    ShieldBlock = 7,
-    ShieldBreak = 8,
-    Heal = 9,
-    BuffAura = 10,
-    DebuffMark = 11,
-    StepDust = 12,
-    DashDust = 13,
-    DeathBurst = 14,
-    PlayerDeath = 15
-}
-
-/// <summary>
-/// CombatVFXPreset 문자열 파싱·유효성 검증·기본 색상(Hex/Color) 조회용 순수 유틸리티입니다.
+/// 전투 VFX 프리셋 문자열 파싱·유효성 검증·기본 색상(Hex/Color) 조회용 순수 유틸리티입니다.
+/// 동적 레지스트리(CombatVFXPresetRegistry)에 위임하여 기본 15종(및 None)과 유저 모드 커스텀 프리셋을 동일하게 처리합니다.
 /// </summary>
 public static class CombatVFXPresetUtility
 {
-    public const int PresetEnumCount = 16; // None(0) + 15종 프리셋
-
     /// <summary>
-    /// 문자열을 CombatVFXPreset으로 대소문자 구분 없이 파싱합니다.
-    /// 빈 문자열이나 null은 false를 반환합니다.
+    /// 문자열을 등록된 전투 VFX 프리셋 정수 ID로 대소문자 구분 없이 파싱합니다.
+    /// 빈 문자열이나 미등록 키는 false와 CombatVFXPresetRegistry.NoneId를 반환합니다.
     /// </summary>
-    public static bool TryParsePreset(string raw, out CombatVFXPreset preset)
+    public static bool TryParsePreset(string raw, out int presetId)
     {
-        if (string.IsNullOrWhiteSpace(raw))
+        if (CombatVFXPresetRegistry.TryGetId(raw, out int parsedId))
         {
-            preset = CombatVFXPreset.None;
-            return false;
-        }
-
-        string trimmed = raw.Trim();
-        if (Enum.TryParse(trimmed, ignoreCase: true, out CombatVFXPreset parsed) &&
-            Enum.IsDefined(typeof(CombatVFXPreset), parsed))
-        {
-            preset = parsed;
+            presetId = parsedId;
             return true;
         }
 
-        preset = CombatVFXPreset.None;
+        presetId = CombatVFXPresetRegistry.NoneId;
         return false;
     }
 
@@ -78,36 +44,19 @@ public static class CombatVFXPresetUtility
     /// <summary>
     /// YAML vfxColor 오버라이드가 없을 때 각 프리셋이 사용하는 기본 시맨틱 색상을 반환합니다.
     /// </summary>
-    public static Color GetDefaultColor(CombatVFXPreset preset)
+    public static Color GetDefaultColor(int presetId)
     {
-        switch (preset)
-        {
-            case CombatVFXPreset.Slash: return new Color(0.98f, 0.92f, 0.78f, 1f);
-            case CombatVFXPreset.Thrust: return new Color(0.95f, 0.96f, 1.00f, 1f);
-            case CombatVFXPreset.Projectile: return new Color(1.00f, 0.78f, 0.36f, 1f);
-            case CombatVFXPreset.AoEWave: return new Color(1.00f, 0.56f, 0.24f, 1f);
-            case CombatVFXPreset.HitImpact: return new Color(1.00f, 0.42f, 0.26f, 1f);
-            case CombatVFXPreset.ShieldGain: return new Color(0.36f, 0.78f, 1.00f, 1f);
-            case CombatVFXPreset.ShieldBlock: return new Color(0.58f, 0.90f, 1.00f, 1f);
-            case CombatVFXPreset.ShieldBreak: return new Color(0.70f, 0.95f, 1.00f, 1f);
-            case CombatVFXPreset.Heal: return new Color(0.32f, 0.90f, 0.56f, 1f);
-            case CombatVFXPreset.BuffAura: return new Color(0.98f, 0.80f, 0.28f, 1f);
-            case CombatVFXPreset.DebuffMark: return new Color(0.72f, 0.34f, 0.92f, 1f);
-            case CombatVFXPreset.StepDust: return new Color(0.76f, 0.70f, 0.60f, 0.72f);
-            case CombatVFXPreset.DashDust: return new Color(0.88f, 0.84f, 0.74f, 0.92f);
-            case CombatVFXPreset.DeathBurst: return new Color(0.92f, 0.26f, 0.22f, 1f);
-            case CombatVFXPreset.PlayerDeath: return new Color(0.98f, 0.22f, 0.26f, 1f);
-            default: return Color.white;
-        }
+        return CombatVFXPresetRegistry.GetDefaultColor(presetId);
     }
 }
 
 /// <summary>
-/// 전투 VFX 단발 재생 요청 페이로드입니다. 핫패스 힙 할당을 피하기 위해 값 타입(struct)으로 정의합니다.
+/// 전투 VFX 단발 재생 요청 페이로드입니다. 핫패스 힙 할당 및 문자열 조회를 피하기 위해
+/// 값 타입(struct)과 동적 레지스트리 정수 ID(presetId)로 정의합니다.
 /// </summary>
 public struct CombatVFXRequest
 {
-    public CombatVFXPreset preset;
+    public int presetId;
     public Vector3 position;
     public Quaternion rotation;
     public Vector3 targetPosition;
@@ -121,7 +70,7 @@ public struct CombatVFXRequest
     public float suppressDuplicateWindow;
 
     public static CombatVFXRequest Create(
-        CombatVFXPreset preset,
+        int presetId,
         Vector3 position,
         Quaternion? rotation = null,
         Color? colorOverride = null,
@@ -132,7 +81,7 @@ public struct CombatVFXRequest
     {
         return new CombatVFXRequest
         {
-            preset = preset,
+            presetId = presetId,
             position = position,
             rotation = rotation.HasValue ? rotation.Value : Quaternion.identity,
             targetPosition = position,
@@ -146,10 +95,36 @@ public struct CombatVFXRequest
             suppressDuplicateWindow = suppressDuplicateWindow > 0f ? suppressDuplicateWindow : 0f
         };
     }
+
+    /// <summary>
+    /// 문자열 프리셋 키를 레지스트리 ID로 해석해 요청 페이로드를 생성합니다.
+    /// 미등록 키는 InvalidId(-1)로 설정되어 재생 시 에러 없이 안전하게 무시됩니다.
+    /// </summary>
+    public static CombatVFXRequest CreateByKey(
+        string presetKey,
+        Vector3 position,
+        Quaternion? rotation = null,
+        Color? colorOverride = null,
+        float scale = 1f,
+        bool useUnscaledTime = false,
+        float speedScale = 1f,
+        float suppressDuplicateWindow = 0f)
+    {
+        int resolvedId = CombatVFXPresetRegistry.GetId(presetKey);
+        return Create(
+            resolvedId,
+            position,
+            rotation,
+            colorOverride,
+            scale,
+            useUnscaledTime,
+            speedScale,
+            suppressDuplicateWindow);
+    }
 }
 
 /// <summary>
-/// L0 코어 계층에서 공용 전투 VFX 풀링 재생 기능을 추상화하는 서비스 계약입니다.
+/// L0 코어 계층에서 공용·커스텀 전투 VFX 풀링 재생 기능을 추상화하는 서비스 계약입니다.
 /// L2 World 계층이 L3 Managers(CombatVFXManager)를 직접 역참조하지 않도록 분리합니다.
 /// </summary>
 public interface ICombatVFXService
@@ -159,6 +134,16 @@ public interface ICombatVFXService
     int PendingSpawnCount { get; }
 
     bool Play(in CombatVFXRequest request);
+
+    /// <summary>
+    /// 등록된 프리셋 키로 VFX를 재생합니다. 미등록 키나 "None"이면 예외 없이 false를 반환합니다.
+    /// </summary>
+    bool PlayByKey(string presetKey, Vector3 position, float scale = 1f, string colorHex = null);
+
+    /// <summary>
+    /// 동적 레지스트리 정수 ID로 VFX를 재생합니다. 미등록 ID나 NoneId(0)이면 예외 없이 false를 반환합니다.
+    /// </summary>
+    bool PlayById(int presetId, Vector3 position, float scale = 1f, string colorHex = null);
 
     /// <summary>
     /// 시전자에서 목표 지점으로 투사체 VFX를 발사하고 예상 비행 시간(초)을 반환합니다.
@@ -195,9 +180,14 @@ public interface ICombatVFXService
         float scale = 1f);
 
     /// <summary>
-    /// 특정 프리셋에 커스텀 프리팹 오버라이드를 등록합니다.
+    /// 지정한 정수 프리셋 ID에 커스텀 프리팹 오버라이드를 등록합니다.
     /// </summary>
-    void RegisterPresetPrefab(CombatVFXPreset preset, GameObject prefab);
+    void RegisterPresetPrefab(int presetId, GameObject prefab);
+
+    /// <summary>
+    /// 지정한 프리셋 키에 커스텀 프리팹 오버라이드를 등록합니다. 미등록 커스텀 키는 자동 등록됩니다.
+    /// </summary>
+    bool RegisterPresetPrefabByKey(string presetKey, GameObject prefab);
 
     /// <summary>
     /// 재생 중인 모든 VFX와 예약된 지연 파동을 즉시 풀에 반환/취소합니다.
@@ -231,6 +221,21 @@ public static class CombatVFXServiceLocator
     public static bool Play(in CombatVFXRequest request)
     {
         return _current != null && _current.Play(in request);
+    }
+
+    public static bool PlayByKey(string presetKey, Vector3 position, float scale = 1f, string colorHex = null)
+    {
+        return _current != null && _current.PlayByKey(presetKey, position, scale, colorHex);
+    }
+
+    public static bool PlayById(int presetId, Vector3 position, float scale = 1f, string colorHex = null)
+    {
+        return _current != null && _current.PlayById(presetId, position, scale, colorHex);
+    }
+
+    public static bool RegisterPresetPrefabByKey(string presetKey, GameObject prefab)
+    {
+        return _current != null && _current.RegisterPresetPrefabByKey(presetKey, prefab);
     }
 
     public static float PlayProjectile(

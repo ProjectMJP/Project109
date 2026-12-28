@@ -166,7 +166,7 @@ public class DestructibleObject : MonoBehaviour, IDamageable
         if (CombatVFXServiceLocator.Current != null)
         {
             CombatVFXRequest hitReq = CombatVFXRequest.Create(
-                CombatVFXPreset.HitImpact,
+                CombatVFXPresetRegistry.HitImpactId,
                 transform.position + Vector3.up * 0.65f,
                 Quaternion.identity,
                 HitFlashTint,
@@ -208,7 +208,7 @@ public class DestructibleObject : MonoBehaviour, IDamageable
         if (CombatVFXServiceLocator.Current != null)
         {
             CombatVFXRequest burstReq = CombatVFXRequest.Create(
-                CombatVFXPreset.DeathBurst,
+                CombatVFXPresetRegistry.DeathBurstId,
                 destroyPos + Vector3.up * 0.45f,
                 Quaternion.identity,
                 DestroyDebrisColor,
@@ -216,7 +216,7 @@ public class DestructibleObject : MonoBehaviour, IDamageable
             CombatVFXServiceLocator.Play(in burstReq);
 
             CombatVFXRequest dustReq = CombatVFXRequest.Create(
-                CombatVFXPreset.AoEWave,
+                CombatVFXPresetRegistry.AoEWaveId,
                 destroyPos + Vector3.up * 0.10f,
                 Quaternion.identity,
                 DestroyDebrisColor,

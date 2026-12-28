@@ -1091,8 +1091,8 @@ public class BattleManager : IInitializable, IDisposable
         {
             EvaluateHitVfx(
                 in info,
-                out CombatVFXPreset primaryPreset,
-                out CombatVFXPreset secondaryPreset,
+                out int primaryPresetId,
+                out int secondaryPresetId,
                 out bool triggerBackstabSpark,
                 out bool triggerCollisionRing);
 
@@ -1100,22 +1100,22 @@ public class BattleManager : IInitializable, IDisposable
             Vector3 hitPos = target.transform.position + Vector3.up * 0.85f;
             Vector3 groundPos = target.transform.position + Vector3.up * 0.10f;
 
-            if (primaryPreset != CombatVFXPreset.None)
+            if (primaryPresetId != CombatVFXPresetRegistry.NoneId)
             {
-                CombatVFXRequest primaryReq = CombatVFXRequest.Create(primaryPreset, hitPos, Quaternion.identity, speedScale: battleSpeed);
+                CombatVFXRequest primaryReq = CombatVFXRequest.Create(primaryPresetId, hitPos, Quaternion.identity, speedScale: battleSpeed);
                 CombatVFXServiceLocator.Play(in primaryReq);
             }
 
-            if (secondaryPreset != CombatVFXPreset.None)
+            if (secondaryPresetId != CombatVFXPresetRegistry.NoneId)
             {
-                CombatVFXRequest secondaryReq = CombatVFXRequest.Create(secondaryPreset, hitPos, Quaternion.identity, speedScale: battleSpeed);
+                CombatVFXRequest secondaryReq = CombatVFXRequest.Create(secondaryPresetId, hitPos, Quaternion.identity, speedScale: battleSpeed);
                 CombatVFXServiceLocator.Play(in secondaryReq);
             }
 
             if (triggerBackstabSpark)
             {
                 CombatVFXRequest backstabReq = CombatVFXRequest.Create(
-                    CombatVFXPreset.HitImpact,
+                    CombatVFXPresetRegistry.HitImpactId,
                     hitPos + Vector3.up * 0.12f,
                     Quaternion.identity,
                     BackstabSparkColor,
@@ -1127,7 +1127,7 @@ public class BattleManager : IInitializable, IDisposable
             if (triggerCollisionRing)
             {
                 CombatVFXRequest collisionReq = CombatVFXRequest.Create(
-                    CombatVFXPreset.AoEWave,
+                    CombatVFXPresetRegistry.AoEWaveId,
                     groundPos,
                     Quaternion.identity,
                     CollisionRingColor,
@@ -1143,13 +1143,13 @@ public class BattleManager : IInitializable, IDisposable
     /// </summary>
     public static void EvaluateHitVfx(
         in DamageInfo info,
-        out CombatVFXPreset primaryPreset,
-        out CombatVFXPreset secondaryPreset,
+        out int primaryPresetId,
+        out int secondaryPresetId,
         out bool triggerBackstabSpark,
         out bool triggerCollisionRing)
     {
-        primaryPreset = CombatVFXPreset.None;
-        secondaryPreset = CombatVFXPreset.None;
+        primaryPresetId = CombatVFXPresetRegistry.NoneId;
+        secondaryPresetId = CombatVFXPresetRegistry.NoneId;
         triggerBackstabSpark = false;
         triggerCollisionRing = false;
 
@@ -1169,24 +1169,24 @@ public class BattleManager : IInitializable, IDisposable
         bool isFullShieldAbsorb = !info.isShieldBroken && (info.isBlocked || (hasShieldDamage && !hasHpDamage));
         if (isFullShieldAbsorb)
         {
-            primaryPreset = CombatVFXPreset.ShieldBlock;
+            primaryPresetId = CombatVFXPresetRegistry.ShieldBlockId;
             return;
         }
 
         if (info.isShieldBroken)
         {
-            primaryPreset = CombatVFXPreset.ShieldBreak;
+            primaryPresetId = CombatVFXPresetRegistry.ShieldBreakId;
             if (hasHpDamage)
             {
-                secondaryPreset = CombatVFXPreset.HitImpact;
+                secondaryPresetId = CombatVFXPresetRegistry.HitImpactId;
             }
         }
         else
         {
-            primaryPreset = CombatVFXPreset.HitImpact;
+            primaryPresetId = CombatVFXPresetRegistry.HitImpactId;
             if (hasShieldDamage)
             {
-                secondaryPreset = CombatVFXPreset.ShieldBlock;
+                secondaryPresetId = CombatVFXPresetRegistry.ShieldBlockId;
             }
         }
 
@@ -1202,7 +1202,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         CombatVFXRequest req = CombatVFXRequest.Create(
-            CombatVFXPreset.ShieldGain,
+            CombatVFXPresetRegistry.ShieldGainId,
             target.transform.position + Vector3.up * 0.10f,
             Quaternion.identity,
             speedScale: Mathf.Max(0.1f, GlobalBattleSpeed),
@@ -1218,7 +1218,7 @@ public class BattleManager : IInitializable, IDisposable
         }
 
         CombatVFXRequest req = CombatVFXRequest.Create(
-            CombatVFXPreset.Heal,
+            CombatVFXPresetRegistry.HealId,
             target.transform.position + Vector3.up * 0.10f,
             Quaternion.identity,
             speedScale: Mathf.Max(0.1f, GlobalBattleSpeed),
@@ -1243,12 +1243,12 @@ public class BattleManager : IInitializable, IDisposable
             return;
         }
 
-        CombatVFXPreset preset = isDebuff
-            ? CombatVFXPreset.DebuffMark
-            : CombatVFXPreset.BuffAura;
+        int presetId = isDebuff
+            ? CombatVFXPresetRegistry.DebuffMarkId
+            : CombatVFXPresetRegistry.BuffAuraId;
 
         CombatVFXRequest req = CombatVFXRequest.Create(
-            preset,
+            presetId,
             effect.target.transform.position + Vector3.up * 0.10f,
             Quaternion.identity,
             speedScale: Mathf.Max(0.1f, GlobalBattleSpeed),
@@ -1290,7 +1290,7 @@ public class BattleManager : IInitializable, IDisposable
             if (CombatVFXServiceLocator.Current != null)
             {
                 CombatVFXRequest playerDeathReq = CombatVFXRequest.Create(
-                    CombatVFXPreset.PlayerDeath,
+                    CombatVFXPresetRegistry.PlayerDeathId,
                     deathPos,
                     Quaternion.identity,
                     scale: 1.55f,
@@ -1308,7 +1308,7 @@ public class BattleManager : IInitializable, IDisposable
         else if (CombatVFXServiceLocator.Current != null)
         {
             CombatVFXRequest enemyDeathReq = CombatVFXRequest.Create(
-                CombatVFXPreset.DeathBurst,
+                CombatVFXPresetRegistry.DeathBurstId,
                 deathPos,
                 Quaternion.identity,
                 scale: 1.15f,

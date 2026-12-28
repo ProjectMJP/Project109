@@ -171,7 +171,7 @@ public class JuggernautChargeAndSpurDashTests
     public void MoveFlagDash_OnlyDashAccumulatesStack_NormalTeleportForcedExcluded()
     {
         Assert.AreEqual((MoveFlag)(1 << 3), MoveFlag.Dash, "MoveFlag.Dash는 1 << 3 비트여야 합니다.");
-        Assert.AreEqual(CombatVFXPreset.DashDust, CharacterMove.ResolveMoveDustPreset(MoveFlag.Dash, 1.0f));
+        Assert.AreEqual(CombatVFXPresetRegistry.DashDustId, CharacterMove.ResolveMoveDustPreset(MoveFlag.Dash, 1.0f));
 
         GameMap map = CreateTestGameMap(8, 3);
         Player player = CreateTestPlayer(map.GetTile(1, 1));

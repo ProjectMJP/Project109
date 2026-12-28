@@ -345,10 +345,10 @@ public class CombatHotpathZeroAllocAndGuardrailTests
         // 1. CombatVFXManager Prewarm & maxPoolPerPreset cap
         GameObject vfxGo = Track(new GameObject("CombatVFX_PrewarmTest"));
         CombatVFXManager vfx = vfxGo.AddComponent<CombatVFXManager>();
-        vfx.Prewarm(CombatVFXPreset.Slash, 3);
-        Assert.AreEqual(3, vfx.GetPooledCount(CombatVFXPreset.Slash));
-        vfx.Prewarm(CombatVFXPreset.Slash, 999);
-        Assert.LessOrEqual(vfx.GetPooledCount(CombatVFXPreset.Slash), 24);
+        vfx.Prewarm(CombatVFXPresetRegistry.SlashId, 3);
+        Assert.AreEqual(3, vfx.GetPooledCount(CombatVFXPresetRegistry.SlashId));
+        vfx.Prewarm(CombatVFXPresetRegistry.SlashId, 999);
+        Assert.LessOrEqual(vfx.GetPooledCount(CombatVFXPresetRegistry.SlashId), 24);
 
         // 2. DamageIndicatorManager Prewarm
         GameObject dmgMgrGo = Track(new GameObject("DamageIndicatorMgr_PrewarmTest"));
@@ -519,9 +519,9 @@ public class CombatHotpathZeroAllocAndGuardrailTests
                 new List<ICharacterController> { new DummyController { controlledCharacter = enemy } });
 
             Assert.Greater(vfx.PooledCount, 0, "첫 전투 InitBattle 직후 핵심 CombatVFX 프리셋이 프리워밍되어야 합니다.");
-            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPreset.Slash), 2);
-            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPreset.HitImpact), 2);
-            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPreset.DeathBurst), 2);
+            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPresetRegistry.SlashId), 2);
+            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPresetRegistry.HitImpactId), 2);
+            Assert.GreaterOrEqual(vfx.GetPooledCount(CombatVFXPresetRegistry.DeathBurstId), 2);
         }
         finally
         {

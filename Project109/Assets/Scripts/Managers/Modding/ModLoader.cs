@@ -177,6 +177,7 @@ public class ModLoader
         LocationTypeRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
         StatTargetRegistry.Reset();
         StatTargetRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
+        CombatVFXPresetRegistry.Reset();
         _loadedModIds.Clear();
         _currentModLoadOrder = 0;
 
@@ -308,6 +309,14 @@ public class ModLoader
         if (Directory.Exists(statsPath))
         {
             LoadStatTargetsFromPath(statsPath, modId);
+        }
+
+        // [전투 VFX 프리셋(VFXPresets) 레지스트리 등록]
+        // Core -> 유저 모드 오름차순으로 YAML/VFXPresets/*.yaml을 결정론적 등록합니다.
+        string vfxPresetsPath = Path.Combine(modDir, "YAML", "VFXPresets");
+        if (Directory.Exists(vfxPresetsPath))
+        {
+            LoadVFXPresetsFromPath(vfxPresetsPath, modId);
         }
 
         // [루아 스크립트 경로 등록]
@@ -785,6 +794,75 @@ public class ModLoader
             catch (Exception e)
             {
                 Debug.LogError($"[ModLoader] 스탯 대상 YAML 파싱 에러 ({file}):\n{e.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 지정한 YAML/VFXPresets 디렉터리에서 모든 *.yaml 파일을 알파벳 오름차순으로 읽어
+    /// CombatVFXPresetRegistry에 등록합니다.
+    /// </summary>
+    public static void LoadVFXPresetsFromPath(string vfxPresetsPath, string modId)
+    {
+        if (string.IsNullOrEmpty(vfxPresetsPath) || !Directory.Exists(vfxPresetsPath))
+        {
+            return;
+        }
+
+        string[] yamlFiles = Directory.GetFiles(vfxPresetsPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
+
+        foreach (string file in yamlFiles)
+        {
+            try
+            {
+                string yamlContent = File.ReadAllText(file);
+                CombatVFXPresetData data = _yamlDeserializer.Deserialize<CombatVFXPresetData>(yamlContent);
+                if (data == null) continue;
+
+                if (!string.IsNullOrWhiteSpace(data.presetId))
+                {
+                    CombatVFXPresetRegistry.RegisterForMod(
+                        modId,
+                        data.presetId,
+                        data.defaultColor,
+                        data.defaultDuration,
+                        data.fallbackPreset,
+                        data.useUnscaledTime);
+                }
+
+                if (data.presets != null)
+                {
+                    for (int i = 0; i < data.presets.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(data.presets[i]))
+                        {
+                            CombatVFXPresetRegistry.RegisterForMod(modId, data.presets[i]);
+                        }
+                    }
+                }
+
+                if (data.entries != null)
+                {
+                    for (int i = 0; i < data.entries.Count; i++)
+                    {
+                        CombatVFXPresetEntryData entry = data.entries[i];
+                        if (entry != null && !string.IsNullOrWhiteSpace(entry.presetId))
+                        {
+                            CombatVFXPresetRegistry.RegisterForMod(
+                                modId,
+                                entry.presetId,
+                                entry.defaultColor,
+                                entry.defaultDuration,
+                                entry.fallbackPreset,
+                                entry.useUnscaledTime);
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[ModLoader] 전투 VFX 프리셋 YAML 파싱 에러 ({file}):\n{e.Message}");
             }
         }
     }

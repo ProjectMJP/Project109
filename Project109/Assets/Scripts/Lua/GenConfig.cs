@@ -102,6 +102,11 @@ public static class GenConfig
         typeof(EventStructs.DamageTypeRegistry),
         typeof(GameItem.Types.WeaponClassRegistry),
         typeof(LocationTypeRegistry),
+        typeof(CombatVFXPresetRegistry),
+        typeof(CombatVFXPresetMetadata),
+        typeof(CombatVFXServiceLocator),
+        typeof(CombatVFXRequest),
+        typeof(ICombatVFXService),
         typeof(EventPriority),
 
         // Collections

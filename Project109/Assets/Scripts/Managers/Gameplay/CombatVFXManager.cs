@@ -14,7 +14,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     [Serializable]
     public struct PresetPrefabEntry
     {
-        public CombatVFXPreset preset;
+        public string presetKey;
         public GameObject prefab;
     }
 
@@ -26,7 +26,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 
     private struct RecentVFXRecord
     {
-        public CombatVFXPreset preset;
+        public int presetId;
         public Vector3 position;
         public float timestamp;
         public float window;
@@ -79,22 +79,22 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         }
     }
 
-    private static readonly CombatVFXPreset[] CorePrewarmPresets =
+    private static readonly int[] CorePrewarmPresetIds =
     {
-        CombatVFXPreset.Slash,
-        CombatVFXPreset.Thrust,
-        CombatVFXPreset.Projectile,
-        CombatVFXPreset.AoEWave,
-        CombatVFXPreset.HitImpact,
-        CombatVFXPreset.ShieldGain,
-        CombatVFXPreset.ShieldBlock,
-        CombatVFXPreset.ShieldBreak,
-        CombatVFXPreset.Heal,
-        CombatVFXPreset.BuffAura,
-        CombatVFXPreset.DebuffMark,
-        CombatVFXPreset.StepDust,
-        CombatVFXPreset.DashDust,
-        CombatVFXPreset.DeathBurst
+        CombatVFXPresetRegistry.SlashId,
+        CombatVFXPresetRegistry.ThrustId,
+        CombatVFXPresetRegistry.ProjectileId,
+        CombatVFXPresetRegistry.AoEWaveId,
+        CombatVFXPresetRegistry.HitImpactId,
+        CombatVFXPresetRegistry.ShieldGainId,
+        CombatVFXPresetRegistry.ShieldBlockId,
+        CombatVFXPresetRegistry.ShieldBreakId,
+        CombatVFXPresetRegistry.HealId,
+        CombatVFXPresetRegistry.BuffAuraId,
+        CombatVFXPresetRegistry.DebuffMarkId,
+        CombatVFXPresetRegistry.StepDustId,
+        CombatVFXPresetRegistry.DashDustId,
+        CombatVFXPresetRegistry.DeathBurstId
     };
 
     [Header("Pool Settings")]
@@ -108,8 +108,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     [Header("Optional Custom Preset Prefabs")]
     [SerializeField] private List<PresetPrefabEntry> presetPrefabs = new List<PresetPrefabEntry>();
 
-    private readonly Stack<CombatVFXInstance>[] _pools = new Stack<CombatVFXInstance>[CombatVFXPresetUtility.PresetEnumCount];
-    private readonly GameObject[] _customPrefabs = new GameObject[CombatVFXPresetUtility.PresetEnumCount];
+    // 동적 레지스트리 정수 ID 기준 O(1) 직접 인덱싱 풀 및 커스텀 프리팹 테이블 (재생 핫패스 딕셔너리·문자열 조회 0건)
+    private readonly List<Stack<CombatVFXInstance>> _pools = new List<Stack<CombatVFXInstance>>(CombatVFXPresetRegistry.BuiltInPresetCount);
+    private readonly List<GameObject> _customPrefabs = new List<GameObject>(CombatVFXPresetRegistry.BuiltInPresetCount);
     private readonly List<CombatVFXInstance> _activeInstances = new List<CombatVFXInstance>(32);
     private readonly List<PendingVFXSpawn> _pendingSpawns = new List<PendingVFXSpawn>(32);
     private readonly List<RecentVFXRecord> _recentRecords = new List<RecentVFXRecord>(16);
@@ -121,6 +122,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     private MaterialPropertyBlock _sharedPropertyBlock;
     private bool _isInitialized;
     private bool _isPrewarmed;
+    private int _syncedResetGeneration = -1;
     private float _internalClock;
 
     public int ActiveCount => _activeInstances.Count;
@@ -130,8 +132,13 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     {
         get
         {
+            if (_isInitialized)
+            {
+                SyncWithRegistryResetIfNeeded();
+            }
+
             int total = 0;
-            for (int i = 0; i < _pools.Length; i++)
+            for (int i = 0; i < _pools.Count; i++)
             {
                 if (_pools[i] != null)
                 {
@@ -192,7 +199,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 
         ClearAllActive();
 
-        for (int i = 0; i < _pools.Length; i++)
+        for (int i = 0; i < _pools.Count; i++)
         {
             Stack<CombatVFXInstance> stack = _pools[i];
             if (stack == null) continue;
@@ -205,6 +212,8 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                 }
             }
         }
+        _pools.Clear();
+        _customPrefabs.Clear();
 
         if (_alphaMaterial != null)
         {
@@ -300,40 +309,113 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 
     public void EnsureInitialized()
     {
-        if (_isInitialized) return;
-        _isInitialized = true;
-
-        _sharedPropertyBlock = new MaterialPropertyBlock();
-
-        for (int i = 0; i < _pools.Length; i++)
+        if (!_isInitialized)
         {
-            _pools[i] = new Stack<CombatVFXInstance>(4);
+            _isInitialized = true;
+            _sharedPropertyBlock = new MaterialPropertyBlock();
+            _syncedResetGeneration = CombatVFXPresetRegistry.ResetGeneration;
+
+            EnsureSlotCapacity(CombatVFXPresetRegistry.BuiltInPresetCount - 1);
+            ApplySerializedPresetPrefabs();
+            CreateSharedRenderingResources();
+            return;
         }
 
-        if (presetPrefabs != null)
-        {
-            for (int i = 0; i < presetPrefabs.Count; i++)
-            {
-                PresetPrefabEntry entry = presetPrefabs[i];
-                if (entry.preset != CombatVFXPreset.None && entry.prefab != null)
-                {
-                    _customPrefabs[(int)entry.preset] = entry.prefab;
-                }
-            }
-        }
-
-        CreateSharedRenderingResources();
+        SyncWithRegistryResetIfNeeded();
     }
 
-    public void RegisterPresetPrefab(CombatVFXPreset preset, GameObject prefab)
+    private void SyncWithRegistryResetIfNeeded()
     {
-        if (preset == CombatVFXPreset.None) return;
-        EnsureInitialized();
+        int currentGen = CombatVFXPresetRegistry.ResetGeneration;
+        if (_syncedResetGeneration == currentGen)
+        {
+            return;
+        }
 
-        int idx = (int)preset;
-        _customPrefabs[idx] = prefab;
+        _syncedResetGeneration = currentGen;
+        ClearAllActive();
 
-        Stack<CombatVFXInstance> stack = _pools[idx];
+        // 모드 재로드 등으로 레지스트리가 리셋되면 구 커스텀 슬롯(16+)의 풀과 프리팹을 완전히 정리합니다.
+        for (int i = CombatVFXPresetRegistry.BuiltInPresetCount; i < _pools.Count; i++)
+        {
+            DestroyPoolSlot(i);
+        }
+
+        if (_pools.Count > CombatVFXPresetRegistry.BuiltInPresetCount)
+        {
+            _pools.RemoveRange(CombatVFXPresetRegistry.BuiltInPresetCount, _pools.Count - CombatVFXPresetRegistry.BuiltInPresetCount);
+        }
+
+        if (_customPrefabs.Count > CombatVFXPresetRegistry.BuiltInPresetCount)
+        {
+            _customPrefabs.RemoveRange(CombatVFXPresetRegistry.BuiltInPresetCount, _customPrefabs.Count - CombatVFXPresetRegistry.BuiltInPresetCount);
+        }
+
+        EnsureSlotCapacity(CombatVFXPresetRegistry.BuiltInPresetCount - 1);
+        ApplySerializedPresetPrefabs();
+    }
+
+    private void ApplySerializedPresetPrefabs()
+    {
+        if (presetPrefabs == null) return;
+
+        for (int i = 0; i < presetPrefabs.Count; i++)
+        {
+            PresetPrefabEntry entry = presetPrefabs[i];
+            if (string.IsNullOrWhiteSpace(entry.presetKey) || entry.prefab == null) continue;
+
+            int id = CombatVFXPresetRegistry.GetOrRegister(entry.presetKey);
+            if (CombatVFXPresetRegistry.IsPlayableId(id) && EnsureSlotCapacity(id))
+            {
+                _customPrefabs[id] = entry.prefab;
+            }
+        }
+    }
+
+    private bool EnsureSlotCapacity(int presetId)
+    {
+        if (presetId < 0)
+        {
+            return false;
+        }
+
+        while (_pools.Count <= presetId)
+        {
+            _pools.Add(null);
+        }
+
+        while (_customPrefabs.Count <= presetId)
+        {
+            _customPrefabs.Add(null);
+        }
+
+        return true;
+    }
+
+    private Stack<CombatVFXInstance> GetOrCreatePoolStack(int presetId)
+    {
+        if (!EnsureSlotCapacity(presetId))
+        {
+            return null;
+        }
+
+        Stack<CombatVFXInstance> stack = _pools[presetId];
+        if (stack == null)
+        {
+            stack = new Stack<CombatVFXInstance>(4);
+            _pools[presetId] = stack;
+        }
+
+        return stack;
+    }
+
+    private void DestroyPoolSlot(int presetId)
+    {
+        if (presetId < 0 || presetId >= _pools.Count) return;
+
+        Stack<CombatVFXInstance> stack = _pools[presetId];
+        if (stack == null) return;
+
         while (stack.Count > 0)
         {
             CombatVFXInstance inst = stack.Pop();
@@ -344,21 +426,76 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         }
     }
 
+    public void RegisterPresetPrefab(int presetId, GameObject prefab)
+    {
+        if (!CombatVFXPresetRegistry.IsPlayableId(presetId)) return;
+        EnsureInitialized();
+
+        if (!EnsureSlotCapacity(presetId)) return;
+        _customPrefabs[presetId] = prefab;
+        DestroyPoolSlot(presetId);
+    }
+
+    public bool RegisterPresetPrefabByKey(string presetKey, GameObject prefab)
+    {
+        string normalized = CombatVFXPresetRegistry.NormalizeKey(presetKey);
+        if (string.IsNullOrEmpty(normalized) ||
+            string.Equals(normalized, CombatVFXPresetRegistry.NoneKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int presetId = CombatVFXPresetRegistry.GetOrRegister(normalized);
+        if (!CombatVFXPresetRegistry.IsPlayableId(presetId))
+        {
+            return false;
+        }
+
+        RegisterPresetPrefab(presetId, prefab);
+        return true;
+    }
+
     public bool Play(in CombatVFXRequest request)
     {
-        if (request.preset == CombatVFXPreset.None || _isShuttingDown)
+        if (_isShuttingDown || !CombatVFXPresetRegistry.IsPlayableId(request.presetId))
         {
             return false;
         }
 
         EnsureInitialized();
 
-        if (request.suppressDuplicateWindow > 0f && IsSuppressedDuplicate(request.preset, request.position, request.suppressDuplicateWindow))
+        if (request.suppressDuplicateWindow > 0f && IsSuppressedDuplicate(request.presetId, request.position, request.suppressDuplicateWindow))
         {
             return false;
         }
 
         return PlayImmediate(in request) != null;
+    }
+
+    public bool PlayByKey(string presetKey, Vector3 position, float scale = 1f, string colorHex = null)
+    {
+        if (_isShuttingDown ||
+            !CombatVFXPresetRegistry.TryGetId(presetKey, out int presetId) ||
+            !CombatVFXPresetRegistry.IsPlayableId(presetId))
+        {
+            return false;
+        }
+
+        return PlayById(presetId, position, scale, colorHex);
+    }
+
+    public bool PlayById(int presetId, Vector3 position, float scale = 1f, string colorHex = null)
+    {
+        if (_isShuttingDown || !CombatVFXPresetRegistry.IsPlayableId(presetId))
+        {
+            return false;
+        }
+
+        Color? colorOverride = CombatVFXPresetUtility.TryParseColor(colorHex, out Color parsed)
+            ? (Color?)parsed
+            : null;
+        CombatVFXRequest req = CombatVFXRequest.Create(presetId, position, Quaternion.identity, colorOverride, scale);
+        return Play(in req);
     }
 
     public float PlayProjectile(
@@ -407,7 +544,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         Quaternion rot = dir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(dir.normalized) : Quaternion.identity;
 
         CombatVFXRequest req = CombatVFXRequest.Create(
-            CombatVFXPreset.Projectile,
+            CombatVFXPresetRegistry.ProjectileId,
             from,
             rot,
             colorOverride,
@@ -511,7 +648,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             float delay = dist * stepDelay;
 
             CombatVFXRequest req = CombatVFXRequest.Create(
-                CombatVFXPreset.AoEWave,
+                CombatVFXPresetRegistry.AoEWaveId,
                 tilePos + Vector3.up * 0.08f,
                 Quaternion.identity,
                 colorOverride,
@@ -563,32 +700,47 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     }
 
     /// <summary>
-    /// 테스트·디버그용: 특정 프리셋의 풀에 대기 중인 인스턴스 개수를 반환합니다.
+    /// 테스트·디버그용: 특정 프리셋 ID의 풀에 대기 중인 인스턴스 개수를 반환합니다.
     /// </summary>
-    public int GetPooledCount(CombatVFXPreset preset)
+    public int GetPooledCount(int presetId)
     {
-        int idx = (int)preset;
-        if (idx < 0 || idx >= _pools.Length || _pools[idx] == null) return 0;
-        return _pools[idx].Count;
+        if (_isInitialized)
+        {
+            SyncWithRegistryResetIfNeeded();
+        }
+
+        if (presetId <= CombatVFXPresetRegistry.NoneId || presetId >= _pools.Count || _pools[presetId] == null)
+        {
+            return 0;
+        }
+        return _pools[presetId].Count;
     }
 
     /// <summary>
-    /// 지정한 VFX 프리셋 인스턴스를 목표 수량까지 사전에 풀에 적재합니다.
+    /// 테스트·디버그용: 특정 프리셋 키의 풀에 대기 중인 인스턴스 개수를 반환합니다.
     /// </summary>
-    public void Prewarm(CombatVFXPreset preset, int count)
+    public int GetPooledCount(string presetKey)
     {
-        if (_isShuttingDown || count <= 0) return;
+        int presetId = CombatVFXPresetRegistry.GetId(presetKey);
+        return GetPooledCount(presetId);
+    }
+
+    /// <summary>
+    /// 지정한 VFX 프리셋 ID의 인스턴스를 목표 수량까지 사전에 풀에 적재합니다.
+    /// </summary>
+    public void Prewarm(int presetId, int count)
+    {
+        if (_isShuttingDown || count <= 0 || !CombatVFXPresetRegistry.IsPlayableId(presetId)) return;
 
         EnsureInitialized();
 
-        int idx = (int)preset;
-        if (idx <= 0 || idx >= _pools.Length || _pools[idx] == null) return;
+        Stack<CombatVFXInstance> stack = GetOrCreatePoolStack(presetId);
+        if (stack == null) return;
 
         int targetCount = Mathf.Min(count, maxPoolPerPreset);
-        Stack<CombatVFXInstance> stack = _pools[idx];
         while (stack.Count < targetCount)
         {
-            CombatVFXInstance inst = CreateInstance(preset);
+            CombatVFXInstance inst = CreateInstance(presetId);
             if (inst == null || inst.Root == null)
             {
                 break;
@@ -604,6 +756,15 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     }
 
     /// <summary>
+    /// 지정한 VFX 프리셋 키의 인스턴스를 목표 수량까지 사전에 풀에 적재합니다.
+    /// </summary>
+    public void Prewarm(string presetKey, int count)
+    {
+        int presetId = CombatVFXPresetRegistry.GetId(presetKey);
+        Prewarm(presetId, count);
+    }
+
+    /// <summary>
     /// 전투 핵심 VFX 프리셋을 사전에 풀에 적재하여 첫 타격 히치를 방지합니다. (중복 호출 안전)
     /// </summary>
     public void PrewarmCorePresets()
@@ -614,9 +775,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         int count = Mathf.Min(corePrewarmCountPerPreset, maxPoolPerPreset);
         if (count <= 0) return;
 
-        for (int i = 0; i < CorePrewarmPresets.Length; i++)
+        for (int i = 0; i < CorePrewarmPresetIds.Length; i++)
         {
-            Prewarm(CorePrewarmPresets[i], count);
+            Prewarm(CorePrewarmPresetIds[i], count);
         }
     }
 
@@ -630,29 +791,29 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 
     private CombatVFXInstance PlayImmediate(in CombatVFXRequest request)
     {
-        int idx = (int)request.preset;
-        if (idx <= 0 || idx >= _pools.Length) return null;
+        int presetId = request.presetId;
+        if (!CombatVFXPresetRegistry.IsPlayableId(presetId)) return null;
 
-        CombatVFXInstance inst = RentFromPool(request.preset);
+        CombatVFXInstance inst = RentFromPool(presetId);
         if (inst == null || inst.Root == null) return null;
 
         Color resolvedColor = request.hasColorOverride
             ? request.color
-            : CombatVFXPresetUtility.GetDefaultColor(request.preset);
+            : CombatVFXPresetRegistry.GetDefaultColor(presetId);
 
         inst.Activate(in request, resolvedColor, _sharedPropertyBlock);
         _activeInstances.Add(inst);
 
-        RecordRecentSpawn(request.preset, request.position, Mathf.Max(request.suppressDuplicateWindow, 0.25f));
+        RecordRecentSpawn(presetId, request.position, Mathf.Max(request.suppressDuplicateWindow, 0.25f));
         return inst;
     }
 
-    private bool IsSuppressedDuplicate(CombatVFXPreset preset, Vector3 position, float suppressWindow)
+    private bool IsSuppressedDuplicate(int presetId, Vector3 position, float suppressWindow)
     {
         for (int i = _recentRecords.Count - 1; i >= 0; i--)
         {
             RecentVFXRecord rec = _recentRecords[i];
-            if (rec.preset != preset) continue;
+            if (rec.presetId != presetId) continue;
             if (_internalClock - rec.timestamp > suppressWindow) continue;
             if ((rec.position - position).sqrMagnitude <= DuplicatePositionSqrThreshold)
             {
@@ -662,34 +823,37 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         return false;
     }
 
-    private void RecordRecentSpawn(CombatVFXPreset preset, Vector3 position, float window)
+    private void RecordRecentSpawn(int presetId, Vector3 position, float window)
     {
         if (window <= 0f) return;
         _recentRecords.Add(new RecentVFXRecord
         {
-            preset = preset,
+            presetId = presetId,
             position = position,
             timestamp = _internalClock,
             window = window
         });
     }
 
-    private CombatVFXInstance RentFromPool(CombatVFXPreset preset)
+    private CombatVFXInstance RentFromPool(int presetId)
     {
-        Stack<CombatVFXInstance> stack = _pools[(int)preset];
-        while (stack.Count > 0)
+        Stack<CombatVFXInstance> stack = GetOrCreatePoolStack(presetId);
+        if (stack != null)
         {
-            CombatVFXInstance cached = stack.Pop();
-            if (cached != null && cached.Root != null)
+            while (stack.Count > 0)
             {
+                CombatVFXInstance cached = stack.Pop();
+                if (cached != null && cached.Root != null)
+                {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                cached.IsPooled = false;
+                    cached.IsPooled = false;
 #endif
-                return cached;
+                    return cached;
+                }
             }
         }
 
-        return CreateInstance(preset);
+        return CreateInstance(presetId);
     }
 
     private void ReturnToPool(CombatVFXInstance inst)
@@ -699,15 +863,22 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (inst.IsPooled)
         {
-            Debug.LogWarning($"[CombatVFXManager] 이미 풀에 반환된 VFX 인스턴스({inst.Preset})의 중복 반환을 무시했습니다.");
+            Debug.LogWarning($"[CombatVFXManager] 이미 풀에 반환된 VFX 인스턴스({CombatVFXPresetRegistry.GetName(inst.PresetId)})의 중복 반환을 무시했습니다.");
             return;
         }
 #endif
 
         inst.Deactivate();
 
-        int idx = (int)inst.Preset;
-        if (_isShuttingDown || idx <= 0 || idx >= _pools.Length || _pools[idx].Count >= maxPoolPerPreset)
+        int presetId = inst.PresetId;
+        if (_isShuttingDown || !CombatVFXPresetRegistry.IsPlayableId(presetId))
+        {
+            DestroyUnityObject(inst.Root);
+            return;
+        }
+
+        Stack<CombatVFXInstance> stack = GetOrCreatePoolStack(presetId);
+        if (stack == null || stack.Count >= maxPoolPerPreset)
         {
             DestroyUnityObject(inst.Root);
             return;
@@ -717,20 +888,21 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         inst.IsPooled = true;
 #endif
-        _pools[idx].Push(inst);
+        stack.Push(inst);
     }
 
-    private CombatVFXInstance CreateInstance(CombatVFXPreset preset)
+    private CombatVFXInstance CreateInstance(int presetId)
     {
-        GameObject customPrefab = _customPrefabs[(int)preset];
+        EnsureSlotCapacity(presetId);
+        GameObject customPrefab = (presetId >= 0 && presetId < _customPrefabs.Count) ? _customPrefabs[presetId] : null;
         if (customPrefab != null)
         {
             GameObject go = Instantiate(customPrefab, transform);
             go.SetActive(false);
-            return CombatVFXInstance.CreateFromCustomPrefab(preset, go, GetDefaultDuration(preset));
+            return CombatVFXInstance.CreateFromCustomPrefab(presetId, go, CombatVFXPresetRegistry.GetDefaultDuration(presetId));
         }
 
-        return BuildProceduralInstance(preset);
+        return BuildProceduralInstance(presetId);
     }
 
     private void CreateSharedRenderingResources()
@@ -839,118 +1011,97 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         return tex;
     }
 
-    private static float GetDefaultDuration(CombatVFXPreset preset)
+    private CombatVFXInstance BuildProceduralInstance(int presetId)
     {
-        switch (preset)
-        {
-            case CombatVFXPreset.Slash: return 0.24f;
-            case CombatVFXPreset.Thrust: return 0.22f;
-            case CombatVFXPreset.Projectile: return 0.30f;
-            case CombatVFXPreset.AoEWave: return 0.36f;
-            case CombatVFXPreset.HitImpact: return 0.26f;
-            case CombatVFXPreset.ShieldGain: return 0.42f;
-            case CombatVFXPreset.ShieldBlock: return 0.24f;
-            case CombatVFXPreset.ShieldBreak: return 0.44f;
-            case CombatVFXPreset.Heal: return 0.50f;
-            case CombatVFXPreset.BuffAura: return 0.52f;
-            case CombatVFXPreset.DebuffMark: return 0.48f;
-            case CombatVFXPreset.StepDust: return 0.26f;
-            case CombatVFXPreset.DashDust: return 0.40f;
-            case CombatVFXPreset.DeathBurst: return 0.55f;
-            case CombatVFXPreset.PlayerDeath: return 0.85f;
-            default: return 0.30f;
-        }
-    }
-
-    private CombatVFXInstance BuildProceduralInstance(CombatVFXPreset preset)
-    {
-        GameObject root = new GameObject($"VFX_{preset}");
+        int proceduralId = CombatVFXPresetRegistry.GetFallbackProceduralPresetId(presetId);
+        string presetName = CombatVFXPresetRegistry.GetName(presetId);
+        GameObject root = new GameObject($"VFX_{(string.IsNullOrEmpty(presetName) ? presetId.ToString() : presetName)}");
         root.transform.SetParent(transform, false);
 
         Material matAdd = _additiveMaterial != null ? _additiveMaterial : _alphaMaterial;
         Material matAlpha = _alphaMaterial != null ? _alphaMaterial : _additiveMaterial;
-        float duration = GetDefaultDuration(preset);
+        float duration = CombatVFXPresetRegistry.GetDefaultDuration(presetId);
 
         LineRenderer primaryLine = null;
         LineRenderer secondaryLine = null;
         TrailRenderer trail = null;
         ParticleSystem ps = null;
 
-        switch (preset)
+        switch (proceduralId)
         {
-            case CombatVFXPreset.Slash:
+            case CombatVFXPresetRegistry.SlashId:
                 primaryLine = CreateArcLine(root.transform, "SlashArc", matAdd, 10, 0.95f, -70f, 70f, 0.16f);
                 ps = CreateBurstParticles(root.transform, "Sparks", matAdd, 10, 0.14f, 0.22f, 2.5f, 5.5f, 0.12f, 0f, 0.35f);
                 break;
 
-            case CombatVFXPreset.Thrust:
+            case CombatVFXPresetRegistry.ThrustId:
                 primaryLine = CreateStreakLine(root.transform, "ThrustStreak", matAdd, 1.55f, 0.18f);
                 ps = CreateBurstParticles(root.transform, "Sparks", matAdd, 12, 0.12f, 0.20f, 3.0f, 6.5f, 0.11f, 0f, 0.25f);
                 break;
 
-            case CombatVFXPreset.Projectile:
+            case CombatVFXPresetRegistry.ProjectileId:
                 primaryLine = CreateStreakLine(root.transform, "CoreStreak", matAdd, 0.55f, 0.18f);
                 trail = CreateTrail(root.transform, "Trail", matAdd, 0.16f, 0.14f, 0.01f);
                 ps = CreateBurstParticles(root.transform, "Glow", matAdd, 6, 0.12f, 0.18f, 0.3f, 1.2f, 0.16f, 0f, 0.15f);
                 break;
 
-            case CombatVFXPreset.AoEWave:
+            case CombatVFXPresetRegistry.AoEWaveId:
                 primaryLine = CreateHexRingLine(root.transform, "HexRing", matAdd, 0.55f, 0.10f);
                 ps = CreateBurstParticles(root.transform, "WaveSparks", matAdd, 8, 0.18f, 0.30f, 1.2f, 3.2f, 0.13f, -0.3f, 0.45f);
                 break;
 
-            case CombatVFXPreset.HitImpact:
+            case CombatVFXPresetRegistry.HitImpactId:
                 primaryLine = CreateHexRingLine(root.transform, "ImpactRing", matAdd, 0.25f, 0.08f);
                 ps = CreateBurstParticles(root.transform, "ImpactSparks", matAdd, 14, 0.12f, 0.24f, 2.8f, 6.8f, 0.14f, 0.2f, 0.2f);
                 break;
 
-            case CombatVFXPreset.ShieldGain:
+            case CombatVFXPresetRegistry.ShieldGainId:
                 primaryLine = CreateHexRingLine(root.transform, "ShieldRing", matAdd, 0.62f, 0.10f);
                 ps = CreateBurstParticles(root.transform, "ShieldMotes", matAdd, 12, 0.24f, 0.38f, 0.6f, 1.8f, 0.14f, -0.4f, 0.55f);
                 break;
 
-            case CombatVFXPreset.ShieldBlock:
+            case CombatVFXPresetRegistry.ShieldBlockId:
                 primaryLine = CreateHexRingLine(root.transform, "BlockRipple", matAdd, 0.48f, 0.12f);
                 ps = CreateBurstParticles(root.transform, "BlockSparks", matAdd, 8, 0.10f, 0.20f, 1.8f, 4.0f, 0.11f, 0f, 0.30f);
                 break;
 
-            case CombatVFXPreset.ShieldBreak:
+            case CombatVFXPresetRegistry.ShieldBreakId:
                 primaryLine = CreateHexRingLine(root.transform, "BreakRing", matAdd, 0.55f, 0.14f);
                 ps = CreateBurstParticles(root.transform, "Shards", matAdd, 18, 0.22f, 0.40f, 3.0f, 7.2f, 0.18f, 1.2f, 0.35f);
                 break;
 
-            case CombatVFXPreset.Heal:
+            case CombatVFXPresetRegistry.HealId:
                 primaryLine = CreateHexRingLine(root.transform, "HealHalo", matAdd, 0.58f, 0.08f);
                 ps = CreateBurstParticles(root.transform, "HealMotes", matAdd, 14, 0.30f, 0.48f, 0.4f, 1.4f, 0.15f, -0.8f, 0.50f);
                 break;
 
-            case CombatVFXPreset.BuffAura:
+            case CombatVFXPresetRegistry.BuffAuraId:
                 primaryLine = CreateHexRingLine(root.transform, "BuffRingA", matAdd, 0.60f, 0.09f);
                 secondaryLine = CreateHexRingLine(root.transform, "BuffRingB", matAdd, 0.42f, 0.07f);
                 ps = CreateBurstParticles(root.transform, "BuffSparks", matAdd, 14, 0.28f, 0.46f, 0.6f, 2.0f, 0.14f, -0.9f, 0.50f);
                 break;
 
-            case CombatVFXPreset.DebuffMark:
+            case CombatVFXPresetRegistry.DebuffMarkId:
                 primaryLine = CreateHexRingLine(root.transform, "DebuffRing", matAlpha, 0.72f, 0.10f);
                 ps = CreateBurstParticles(root.transform, "DebuffWisps", matAlpha, 12, 0.24f, 0.44f, 0.4f, 1.4f, 0.16f, 0.5f, 0.45f);
                 break;
 
-            case CombatVFXPreset.StepDust:
+            case CombatVFXPresetRegistry.StepDustId:
                 ps = CreateBurstParticles(root.transform, "StepPuff", matAlpha, 5, 0.14f, 0.24f, 0.4f, 1.2f, 0.18f, -0.15f, 0.20f);
                 break;
 
-            case CombatVFXPreset.DashDust:
+            case CombatVFXPresetRegistry.DashDustId:
                 primaryLine = CreateArcLine(root.transform, "GustChevron", matAdd, 5, 0.62f, -55f, 55f, 0.09f);
                 trail = CreateTrail(root.transform, "DashTrail", matAlpha, 0.22f, 0.22f, 0.02f);
                 ps = CreateBurstParticles(root.transform, "DashPuff", matAlpha, 14, 0.18f, 0.36f, 1.4f, 3.8f, 0.26f, -0.25f, 0.35f);
                 break;
 
-            case CombatVFXPreset.DeathBurst:
+            case CombatVFXPresetRegistry.DeathBurstId:
                 primaryLine = CreateHexRingLine(root.transform, "DeathRing", matAdd, 0.40f, 0.12f);
                 ps = CreateBurstParticles(root.transform, "DeathEmbers", matAdd, 22, 0.26f, 0.50f, 2.0f, 5.8f, 0.20f, -0.35f, 0.40f);
                 break;
 
-            case CombatVFXPreset.PlayerDeath:
+            case CombatVFXPresetRegistry.PlayerDeathId:
                 primaryLine = CreateHexRingLine(root.transform, "PlayerDeathRingA", matAdd, 0.45f, 0.18f);
                 secondaryLine = CreateHexRingLine(root.transform, "PlayerDeathRingB", matAdd, 0.25f, 0.12f);
                 ps = CreateBurstParticles(root.transform, "PlayerDeathEmbers", matAdd, 36, 0.38f, 0.80f, 2.2f, 7.5f, 0.24f, -0.75f, 0.55f);
@@ -958,7 +1109,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         }
 
         root.SetActive(false);
-        return new CombatVFXInstance(preset, root, duration, primaryLine, secondaryLine, trail, ps);
+        return new CombatVFXInstance(presetId, proceduralId, root, duration, primaryLine, secondaryLine, trail, ps);
     }
 
     private static LineRenderer CreateBaseLine(Transform parent, string name, Material mat, float width, bool loop)
@@ -1125,7 +1276,8 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     /// </summary>
     private sealed class CombatVFXInstance
     {
-        public CombatVFXPreset Preset { get; }
+        public int PresetId { get; }
+        public int ProceduralPresetId { get; }
         public GameObject Root { get; }
         public bool UseUnscaledTime { get; private set; }
         public Action OnArriveCallback { get; set; }
@@ -1157,7 +1309,8 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         private Quaternion _baseRotation;
 
         public CombatVFXInstance(
-            CombatVFXPreset preset,
+            int presetId,
+            int proceduralPresetId,
             GameObject root,
             float defaultDuration,
             LineRenderer primaryLine,
@@ -1165,7 +1318,8 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             TrailRenderer trail,
             ParticleSystem particle)
         {
-            Preset = preset;
+            PresetId = presetId;
+            ProceduralPresetId = proceduralPresetId;
             Root = root;
             _defaultDuration = Mathf.Max(0.05f, defaultDuration);
             _primaryLine = primaryLine;
@@ -1177,9 +1331,10 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             _isCustom = false;
         }
 
-        private CombatVFXInstance(CombatVFXPreset preset, GameObject root, float defaultDuration)
+        private CombatVFXInstance(int presetId, GameObject root, float defaultDuration)
         {
-            Preset = preset;
+            PresetId = presetId;
+            ProceduralPresetId = CombatVFXPresetRegistry.GetFallbackProceduralPresetId(presetId);
             Root = root;
             _defaultDuration = Mathf.Max(0.05f, defaultDuration);
             _customParticles = root.GetComponentsInChildren<ParticleSystem>(true);
@@ -1188,9 +1343,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             _isCustom = true;
         }
 
-        public static CombatVFXInstance CreateFromCustomPrefab(CombatVFXPreset preset, GameObject root, float defaultDuration)
+        public static CombatVFXInstance CreateFromCustomPrefab(int presetId, GameObject root, float defaultDuration)
         {
-            return new CombatVFXInstance(preset, root, defaultDuration);
+            return new CombatVFXInstance(presetId, root, defaultDuration);
         }
 
         public void Activate(in CombatVFXRequest request, Color color, MaterialPropertyBlock mpb)
@@ -1201,10 +1356,10 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             _elapsed = 0f;
             _speedScale = request.speedScale > 0f ? request.speedScale : 1f;
             _duration = request.durationOverride > 0f ? request.durationOverride : (_defaultDuration / _speedScale);
-            UseUnscaledTime = request.useUnscaledTime || Preset == CombatVFXPreset.PlayerDeath;
+            UseUnscaledTime = request.useUnscaledTime || CombatVFXPresetRegistry.GetUseUnscaledTime(PresetId);
             _color = color;
             _baseRotation = request.rotation;
-            _isProjectile = Preset == CombatVFXPreset.Projectile && request.hasTargetPosition;
+            _isProjectile = ProceduralPresetId == CombatVFXPresetRegistry.ProjectileId && request.hasTargetPosition;
             _startPos = request.position;
             _endPos = request.hasTargetPosition ? request.targetPosition : request.position;
             _arcHeight = _isProjectile ? Mathf.Clamp(Vector3.Distance(_startPos, _endPos) * 0.10f, 0.05f, 0.55f) : 0f;
@@ -1243,7 +1398,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                 _secondaryLine.transform.localPosition = Vector3.zero;
                 _secondaryLine.transform.localRotation = Quaternion.identity;
                 _secondaryLine.transform.localScale = Vector3.one;
-                Color secColor = Preset == CombatVFXPreset.PlayerDeath
+                Color secColor = ProceduralPresetId == CombatVFXPresetRegistry.PlayerDeathId
                     ? new Color(1.00f, 0.82f, 0.30f, 1f)
                     : color;
                 ApplyLineStyle(_secondaryLine, secColor, _secondaryBaseWidth);
@@ -1333,9 +1488,9 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             float easeOut = 1f - ((1f - t) * (1f - t));
             float fade = 1f - t;
 
-            switch (Preset)
+            switch (ProceduralPresetId)
             {
-                case CombatVFXPreset.Slash:
+                case CombatVFXPresetRegistry.SlashId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localRotation = Quaternion.Euler(0f, Mathf.Lerp(-35f, 35f, easeOut), 12f);
@@ -1344,7 +1499,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                     }
                     break;
 
-                case CombatVFXPreset.Thrust:
+                case CombatVFXPresetRegistry.ThrustId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localPosition = new Vector3(0f, 0f, Mathf.Lerp(-0.35f, 0.55f, easeOut));
@@ -1353,28 +1508,30 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                     }
                     break;
 
-                case CombatVFXPreset.Projectile:
+                case CombatVFXPresetRegistry.ProjectileId:
                     if (_primaryLine != null)
                     {
                         ApplyLineStyle(_primaryLine, _color, _primaryBaseWidth);
                     }
                     break;
 
-                case CombatVFXPreset.AoEWave:
-                case CombatVFXPreset.HitImpact:
-                case CombatVFXPreset.ShieldBlock:
-                case CombatVFXPreset.ShieldBreak:
-                case CombatVFXPreset.DeathBurst:
+                case CombatVFXPresetRegistry.AoEWaveId:
+                case CombatVFXPresetRegistry.HitImpactId:
+                case CombatVFXPresetRegistry.ShieldBlockId:
+                case CombatVFXPresetRegistry.ShieldBreakId:
+                case CombatVFXPresetRegistry.DeathBurstId:
                     if (_primaryLine != null)
                     {
-                        float endScale = Preset == CombatVFXPreset.DeathBurst ? 2.1f : (Preset == CombatVFXPreset.ShieldBreak ? 1.85f : 1.55f);
+                        float endScale = ProceduralPresetId == CombatVFXPresetRegistry.DeathBurstId
+                            ? 2.1f
+                            : (ProceduralPresetId == CombatVFXPresetRegistry.ShieldBreakId ? 1.85f : 1.55f);
                         _primaryLine.transform.localScale = Vector3.one * Mathf.Lerp(0.55f, endScale, easeOut);
                         ApplyLineStyle(_primaryLine, new Color(_color.r, _color.g, _color.b, _color.a * fade), _primaryBaseWidth * fade);
                     }
                     break;
 
-                case CombatVFXPreset.ShieldGain:
-                case CombatVFXPreset.Heal:
+                case CombatVFXPresetRegistry.ShieldGainId:
+                case CombatVFXPresetRegistry.HealId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localPosition = new Vector3(0f, Mathf.Lerp(0.05f, 1.15f, easeOut), 0f);
@@ -1383,7 +1540,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                     }
                     break;
 
-                case CombatVFXPreset.BuffAura:
+                case CombatVFXPresetRegistry.BuffAuraId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localPosition = new Vector3(0f, Mathf.Lerp(0.05f, 1.35f, easeOut), 0f);
@@ -1400,7 +1557,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                     }
                     break;
 
-                case CombatVFXPreset.DebuffMark:
+                case CombatVFXPresetRegistry.DebuffMarkId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localPosition = new Vector3(0f, Mathf.Lerp(1.45f, 0.25f, easeOut), 0f);
@@ -1410,7 +1567,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                     }
                     break;
 
-                case CombatVFXPreset.DashDust:
+                case CombatVFXPresetRegistry.DashDustId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localPosition = new Vector3(0f, 0.35f, Mathf.Lerp(0.1f, -0.55f, easeOut));
@@ -1423,7 +1580,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
                     }
                     break;
 
-                case CombatVFXPreset.PlayerDeath:
+                case CombatVFXPresetRegistry.PlayerDeathId:
                     if (_primaryLine != null)
                     {
                         _primaryLine.transform.localScale = Vector3.one * Mathf.Lerp(0.45f, 3.1f, easeOut);

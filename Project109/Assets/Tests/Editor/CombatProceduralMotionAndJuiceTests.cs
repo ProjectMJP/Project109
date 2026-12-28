@@ -474,8 +474,8 @@ public class CombatProceduralMotionAndJuiceTests
         Assert.AreEqual(0.60f, aTile, 0.0001f);
 
         BattleManager.EvaluateHitVfx(in absorbedBackstabCollision, out var aPrimary, out var aSecondary, out bool aBackSpark, out bool aColRing);
-        Assert.AreEqual(CombatVFXPreset.ShieldBlock, aPrimary);
-        Assert.AreEqual(CombatVFXPreset.None, aSecondary);
+        Assert.AreEqual(CombatVFXPresetRegistry.ShieldBlockId, aPrimary);
+        Assert.AreEqual(CombatVFXPresetRegistry.NoneId, aSecondary);
         Assert.IsFalse(aBackSpark, "실드 완전 흡수 시 배후 스파크가 차단되어야 합니다.");
         Assert.IsFalse(aColRing, "실드 완전 흡수 시 충돌 링이 차단되어야 합니다.");
 
@@ -868,13 +868,26 @@ public class CombatProceduralMotionAndJuiceTests
 
     private sealed class TestSpyVfxService : ICombatVFXService
     {
-        public readonly List<CombatVFXPreset> playedPresets = new List<CombatVFXPreset>();
+        public readonly List<int> playedPresets = new List<int>();
         public int ActiveCount => 0;
         public int PooledCount => 0;
         public int PendingSpawnCount => 0;
         public bool Play(in CombatVFXRequest request)
         {
-            playedPresets.Add(request.preset);
+            playedPresets.Add(request.presetId);
+            return true;
+        }
+        public bool PlayByKey(string presetKey, Vector3 position, float scale = 1f, string colorHex = null)
+        {
+            int id = CombatVFXPresetRegistry.GetId(presetKey);
+            if (!CombatVFXPresetRegistry.IsPlayableId(id)) return false;
+            playedPresets.Add(id);
+            return true;
+        }
+        public bool PlayById(int presetId, Vector3 position, float scale = 1f, string colorHex = null)
+        {
+            if (!CombatVFXPresetRegistry.IsPlayableId(presetId)) return false;
+            playedPresets.Add(presetId);
             return true;
         }
         public float PlayProjectile(Vector3 from, Vector3 to, Color? colorOverride = null, float speed = 0f, float scale = 1f, Action onArrive = null)
@@ -887,7 +900,8 @@ public class CombatProceduralMotionAndJuiceTests
             return Cysharp.Threading.Tasks.UniTask.CompletedTask;
         }
         public void PlayAoEWave(Vector3 originWorld, IReadOnlyList<Vector3> tileWorldPositions, IReadOnlyList<int> hexDistances, Color? colorOverride = null, float delayPerDistance = 0.04f, float scale = 1f) { }
-        public void RegisterPresetPrefab(CombatVFXPreset preset, GameObject prefab) { }
+        public void RegisterPresetPrefab(int presetId, GameObject prefab) { }
+        public bool RegisterPresetPrefabByKey(string presetKey, GameObject prefab) => false;
         public void ClearAllActive() { }
     }
 
@@ -1363,7 +1377,7 @@ public class CombatProceduralMotionAndJuiceTests
             Assert.IsFalse(crate.IsFlashReducedOrThrottled);
             Assert.IsTrue(tile.IsImpactActive);
             Assert.IsTrue(cam.IsShaking);
-            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPreset.HitImpact);
+            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPresetRegistry.HitImpactId);
             CollectionAssert.Contains(spyAudio.playedSfxKeys, AudioCueKeys.SFX_COMBAT_COLLISION);
 
             // 0.15s 후 연타: 3Hz 스로틀 확인
@@ -1382,8 +1396,8 @@ public class CombatProceduralMotionAndJuiceTests
             Assert.AreEqual(TerrainType.Walkable, tile.terrainType);
             Assert.IsTrue(cam.IsShaking, "파괴 오브젝트 파괴 시 카메라 셰이크가 발동되어야 합니다.");
             Assert.IsTrue(cam.IsHitStopActive, "파괴 오브젝트 파괴 시 짧은 히트스톱이 발동되어야 합니다.");
-            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPreset.DeathBurst);
-            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPreset.AoEWave);
+            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPresetRegistry.DeathBurstId);
+            CollectionAssert.Contains(spyVfx.playedPresets, CombatVFXPresetRegistry.AoEWaveId);
             CollectionAssert.Contains(spyAudio.playedSfxKeys, AudioCueKeys.SFX_COMBAT_COLLISION);
             CollectionAssert.Contains(spyAudio.playedSfxKeys, AudioCueKeys.SFX_COMBAT_DEATH);
         }

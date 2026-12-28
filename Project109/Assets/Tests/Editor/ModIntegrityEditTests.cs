@@ -755,7 +755,9 @@ public class ModIntegrityEditTests
             "EffectArea", "EffectType", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
             "KeywordData", "ModData", "NPCUnitData", "RelicData", "RewardItemConfig", "RewardData",
             "PendingRewardEntry", "PendingRewardSession", "StartEffectInfo", "WeaponLoreEntry", "StarterKitData",
-            "CombatVFXPreset", "TooltipSemanticCategory", "TruthKeyType", "ExtraEncountType", "BattleExtraRewardType",
+            "CombatVFXPresetData", "CombatVFXPresetEntryData", "CombatVFXPresetMetadata", "CombatVFXPresetRegistry",
+            "CombatVFXRequest", "CombatVFXServiceLocator", "ICombatVFXService",
+            "TooltipSemanticCategory", "TruthKeyType", "ExtraEncountType", "BattleExtraRewardType",
             "HazardTargetFaction", "NPCUnitController", "RunSaveData", "CardSaveEntry", "RelicSaveEntry",
             "SaveSystem/LegacyRelicNamesV0Envelope"
         };

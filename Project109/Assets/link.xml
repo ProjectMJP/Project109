@@ -57,6 +57,8 @@
     <type fullname="WeaponClassData" preserve="all"/>
     <type fullname="LocationTypeEntryData" preserve="all"/>
     <type fullname="LocationTypeData" preserve="all"/>
+    <type fullname="CombatVFXPresetEntryData" preserve="all"/>
+    <type fullname="CombatVFXPresetData" preserve="all"/>
 
     <!-- YAML 및 Lua에서 참조하는 전역 열거형/구조체 -->
     <type fullname="LookDirection" preserve="all"/>
@@ -69,7 +71,11 @@
     <type fullname="TruthKeyType" preserve="all"/>
     <type fullname="ExtraEncountType" preserve="all"/>
     <type fullname="BattleExtraRewardType" preserve="all"/>
-    <type fullname="CombatVFXPreset" preserve="all"/>
+    <type fullname="CombatVFXPresetMetadata" preserve="all"/>
+    <type fullname="CombatVFXPresetRegistry" preserve="all"/>
+    <type fullname="CombatVFXRequest" preserve="all"/>
+    <type fullname="CombatVFXServiceLocator" preserve="all"/>
+    <type fullname="ICombatVFXService" preserve="all"/>
     <type fullname="TooltipSemanticCategory" preserve="all"/>
     <type fullname="HazardTargetFaction" preserve="all"/>
     <type fullname="CharacterFaction" preserve="all"/>

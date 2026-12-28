@@ -722,35 +722,40 @@ namespace Project109.ModContentEditor.UI.Controllers
             CardData card = _record.Data;
 
             var presetChoices = new List<string> { AutoVfxChoice };
-            presetChoices.AddRange(Enum.GetNames(typeof(CombatVFXPreset))); // None 포함 16종 -> 총 17항목
+            IReadOnlyList<string> registeredPresets = CombatVFXPresetRegistry.GetAllNames();
+            for (int i = 0; i < registeredPresets.Count; i++)
+            {
+                presetChoices.Add(registeredPresets[i]);
+            }
 
             int initialIndex = 0;
             if (!string.IsNullOrWhiteSpace(card.vfxPreset) &&
-                CombatVFXPresetUtility.TryParsePreset(card.vfxPreset, out CombatVFXPreset parsedPreset))
+                CombatVFXPresetUtility.TryParsePreset(card.vfxPreset, out int parsedPresetId))
             {
-                initialIndex = presetChoices.IndexOf(parsedPreset.ToString());
+                string canonicalKey = CombatVFXPresetRegistry.GetName(parsedPresetId);
+                initialIndex = presetChoices.IndexOf(canonicalKey);
                 if (initialIndex < 0) initialIndex = 0;
             }
 
             var inferredLabel = new Label();
             inferredLabel.AddToClassList("mce-muted");
 
-            CombatVFXPreset ComputeAutoInferredPreset()
+            int ComputeAutoInferredPresetId()
             {
                 string saved = card.vfxPreset;
                 card.vfxPreset = null;
-                CombatVFXPreset inferred = card.ResolveEffectiveVfxPreset();
+                int inferred = card.ResolveEffectiveVfxPresetId();
                 card.vfxPreset = saved;
                 return inferred;
             }
 
             void UpdateInferredHint()
             {
-                CombatVFXPreset autoPreset = ComputeAutoInferredPreset();
-                inferredLabel.text = $"미지정 시 자동 추론 결과: {autoPreset}";
+                int autoPresetId = ComputeAutoInferredPresetId();
+                inferredLabel.text = $"미지정 시 자동 추론 결과: {CombatVFXPresetRegistry.GetName(autoPresetId)}";
             }
 
-            var presetDrop = new DropdownField("vfxPreset (17항목)", presetChoices, initialIndex);
+            var presetDrop = new DropdownField($"vfxPreset ({presetChoices.Count}항목)", presetChoices, initialIndex);
             presetDrop.SetEnabled(!_isReadOnly);
             presetDrop.RegisterValueChangedCallback(evt =>
             {
@@ -771,7 +776,7 @@ namespace Project109.ModContentEditor.UI.Controllers
 
             Color initColor = CombatVFXPresetUtility.TryParseColor(card.vfxColor, out Color parsedCol)
                 ? parsedCol
-                : CombatVFXPresetUtility.GetDefaultColor(card.ResolveEffectiveVfxPreset());
+                : CombatVFXPresetUtility.GetDefaultColor(card.ResolveEffectiveVfxPresetId());
 
             var colorField = new ColorField { value = initColor, style = { width = 90, marginLeft = 6 } };
             colorField.SetEnabled(!_isReadOnly);
@@ -804,7 +809,7 @@ namespace Project109.ModContentEditor.UI.Controllers
             var resetColorBtn = new Button(() =>
             {
                 if (_isReadOnly) return;
-                Color defaultCol = CombatVFXPresetUtility.GetDefaultColor(card.ResolveEffectiveVfxPreset());
+                Color defaultCol = CombatVFXPresetUtility.GetDefaultColor(card.ResolveEffectiveVfxPresetId());
                 syncingColor = true;
                 card.vfxColor = null;
                 colorTextField.SetValueWithoutNotify(string.Empty);
