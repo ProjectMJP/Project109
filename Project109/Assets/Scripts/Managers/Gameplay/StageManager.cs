@@ -55,6 +55,7 @@ public class StageManager : IInitializable, System.IDisposable
     private readonly List<ICharacterController> _currentEnemyControllers = new List<ICharacterController>();
     private readonly List<GameObject> _currentSpawnNPCList = new List<GameObject>();
     private readonly List<GameObject> _currentSpawnEtcList = new List<GameObject>();
+    private int _stageGeneration;
 
     private const int EnemySpawnSeedSalt = 1;
     private const int PlayerSpawnSeedSalt = 2;
@@ -66,6 +67,12 @@ public class StageManager : IInitializable, System.IDisposable
     public IReadOnlyList<GameObject> currentSpawnEtcList => _currentSpawnEtcList;
     public IReadOnlyList<CellData> currentSpawnEnemyCells => spawnEnemyCells;
     public IReadOnlyList<CellData> currentSpawnPlayerCells => spawnPlayerCells;
+
+    /// <summary>
+    /// 스테이지 정리(ClearStage) 또는 신규 스테이지 생성(GenerateStage)이 완료될 때마다 단조 증가하는 세대 카운터입니다.
+    /// 동일 StageManager 인스턴스가 재사용되고 etc 수량이 같더라도 스테이지 전환을 안정적으로 감지할 수 있습니다.
+    /// </summary>
+    public int StageGeneration => _stageGeneration;
 
     public void RegisterSpawnEnemy(GameObject enemy, ICharacterController controller = null)
     {
@@ -342,6 +349,7 @@ public class StageManager : IInitializable, System.IDisposable
             currentMapState = MapState.None;
         }
 
+        _stageGeneration++;
         Debug.Log($"Map Generated Done : {EncountType}");
     }
 
@@ -900,6 +908,8 @@ public class StageManager : IInitializable, System.IDisposable
             }
             currentGameMap.ClearTiles();
         }
+
+        _stageGeneration++;
     }
 
     private static void DestroySceneObject(GameObject obj)

@@ -214,6 +214,68 @@ public class CombatVFXPipelineTests
     }
 
     [Test]
+    public void PlayProjectileAsync_ClearAllActiveDuringFlight_CancelsImmediatelyWithoutArrivalOrHang()
+    {
+        CombatVFXManager manager = CreateManager();
+
+        // 1. CancellationToken.None 대기 중 ClearAllActive() 호출 시 영구 Pending 고착 없이 즉시 Canceled 종료
+        UniTask projectileTask = manager.PlayProjectileAsync(Vector3.zero, new Vector3(0f, 0f, 10f), speed: 10f);
+        Assert.AreEqual(UniTaskStatus.Pending, projectileTask.Status);
+        Assert.AreEqual(1, manager.ActiveCount);
+
+        manager.ClearAllActive();
+
+        Assert.AreEqual(0, manager.ActiveCount);
+        Assert.AreEqual(1, manager.GetPooledCount(CombatVFXPreset.Projectile));
+        Assert.AreEqual(UniTaskStatus.Canceled, projectileTask.Status, "ClearAllActive 강제 회수 시 PlayProjectileAsync 대기자가 즉시 종료되어야 합니다.");
+        Assert.Throws<OperationCanceledException>(() => projectileTask.GetAwaiter().GetResult());
+
+        // 2. ProjectileSyncBattleAction 비행 중 ClearAllActive() 시 도착 콜백 미발동 및 즉시 취소 확인
+        bool actionArrived = false;
+        var action = new ProjectileSyncBattleAction(null, Vector3.zero, new Vector3(0f, 0f, 10f), () => actionArrived = true, speed: 10f);
+        UniTask actionTask = action.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual(UniTaskStatus.Pending, actionTask.Status);
+
+        manager.ClearAllActive();
+
+        Assert.AreEqual(UniTaskStatus.Canceled, actionTask.Status);
+        Assert.IsFalse(actionArrived, "ClearAllActive로 강제 회수된 투사체는 도착 콜백을 실행하면 안 됩니다.");
+        Assert.Throws<OperationCanceledException>(() => actionTask.GetAwaiter().GetResult());
+
+        // 강제 회수 후 시뮬레이션을 추가 진행해도 예외나 중복 완료가 발생하지 않아야 함
+        Assert.DoesNotThrow(() => manager.StepSimulation(2.0f, 2.0f));
+        Assert.AreEqual(0, manager.ActiveCount);
+    }
+
+    [Test]
+    public void PlayProjectileAsync_CancellationTokenCancel_DisposesRegistrationAndCompletesCleanly()
+    {
+        CombatVFXManager manager = CreateManager();
+
+        using (CancellationTokenSource cts = new CancellationTokenSource())
+        {
+            UniTask task = manager.PlayProjectileAsync(Vector3.zero, new Vector3(0f, 0f, 10f), speed: 10f, cancellationToken: cts.Token);
+            Assert.AreEqual(UniTaskStatus.Pending, task.Status);
+            Assert.AreEqual(1, manager.ActiveCount);
+
+            cts.Cancel();
+
+            Assert.AreEqual(UniTaskStatus.Canceled, task.Status);
+            Assert.Throws<OperationCanceledException>(() => task.GetAwaiter().GetResult());
+
+            // 이미 취소된 투사체가 비행 시간을 다 채워 풀에 반환되어도 콜백·TCS 이중 호출 없이 안전해야 함
+            Assert.DoesNotThrow(() => manager.StepSimulation(2.0f, 2.0f));
+            Assert.AreEqual(0, manager.ActiveCount);
+            Assert.AreEqual(1, manager.GetPooledCount(CombatVFXPreset.Projectile));
+
+            // 이미 취소된 토큰으로 재호출 시 투사체 인스턴스를 스폰하지 않고 즉시 취소 태스크를 반환해야 함
+            UniTask alreadyCanceled = manager.PlayProjectileAsync(Vector3.zero, new Vector3(0f, 0f, 10f), speed: 10f, cancellationToken: cts.Token);
+            Assert.AreEqual(UniTaskStatus.Canceled, alreadyCanceled.Status);
+            Assert.AreEqual(0, manager.ActiveCount);
+        }
+    }
+
+    [Test]
     public void DuplicateSuppressionWindow_PreventsSamePresetDoubleSpawnAtSameSpot()
     {
         CombatVFXManager manager = CreateManager();

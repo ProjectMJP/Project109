@@ -113,6 +113,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     private readonly List<CombatVFXInstance> _activeInstances = new List<CombatVFXInstance>(32);
     private readonly List<PendingVFXSpawn> _pendingSpawns = new List<PendingVFXSpawn>(32);
     private readonly List<RecentVFXRecord> _recentRecords = new List<RecentVFXRecord>(16);
+    private readonly List<Action> _cancelCallbacksScratch = new List<Action>(8);
 
     private Material _alphaMaterial;
     private Material _additiveMaterial;
@@ -268,13 +269,18 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             if (inst == null || inst.Root == null)
             {
                 _activeInstances.RemoveAt(i);
+                if (inst != null)
+                {
+                    Action cancelCallback = inst.ConsumeCallbacksForCancel();
+                    cancelCallback?.Invoke();
+                }
                 continue;
             }
 
             float dt = inst.UseUnscaledTime ? safeUnscaledDt : safeScaledDt;
             if (inst.Tick(dt))
             {
-                Action arriveCallback = inst.ConsumeArriveCallback();
+                Action arriveCallback = inst.ConsumeCallbacksForArrival();
                 _activeInstances.RemoveAt(i);
                 ReturnToPool(inst);
                 arriveCallback?.Invoke();
@@ -363,10 +369,31 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         float scale = 1f,
         Action onArrive = null)
     {
-        if (_isShuttingDown)
+        if (!TrySpawnProjectileInstance(from, to, colorOverride, speed, scale, out CombatVFXInstance inst, out float duration))
         {
             onArrive?.Invoke();
             return 0f;
+        }
+
+        inst.OnArriveCallback = onArrive;
+        return duration;
+    }
+
+    private bool TrySpawnProjectileInstance(
+        Vector3 from,
+        Vector3 to,
+        Color? colorOverride,
+        float speed,
+        float scale,
+        out CombatVFXInstance inst,
+        out float duration)
+    {
+        inst = null;
+        duration = 0f;
+
+        if (_isShuttingDown)
+        {
+            return false;
         }
 
         EnsureInitialized();
@@ -374,7 +401,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
         float effectiveSpeed = (speed > 0.1f ? speed : DefaultProjectileSpeed) * battleSpeed;
         float distance = Vector3.Distance(from, to);
-        float duration = Mathf.Clamp(distance / effectiveSpeed, MinProjectileDuration / battleSpeed, MaxProjectileDuration / battleSpeed);
+        duration = Mathf.Clamp(distance / effectiveSpeed, MinProjectileDuration / battleSpeed, MaxProjectileDuration / battleSpeed);
 
         Vector3 dir = to - from;
         Quaternion rot = dir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(dir.normalized) : Quaternion.identity;
@@ -391,15 +418,14 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         req.hasTargetPosition = true;
         req.durationOverride = duration;
 
-        CombatVFXInstance inst = PlayImmediate(in req);
+        inst = PlayImmediate(in req);
         if (inst == null)
         {
-            onArrive?.Invoke();
-            return 0f;
+            duration = 0f;
+            return false;
         }
 
-        inst.OnArriveCallback = onArrive;
-        return duration;
+        return true;
     }
 
     public UniTask PlayProjectileAsync(
@@ -415,29 +441,30 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             return UniTask.FromCanceled(cancellationToken);
         }
 
-        if (_isShuttingDown)
+        if (!TrySpawnProjectileInstance(from, to, colorOverride, speed, scale, out CombatVFXInstance inst, out float duration) || duration <= 0f)
         {
             return UniTask.CompletedTask;
         }
-
-        EnsureInitialized();
 
         AutoResetUniTaskCompletionSource tcs = AutoResetUniTaskCompletionSource.Create();
         bool finished = false;
         CancellationTokenRegistration registration = default;
 
-        float duration = PlayProjectile(from, to, colorOverride, speed, scale, () =>
+        inst.OnArriveCallback = () =>
         {
             if (finished) return;
             finished = true;
             registration.Dispose();
             tcs.TrySetResult();
-        });
+        };
 
-        if (duration <= 0f || finished)
+        inst.OnCancelCallback = () =>
         {
-            return UniTask.CompletedTask;
-        }
+            if (finished) return;
+            finished = true;
+            registration.Dispose();
+            tcs.TrySetCanceled(cancellationToken);
+        };
 
         if (cancellationToken.CanBeCanceled)
         {
@@ -445,8 +472,15 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             {
                 if (finished) return;
                 finished = true;
+                inst.ClearCallbacks();
+                registration.Dispose();
                 tcs.TrySetCanceled(cancellationToken);
             });
+
+            if (finished)
+            {
+                registration.Dispose();
+            }
         }
 
         return tcs.Task;
@@ -504,6 +538,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
     {
         _pendingSpawns.Clear();
         _recentRecords.Clear();
+        _cancelCallbacksScratch.Clear();
 
         for (int i = _activeInstances.Count - 1; i >= 0; i--)
         {
@@ -511,10 +546,20 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             _activeInstances.RemoveAt(i);
             if (inst != null)
             {
-                inst.ClearArriveCallback();
+                Action cancelCallback = inst.ConsumeCallbacksForCancel();
+                if (cancelCallback != null)
+                {
+                    _cancelCallbacksScratch.Add(cancelCallback);
+                }
                 ReturnToPool(inst);
             }
         }
+
+        for (int i = 0; i < _cancelCallbacksScratch.Count; i++)
+        {
+            _cancelCallbacksScratch[i].Invoke();
+        }
+        _cancelCallbacksScratch.Clear();
     }
 
     /// <summary>
@@ -1084,6 +1129,7 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
         public GameObject Root { get; }
         public bool UseUnscaledTime { get; private set; }
         public Action OnArriveCallback { get; set; }
+        public Action OnCancelCallback { get; set; }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         public bool IsPooled { get; set; }
 #endif
@@ -1405,16 +1451,26 @@ public class CombatVFXManager : MonoBehaviour, ICombatVFXService
             lr.endWidth = safeWidth;
         }
 
-        public Action ConsumeArriveCallback()
+        public Action ConsumeCallbacksForArrival()
         {
             Action cb = OnArriveCallback;
             OnArriveCallback = null;
+            OnCancelCallback = null;
             return cb;
         }
 
-        public void ClearArriveCallback()
+        public Action ConsumeCallbacksForCancel()
+        {
+            Action cb = OnCancelCallback;
+            OnArriveCallback = null;
+            OnCancelCallback = null;
+            return cb;
+        }
+
+        public void ClearCallbacks()
         {
             OnArriveCallback = null;
+            OnCancelCallback = null;
         }
 
         public void Deactivate()

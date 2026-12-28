@@ -23,6 +23,7 @@ public class ObstacleSeeThroughTests
             }
         }
         _createdObjects.Clear();
+        EditorTestResetUtility.ResetTransientSingletons();
     }
 
     private T Track<T>(T obj) where T : UnityEngine.Object
@@ -150,6 +151,77 @@ public class ObstacleSeeThroughTests
     }
 
     [Test]
+    public void ObstacleSeeThroughController_ReusedStageWithSameEtcCount_ClearsColliderCacheAndRescansImmediately()
+    {
+        int obstacleLayer = LayerMask.NameToLayer("Obstacle");
+        Assert.AreNotEqual(-1, obstacleLayer, "'Obstacle' 레이어가 등록되어 있어야 합니다.");
+
+        Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+        Shader fadeShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shader/Map/ObstacleSeeThroughFade.shader");
+        Assert.IsNotNull(urpLit);
+        Assert.IsNotNull(fadeShader);
+
+        GameObject runGo = Track(new GameObject("TestRunManager"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        StageManager reusedStage = new StageManager();
+        runManager.currentStage = reusedStage;
+        EditorTestResetUtility.SetStaticBackingField<RunManager>("instance", runManager);
+
+        GameObject camGo = Track(new GameObject("TestOrthoCamera_StageReuse"));
+        Camera cam = camGo.AddComponent<Camera>();
+        cam.orthographic = true;
+        cam.orthographicSize = 5f;
+        cam.transform.rotation = Quaternion.Euler(35f, 45f, 0f);
+        cam.transform.position = -cam.transform.forward * 15f;
+
+        ObstacleSeeThroughController controller = camGo.AddComponent<ObstacleSeeThroughController>();
+        SetPrivateField(controller, "targetCamera", cam);
+        SetPrivateField(controller, "obstacleLayerMask", (LayerMask)(1 << obstacleLayer));
+        SetPrivateField(controller, "castRadius", 0.35f);
+        SetPrivateField(controller, "unitHeightOffset", 0.9f);
+        InvokePrivateMethod(controller, "Awake");
+
+        GameObject unitGo = Track(new GameObject("TestUnit_StageReuse"));
+        unitGo.transform.position = Vector3.zero;
+        controller.RegisterTarget(unitGo.transform);
+
+        Vector3 unitOrigin = unitGo.transform.position + Vector3.up * 0.9f;
+        Vector3 toCameraDir = -cam.transform.forward;
+        Vector3 pillarPos = unitOrigin + toCameraDir * 2.0f;
+
+        // 1. 첫 번째 노드: 장애물 1개 스폰 (etc.Count == 1)
+        FadeableObstacle stage1Pillar = CreateObstaclePillar("Stage1Pillar", pillarPos, obstacleLayer, urpLit, fadeShader);
+        Collider stage1Collider = stage1Pillar.GetComponent<Collider>();
+        reusedStage.RegisterSpawnEtc(stage1Pillar.gameObject);
+        int generationBeforeClear = reusedStage.StageGeneration;
+
+        Physics.SyncTransforms();
+        InvokePrivateMethod(controller, "ScanAndApplyIfNeeded", false);
+
+        Assert.IsTrue(stage1Pillar.IsOccluding, "첫 노드 장애물은 가림 상태로 감지되어야 합니다.");
+        var cache = GetPrivateField<Dictionary<Collider, FadeableObstacle>>(controller, "_obstacleByColliderCache");
+        Assert.AreEqual(1, cache.Count);
+        Assert.IsTrue(cache.ContainsKey(stage1Collider));
+
+        // 2. 동일 StageManager 재사용 + ClearStage 후 동일 개수(1개)의 신규 노드 장애물 배치 (카메라·유닛 이동 없음)
+        reusedStage.ClearStage();
+        Assert.Greater(reusedStage.StageGeneration, generationBeforeClear, "ClearStage 호출 시 StageGeneration이 증가해야 합니다.");
+
+        FadeableObstacle stage2Pillar = CreateObstaclePillar("Stage2Pillar", pillarPos, obstacleLayer, urpLit, fadeShader);
+        Collider stage2Collider = stage2Pillar.GetComponent<Collider>();
+        reusedStage.RegisterSpawnEtc(stage2Pillar.gameObject);
+        Assert.AreEqual(1, reusedStage.currentSpawnEtcList.Count, "이전 노드와 동일한 etc 개수를 재현해야 합니다.");
+
+        Physics.SyncTransforms();
+        InvokePrivateMethod(controller, "ScanAndApplyIfNeeded", false);
+
+        Assert.IsTrue(stage2Pillar.IsOccluding, "동일 etc 개수 노드 전환 후에도 카메라·유닛 이동 없이 첫 프레임 가림 스캔이 수행되어야 합니다.");
+        Assert.AreEqual(1, cache.Count, "이전 스테이지의 파괴된 콜라이더 캐시 항목이 잔류하면 안 됩니다.");
+        Assert.IsFalse(cache.ContainsKey(stage1Collider), "파괴된 이전 스테이지 콜라이더가 캐시에 남아있으면 안 됩니다.");
+        Assert.IsTrue(cache.ContainsKey(stage2Collider), "신규 스테이지 콜라이더만 캐시에 등록되어야 합니다.");
+    }
+
+    [Test]
     public void ObstacleSeeThrough_AssetsSceneSetupAndLegacyCleanup_AreValid()
     {
         int obstacleLayer = LayerMask.NameToLayer("Obstacle");
@@ -244,6 +316,13 @@ public class ObstacleSeeThroughTests
         FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         Assert.IsNotNull(field, $"Field '{fieldName}' not found on {target.GetType().Name}");
         field.SetValue(target, value);
+    }
+
+    private static T GetPrivateField<T>(object target, string fieldName)
+    {
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(field, $"Field '{fieldName}' not found on {target.GetType().Name}");
+        return (T)field.GetValue(target);
     }
 
     private static object InvokePrivateMethod(object target, string methodName, params object[] args)

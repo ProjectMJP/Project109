@@ -33,6 +33,7 @@ public class ObstacleSeeThroughController : MonoBehaviour
     private Vector3 _lastCameraPos;
     private Quaternion _lastCameraRot;
     private StageManager _lastStageManager;
+    private int _lastStageGeneration = -1;
     private int _lastStageEtcCount = -1;
     private float _scanTimer;
     private bool _hasScannedOnce;
@@ -57,6 +58,7 @@ public class ObstacleSeeThroughController : MonoBehaviour
         ResetAllOccludingImmediate();
         _obstacleByColliderCache.Clear();
         _lastStageManager = null;
+        _lastStageGeneration = -1;
         _lastStageEtcCount = -1;
     }
 
@@ -65,6 +67,7 @@ public class ObstacleSeeThroughController : MonoBehaviour
         ResetAllOccludingImmediate();
         _obstacleByColliderCache.Clear();
         _lastStageManager = null;
+        _lastStageGeneration = -1;
         _lastStageEtcCount = -1;
         _trackedTargets.Clear();
         _lastTargetPositions.Clear();
@@ -132,6 +135,7 @@ public class ObstacleSeeThroughController : MonoBehaviour
     /// </summary>
     public void InvalidateScanCache()
     {
+        _obstacleByColliderCache.Clear();
         _hasScannedOnce = false;
     }
 
@@ -178,13 +182,30 @@ public class ObstacleSeeThroughController : MonoBehaviour
 
         CollectTrackedTargets();
 
-        if (!force && !ShouldScan())
+        StageManager currentStage = RunManager.instance != null ? RunManager.instance.currentStage : null;
+        int currentStageGeneration = currentStage != null ? currentStage.StageGeneration : -1;
+        int currentStageEtcCount = currentStage != null ? currentStage.currentSpawnEtcList.Count : -1;
+        bool stageChanged = HasStageChanged(currentStage, currentStageGeneration, currentStageEtcCount);
+
+        if (stageChanged)
+        {
+            _obstacleByColliderCache.Clear();
+        }
+
+        if (!force && !stageChanged && !ShouldScan())
         {
             return;
         }
 
         PerformOcclusionScan();
-        SnapshotCurrentState();
+        SnapshotCurrentState(currentStage, currentStageGeneration, currentStageEtcCount);
+    }
+
+    private bool HasStageChanged(StageManager currentStage, int stageGeneration, int stageEtcCount)
+    {
+        return !ReferenceEquals(currentStage, _lastStageManager)
+            || stageGeneration != _lastStageGeneration
+            || stageEtcCount != _lastStageEtcCount;
     }
 
     private void CollectTrackedTargets()
@@ -290,15 +311,9 @@ public class ObstacleSeeThroughController : MonoBehaviour
         }
 
         StageManager currentStage = RunManager.instance != null ? RunManager.instance.currentStage : null;
-        if (!ReferenceEquals(currentStage, _lastStageManager))
-        {
-            return true;
-        }
-
-        int stageEtcCount = currentStage != null
-            ? currentStage.currentSpawnEtcList.Count
-            : -1;
-        if (stageEtcCount != _lastStageEtcCount)
+        int stageGeneration = currentStage != null ? currentStage.StageGeneration : -1;
+        int stageEtcCount = currentStage != null ? currentStage.currentSpawnEtcList.Count : -1;
+        if (HasStageChanged(currentStage, stageGeneration, stageEtcCount))
         {
             return true;
         }
@@ -327,20 +342,13 @@ public class ObstacleSeeThroughController : MonoBehaviour
         return false;
     }
 
-    private void SnapshotCurrentState()
+    private void SnapshotCurrentState(StageManager currentStage, int currentStageGeneration, int currentStageEtcCount)
     {
         _lastCameraPos = targetCamera.transform.position;
         _lastCameraRot = targetCamera.transform.rotation;
-        StageManager currentStage = RunManager.instance != null ? RunManager.instance.currentStage : null;
-        int currStageEtcCount = currentStage != null
-            ? currentStage.currentSpawnEtcList.Count
-            : -1;
-        if (!ReferenceEquals(currentStage, _lastStageManager) || currStageEtcCount != _lastStageEtcCount)
-        {
-            _obstacleByColliderCache.Clear();
-        }
         _lastStageManager = currentStage;
-        _lastStageEtcCount = currStageEtcCount;
+        _lastStageGeneration = currentStageGeneration;
+        _lastStageEtcCount = currentStageEtcCount;
 
         _lastTargetPositions.Clear();
         for (int i = 0; i < _trackedTargets.Count; i++)

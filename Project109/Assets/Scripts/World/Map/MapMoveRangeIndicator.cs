@@ -7,6 +7,9 @@ public class MapMoveRangeIndicator : MonoBehaviour
 
     public Renderer tileRenderer;
     private Texture2D texture;
+    private Material _runtimeMaterial;
+    private Material _sourceSharedMaterial;
+    private Renderer _trackedRenderer;
 
     private int gridColumns;
     private int gridRows;
@@ -29,17 +32,46 @@ public class MapMoveRangeIndicator : MonoBehaviour
 
     private void OnDestroy()
     {
+        ReleaseTexture();
+        ReleaseRuntimeMaterial();
+        _sourceSharedMaterial = null;
+    }
+
+    private void ReleaseTexture()
+    {
         if (texture != null)
         {
-            if (Application.isPlaying)
-            {
-                Destroy(texture);
-            }
-            else
-            {
-                DestroyImmediate(texture);
-            }
+            DestroyUnityObject(texture);
             texture = null;
+        }
+    }
+
+    private void ReleaseRuntimeMaterial()
+    {
+        if (_runtimeMaterial != null)
+        {
+            if (_trackedRenderer != null && _trackedRenderer.sharedMaterial == _runtimeMaterial)
+            {
+                _trackedRenderer.sharedMaterial = _sourceSharedMaterial;
+            }
+
+            DestroyUnityObject(_runtimeMaterial);
+            _runtimeMaterial = null;
+        }
+
+        _trackedRenderer = null;
+    }
+
+    private static void DestroyUnityObject(Object obj)
+    {
+        if (obj == null) return;
+        if (Application.isPlaying)
+        {
+            Destroy(obj);
+        }
+        else
+        {
+            DestroyImmediate(obj);
         }
     }
 
@@ -67,29 +99,48 @@ public class MapMoveRangeIndicator : MonoBehaviour
         _hoveredCoord = InvalidCoord;
         _previewPathCoords.Clear();
 
-        if (texture != null)
+        // 외부에서 tileRenderer 또는 sharedMaterial이 교체된 경우 최신 원본 머티리얼을 먼저 확보
+        if (tileRenderer != null)
         {
-            if (Application.isPlaying)
+            Material currentShared = tileRenderer.sharedMaterial;
+            if (currentShared != null && currentShared != _runtimeMaterial)
             {
-                Destroy(texture);
+                _sourceSharedMaterial = currentShared;
             }
-            else
+            else if (tileRenderer != _trackedRenderer && currentShared == null)
             {
-                DestroyImmediate(texture);
+                _sourceSharedMaterial = null;
             }
-            texture = null;
         }
+        else
+        {
+            _sourceSharedMaterial = null;
+        }
+
+        ReleaseTexture();
+        ReleaseRuntimeMaterial();
 
         // 1. dynamic Texture2D 생성
         texture = new Texture2D(gridColumns, gridRows);
         texture.filterMode = FilterMode.Point;
         texture.wrapMode = TextureWrapMode.Clamp;
 
-        if (tileRenderer != null && tileRenderer.material != null)
+        if (tileRenderer != null)
         {
-            tileRenderer.material.SetTexture("_MaskTex", texture);
-            tileRenderer.material.SetFloat("_GridColumns", gridColumns);
-            tileRenderer.material.SetFloat("_GridRows", gridRows);
+            Material templateMaterial = _sourceSharedMaterial != null
+                ? _sourceSharedMaterial
+                : tileRenderer.sharedMaterial;
+            if (templateMaterial != null)
+            {
+                _sourceSharedMaterial = templateMaterial;
+                _runtimeMaterial = new Material(templateMaterial);
+                _runtimeMaterial.name = templateMaterial.name + " (Instance)";
+                _runtimeMaterial.SetTexture("_MaskTex", texture);
+                _runtimeMaterial.SetFloat("_GridColumns", gridColumns);
+                _runtimeMaterial.SetFloat("_GridRows", gridRows);
+                tileRenderer.sharedMaterial = _runtimeMaterial;
+                _trackedRenderer = tileRenderer;
+            }
         }
 
         // 2. 오버레이 평면 스케일 및 위치 정렬 (Pointy-Top Odd-R 육각 격자 바운딩 박스)

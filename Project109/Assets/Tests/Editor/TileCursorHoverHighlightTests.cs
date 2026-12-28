@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -298,5 +299,61 @@ public class TileCursorHoverHighlightTests
         Assert.Greater(walkableColor.a, baseColor.a, "이동 가능 타일은 기본 바닥(_BaseColor)보다 명확히 구분되어야 합니다.");
         Assert.Less(walkableColor.a, selectedColor.a, "시각적 위계상 이동 가능 타일은 선택/AoE(_SelectedColor)보다 약해야 합니다.");
         Assert.Less(walkableColor.a, hoverBorderColor.a, "시각적 위계상 이동 가능 타일은 호버 외곽선(_HoverBorderColor)보다 약해야 합니다.");
+    }
+
+    [Test]
+    public void MapMoveRangeIndicator_ReinitializeAndDestroy_DestroysClonedRuntimeMaterialsAndPreservesSourceAsset()
+    {
+        Shader gridShader = Shader.Find("Custom/MapGridShader");
+        Assert.IsNotNull(gridShader, "Custom/MapGridShader를 찾을 수 없습니다.");
+
+        Material sourceMat = TrackAsset(new Material(gridShader));
+        sourceMat.name = "TestSourceMapMoveRange";
+
+        var (_, tileMap1) = CreateIndicatorGrid(3, 3);
+        var (_, tileMap2) = CreateIndicatorGrid(4, 4);
+
+        GameObject indicatorObj = Track(GameObject.CreatePrimitive(PrimitiveType.Quad));
+        MeshRenderer renderer = indicatorObj.GetComponent<MeshRenderer>();
+        renderer.sharedMaterial = sourceMat;
+
+        MapMoveRangeIndicator indicator = indicatorObj.AddComponent<MapMoveRangeIndicator>();
+        indicator.tileRenderer = renderer;
+
+        // 1. 최초 Initialize 시 원본 공유 머티리얼과 분리된 런타임 복제 Material과 Texture2D가 생성되어야 함
+        indicator.Initialize(3, 3, 1.0f, Vector3.zero, tileMap1);
+        Material firstRuntimeMat = renderer.sharedMaterial;
+        Assert.IsNotNull(firstRuntimeMat);
+        Assert.AreNotSame(sourceMat, firstRuntimeMat, "원본 공유 Material을 직접 수정하지 않고 런타임 복제본을 사용해야 합니다.");
+        Texture firstMaskTex = firstRuntimeMat.GetTexture("_MaskTex");
+        Assert.IsNotNull(firstMaskTex);
+        Assert.AreEqual(3f, firstRuntimeMat.GetFloat("_GridColumns"), 0.001f);
+        Assert.AreEqual(3f, firstRuntimeMat.GetFloat("_GridRows"), 0.001f);
+
+        // 2. Initialize 재호출 시 이전 런타임 복제 Material과 Texture2D가 즉시 파괴되고 새 인스턴스로 교체되어야 함
+        indicator.Initialize(4, 4, 1.0f, Vector3.zero, tileMap2);
+        Assert.IsTrue(firstRuntimeMat == null, "Initialize 재호출 시 이전 런타임 복제 Material이 명시 파괴되어야 합니다.");
+        Assert.IsTrue(firstMaskTex == null, "Initialize 재호출 시 이전 마스크 Texture2D가 명시 파괴되어야 합니다.");
+
+        Material secondRuntimeMat = renderer.sharedMaterial;
+        Assert.IsNotNull(secondRuntimeMat);
+        Assert.AreNotSame(sourceMat, secondRuntimeMat);
+        Texture secondMaskTex = secondRuntimeMat.GetTexture("_MaskTex");
+        Assert.IsNotNull(secondMaskTex);
+        Assert.AreEqual(4f, secondRuntimeMat.GetFloat("_GridColumns"), 0.001f);
+        Assert.AreEqual(4f, secondRuntimeMat.GetFloat("_GridRows"), 0.001f);
+
+        // 3. OnDestroy 시 현재 런타임 복제 Material과 Texture2D가 명시 파괴되고 원본 Material로 복원·보존되어야 함
+        // (Unity EditMode에서는 AddComponent한 일반 MonoBehaviour의 DestroyImmediate 시 OnDestroy가 자동 호출되지 않으므로 명시 호출 후 파괴)
+        MethodInfo onDestroyMethod = typeof(MapMoveRangeIndicator).GetMethod("OnDestroy", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(onDestroyMethod, "MapMoveRangeIndicator.OnDestroy 메서드를 찾을 수 없습니다.");
+        onDestroyMethod.Invoke(indicator, null);
+
+        Assert.IsTrue(secondRuntimeMat == null, "OnDestroy 시 현재 런타임 복제 Material이 명시 파괴되어야 합니다.");
+        Assert.IsTrue(secondMaskTex == null, "OnDestroy 시 현재 마스크 Texture2D가 명시 파괴되어야 합니다.");
+        Assert.AreSame(sourceMat, renderer.sharedMaterial, "OnDestroy 시 렌더러가 원본 공유 Material로 복원되어야 합니다.");
+        Assert.IsTrue(sourceMat != null, "원본 공유 Material 에셋은 파괴되지 않고 보존되어야 합니다.");
+
+        Object.DestroyImmediate(indicatorObj);
     }
 }
