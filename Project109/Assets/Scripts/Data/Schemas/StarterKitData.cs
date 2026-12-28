@@ -61,8 +61,8 @@ public class StarterKitData : IModAssetResolver, IIdentifiable
     // 인게임 표시용 이름
     public string displayName { get; set; }
     
-    // 대응하는 무기군 (5대 무기군 단일 기준)
-    public WeaponClass weaponClass { get; set; } = WeaponClass.Sword;
+    // 대응하는 무기군 키 (Core 무기군 또는 유저 모드 "modId:weaponClass")
+    public string weaponClass { get; set; } = WeaponClassRegistry.DefaultPlayableKey;
     
     // 시작 골드량
     public int startGold { get; set; }

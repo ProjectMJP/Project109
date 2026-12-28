@@ -639,7 +639,7 @@ public class BattleMapMoveBlockTests
             displayName = "테스트 통행증",
             obtainSource = ItemObtainSource.TestOnly,
             rarity = RelicRarity.Common,
-            weaponClasses = new List<WeaponClass> { WeaponClass.Gauntlet },
+            weaponClasses = new List<string> { "Gauntlet" },
             luaPrototype = proto
         };
 
@@ -1164,9 +1164,9 @@ public class BattleMapMoveBlockTests
         Assert.AreEqual("테스트 통행증", passRelic.displayName);
         Assert.AreEqual(ItemObtainSource.TestOnly, passRelic.obtainSource);
         Assert.AreEqual(RelicRarity.Common, passRelic.rarity);
-        CollectionAssert.Contains(passRelic.weaponClasses, WeaponClass.Gauntlet);
-        Assert.IsTrue(passRelic.CanAppearForWeaponClass(WeaponClass.Gauntlet));
-        Assert.IsFalse(passRelic.CanAppearForWeaponClass(WeaponClass.Sword));
+        CollectionAssert.Contains(passRelic.weaponClasses, "Gauntlet");
+        Assert.IsTrue(passRelic.CanAppearForWeaponClass("Gauntlet"));
+        Assert.IsFalse(passRelic.CanAppearForWeaponClass("Sword"));
 
         // 일반 보상 풀 및 도감 필터에서 TestOnly 제외 확인
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(passRelic));
@@ -1194,7 +1194,7 @@ public class BattleMapMoveBlockTests
         StarterKitData testerKit = deserializer.Deserialize<StarterKitData>(File.ReadAllText(starterKitPath, System.Text.Encoding.UTF8));
 
         Assert.IsNotNull(testerKit);
-        Assert.AreEqual(WeaponClass.Gauntlet, testerKit.weaponClass);
+        Assert.AreEqual("Gauntlet", testerKit.weaponClass);
         CollectionAssert.Contains(testerKit.startRelics, "전장의 기백");
         CollectionAssert.Contains(testerKit.startRelics, "테스트 통행증");
 

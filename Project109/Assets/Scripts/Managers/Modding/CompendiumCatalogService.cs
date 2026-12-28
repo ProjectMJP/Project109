@@ -3,17 +3,6 @@ using System.Collections.Generic;
 using GameItem.Types;
 using UnityEngine;
 
-public enum CompendiumClassFilter
-{
-    All = 0,
-    Sword = 1,
-    Dagger = 2,
-    Spear = 3,
-    Gauntlet = 4,
-    Bow = 5,
-    Common = 6
-}
-
 public enum CompendiumCardRarityFilter
 {
     All = 0,
@@ -77,6 +66,12 @@ public enum CompendiumRelicSortCriteria
 /// </summary>
 public static class CompendiumCatalogService
 {
+    /// <summary>
+    /// 도감 무기군 필터의 "전체" 선택 값 상수입니다.
+    /// 개별 무기군 키는 WeaponClassRegistry의 정규 문자열 키("Sword", "Common", "modId:weaponClass" 등)를 사용합니다.
+    /// </summary>
+    public const string ClassFilterAll = "All";
+
     private static readonly List<Card> _cachedCards = new List<Card>();
     private static readonly List<RelicData> _cachedRelics = new List<RelicData>();
     private static bool _relicsBuilt;
@@ -195,12 +190,155 @@ public static class CompendiumCatalogService
         _hookedLuaResetGeneration = currentGeneration;
     }
 
+    #region Dynamic WeaponClass Filter Options
+
+    public static bool IsAllClassFilter(string classFilter)
+    {
+        return string.IsNullOrWhiteSpace(classFilter) ||
+               string.Equals(classFilter.Trim(), ClassFilterAll, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string NormalizeClassFilter(string classFilter)
+    {
+        if (IsAllClassFilter(classFilter))
+        {
+            return ClassFilterAll;
+        }
+
+        string canonical = WeaponClassRegistry.GetCanonicalKey(classFilter);
+        return string.IsNullOrEmpty(canonical) ? ClassFilterAll : canonical;
+    }
+
+    /// <summary>
+    /// 현재 WeaponClassRegistry에 등록된 플레이 가능 무기군(Core -> 유저 모드 순)과
+    /// 도감 원본 항목에 등장한 추가 무기군을 합산해 [All, ...PlayableClasses, Common] 순의 동적 필터 목록을 생성합니다.
+    /// </summary>
+    public static List<string> BuildClassFilterOptions(
+        IReadOnlyList<Card> sourceCards = null,
+        IReadOnlyList<RelicData> sourceRelics = null)
+    {
+        var result = new List<string>();
+        BuildClassFilterOptionsInto(result, sourceCards, sourceRelics);
+        return result;
+    }
+
+    public static void BuildClassFilterOptionsInto(
+        List<string> outputOptions,
+        IReadOnlyList<Card> sourceCards = null,
+        IReadOnlyList<RelicData> sourceRelics = null)
+    {
+        if (outputOptions == null) return;
+        outputOptions.Clear();
+
+        outputOptions.Add(ClassFilterAll);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ClassFilterAll,
+            WeaponClassRegistry.CommonKey
+        };
+
+        List<string> registeredPlayable = WeaponClassRegistry.GetPlayableClassKeys();
+        for (int i = 0; i < registeredPlayable.Count; i++)
+        {
+            string key = registeredPlayable[i];
+            if (!string.IsNullOrEmpty(key) && seen.Add(key))
+            {
+                outputOptions.Add(key);
+            }
+        }
+
+        List<string> extraItemClasses = null;
+        CollectExtraClassesFromCards(sourceCards, seen, ref extraItemClasses);
+        CollectExtraClassesFromRelics(sourceRelics, seen, ref extraItemClasses);
+
+        if (extraItemClasses != null && extraItemClasses.Count > 0)
+        {
+            extraItemClasses.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < extraItemClasses.Count; i++)
+            {
+                outputOptions.Add(extraItemClasses[i]);
+            }
+        }
+
+        outputOptions.Add(WeaponClassRegistry.CommonKey);
+    }
+
+    public static string GetNextClassFilter(string currentFilter, IReadOnlyList<string> options)
+    {
+        if (options == null || options.Count == 0)
+        {
+            return ClassFilterAll;
+        }
+
+        string normalized = NormalizeClassFilter(currentFilter);
+        int currentIndex = -1;
+        for (int i = 0; i < options.Count; i++)
+        {
+            if (string.Equals(options[i], normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                currentIndex = i;
+                break;
+            }
+        }
+
+        int nextIndex = (currentIndex + 1) % options.Count;
+        return options[nextIndex];
+    }
+
+    private static void CollectExtraClassesFromCards(
+        IReadOnlyList<Card> sourceCards,
+        HashSet<string> seen,
+        ref List<string> extraClasses)
+    {
+        if (sourceCards == null) return;
+        for (int i = 0; i < sourceCards.Count; i++)
+        {
+            CardData data = sourceCards[i]?.cardData;
+            if (data == null || data.weaponClasses == null) continue;
+            CollectExtraClassesFromList(data.weaponClasses, seen, ref extraClasses);
+        }
+    }
+
+    private static void CollectExtraClassesFromRelics(
+        IReadOnlyList<RelicData> sourceRelics,
+        HashSet<string> seen,
+        ref List<string> extraClasses)
+    {
+        if (sourceRelics == null) return;
+        for (int i = 0; i < sourceRelics.Count; i++)
+        {
+            RelicData data = sourceRelics[i];
+            if (data == null || data.weaponClasses == null) continue;
+            CollectExtraClassesFromList(data.weaponClasses, seen, ref extraClasses);
+        }
+    }
+
+    private static void CollectExtraClassesFromList(
+        IReadOnlyList<string> weaponClasses,
+        HashSet<string> seen,
+        ref List<string> extraClasses)
+    {
+        for (int i = 0; i < weaponClasses.Count; i++)
+        {
+            string canonical = WeaponClassRegistry.GetCanonicalKey(weaponClasses[i]);
+            if (string.IsNullOrEmpty(canonical) || WeaponClassRegistry.IsCommon(canonical)) continue;
+            if (seen.Add(canonical))
+            {
+                if (extraClasses == null) extraClasses = new List<string>();
+                extraClasses.Add(canonical);
+            }
+        }
+    }
+
+    #endregion
+
     #region Card Filtering & Sorting
 
     public static List<Card> FilterAndSortCards(
         IReadOnlyList<Card> sourceCards,
         bool applyCompendiumFilters,
-        CompendiumClassFilter classFilter,
+        string classFilter,
         CompendiumCardRarityFilter rarityFilter,
         CompendiumCardTypeFilter typeFilter,
         CompendiumCardObtainSourceFilter obtainSourceFilter,
@@ -225,7 +363,7 @@ public static class CompendiumCatalogService
         IReadOnlyList<Card> sourceCards,
         List<Card> outputCards,
         bool applyCompendiumFilters,
-        CompendiumClassFilter classFilter,
+        string classFilter,
         CompendiumCardRarityFilter rarityFilter,
         CompendiumCardTypeFilter typeFilter,
         CompendiumCardObtainSourceFilter obtainSourceFilter,
@@ -256,7 +394,7 @@ public static class CompendiumCatalogService
 
     public static bool MatchesCardFilters(
         CardData cardData,
-        CompendiumClassFilter classFilter,
+        string classFilter,
         CompendiumCardRarityFilter rarityFilter,
         CompendiumCardTypeFilter typeFilter,
         CompendiumCardObtainSourceFilter obtainSourceFilter)
@@ -310,27 +448,19 @@ public static class CompendiumCatalogService
         return true;
     }
 
-    public static bool MatchesWeaponClassFilter(IReadOnlyList<WeaponClass> weaponClasses, CompendiumClassFilter classFilter)
+    public static bool MatchesWeaponClassFilter(IReadOnlyList<string> weaponClasses, string classFilter)
     {
-        switch (classFilter)
+        if (IsAllClassFilter(classFilter))
         {
-            case CompendiumClassFilter.All:
-                return true;
-            case CompendiumClassFilter.Common:
-                return WeaponClassUtility.IsCommonOnly(weaponClasses);
-            case CompendiumClassFilter.Sword:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Sword);
-            case CompendiumClassFilter.Dagger:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Dagger);
-            case CompendiumClassFilter.Spear:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Spear);
-            case CompendiumClassFilter.Gauntlet:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Gauntlet);
-            case CompendiumClassFilter.Bow:
-                return ContainsWeaponClass(weaponClasses, WeaponClass.Bow);
-            default:
-                return true;
+            return true;
         }
+
+        if (WeaponClassRegistry.IsCommon(classFilter))
+        {
+            return WeaponClassRegistry.IsCommonOnly(weaponClasses);
+        }
+
+        return WeaponClassRegistry.ContainsWeaponClass(weaponClasses, classFilter);
     }
 
     public static int CompareCards(Card left, Card right, CompendiumCardSortCriteria sortCriteria, bool isAscending)
@@ -395,7 +525,7 @@ public static class CompendiumCatalogService
         CompendiumRelicObtainSourceFilter obtainSourceFilter,
         CompendiumRelicSortCriteria sortCriteria,
         bool isAscending,
-        CompendiumClassFilter classFilter = CompendiumClassFilter.All)
+        string classFilter = ClassFilterAll)
     {
         List<RelicData> result = new List<RelicData>();
         FilterAndSortRelicsInto(sourceRelics, result, rarityFilter, obtainSourceFilter, sortCriteria, isAscending, classFilter);
@@ -409,7 +539,7 @@ public static class CompendiumCatalogService
         CompendiumRelicObtainSourceFilter obtainSourceFilter,
         CompendiumRelicSortCriteria sortCriteria,
         bool isAscending,
-        CompendiumClassFilter classFilter = CompendiumClassFilter.All)
+        string classFilter = ClassFilterAll)
     {
         if (outputRelics == null) return;
         outputRelics.Clear();
@@ -431,7 +561,7 @@ public static class CompendiumCatalogService
         RelicData relicData,
         CompendiumRelicRarityFilter rarityFilter,
         CompendiumRelicObtainSourceFilter obtainSourceFilter,
-        CompendiumClassFilter classFilter = CompendiumClassFilter.All)
+        string classFilter = ClassFilterAll)
     {
         if (relicData == null) return false;
         if (relicData.obtainSource == ItemObtainSource.TestOnly) return false;
@@ -519,18 +649,15 @@ public static class CompendiumCatalogService
 
     #region Display Labels
 
-    public static string GetClassFilterLabel(CompendiumClassFilter filter)
+    public static string GetClassFilterLabel(string classFilter)
     {
-        switch (filter)
+        if (IsAllClassFilter(classFilter))
         {
-            case CompendiumClassFilter.Sword: return "무기군: 검";
-            case CompendiumClassFilter.Dagger: return "무기군: 단검";
-            case CompendiumClassFilter.Spear: return "무기군: 창";
-            case CompendiumClassFilter.Gauntlet: return "무기군: 권법";
-            case CompendiumClassFilter.Bow: return "무기군: 대궁";
-            case CompendiumClassFilter.Common: return "무기군: 공용";
-            default: return "무기군: 전체";
+            return LocalizationManager.GetOrDefault("compendium.classFilter.all", "무기군: 전체");
         }
+
+        string displayName = WeaponClassRegistry.GetDisplayName(classFilter);
+        return $"무기군: {displayName}";
     }
 
     public static string GetCardRarityFilterLabel(CompendiumCardRarityFilter filter)
@@ -608,19 +735,6 @@ public static class CompendiumCatalogService
     }
 
     #endregion
-
-    private static bool ContainsWeaponClass(IReadOnlyList<WeaponClass> weaponClasses, WeaponClass target)
-    {
-        if (weaponClasses == null) return false;
-        for (int i = 0; i < weaponClasses.Count; i++)
-        {
-            if (weaponClasses[i] == target)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 
     private static int CompareCardDataForCatalog(CardData left, CardData right)
     {

@@ -155,24 +155,24 @@ namespace Project109.ModContentEditor.Core.Preview
             return resolved;
         }
 
-        public static string BuildWeaponClassSummary(IReadOnlyList<WeaponClass> weaponClasses)
+        public static string BuildWeaponClassSummary(IReadOnlyList<string> weaponClasses)
         {
             if (weaponClasses == null || weaponClasses.Count == 0)
             {
-                return WeaponClassUtility.GetDisplayName(WeaponClass.Common);
+                return WeaponClassRegistry.GetDisplayName(WeaponClassRegistry.CommonKey);
             }
 
             var labels = new List<string>(weaponClasses.Count);
             for (int i = 0; i < weaponClasses.Count; i++)
             {
-                string label = WeaponClassUtility.GetDisplayName(weaponClasses[i]);
+                string label = WeaponClassRegistry.GetDisplayName(weaponClasses[i]);
                 if (!string.IsNullOrEmpty(label) && !labels.Contains(label))
                 {
                     labels.Add(label);
                 }
             }
 
-            return labels.Count > 0 ? string.Join(" · ", labels) : WeaponClassUtility.GetDisplayName(WeaponClass.Common);
+            return labels.Count > 0 ? string.Join(" · ", labels) : WeaponClassRegistry.GetDisplayName(WeaponClassRegistry.CommonKey);
         }
 
         public static string GetCardTypeLabel(string cardType)

@@ -55,6 +55,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     private readonly List<ActiveCardUIEntry> _activeCardUIs = new List<ActiveCardUIEntry>();
     private readonly List<Card> _sourceCards = new List<Card>();
     private readonly List<Card> currentDisplayedCards = new List<Card>();
+    private readonly List<string> _classFilterOptions = new List<string>();
 
     public Func<Transform, GameObject> CardUIFactoryOverrideForTest { get; set; }
     public Action<GameObject> CardUIReturnOverrideForTest { get; set; }
@@ -69,7 +70,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     private Player _registeredPlayer;
     private CardDetailPanel _cardDetailHandler;
 
-    private CompendiumClassFilter _classFilter = CompendiumClassFilter.All;
+    private string _classFilter = CompendiumCatalogService.ClassFilterAll;
     private CompendiumCardRarityFilter _rarityFilter = CompendiumCardRarityFilter.All;
     private CompendiumCardTypeFilter _typeFilter = CompendiumCardTypeFilter.All;
     private CompendiumCardObtainSourceFilter _obtainSourceFilter = CompendiumCardObtainSourceFilter.All;
@@ -77,7 +78,8 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
     private bool _isSortAscending = true;
 
     public bool IsCompendiumMode => _isCompendiumMode;
-    public CompendiumClassFilter CurrentClassFilter => _classFilter;
+    public string CurrentClassFilter => _classFilter;
+    public IReadOnlyList<string> ClassFilterOptions => _classFilterOptions;
     public CompendiumCardRarityFilter CurrentRarityFilter => _rarityFilter;
     public CompendiumCardTypeFilter CurrentTypeFilter => _typeFilter;
     public CompendiumCardObtainSourceFilter CurrentObtainSourceFilter => _obtainSourceFilter;
@@ -258,6 +260,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         ValidateRequiredReferences();
         BindFilterSortListeners();
         RegisterPlayerEvents();
+        CompendiumCatalogService.BuildClassFilterOptionsInto(_classFilterOptions, _sourceCards);
         ResetFilterAndSortState();
         UpdateFilterSortControlBarUI();
 
@@ -313,7 +316,19 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     public void CycleClassFilter()
     {
-        _classFilter = (CompendiumClassFilter)(((int)_classFilter + 1) % 7);
+        if (_classFilterOptions.Count == 0)
+        {
+            CompendiumCatalogService.BuildClassFilterOptionsInto(_classFilterOptions, _sourceCards);
+        }
+
+        _classFilter = CompendiumCatalogService.GetNextClassFilter(_classFilter, _classFilterOptions);
+        UpdateFilterSortControlBarUI();
+        ApplyFilterSortAndRefreshUI();
+    }
+
+    public void SetClassFilter(string filter)
+    {
+        _classFilter = CompendiumCatalogService.NormalizeClassFilter(filter);
         UpdateFilterSortControlBarUI();
         ApplyFilterSortAndRefreshUI();
     }
@@ -355,7 +370,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
     private void ResetFilterAndSortState()
     {
-        _classFilter = CompendiumClassFilter.All;
+        _classFilter = CompendiumCatalogService.ClassFilterAll;
         _rarityFilter = CompendiumCardRarityFilter.All;
         _typeFilter = CompendiumCardTypeFilter.All;
         _obtainSourceFilter = CompendiumCardObtainSourceFilter.All;

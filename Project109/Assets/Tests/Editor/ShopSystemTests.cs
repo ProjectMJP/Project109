@@ -177,7 +177,7 @@ public class ShopSystemTests
                 stamina = 30,
                 cardType = "Attack",
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Sword, WeaponClass.Common }
+                weaponClasses = new List<string> { "Sword", WeaponClassRegistry.CommonKey }
             };
             ModLoader.Instance.CardDatabase[card.cardName] = card;
         }
@@ -197,7 +197,7 @@ public class ShopSystemTests
                 rarity = rarity,
                 obtainSource = ItemObtainSource.Standard,
                 description = $"테스트 유물 설명 {i}",
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
             ModLoader.Instance.RelicDatabase[relic.relicName] = relic;
         }
@@ -209,7 +209,7 @@ public class ShopSystemTests
             uncommonWeight = 30,
             rareWeight = 15,
             uniqueWeight = 5,
-            allowedWeaponClasses = new List<WeaponClass> { WeaponClass.Sword, WeaponClass.Common }
+            allowedWeaponClasses = new List<string> { "Sword", WeaponClassRegistry.CommonKey }
         };
 
         ModLoader.Instance.DropTableDatabase["Shop_Relic_Table"] = new DropTableData
@@ -374,7 +374,7 @@ public class ShopSystemTests
             rarity = RelicRarity.Common,
             obtainSource = ItemObtainSource.Standard,
             description = "상인의 물건 가격이 30% 감소합니다.",
-            weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };
         ModLoader.Instance.RelicDatabase["할인 카드"] = discountRelicData;
 
@@ -1143,7 +1143,7 @@ public class ShopSystemTests
             displayName = "할인 카드",
             rarity = RelicRarity.Common,
             obtainSource = ItemObtainSource.Standard,
-            weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };
         ModLoader.Instance.RelicDatabase["할인 카드"] = discountRelic;
 
@@ -1223,7 +1223,7 @@ public class ShopSystemTests
             displayName = "할인 카드",
             rarity = RelicRarity.Common,
             obtainSource = ItemObtainSource.Standard,
-            weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };
         ModLoader.Instance.RelicDatabase["할인 카드"] = discountRelic;
 

@@ -50,6 +50,8 @@
     <type fullname="StageMapDataBundle" preserve="all"/>
     <type fullname="WeaponLoreEntry" preserve="all"/>
     <type fullname="StarterKitData" preserve="all"/>
+    <type fullname="WeaponClassEntryData" preserve="all"/>
+    <type fullname="WeaponClassData" preserve="all"/>
 
     <!-- YAML 및 Lua에서 참조하는 전역 열거형/구조체 -->
     <type fullname="LookDirection" preserve="all"/>

@@ -197,7 +197,7 @@ public class RelicCatalog27AndRewardPipelineTests
         // 보스 3택 혼합 추첨 검증 (10회 반복): 항상 Boss 2개 + Rare 이상 1개, 중복 없음
         for (int trial = 0; trial < 10; trial++)
         {
-            List<RelicData> mixed = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClass.Sword);
+            List<RelicData> mixed = rewardManager.GetBossMixedRelicChoices(2, 1, "Sword");
             Assert.AreEqual(3, mixed.Count, "보스 유물 혼합 보상은 3개여야 합니다.");
 
             int bossCount = 0;

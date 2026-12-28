@@ -45,7 +45,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         EditorTestResetUtility.ResetTransientSingletons();
     }
 
-    private Card CreateTestCard(string id, CardRarity rarity, ItemObtainSource source, params WeaponClass[] classes)
+    private Card CreateTestCard(string id, CardRarity rarity, ItemObtainSource source, params string[] classes)
     {
         var data = new CardData
         {
@@ -55,14 +55,14 @@ public class HideoutHubAndUnifiedCompendiumTests
             stamina = 30,
             cardType = "Attack",
             obtainSource = source,
-            weaponClasses = classes != null ? new List<WeaponClass>(classes) : new List<WeaponClass>()
+            weaponClasses = classes != null ? new List<string>(classes) : new List<string>()
         };
         var card = new Card(data, null, null, -(_createdCards.Count + 1));
         _createdCards.Add(card);
         return card;
     }
 
-    private static RelicData CreateTestRelic(string id, RelicRarity rarity, ItemObtainSource source, params WeaponClass[] classes)
+    private static RelicData CreateTestRelic(string id, RelicRarity rarity, ItemObtainSource source, params string[] classes)
     {
         return new RelicData
         {
@@ -71,7 +71,7 @@ public class HideoutHubAndUnifiedCompendiumTests
             rarity = rarity,
             obtainSource = source,
             description = $"{id} 설명",
-            weaponClasses = classes != null ? new List<WeaponClass>(classes) : new List<WeaponClass>()
+            weaponClasses = classes != null ? new List<string>(classes) : new List<string>()
         };
     }
 
@@ -149,17 +149,17 @@ public class HideoutHubAndUnifiedCompendiumTests
 
         var cards = new List<Card>
         {
-            CreateTestCard("sword_card", CardRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword),
-            CreateTestCard("dagger_card", CardRarity.Rare, ItemObtainSource.Standard, WeaponClass.Dagger),
-            CreateTestCard("common_card", CardRarity.Common, ItemObtainSource.Standard, WeaponClass.Common),
-            CreateTestCard("test_card", CardRarity.Common, ItemObtainSource.TestOnly, WeaponClass.Sword)
+            CreateTestCard("sword_card", CardRarity.Common, ItemObtainSource.Standard, "Sword"),
+            CreateTestCard("dagger_card", CardRarity.Rare, ItemObtainSource.Standard, "Dagger"),
+            CreateTestCard("common_card", CardRarity.Common, ItemObtainSource.Standard, WeaponClassRegistry.CommonKey),
+            CreateTestCard("test_card", CardRarity.Common, ItemObtainSource.TestOnly, "Sword")
         };
 
         var relics = new List<RelicData>
         {
-            CreateTestRelic("sword_relic", RelicRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword),
-            CreateTestRelic("common_relic", RelicRarity.Rare, ItemObtainSource.Standard, WeaponClass.Common),
-            CreateTestRelic("test_relic", RelicRarity.Common, ItemObtainSource.TestOnly, WeaponClass.Sword)
+            CreateTestRelic("sword_relic", RelicRarity.Common, ItemObtainSource.Standard, "Sword"),
+            CreateTestRelic("common_relic", RelicRarity.Rare, ItemObtainSource.Standard, WeaponClassRegistry.CommonKey),
+            CreateTestRelic("test_relic", RelicRarity.Common, ItemObtainSource.TestOnly, "Sword")
         };
 
         Time.timeScale = 1f;
@@ -171,8 +171,8 @@ public class HideoutHubAndUnifiedCompendiumTests
         Assert.AreEqual(3, panel.CurrentDisplayedCards.Count, "TestOnly 카드는 통합 도감에서 제외되어야 합니다.");
         Assert.AreEqual(2, panel.CurrentDisplayedRelics.Count, "TestOnly 유물은 통합 도감에서 제외되어야 합니다.");
 
-        // WeaponClass.Sword 필터 적용 시 카드와 유물 양쪽 모두 Sword 항목만 필터링
-        panel.SetClassFilter(CompendiumClassFilter.Sword);
+        // "Sword" 무기군 필터 적용 시 카드와 유물 양쪽 모두 Sword 항목만 필터링
+        panel.SetClassFilter("Sword");
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreEqual("sword_card", panel.CurrentDisplayedCards[0].cardData.cardName);
         Assert.AreEqual(1, panel.CurrentDisplayedRelics.Count);
@@ -181,7 +181,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         // 유물 탭 전환 + Common 필터 적용
         panel.SwitchTab(CompendiumArchivePanel.CompendiumTab.Relics);
         Assert.AreEqual(CompendiumArchivePanel.CompendiumTab.Relics, panel.ActiveTab);
-        panel.SetClassFilter(CompendiumClassFilter.Common);
+        panel.SetClassFilter(WeaponClassRegistry.CommonKey);
         Assert.AreEqual(1, panel.CurrentDisplayedRelics.Count);
         Assert.AreEqual("common_relic", panel.CurrentDisplayedRelics[0].relicName);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
@@ -214,13 +214,13 @@ public class HideoutHubAndUnifiedCompendiumTests
         GameObject instanceGo = Track(UnityEngine.Object.Instantiate(panelPrefab));
         CompendiumArchivePanel instance = instanceGo.GetComponent<CompendiumArchivePanel>();
         Assert.IsNotNull(instance);
-        var sampleCards = new List<Card> { CreateTestCard("smoke_card_guard", CardRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword) };
-        var sampleRelics = new List<RelicData> { CreateTestRelic("smoke_relic_guard", RelicRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword) };
+        var sampleCards = new List<Card> { CreateTestCard("smoke_card_guard", CardRarity.Common, ItemObtainSource.Standard, "Sword") };
+        var sampleRelics = new List<RelicData> { CreateTestRelic("smoke_relic_guard", RelicRarity.Common, ItemObtainSource.Standard, "Sword") };
         Assert.DoesNotThrow(() =>
         {
             instance.OpenArchive(sampleCards, sampleRelics, CompendiumArchivePanel.CompendiumTab.Cards);
             instance.SwitchTab(CompendiumArchivePanel.CompendiumTab.Relics);
-            instance.SetClassFilter(CompendiumClassFilter.Sword);
+            instance.SetClassFilter("Sword");
             instance.OnClose();
         });
     }
@@ -291,7 +291,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         awakeMethod.Invoke(showcase, null);
 
         // 1. 미리보기 임시 카드 및 열려 있는 CardDeckViewPanel, 상태 문구, 모션 비정상 중간 상태 세팅
-        Card previewCard = CreateTestCard("starter_preview_card", CardRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword);
+        Card previewCard = CreateTestCard("starter_preview_card", CardRarity.Common, ItemObtainSource.Standard, "Sword");
         FieldInfo previewCardsField = typeof(StarterKitShowcasePanel).GetField("_previewCards", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.IsNotNull(previewCardsField);
         List<Card> previewCards = (List<Card>)previewCardsField.GetValue(showcase);

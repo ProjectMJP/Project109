@@ -105,7 +105,7 @@ public class SaveAtomicityAndModOrphanTests
         player.playerStat.InGameCurrencyMemorySharp += 42;
         player.UnlockStarterKit("shadow_blade_starter");
         player.UnlockLore("warrior_starter", 1);
-        player.MarkWeaponClassCleared(WeaponClass.Sword);
+        player.MarkWeaponClassCleared("Sword");
 
         // 던전 진행 중 세이브 선기록
         SaveSystem.SaveGame(null, TestSaveSlot);
@@ -233,7 +233,7 @@ public class SaveAtomicityAndModOrphanTests
             ["warrior_starter"] = new StarterKitData
             {
                 loadoutId = "warrior_starter",
-                weaponClass = WeaponClass.Sword,
+                weaponClass = "Sword",
                 isDefaultUnlocked = true,
                 sortOrder = 0
             }
@@ -532,7 +532,7 @@ public class SaveAtomicityAndModOrphanTests
             ["warrior_starter"] = new StarterKitData
             {
                 loadoutId = "warrior_starter",
-                weaponClass = WeaponClass.Sword,
+                weaponClass = "Sword",
                 isDefaultUnlocked = true,
                 sortOrder = 0
             }

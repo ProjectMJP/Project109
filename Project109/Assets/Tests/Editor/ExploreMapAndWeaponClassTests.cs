@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Text;
 using GameItem.Types;
 using NUnit.Framework;
 using TMPro;
@@ -40,6 +42,9 @@ public class ExploreMapAndWeaponClassTests
         SetStaticSingleton<GameItemRewardManager>("instance", null);
         SetStaticSingleton<GameSceneManager>("instance", null);
         SetStaticSingleton<RunManager>("instance", null);
+        WeaponClassRegistry.Reset();
+        LocalizationManager.Clear();
+        LocalizationManager.CurrentLanguage = LocalizationManager.DEFAULT_LANGUAGE;
     }
 
     private static void SetStaticSingleton<T>(string propertyName, object value)
@@ -185,21 +190,21 @@ public class ExploreMapAndWeaponClassTests
                 cardName = "sword_slash",
                 rarity = CardRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Sword }
+                weaponClasses = new List<string> { "Sword" }
             },
             ["dagger_stab"] = new CardData
             {
                 cardName = "dagger_stab",
                 rarity = CardRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Dagger }
+                weaponClasses = new List<string> { "Dagger" }
             },
             ["common_guard"] = new CardData
             {
                 cardName = "common_guard",
                 rarity = CardRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             }
         };
 
@@ -209,13 +214,13 @@ public class ExploreMapAndWeaponClassTests
             {
                 dropTableID = "Dynamic_Card_Table",
                 commonWeight = 100,
-                allowedWeaponClasses = new List<WeaponClass>()
+                allowedWeaponClasses = new List<string>()
             },
             ["Bow_Only_Table"] = new DropTableData
             {
                 dropTableID = "Bow_Only_Table",
                 commonWeight = 100,
-                allowedWeaponClasses = new List<WeaponClass> { WeaponClass.Bow }
+                allowedWeaponClasses = new List<string> { "Bow" }
             }
         };
 
@@ -224,7 +229,7 @@ public class ExploreMapAndWeaponClassTests
         // Sword 무기군 추첨 시 Dagger 카드가 절대 등장하지 않아야 함
         for (int i = 0; i < 30; i++)
         {
-            CardData picked = rewardManager.GetRandomCardDataByDropTable("Dynamic_Card_Table", WeaponClass.Sword);
+            CardData picked = rewardManager.GetRandomCardDataByDropTable("Dynamic_Card_Table", "Sword");
             Assert.IsNotNull(picked);
             Assert.AreNotEqual("dagger_stab", picked.cardName, "Sword 무기군 보상 풀에 Dagger 카드가 누수되었습니다.");
         }
@@ -232,13 +237,13 @@ public class ExploreMapAndWeaponClassTests
         // Dagger 무기군 추첨 시 Sword 카드가 절대 등장하지 않아야 함
         for (int i = 0; i < 30; i++)
         {
-            CardData picked = rewardManager.GetRandomCardDataByDropTable("Dynamic_Card_Table", WeaponClass.Dagger);
+            CardData picked = rewardManager.GetRandomCardDataByDropTable("Dynamic_Card_Table", "Dagger");
             Assert.IsNotNull(picked);
             Assert.AreNotEqual("sword_slash", picked.cardName, "Dagger 무기군 보상 풀에 Sword 카드가 누수되었습니다.");
         }
 
         // 해당 무기군(Bow) 전용 테이블에 카드가 없을 때 타 무기군 카드로 누수 폴백하지 않고 null 반환
-        CardData bowPicked = rewardManager.GetRandomCardDataByDropTable("Bow_Only_Table", WeaponClass.Bow);
+        CardData bowPicked = rewardManager.GetRandomCardDataByDropTable("Bow_Only_Table", "Bow");
         Assert.IsNull(bowPicked, "매칭 카드가 없는 무기군 풀은 타 무기군 카드로 누수 폴백하지 않아야 합니다.");
     }
 
@@ -250,12 +255,12 @@ public class ExploreMapAndWeaponClassTests
         character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
         Player player = new Player(character);
 
-        Assert.IsFalse(player.MarkWeaponClassCleared(WeaponClass.Common));
-        Assert.IsTrue(player.MarkWeaponClassCleared(WeaponClass.Sword));
-        Assert.IsTrue(player.MarkWeaponClassCleared(WeaponClass.Dagger));
-        Assert.IsTrue(player.HasClearedWeaponClass(WeaponClass.Sword));
-        Assert.IsTrue(player.HasClearedWeaponClass(WeaponClass.Dagger));
-        Assert.IsFalse(player.HasClearedWeaponClass(WeaponClass.Bow));
+        Assert.IsFalse(player.MarkWeaponClassCleared(WeaponClassRegistry.CommonKey));
+        Assert.IsTrue(player.MarkWeaponClassCleared("Sword"));
+        Assert.IsTrue(player.MarkWeaponClassCleared("Dagger"));
+        Assert.IsTrue(player.HasClearedWeaponClass("Sword"));
+        Assert.IsTrue(player.HasClearedWeaponClass("Dagger"));
+        Assert.IsFalse(player.HasClearedWeaponClass("Bow"));
 
         // GameSceneManager에 바인딩해 세이브·로드 왕복 검증
         GameObject gsmGo = Track(new GameObject("TestGameSceneManager_WeaponClear"));
@@ -270,8 +275,8 @@ public class ExploreMapAndWeaponClassTests
 
         Player restoredPlayer = new Player(character);
         SaveSystem.RestorePlayerData(loaded, restoredPlayer);
-        Assert.IsTrue(restoredPlayer.HasClearedWeaponClass(WeaponClass.Sword));
-        Assert.IsTrue(restoredPlayer.HasClearedWeaponClass(WeaponClass.Dagger));
+        Assert.IsTrue(restoredPlayer.HasClearedWeaponClass("Sword"));
+        Assert.IsTrue(restoredPlayer.HasClearedWeaponClass("Dagger"));
     }
 
     [Test]
@@ -597,7 +602,7 @@ public class ExploreMapAndWeaponClassTests
                 displayName = id,
                 rarity = i % 3 == 0 ? CardRarity.Uncommon : CardRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
         }
 
@@ -612,7 +617,7 @@ public class ExploreMapAndWeaponClassTests
                 displayName = id,
                 rarity = rarity,
                 obtainSource = rarity == RelicRarity.Boss ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
         }
 
@@ -627,14 +632,14 @@ public class ExploreMapAndWeaponClassTests
         rewardManager.SetRunSeed(777888999);
         List<CardData> cardsA = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
         List<RelicData> relicsA = rewardManager.GetUniqueRandomRelics("Default_Relic_Table", 3);
-        List<RelicData> bossA = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+        List<RelicData> bossA = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClassRegistry.CommonKey);
         int actualUnityNext = UnityEngine.Random.Range(0, 100000);
         Assert.AreEqual(expectedUnityNext, actualUnityNext, "보상 추첨이 전역 UnityEngine.Random을 오염시키면 안 됩니다.");
 
         rewardManager.SetRunSeed(777888999);
         List<CardData> cardsB = rewardManager.GetUniqueRandomCards("Default_Card_Table", 4);
         List<RelicData> relicsB = rewardManager.GetUniqueRandomRelics("Default_Relic_Table", 3);
-        List<RelicData> bossB = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+        List<RelicData> bossB = rewardManager.GetBossMixedRelicChoices(2, 1, WeaponClassRegistry.CommonKey);
 
         Assert.AreEqual(cardsA.Count, cardsB.Count);
         for (int i = 0; i < cardsA.Count; i++) Assert.AreEqual(cardsA[i].cardName, cardsB[i].cardName);
@@ -681,7 +686,7 @@ public class ExploreMapAndWeaponClassTests
                 displayName = id,
                 rarity = CardRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
         }
 
@@ -808,7 +813,7 @@ public class ExploreMapAndWeaponClassTests
                 cardName = cid,
                 rarity = i % 2 == 0 ? CardRarity.Common : CardRarity.Uncommon,
                 obtainSource = ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
 
             string rid = $"OrderRelic_{i:D2}";
@@ -818,7 +823,7 @@ public class ExploreMapAndWeaponClassTests
                 relicName = rid,
                 rarity = rRarity,
                 obtainSource = rRarity == RelicRarity.Boss ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
-                weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+                weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
         }
 
@@ -850,8 +855,8 @@ public class ExploreMapAndWeaponClassTests
         Assert.AreEqual(relicsFwd.Count, relicsRev.Count);
         for (int i = 0; i < relicsFwd.Count; i++) Assert.AreEqual(relicsFwd[i].relicName, relicsRev[i].relicName);
 
-        List<RelicData> bossFwd = mgrFwd.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
-        List<RelicData> bossRev = mgrRev.GetBossMixedRelicChoices(2, 1, WeaponClass.Common);
+        List<RelicData> bossFwd = mgrFwd.GetBossMixedRelicChoices(2, 1, WeaponClassRegistry.CommonKey);
+        List<RelicData> bossRev = mgrRev.GetBossMixedRelicChoices(2, 1, WeaponClassRegistry.CommonKey);
         Assert.AreEqual(bossFwd.Count, bossRev.Count);
         for (int i = 0; i < bossFwd.Count; i++) Assert.AreEqual(bossFwd[i].relicName, bossRev[i].relicName);
 
@@ -987,5 +992,292 @@ public class ExploreMapAndWeaponClassTests
         nullTop.floors[2].nodes[0] = null;
         Assert.IsFalse(ExploreMapManager.ValidateGraphReachability(nullTop, out string nullTopErr));
         Assert.IsFalse(string.IsNullOrEmpty(nullTopErr));
+    }
+
+    [Test]
+    public void WeaponClassRegistry_BidirectionalMapping_CoreToUserModOrder_NamespaceIsolation_AndLocalization()
+    {
+        // 1. Reset 직후에는 엔진 불변식 Common(0)만 예약되고 Core 5무기군은 YAML 적재 전 미등록 상태여야 함
+        WeaponClassRegistry.Reset();
+        Assert.AreEqual(WeaponClassRegistry.CommonId, WeaponClassRegistry.GetId("Common"));
+        Assert.AreEqual(WeaponClassRegistry.InvalidId, WeaponClassRegistry.GetId("Sword"),
+            "Core 무기군은 C# 하드코딩이 아닌 Core 모드 YAML 적재로 등록되어야 합니다.");
+        Assert.AreEqual(string.Empty, WeaponClassRegistry.GetName(9999));
+
+        string tempModsRoot = Path.Combine(Path.GetTempPath(), "P109_WeaponClassesTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string alphaClassesDir = Path.Combine(tempModsRoot, "AlphaMod", "YAML", "WeaponClasses");
+            string alphaLocDir = Path.Combine(tempModsRoot, "AlphaMod", "Localization");
+            string betaClassesDir = Path.Combine(tempModsRoot, "BetaMod", "YAML", "WeaponClasses");
+            Directory.CreateDirectory(alphaClassesDir);
+            Directory.CreateDirectory(alphaLocDir);
+            Directory.CreateDirectory(betaClassesDir);
+
+            File.WriteAllText(
+                Path.Combine(alphaClassesDir, "alpha_classes.yaml"),
+                "entries:\n  - weaponClassId: \"Reaper\"\n    displayName: \"사신\"\n    isPlayable: true\n    sortOrder: 10\n  - weaponClassId: \"Alchemist\"\n    displayName: \"연금술사\"\n",
+                Encoding.UTF8);
+            File.WriteAllText(
+                Path.Combine(alphaLocDir, "ko.yaml"),
+                "weaponClass.AlphaMod:Reaper.name: \"사신(로컬)\"\n",
+                Encoding.UTF8);
+            File.WriteAllText(
+                Path.Combine(alphaLocDir, "en.yaml"),
+                "weaponClass.AlphaMod:Reaper.name: \"Reaper (EN)\"\n",
+                Encoding.UTF8);
+            File.WriteAllText(
+                Path.Combine(betaClassesDir, "beta_classes.yaml"),
+                "weaponClasses:\n  - Reaper\n",
+                Encoding.UTF8);
+
+            // 2. Core -> 유저 모드 오름차순(AlphaMod -> BetaMod) 결정론 등록
+            string coreRoot = Path.Combine(Application.streamingAssetsPath, "Mods", "Core");
+            ModLoader.LoadWeaponClassesFromPath(Path.Combine(coreRoot, "YAML", "WeaponClasses"), WeaponClassRegistry.CoreModId);
+            LocalizationManager.Clear();
+            LocalizationManager.LoadFromModDirectory(coreRoot);
+
+            string[] userModDirs = ModLoader.GetSortedUserModDirectories(tempModsRoot);
+            for (int i = 0; i < userModDirs.Length; i++)
+            {
+                string modId = Path.GetFileName(userModDirs[i]);
+                ModLoader.LoadWeaponClassesFromPath(Path.Combine(userModDirs[i], "YAML", "WeaponClasses"), modId);
+                LocalizationManager.LoadFromModDirectory(userModDirs[i]);
+            }
+
+            int commonId = WeaponClassRegistry.GetId("Common");
+            int swordId = WeaponClassRegistry.GetId("Sword");
+            int daggerId = WeaponClassRegistry.GetId("Dagger");
+            int spearId = WeaponClassRegistry.GetId("Spear");
+            int gauntletId = WeaponClassRegistry.GetId("Gauntlet");
+            int bowId = WeaponClassRegistry.GetId("Bow");
+            int alphaReaperId = WeaponClassRegistry.GetId("AlphaMod:Reaper");
+            int alphaAlchemistId = WeaponClassRegistry.GetId("AlphaMod:Alchemist");
+            int betaReaperId = WeaponClassRegistry.GetId("BetaMod:Reaper");
+
+            Assert.AreEqual(WeaponClassRegistry.CommonId, commonId);
+            Assert.AreEqual(swordId, WeaponClassRegistry.GetId("Core:Sword"));
+            Assert.Less(commonId, swordId);
+            Assert.Less(swordId, daggerId);
+            Assert.Less(daggerId, spearId);
+            Assert.Less(spearId, gauntletId);
+            Assert.Less(gauntletId, bowId);
+            Assert.Less(bowId, alphaReaperId);
+            Assert.Less(alphaReaperId, alphaAlchemistId);
+            Assert.Less(alphaAlchemistId, betaReaperId);
+
+            // 양방향 조회 및 다중 모드 동명("Reaper") 네임스페이스 충돌 격리
+            Assert.AreEqual("Sword", WeaponClassRegistry.GetName(swordId));
+            Assert.AreEqual("AlphaMod:Reaper", WeaponClassRegistry.GetName(alphaReaperId));
+            Assert.AreEqual("BetaMod:Reaper", WeaponClassRegistry.GetName(betaReaperId));
+            Assert.AreNotEqual(alphaReaperId, betaReaperId);
+
+            // 모드 컨텍스트 해석: Core 키("Sword") vs 자기 모드 비네임스페이스 키("Reaper")
+            Assert.AreEqual("Sword", WeaponClassRegistry.ResolveKeyForMod("AlphaMod", "Sword"));
+            Assert.AreEqual("AlphaMod:Reaper", WeaponClassRegistry.ResolveKeyForMod("AlphaMod", "Reaper"));
+            Assert.AreEqual("BetaMod:Reaper", WeaponClassRegistry.ResolveKeyForMod("BetaMod", "Reaper"));
+
+            // 3. LocalizationManager.GetOrDefault("weaponClass.<key>.name", fallback) 경유 검증
+            LocalizationManager.CurrentLanguage = "ko";
+            Assert.AreEqual("검", WeaponClassRegistry.GetDisplayName("Sword"));
+            Assert.AreEqual("공용", WeaponClassRegistry.GetDisplayName("Common"));
+            Assert.AreEqual("사신(로컬)", WeaponClassRegistry.GetDisplayName("AlphaMod:Reaper"));
+            Assert.AreEqual("연금술사", WeaponClassRegistry.GetDisplayName("AlphaMod:Alchemist"));
+            Assert.AreEqual("Reaper", WeaponClassRegistry.GetDisplayName("BetaMod:Reaper"));
+
+            LocalizationManager.CurrentLanguage = "en";
+            Assert.AreEqual("Sword", WeaponClassRegistry.GetDisplayName("Sword"));
+            Assert.AreEqual("Reaper (EN)", WeaponClassRegistry.GetDisplayName("AlphaMod:Reaper"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempModsRoot))
+            {
+                Directory.Delete(tempModsRoot, true);
+            }
+        }
+    }
+
+    [Test]
+    public void WeaponClassRegistry_UserModNewClass_RewardPoolCompendiumFilterAndSaveRoundTrip()
+    {
+        // 1. Core + 유저 모드("ReaperMod") 무기군 등록
+        string coreRoot = Path.Combine(Application.streamingAssetsPath, "Mods", "Core");
+        WeaponClassRegistry.Reset();
+        ModLoader.LoadWeaponClassesFromPath(Path.Combine(coreRoot, "YAML", "WeaponClasses"), WeaponClassRegistry.CoreModId);
+        LocalizationManager.Clear();
+        LocalizationManager.LoadFromModDirectory(coreRoot);
+
+        int reaperId = WeaponClassRegistry.RegisterForMod("ReaperMod", "Reaper", displayName: "사신", isPlayable: true, sortOrder: 10);
+        string reaperKey = WeaponClassRegistry.GetName(reaperId);
+        Assert.AreEqual("ReaperMod:Reaper", reaperKey);
+
+        // 2. 유저 모드 신규 무기군 보상 풀 격리 및 노출 검증 (GameItemRewardManager)
+        var cardDb = new Dictionary<string, CardData>
+        {
+            ["sword_strike"] = new CardData
+            {
+                cardName = "sword_strike",
+                displayName = "검격",
+                rarity = CardRarity.Common,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<string> { "Sword" }
+            },
+            ["reaper_harvest"] = new CardData
+            {
+                cardName = "reaper_harvest",
+                displayName = "영혼 수확",
+                rarity = CardRarity.Common,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<string> { reaperKey }
+            }
+        };
+        var relicDb = new Dictionary<string, RelicData>
+        {
+            ["reaper_lantern"] = new RelicData
+            {
+                relicName = "reaper_lantern",
+                displayName = "사신의 등불",
+                rarity = RelicRarity.Common,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<string> { reaperKey }
+            },
+            ["sword_emblem"] = new RelicData
+            {
+                relicName = "sword_emblem",
+                displayName = "검사의 문장",
+                rarity = RelicRarity.Common,
+                obtainSource = ItemObtainSource.Standard,
+                weaponClasses = new List<string> { "Sword" }
+            }
+        };
+        var dropTableDb = new Dictionary<string, DropTableData>
+        {
+            ["Dynamic_Card_Table"] = new DropTableData { dropTableID = "Dynamic_Card_Table", commonWeight = 100 },
+            ["Dynamic_Relic_Table"] = new DropTableData { dropTableID = "Dynamic_Relic_Table", commonWeight = 100 }
+        };
+
+        GameObject rewardGo = Track(new GameObject("TestRewardMgr_ModWeaponClass"));
+        GameItemRewardManager rewardManager = rewardGo.AddComponent<GameItemRewardManager>();
+        rewardManager.InitializeDatabases(cardDb, relicDb, dropTableDb);
+
+        for (int i = 0; i < 20; i++)
+        {
+            CardData pickedCard = rewardManager.GetRandomCardDataByDropTable("Dynamic_Card_Table", reaperKey);
+            Assert.IsNotNull(pickedCard);
+            Assert.AreEqual("reaper_harvest", pickedCard.cardName);
+
+            RelicData pickedRelic = rewardManager.GetRandomRelicDataByDropTable("Dynamic_Relic_Table", reaperKey);
+            Assert.IsNotNull(pickedRelic);
+            Assert.AreEqual("reaper_lantern", pickedRelic.relicName);
+
+            CardData swordCard = rewardManager.GetRandomCardDataByDropTable("Dynamic_Card_Table", "Sword");
+            Assert.AreEqual("sword_strike", swordCard.cardName, "Core 무기군 추첨에 유저 모드 전용 카드가 누수되면 안 됩니다.");
+        }
+
+        // 3. 도감 동적 필터 목록 및 CompendiumArchivePanel 노출 검증
+        var cardInstances = new List<Card>();
+        try
+        {
+            cardInstances.Add(new Card(cardDb["sword_strike"], null, null, -1));
+            cardInstances.Add(new Card(cardDb["reaper_harvest"], null, null, -2));
+            var relicList = new List<RelicData> { relicDb["reaper_lantern"], relicDb["sword_emblem"] };
+
+            List<string> filterOptions = CompendiumCatalogService.BuildClassFilterOptions(cardInstances, relicList);
+            CollectionAssert.Contains(filterOptions, reaperKey);
+            Assert.AreEqual(CompendiumCatalogService.ClassFilterAll, filterOptions[0]);
+            Assert.AreEqual(WeaponClassRegistry.CommonKey, filterOptions[filterOptions.Count - 1]);
+            Assert.AreEqual("무기군: 사신", CompendiumCatalogService.GetClassFilterLabel(reaperKey));
+
+            GameObject archivePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Hideout/CompendiumArchivePanel.prefab");
+            Assert.IsNotNull(archivePrefab);
+            GameObject archiveGo = Track(UnityEngine.Object.Instantiate(archivePrefab));
+            CompendiumArchivePanel archivePanel = archiveGo.GetComponent<CompendiumArchivePanel>();
+            Assert.IsNotNull(archivePanel);
+
+            archivePanel.OpenArchive(cardInstances, relicList, CompendiumArchivePanel.CompendiumTab.Cards);
+            CollectionAssert.Contains(archivePanel.ClassFilterOptions, reaperKey);
+
+            // 필터 순환으로 유저 모드 무기군에 도달 가능한지 검증
+            bool reachedReaper = false;
+            for (int step = 0; step < archivePanel.ClassFilterOptions.Count; step++)
+            {
+                archivePanel.CycleClassFilter();
+                if (string.Equals(archivePanel.CurrentClassFilter, reaperKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    reachedReaper = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(reachedReaper, "도감 무기군 필터 순환으로 유저 모드 신규 무기군에 도달할 수 있어야 합니다.");
+            Assert.AreEqual(1, archivePanel.CurrentDisplayedCards.Count);
+            Assert.AreEqual("reaper_harvest", archivePanel.CurrentDisplayedCards[0].cardData.cardName);
+            Assert.AreEqual(1, archivePanel.CurrentDisplayedRelics.Count);
+            Assert.AreEqual("reaper_lantern", archivePanel.CurrentDisplayedRelics[0].relicName);
+        }
+        finally
+        {
+            for (int i = 0; i < cardInstances.Count; i++) cardInstances[i]?.Dispose();
+        }
+
+        // 4. 세이브 왕복(string 키 고정 직렬화) 및 유저 모드 제거 시 고아 ID 방어 검증
+        GameObject charGo = Track(new GameObject("TestChar_ModWeaponSave"));
+        Character character = charGo.AddComponent<Character>();
+        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+        Player player = new Player(character);
+        player.selectedStarterKitId = "reaper_starter";
+        player.CurrentWeaponClass = reaperKey;
+        Assert.IsTrue(player.MarkWeaponClassCleared(reaperKey));
+
+        GameObject gsmGo = Track(new GameObject("TestGSM_ModWeaponSave"));
+        GameSceneManager gsm = gsmGo.AddComponent<GameSceneManager>();
+        SetStaticSingleton<GameSceneManager>("instance", gsm);
+        gsm.player = player;
+
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+        string savePath = Path.Combine(Application.persistentDataPath, $"save_{TestSaveSlot}.json");
+        string rawJson = File.ReadAllText(savePath, Encoding.UTF8);
+        StringAssert.Contains("\"currentWeaponClass\": \"ReaperMod:Reaper\"", rawJson, "세이브 JSON에는 int가 아닌 string 무기군 키만 저장되어야 합니다.");
+        StringAssert.Contains("\"ReaperMod:Reaper\"", rawJson);
+
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded, forceReload: true));
+        Assert.AreEqual(reaperKey, loaded.currentWeaponClass);
+        CollectionAssert.Contains(loaded.clearedWeaponClasses, reaperKey);
+
+        // 유저 모드가 살아있는 상태에서 복원 시 정상 유지
+        Player restoredWithMod = new Player(character);
+        SaveSystem.RestorePlayerData(loaded, restoredWithMod);
+        Assert.AreEqual(reaperKey, restoredWithMod.CurrentWeaponClass);
+        Assert.IsTrue(restoredWithMod.HasClearedWeaponClass(reaperKey));
+
+        // 유저 모드 제거 시뮬레이션 (Core 무기군만 등록된 상태): 고아 무기군 감지 + 기본 무기군("Sword") 안전 폴백 + 클리어 문자열 무해 보존
+        WeaponClassRegistry.Reset();
+        ModLoader.LoadWeaponClassesFromPath(Path.Combine(coreRoot, "YAML", "WeaponClasses"), WeaponClassRegistry.CoreModId);
+
+        SaveOrphanValidationResult orphanReport = SaveSystem.ValidateSaveOrphans(
+            loaded,
+            loadedModIds: new[] { "Core" },
+            cardDb: new Dictionary<string, CardData>(),
+            relicDb: new Dictionary<string, RelicData>(),
+            starterKitDb: new Dictionary<string, StarterKitData>
+            {
+                ["warrior_starter"] = new StarterKitData { loadoutId = "warrior_starter", weaponClass = "Sword", isDefaultUnlocked = true }
+            },
+            battleDb: new Dictionary<string, BattleData>(),
+            interactableDb: new Dictionary<string, InteractableData>(),
+            dropTableDb: new Dictionary<string, DropTableData>(),
+            mapExistsChecker: _ => true);
+
+        Assert.IsTrue(orphanReport.HasOrphans);
+        Assert.AreEqual("reaper_starter", orphanReport.MissingStarterKitId);
+        Assert.AreEqual(reaperKey, orphanReport.MissingWeaponClass);
+
+        Player restoredWithoutMod = new Player(character);
+        UnityEngine.TestTools.LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("미등록 고아 무기군"));
+        SaveSystem.RestorePlayerData(loaded, restoredWithoutMod);
+        Assert.AreEqual(WeaponClassRegistry.DefaultPlayableKey, restoredWithoutMod.CurrentWeaponClass,
+            "삭제된 모드의 무기군은 기본 무기군으로 안전 폴백되어야 합니다.");
+        Assert.IsTrue(restoredWithoutMod.HasClearedWeaponClass(reaperKey),
+            "삭제된 모드의 영구 클리어 기록 문자열은 손실 없이 무해 보존되어야 합니다.");
     }
 }

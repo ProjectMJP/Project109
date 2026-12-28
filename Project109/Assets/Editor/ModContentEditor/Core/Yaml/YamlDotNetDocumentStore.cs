@@ -100,7 +100,7 @@ namespace Project109.ModContentEditor.Core.Yaml
         {
             if (model is CardData card)
             {
-                if (card.weaponClasses == null) card.weaponClasses = new List<GameItem.Types.WeaponClass>();
+                if (card.weaponClasses == null) card.weaponClasses = new List<string>();
                 if (card.defaultTags == null) card.defaultTags = new List<string>();
                 if (card.baseValues == null) card.baseValues = new Dictionary<string, float>();
                 if (card.additionalEffectAreaList == null) card.additionalEffectAreaList = new List<EffectArea>();
@@ -158,7 +158,7 @@ namespace Project109.ModContentEditor.Core.Yaml
         private static void NormalizeUpgradeOptionCollections(CardUpgradeOptionData opt)
         {
             if (opt.allowedCardTypes == null) opt.allowedCardTypes = new List<string>();
-            if (opt.allowedWeaponClasses == null) opt.allowedWeaponClasses = new List<GameItem.Types.WeaponClass>();
+            if (opt.allowedWeaponClasses == null) opt.allowedWeaponClasses = new List<string>();
             if (opt.allowedTargetTypes == null) opt.allowedTargetTypes = new List<string>();
             if (opt.excludeTargetTypes == null) opt.excludeTargetTypes = new List<string>();
             if (opt.excludeCardIds == null) opt.excludeCardIds = new List<string>();

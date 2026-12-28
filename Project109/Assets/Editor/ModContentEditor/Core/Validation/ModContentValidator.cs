@@ -795,10 +795,18 @@ namespace Project109.ModContentEditor.Core.Validation
                                         issues.Add(new ValidationIssue(ValidationSeverity.Error, prefix, "DYNAMIC_QUERY_VALUE_EMPTY",
                                             $"{prefix}: 동적 조건 '{def.Key}'은(는) 비교할 무기군(stringValue) 지정이 필요합니다."));
                                     }
-                                    else if (!Enum.TryParse<WeaponClass>(cond.stringValue.Trim(), ignoreCase: true, out _))
+                                    else
                                     {
-                                        issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_WEAPON_CLASS_INVALID",
-                                            $"{prefix}: 무기군 '{cond.stringValue}'이(가) WeaponClass 열거형에 정의되어 있지 않습니다."));
+                                        string candidate = WeaponClassRegistry.NormalizeKey(cond.stringValue);
+                                        List<string> mergedWeaponClasses = _repo.GetMergedWeaponClassesUpToMod(record.ModId);
+                                        bool isKnown = mergedWeaponClasses.Exists(wc =>
+                                            string.Equals(wc, candidate, StringComparison.OrdinalIgnoreCase)) ||
+                                            WeaponClassRegistry.IsRegistered(candidate);
+                                        if (!isKnown)
+                                        {
+                                            issues.Add(new ValidationIssue(ValidationSeverity.Warning, prefix, "DYNAMIC_QUERY_WEAPON_CLASS_INVALID",
+                                                $"{prefix}: 무기군 '{cond.stringValue}'이(가) 등록된 WeaponClass 목록(YAML/WeaponClasses)에 정의되어 있지 않습니다."));
+                                        }
                                     }
                                 }
                             }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using GameItem.Types;
 using Project109.ModContentEditor.Core.IO;
 using Project109.ModContentEditor.Core.Yaml;
 
@@ -61,6 +62,10 @@ namespace Project109.ModContentEditor.Core.Workspace
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _interactableIdsByMod =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<string>> _weaponClassesByMod =
+            new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _weaponClassDisplayNames =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Dictionary<string, string>> _locKeysByMod =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
@@ -109,6 +114,8 @@ namespace Project109.ModContentEditor.Core.Workspace
             _relicIdsByMod.Clear();
             _battleIdsByMod.Clear();
             _interactableIdsByMod.Clear();
+            _weaponClassesByMod.Clear();
+            _weaponClassDisplayNames.Clear();
             _locKeysByMod.Clear();
             _enemyReferencedCardIds.Clear();
             _loadErrors.Clear();
@@ -338,6 +345,75 @@ namespace Project109.ModContentEditor.Core.Workspace
         public HashSet<string> GetMergedBattleIdsUpToMod(string modId)
         {
             return GetMergedStringSet(_battleIdsByMod, modId, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// 지정한 모드(modId)까지 누적된 무기군 키 목록을 Core -> 유저 모드 결정론 순서로 반환합니다.
+        /// (YAML/WeaponClasses/*.yaml 및 YAML/StarterKits/*.yaml 기반; 최소 테스트 워크스페이스에
+        /// Core WeaponClasses가 비어 있으면 표준 Core 6종을 폴백 제공합니다.)
+        /// </summary>
+        public List<string> GetMergedWeaponClassesUpToMod(string modId)
+        {
+            ModLayerInfo target = GetLayer(modId);
+            int maxOrder = target != null ? target.OrderIndex : int.MaxValue;
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            bool hasCoreWeaponClassYaml = _weaponClassesByMod.TryGetValue(CoreModId, out var coreList) && coreList != null && coreList.Count > 0;
+            if (!hasCoreWeaponClassYaml)
+            {
+                string[] fallbackCore = { WeaponClassRegistry.CommonKey, "Sword", "Dagger", "Spear", "Gauntlet", "Bow" };
+                for (int i = 0; i < fallbackCore.Length; i++)
+                {
+                    if (seen.Add(fallbackCore[i])) result.Add(fallbackCore[i]);
+                }
+            }
+
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                ModLayerInfo layer = _layers[i];
+                if (layer.OrderIndex > maxOrder) break;
+                if (_weaponClassesByMod.TryGetValue(layer.ModId, out var list) && list != null)
+                {
+                    for (int j = 0; j < list.Count; j++)
+                    {
+                        string key = list[j];
+                        if (!string.IsNullOrEmpty(key) && seen.Add(key))
+                        {
+                            result.Add(key);
+                        }
+                    }
+                }
+            }
+
+            if (seen.Add(WeaponClassRegistry.CommonKey))
+            {
+                result.Insert(0, WeaponClassRegistry.CommonKey);
+            }
+
+            return result;
+        }
+
+        public string GetWeaponClassDisplayName(string weaponClassKey)
+        {
+            string normalized = WeaponClassRegistry.NormalizeKey(weaponClassKey);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return WeaponClassRegistry.GetDisplayName(WeaponClassRegistry.CommonKey);
+            }
+
+            if (WeaponClassRegistry.IsRegistered(normalized))
+            {
+                return WeaponClassRegistry.GetDisplayName(normalized);
+            }
+
+            if (_weaponClassDisplayNames.TryGetValue(normalized, out string displayName) &&
+                !string.IsNullOrWhiteSpace(displayName))
+            {
+                return displayName;
+            }
+
+            return WeaponClassRegistry.GetDisplayName(normalized);
         }
 
         public HashSet<string> GetMergedCardIdsUpToMod(string modId)
@@ -1552,7 +1628,98 @@ namespace Project109.ModContentEditor.Core.Workspace
             _relicIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Relics"), "*.yaml");
             _battleIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Battles"), "*.yaml");
             _interactableIdsByMod[layer.ModId] = CollectBaseNames(Path.Combine(layer.RootPath, "YAML", "Interactables"), "*.yaml");
+            _weaponClassesByMod[layer.ModId] = LoadWeaponClassesForLayer(layer);
             _locKeysByMod[layer.ModId] = LoadLocalizationKeys(layer);
+        }
+
+        private List<string> LoadWeaponClassesForLayer(ModLayerInfo layer)
+        {
+            var classes = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void AddClass(string rawKey, string displayName)
+            {
+                string qualified = WeaponClassRegistry.QualifyKey(layer.ModId, rawKey);
+                if (string.IsNullOrEmpty(qualified)) return;
+                if (seen.Add(qualified))
+                {
+                    classes.Add(qualified);
+                }
+                if (!string.IsNullOrWhiteSpace(displayName))
+                {
+                    _weaponClassDisplayNames[qualified] = displayName.Trim();
+                }
+            }
+
+            string weaponClassesDir = Path.Combine(layer.RootPath, "YAML", "WeaponClasses");
+            string[] classFiles = _fs.GetFiles(weaponClassesDir, "*.yaml", recursive: true);
+            Array.Sort(classFiles, StringComparer.Ordinal);
+            for (int i = 0; i < classFiles.Length; i++)
+            {
+                try
+                {
+                    string rawYaml = _fs.ReadAllText(classFiles[i]);
+                    WeaponClassData data = _store.Deserialize<WeaponClassData>(rawYaml);
+                    if (data == null) continue;
+
+                    if (!string.IsNullOrWhiteSpace(data.weaponClassId))
+                    {
+                        AddClass(data.weaponClassId, data.displayName);
+                    }
+                    if (data.weaponClasses != null)
+                    {
+                        for (int j = 0; j < data.weaponClasses.Count; j++)
+                        {
+                            AddClass(data.weaponClasses[j], null);
+                        }
+                    }
+                    if (data.entries != null)
+                    {
+                        for (int j = 0; j < data.entries.Count; j++)
+                        {
+                            WeaponClassEntryData entry = data.entries[j];
+                            if (entry != null)
+                            {
+                                AddClass(entry.weaponClassId, entry.displayName);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // 개별 YAML 오류는 무시하고 가능한 무기군 목록만 수집
+                }
+            }
+
+            string starterKitsDir = Path.Combine(layer.RootPath, "YAML", "StarterKits");
+            string[] kitFiles = _fs.GetFiles(starterKitsDir, "*.yaml", recursive: true);
+            Array.Sort(kitFiles, StringComparer.Ordinal);
+            for (int i = 0; i < kitFiles.Length; i++)
+            {
+                try
+                {
+                    string rawYaml = _fs.ReadAllText(kitFiles[i]);
+                    StarterKitData kit = _store.Deserialize<StarterKitData>(rawYaml);
+                    if (kit != null && !string.IsNullOrWhiteSpace(kit.weaponClass))
+                    {
+                        string raw = kit.weaponClass.Trim();
+                        bool isKnownCore = _weaponClassesByMod.TryGetValue(CoreModId, out var coreClasses) &&
+                                           coreClasses != null &&
+                                           coreClasses.Exists(c => string.Equals(c, raw, StringComparison.OrdinalIgnoreCase));
+                        string resolved = isKnownCore ? raw : WeaponClassRegistry.QualifyKey(layer.ModId, raw);
+                        if (!string.IsNullOrEmpty(resolved) && seen.Add(resolved))
+                        {
+                            classes.Add(resolved);
+                        }
+                    }
+                }
+                catch
+                {
+                    // 개별 YAML 오류는 무시
+                }
+            }
+
+            return classes;
         }
 
         private void LoadDomainRecords<T>(

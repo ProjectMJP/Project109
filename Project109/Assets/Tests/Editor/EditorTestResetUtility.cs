@@ -69,6 +69,7 @@ public static class EditorTestResetUtility
         InvokeStaticMethod(typeof(NarrativeRuntimeConditions), "ResetStaticState");
         NarrativeConditionRegistry.ResetToBuiltInDefaults();
         EventStructs.DamageTypeRegistry.Reset();
+        GameItem.Types.WeaponClassRegistry.Reset();
 
         if (resetLocalization)
         {

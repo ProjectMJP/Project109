@@ -39,12 +39,18 @@ public static class LocalizationManager
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .Build();
 
+    static LocalizationManager()
+    {
+        GameItem.Types.WeaponClassRegistry.SetLocalizationResolver(GetOrDefault);
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
         _currentLanguage = DEFAULT_LANGUAGE;
         _languageTables.Clear();
         OnLanguageChanged = null;
+        GameItem.Types.WeaponClassRegistry.SetLocalizationResolver(GetOrDefault);
     }
 
     /// <summary>

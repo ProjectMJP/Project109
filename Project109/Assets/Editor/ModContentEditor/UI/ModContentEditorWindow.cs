@@ -51,7 +51,7 @@ namespace Project109.ModContentEditor.UI
         private ModRecord<NarrativeFlagData> _selectedFlag;
         private ModRecord<DialogueRouteData> _selectedRoute;
 
-        private readonly List<WeaponClass?> _weaponClassFilterValues = new List<WeaponClass?>();
+        private readonly List<string> _weaponClassFilterValues = new List<string>();
         private readonly List<CardRarity?> _rarityFilterValues = new List<CardRarity?>();
         private readonly List<string> _cardTypeFilterValues = new List<string>();
 
@@ -318,6 +318,7 @@ namespace Project109.ModContentEditor.UI
                     if (string.IsNullOrEmpty(evt.newValue)) return;
                     if (string.Equals(_repo.ActiveModId, evt.newValue, StringComparison.Ordinal)) return;
                     _repo.SetActiveMod(evt.newValue);
+                    RefreshWeaponClassFilterDropdownChoices();
                     RefreshListAndInspector(preserveSelection: false);
                 });
             }
@@ -399,6 +400,7 @@ namespace Project109.ModContentEditor.UI
             _repo.LoadAll(UnityModEnvironment.CoreModRoot, UnityModEnvironment.UserModsRoot, prevMod);
 
             RefreshModSelector();
+            RefreshWeaponClassFilterDropdownChoices();
             RefreshListAndInspector(preserveSelection);
             UpdateUnsavedState();
         }
@@ -452,18 +454,9 @@ namespace Project109.ModContentEditor.UI
 
         private void InitializeFilterDropdowns()
         {
-            _weaponClassFilterValues.Clear();
-            var weaponChoices = new List<string> { "전체" };
-            _weaponClassFilterValues.Add(null);
-            foreach (WeaponClass wc in Enum.GetValues(typeof(WeaponClass)))
-            {
-                _weaponClassFilterValues.Add(wc);
-                weaponChoices.Add(WeaponClassUtility.GetDisplayName(wc));
-            }
+            RefreshWeaponClassFilterDropdownChoices();
             if (_weaponClassFilterDropdown != null)
             {
-                _weaponClassFilterDropdown.choices = weaponChoices;
-                _weaponClassFilterDropdown.SetValueWithoutNotify(weaponChoices[0]);
                 _weaponClassFilterDropdown.RegisterValueChangedCallback(_ =>
                 {
                     int idx = _weaponClassFilterDropdown.index;
@@ -537,6 +530,40 @@ namespace Project109.ModContentEditor.UI
             if (_resetFiltersBtn == null) return;
             bool includePlayerFilters = _activeTab == EditorTab.PlayerCards;
             _resetFiltersBtn.SetEnabled(_filterState.HasAnyFilter(includePlayerFilters));
+        }
+
+        private void RefreshWeaponClassFilterDropdownChoices()
+        {
+            _weaponClassFilterValues.Clear();
+            var weaponChoices = new List<string> { "전체" };
+            _weaponClassFilterValues.Add(null);
+
+            List<string> availableClasses = _repo != null
+                ? _repo.GetMergedWeaponClassesUpToMod(_repo.ActiveModId)
+                : new List<string>(WeaponClassRegistry.GetAllNames());
+            for (int i = 0; i < availableClasses.Count; i++)
+            {
+                string wc = availableClasses[i];
+                _weaponClassFilterValues.Add(wc);
+                string displayName = _repo != null
+                    ? _repo.GetWeaponClassDisplayName(wc)
+                    : WeaponClassRegistry.GetDisplayName(wc);
+                weaponChoices.Add(displayName);
+            }
+
+            if (_weaponClassFilterDropdown != null)
+            {
+                _weaponClassFilterDropdown.choices = weaponChoices;
+                int selectedIdx = 0;
+                if (!string.IsNullOrWhiteSpace(_filterState.WeaponClassFilter))
+                {
+                    int found = _weaponClassFilterValues.FindIndex(v =>
+                        !string.IsNullOrEmpty(v) && WeaponClassRegistry.AreEqual(v, _filterState.WeaponClassFilter));
+                    if (found >= 0) selectedIdx = found;
+                    else _filterState.WeaponClassFilter = null;
+                }
+                _weaponClassFilterDropdown.SetValueWithoutNotify(weaponChoices[selectedIdx]);
+            }
         }
 
         private void ResetFilters()

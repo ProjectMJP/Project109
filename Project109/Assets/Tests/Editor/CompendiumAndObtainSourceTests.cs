@@ -34,6 +34,10 @@ public class CompendiumAndObtainSourceTests
         ModLoader.Instance.CardDatabase.Clear();
         ModLoader.Instance.RelicDatabase.Clear();
         ModLoader.Instance.DropTableDatabase.Clear();
+        WeaponClassRegistry.Reset();
+        ModLoader.LoadWeaponClassesFromPath(
+            Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "WeaponClasses"),
+            WeaponClassRegistry.CoreModId);
         CompendiumCatalogService.InvalidateCache();
     }
 
@@ -78,6 +82,7 @@ public class CompendiumAndObtainSourceTests
         {
             ModLoader.Instance.DropTableDatabase[kvp.Key] = kvp.Value;
         }
+        WeaponClassRegistry.Reset();
     }
 
     private T Track<T>(T obj) where T : UnityEngine.Object
@@ -96,7 +101,7 @@ public class CompendiumAndObtainSourceTests
         int stamina,
         string cardType,
         ItemObtainSource obtainSource,
-        params WeaponClass[] weaponClasses)
+        params string[] weaponClasses)
     {
         CardData data = new CardData
         {
@@ -106,7 +111,7 @@ public class CompendiumAndObtainSourceTests
             stamina = stamina,
             cardType = cardType,
             obtainSource = obtainSource,
-            weaponClasses = weaponClasses != null ? new List<WeaponClass>(weaponClasses) : new List<WeaponClass>()
+            weaponClasses = weaponClasses != null ? new List<string>(weaponClasses) : new List<string>()
         };
 
         Card card = new Card(data, null, null, -(_createdCards.Count + 1));
@@ -127,7 +132,7 @@ public class CompendiumAndObtainSourceTests
             rarity = rarity,
             obtainSource = obtainSource,
             description = $"{displayName} 설명",
-            weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };
     }
 
@@ -212,11 +217,11 @@ public class CompendiumAndObtainSourceTests
         var rewardGo = Track(new GameObject("TestRewardManager"));
         var rewardManager = rewardGo.AddComponent<GameItemRewardManager>();
 
-        CardData stdCard = new CardData { cardName = "일반카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard, weaponClasses = new List<WeaponClass> { WeaponClass.Sword } };
-        CardData starterCard = new CardData { cardName = "기본카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter, weaponClasses = new List<WeaponClass> { WeaponClass.Sword } };
-        CardData eventCard = new CardData { cardName = "이벤트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.EventOnly, weaponClasses = new List<WeaponClass> { WeaponClass.Sword } };
-        CardData bossCard = new CardData { cardName = "보스카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.BossOnly, weaponClasses = new List<WeaponClass> { WeaponClass.Sword } };
-        CardData testCard = new CardData { cardName = "테스트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.TestOnly, weaponClasses = new List<WeaponClass> { WeaponClass.Sword } };
+        CardData stdCard = new CardData { cardName = "일반카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard, weaponClasses = new List<string> { "Sword" } };
+        CardData starterCard = new CardData { cardName = "기본카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter, weaponClasses = new List<string> { "Sword" } };
+        CardData eventCard = new CardData { cardName = "이벤트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.EventOnly, weaponClasses = new List<string> { "Sword" } };
+        CardData bossCard = new CardData { cardName = "보스카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.BossOnly, weaponClasses = new List<string> { "Sword" } };
+        CardData testCard = new CardData { cardName = "테스트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.TestOnly, weaponClasses = new List<string> { "Sword" } };
 
         ModLoader.Instance.CardDatabase[stdCard.cardName] = stdCard;
         ModLoader.Instance.CardDatabase[starterCard.cardName] = starterCard;
@@ -317,9 +322,9 @@ public class CompendiumAndObtainSourceTests
     [Test]
     public void CardDeckViewPanel_FilterAndSortCards_FiltersAndSortsAccurately()
     {
-        Card swordCommonAttack = CreateTestCard("c1", "가나다", CardRarity.Common, 40, "Attack", ItemObtainSource.Standard, WeaponClass.Sword);
-        Card gauntletRareSkill = CreateTestCard("c2", "다라마", CardRarity.Rare, 20, "Skill", ItemObtainSource.Starter, WeaponClass.Gauntlet);
-        Card commonUncommonAttack = CreateTestCard("c3", "나다가", CardRarity.Uncommon, 60, "Attack", ItemObtainSource.EventOnly, WeaponClass.Common);
+        Card swordCommonAttack = CreateTestCard("c1", "가나다", CardRarity.Common, 40, "Attack", ItemObtainSource.Standard, "Sword");
+        Card gauntletRareSkill = CreateTestCard("c2", "다라마", CardRarity.Rare, 20, "Skill", ItemObtainSource.Starter, "Gauntlet");
+        Card commonUncommonAttack = CreateTestCard("c3", "나다가", CardRarity.Uncommon, 60, "Attack", ItemObtainSource.EventOnly, WeaponClassRegistry.CommonKey);
         Card emptyClassUniqueSkill = CreateTestCard("c4", "라마다", CardRarity.Unique, 10, "Skill", ItemObtainSource.Standard);
 
         var source = new List<Card> { swordCommonAttack, gauntletRareSkill, commonUncommonAttack, emptyClassUniqueSkill };
@@ -327,7 +332,7 @@ public class CompendiumAndObtainSourceTests
         // 무기군 필터: 검(Sword) vs 권법(Gauntlet) vs 공용(Common/빈 목록)
         var swordOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CompendiumClassFilter.Sword,
+            "Sword",
             CompendiumCardRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
@@ -336,7 +341,7 @@ public class CompendiumAndObtainSourceTests
 
         var gauntletOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CompendiumClassFilter.Gauntlet,
+            "Gauntlet",
             CompendiumCardRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
@@ -345,7 +350,7 @@ public class CompendiumAndObtainSourceTests
 
         var commonOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CompendiumClassFilter.Common,
+            WeaponClassRegistry.CommonKey,
             CompendiumCardRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
@@ -355,7 +360,7 @@ public class CompendiumAndObtainSourceTests
         // 타입 필터: Attack vs Skill
         var skillOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CompendiumClassFilter.All,
+            CompendiumCatalogService.ClassFilterAll,
             CompendiumCardRarityFilter.All,
             CompendiumCardTypeFilter.Skill,
             CompendiumCardObtainSourceFilter.All,
@@ -365,7 +370,7 @@ public class CompendiumAndObtainSourceTests
         // 등급 & 획득처 복합 필터
         var eventUncommon = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CompendiumClassFilter.All,
+            CompendiumCatalogService.ClassFilterAll,
             CompendiumCardRarityFilter.Uncommon,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.EventOnly,
@@ -375,7 +380,7 @@ public class CompendiumAndObtainSourceTests
         // 정렬: 코스트 내림차순 & 이름 내림차순
         var byCostDesc = CompendiumCatalogService.FilterAndSortCards(
             source, false,
-            CompendiumClassFilter.Sword, // applyCompendiumFilters == false 이므로 무시되어야 함
+            "Sword", // applyCompendiumFilters == false 이므로 무시되어야 함
             CompendiumCardRarityFilter.Rare,
             CompendiumCardTypeFilter.Skill,
             CompendiumCardObtainSourceFilter.Starter,
@@ -384,7 +389,7 @@ public class CompendiumAndObtainSourceTests
 
         var byNameAsc = CompendiumCatalogService.FilterAndSortCards(
             source, true,
-            CompendiumClassFilter.All,
+            CompendiumCatalogService.ClassFilterAll,
             CompendiumCardRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
@@ -401,8 +406,8 @@ public class CompendiumAndObtainSourceTests
         CardDeckViewPanel panel = panelGo.GetComponentInChildren<CardDeckViewPanel>(true);
         Assert.IsNotNull(panel);
 
-        Card c1 = CreateTestCard("c1", "가", CardRarity.Common, 40, "Attack", ItemObtainSource.Starter, WeaponClass.Sword);
-        Card c2 = CreateTestCard("c2", "나", CardRarity.Rare, 20, "Skill", ItemObtainSource.Standard, WeaponClass.Common);
+        Card c1 = CreateTestCard("c1", "가", CardRarity.Common, 40, "Attack", ItemObtainSource.Starter, "Sword");
+        Card c2 = CreateTestCard("c2", "나", CardRarity.Rare, 20, "Skill", ItemObtainSource.Standard, WeaponClassRegistry.CommonKey);
         var cards = new List<Card> { c1, c2 };
 
         // OpenCompendium 시 RefreshAllCardUIs에서 ObjectPoolManager 미초기화 오류가 1회 발생
@@ -427,7 +432,7 @@ public class CompendiumAndObtainSourceTests
         // 무기군 필터 순환: 전체 -> 검(c1) -> 단검(0) -> 창(0) -> 권법(0) -> 대궁(0) -> 공용(c2)
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         classBtn.onClick.Invoke();
-        Assert.AreEqual(CompendiumClassFilter.Sword, panel.CurrentClassFilter);
+        Assert.AreEqual("Sword", panel.CurrentClassFilter);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreSame(c1, panel.CurrentDisplayedCards[0]);
 
@@ -438,7 +443,7 @@ public class CompendiumAndObtainSourceTests
         }
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         classBtn.onClick.Invoke();
-        Assert.AreEqual(CompendiumClassFilter.Common, panel.CurrentClassFilter);
+        Assert.AreEqual(WeaponClassRegistry.CommonKey, panel.CurrentClassFilter);
         Assert.AreEqual(1, panel.CurrentDisplayedCards.Count);
         Assert.AreSame(c2, panel.CurrentDisplayedCards[0]);
 
@@ -447,7 +452,7 @@ public class CompendiumAndObtainSourceTests
         panel.Open("전체 덱", cards, CardViewMode.ViewOnly);
 
         Assert.IsFalse(panel.IsCompendiumMode);
-        Assert.AreEqual(CompendiumClassFilter.All, panel.CurrentClassFilter);
+        Assert.AreEqual(CompendiumCatalogService.ClassFilterAll, panel.CurrentClassFilter);
         Assert.AreEqual(CompendiumCardSortCriteria.Rarity, panel.CurrentSortCriteria);
         Assert.IsTrue(panel.IsSortAscending);
         Assert.IsFalse(classBtn.gameObject.activeSelf);
@@ -590,7 +595,7 @@ public class CompendiumAndObtainSourceTests
         Assert.IsNotNull(deckAwakeMethod);
         deckAwakeMethod.Invoke(deckPanel, null);
 
-        Card card = CreateTestCard("c_prefab", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, WeaponClass.Sword);
+        Card card = CreateTestCard("c_prefab", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         deckPanel.OpenCompendium("카드 도감", new List<Card> { card });
 
@@ -773,7 +778,7 @@ public class CompendiumAndObtainSourceTests
             CardDeckViewPanel deckPanel = deckGo.GetComponent<CardDeckViewPanel>();
             Assert.IsNotNull(deckPanel);
 
-            Card card = CreateTestCard($"c_exit_{i}", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, WeaponClass.Sword);
+            Card card = CreateTestCard($"c_exit_{i}", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
             LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
             deckPanel.Open("전체 덱", new List<Card> { card }, CardViewMode.ViewOnly);
 
@@ -822,7 +827,7 @@ public class CompendiumAndObtainSourceTests
 
         GameObject deckGo = Track(UnityEngine.Object.Instantiate(deckPrefab, canvasGo.transform, false));
         CardDeckViewPanel deckPanel = deckGo.GetComponent<CardDeckViewPanel>();
-        Card card = CreateTestCard("c_confirm_layout", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, WeaponClass.Sword);
+        Card card = CreateTestCard("c_confirm_layout", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
 
         // ViewOnly 모드에서는 승인 버튼이 숨겨져야 합니다.
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
@@ -870,8 +875,8 @@ public class CompendiumAndObtainSourceTests
         Assert.IsNotNull(deckAwakeMethod);
         deckAwakeMethod.Invoke(deckPanel, null);
 
-        Card cardA = CreateTestCard("c_rem_a", "카드A", CardRarity.Common, 30, "Attack", ItemObtainSource.Starter, WeaponClass.Sword);
-        Card cardB = CreateTestCard("c_rem_b", "카드B", CardRarity.Common, 30, "Skill", ItemObtainSource.Starter, WeaponClass.Sword);
+        Card cardA = CreateTestCard("c_rem_a", "카드A", CardRarity.Common, 30, "Attack", ItemObtainSource.Starter, "Sword");
+        Card cardB = CreateTestCard("c_rem_b", "카드B", CardRarity.Common, 30, "Skill", ItemObtainSource.Starter, "Sword");
         var cards = new List<Card> { cardA, cardB };
 
         GameObject dummyCardUiGo = Track(new GameObject("DummyCardUI", typeof(RectTransform)));

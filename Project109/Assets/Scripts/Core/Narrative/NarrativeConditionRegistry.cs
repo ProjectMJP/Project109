@@ -198,7 +198,7 @@ public static class NarrativeConditionRegistry
             "장착 무기군 (weaponClass)",
             NarrativeConditionValueType.String,
             NarrativeConditionTargetKind.None,
-            "플레이어의 현재 무기군(Sword, Dagger, Spear, Gauntlet, Bow)을 실시간 조회합니다.",
+            "플레이어의 현재 무기군 키(예: Sword, Dagger, modId:customClass)를 실시간 조회합니다.",
             NarrativeConditionTargetKind.WeaponClass));
 
         RegisterDefinition(new NarrativeConditionDefinition(

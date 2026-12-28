@@ -265,7 +265,7 @@ public class StarterKitSlotUI : MonoBehaviour
             if (weaponPlaceholderText != null)
             {
                 weaponPlaceholderText.gameObject.SetActive(true);
-                string weaponClassName = GameItem.Types.WeaponClassUtility.GetDisplayName(_kitData.weaponClass);
+                string weaponClassName = GameItem.Types.WeaponClassRegistry.GetDisplayName(_kitData.weaponClass);
                 string classLabel = !string.IsNullOrEmpty(weaponClassName) ? $"\n<size=70%><color=#9FB2C9>[{weaponClassName}]</color></size>" : string.Empty;
                 weaponPlaceholderText.text = $"{_kitData.LocalizedDisplayName}{classLabel}";
             }

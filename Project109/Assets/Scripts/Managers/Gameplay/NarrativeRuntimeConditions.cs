@@ -192,7 +192,7 @@ public static class NarrativeRuntimeConditions
     private static string EvaluateWeaponClass()
     {
         Player player = ResolvePlayer();
-        return player != null ? player.CurrentWeaponClass.ToString() : string.Empty;
+        return player != null ? GameItem.Types.WeaponClassRegistry.GetCanonicalKey(player.CurrentWeaponClass) : string.Empty;
     }
 
     private static int EvaluateFloor()

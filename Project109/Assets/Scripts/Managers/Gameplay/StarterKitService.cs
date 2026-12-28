@@ -75,7 +75,7 @@ public static class StarterKitService
         if (player == null || player.character == null || kitData == null) return false;
 
         player.selectedStarterKitId = kitData.loadoutId;
-        player.CurrentWeaponClass = kitData.weaponClass;
+        player.CurrentWeaponClass = GameItem.Types.WeaponClassRegistry.GetCanonicalKey(kitData.weaponClass);
 
         CharacterStat initialStat = null;
         CharacterStat existingBaseStat = player.character.baseCharacterStat ?? player.character.curCharacterStat;

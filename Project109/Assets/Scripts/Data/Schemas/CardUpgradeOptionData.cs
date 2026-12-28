@@ -57,7 +57,7 @@ public class CardUpgradeOptionData : IIdentifiable
 
     // 다차원 등장 자격 필터 (고유 분기는 카드 전용이므로 매칭 조건 생략 가능)
     public List<string> allowedCardTypes { get; set; } = new();
-    public List<WeaponClass> allowedWeaponClasses { get; set; } = new();
+    public List<string> allowedWeaponClasses { get; set; } = new();
     public List<string> allowedTargetTypes { get; set; } = new();
     public List<string> excludeTargetTypes { get; set; } = new();
     public List<string> excludeCardIds { get; set; } = new();

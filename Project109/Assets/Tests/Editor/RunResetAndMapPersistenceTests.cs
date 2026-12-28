@@ -243,7 +243,7 @@ public class RunResetAndMapPersistenceTests
         player.playerStat.ShopCardRemovalCount = 2;
         player.UnlockStarterKit("shadow_blade_starter");
         player.UnlockLore("warrior_starter", 1);
-        player.MarkWeaponClassCleared(WeaponClass.Sword);
+        player.MarkWeaponClassCleared("Sword");
 
         player.character.curHealth = 12f;
         player.character.shield = 25f;
@@ -269,7 +269,7 @@ public class RunResetAndMapPersistenceTests
         Assert.AreEqual(player.character.maxHealth, player.character.curHealth, 0.001f);
         Assert.IsTrue(player.unlockedStarterKitIds.Contains("shadow_blade_starter"));
         Assert.IsTrue(player.unlockedLoreKeys.Contains("warrior_starter#1"));
-        Assert.IsTrue(player.HasClearedWeaponClass(WeaponClass.Sword));
+        Assert.IsTrue(player.HasClearedWeaponClass("Sword"));
 
         // 2. 은신처에서 던전 재출전 (새 런 시작 이중 안전망 + 시작 골드 100G)
         gsm.SetInDungeonState(true);
@@ -344,7 +344,7 @@ public class RunResetAndMapPersistenceTests
         player.playerStat.InGameCurrencyGold = 190;
         player.playerStat.InGameCurrencyMemorySharp = 30;
         player.UnlockStarterKit("shadow_blade_starter");
-        player.MarkWeaponClassCleared(WeaponClass.Sword);
+        player.MarkWeaponClassCleared("Sword");
 
         // 패배 전 던전 세이브 기록
         SaveSystem.SaveGame(runManager, TestSaveSlot);
@@ -383,7 +383,7 @@ public class RunResetAndMapPersistenceTests
         StarterKitData kit = new StarterKitData
         {
             loadoutId = "test_kit_117",
-            weaponClass = WeaponClass.Sword,
+            weaponClass = "Sword",
             startGold = 100,
             baseDrawCount = 5,
             isDefaultUnlocked = true,

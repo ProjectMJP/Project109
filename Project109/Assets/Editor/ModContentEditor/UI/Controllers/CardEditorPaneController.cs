@@ -622,21 +622,39 @@ namespace Project109.ModContentEditor.UI.Controllers
             var weaponRow = new VisualElement { name = "field-weapon-classes" };
             weaponRow.AddToClassList("mce-row-wrap");
             weaponRow.style.display = playerOnlyDisplay;
-            if (card.weaponClasses == null) card.weaponClasses = new List<WeaponClass>();
+            if (card.weaponClasses == null) card.weaponClasses = new List<string>();
 
-            foreach (WeaponClass wc in Enum.GetValues(typeof(WeaponClass)))
+            List<string> availableWeaponClasses = _repo != null
+                ? _repo.GetMergedWeaponClassesUpToMod(_record.ModId)
+                : new List<string>(WeaponClassRegistry.GetAllNames());
+            for (int i = 0; i < card.weaponClasses.Count; i++)
             {
-                bool selected = card.weaponClasses.Contains(wc);
-                var chip = new Button { text = $"{wc} ({WeaponClassUtility.GetDisplayName(wc)})" };
+                string existing = WeaponClassRegistry.NormalizeKey(card.weaponClasses[i]);
+                if (!string.IsNullOrEmpty(existing) &&
+                    !availableWeaponClasses.Exists(c => string.Equals(c, existing, StringComparison.OrdinalIgnoreCase)))
+                {
+                    availableWeaponClasses.Add(existing);
+                }
+            }
+
+            for (int i = 0; i < availableWeaponClasses.Count; i++)
+            {
+                string wc = availableWeaponClasses[i];
+                bool selected = WeaponClassRegistry.ContainsWeaponClass(card.weaponClasses, wc);
+                string displayName = _repo != null
+                    ? _repo.GetWeaponClassDisplayName(wc)
+                    : WeaponClassRegistry.GetDisplayName(wc);
+                var chip = new Button { text = $"{wc} ({displayName})" };
                 chip.AddToClassList("mce-chip");
                 if (selected) chip.AddToClassList("mce-chip--selected");
                 chip.SetEnabled(!_isReadOnly);
                 chip.clicked += () =>
                 {
                     if (_isReadOnly) return;
-                    if (card.weaponClasses.Contains(wc))
+                    int existingIdx = card.weaponClasses.FindIndex(c => WeaponClassRegistry.AreEqual(c, wc));
+                    if (existingIdx >= 0)
                     {
-                        card.weaponClasses.Remove(wc);
+                        card.weaponClasses.RemoveAt(existingIdx);
                         chip.RemoveFromClassList("mce-chip--selected");
                     }
                     else

@@ -216,16 +216,19 @@ public static class SaveSystem
             }
 
             data.selectedStarterKitId = player.selectedStarterKitId;
+            data.currentWeaponClass = GameItem.Types.WeaponClassRegistry.GetCanonicalKey(player.CurrentWeaponClass);
             data.unlockedStarterKitIds = new List<string>(player.unlockedStarterKitIds);
             data.unlockedLoreKeys = new List<string>(player.unlockedLoreKeys);
             data.clearedWeaponClasses = new List<string>();
-            foreach (GameItem.Types.WeaponClass clearedClass in player.clearedWeaponClasses)
+            foreach (string clearedClass in player.clearedWeaponClasses)
             {
-                if (clearedClass != GameItem.Types.WeaponClass.Common)
+                string canonical = GameItem.Types.WeaponClassRegistry.GetCanonicalKey(clearedClass);
+                if (!string.IsNullOrEmpty(canonical) && !GameItem.Types.WeaponClassRegistry.IsCommon(canonical))
                 {
-                    data.clearedWeaponClasses.Add(clearedClass.ToString());
+                    data.clearedWeaponClasses.Add(canonical);
                 }
             }
+            data.clearedWeaponClasses.Sort(StringComparer.Ordinal);
 
             if (player.narrativeProgress != null)
             {
@@ -388,12 +391,20 @@ public static class SaveSystem
             }
         }
 
-        // 2. 선택된 시작 키트 검증
+        // 2. 선택된 시작 키트 및 현재 무기군(string 키) 검증
         if (!string.IsNullOrEmpty(data.selectedStarterKitId) &&
             effectiveStarterKitDb != null && effectiveStarterKitDb.Count > 0 &&
             !effectiveStarterKitDb.ContainsKey(data.selectedStarterKitId))
         {
             result.MissingStarterKitId = data.selectedStarterKitId;
+        }
+
+        if (!string.IsNullOrEmpty(data.currentWeaponClass) &&
+            !GameItem.Types.WeaponClassRegistry.IsCommon(data.currentWeaponClass) &&
+            GameItem.Types.WeaponClassRegistry.Count > 1 &&
+            !GameItem.Types.WeaponClassRegistry.IsRegistered(data.currentWeaponClass))
+        {
+            result.MissingWeaponClass = data.currentWeaponClass;
         }
 
         // 3. 플레이어 덱 카드 및 1회 분기 강화 검증
@@ -679,11 +690,11 @@ public static class SaveSystem
             }
 
             // 저장에 실패한 경우 디스크의 구 고아 던전 세이브를 재로드하지 않고 정리된 은신처 상태를 안전 폴백으로 반환합니다.
-            return BuildSanitizedHideoutSaveData(sourceData, fallbackKitId);
+            return BuildSanitizedHideoutSaveData(sourceData, fallbackKitId, effectiveStarterKitDb);
         }
 
         // GameSceneManager 없이 단독 호출(예: 단위 테스트)된 경우에도 정리된 은신처 세이브를 디스크에 기록
-        RunSaveData sanitized = BuildSanitizedHideoutSaveData(sourceData, fallbackKitId);
+        RunSaveData sanitized = BuildSanitizedHideoutSaveData(sourceData, fallbackKitId, effectiveStarterKitDb);
 
         string json = JsonUtility.ToJson(sanitized, true);
         string savePath = GetSavePath(slotIndex);
@@ -700,8 +711,19 @@ public static class SaveSystem
         return sanitized;
     }
 
-    private static RunSaveData BuildSanitizedHideoutSaveData(RunSaveData sourceData, string fallbackKitId)
+    private static RunSaveData BuildSanitizedHideoutSaveData(
+        RunSaveData sourceData,
+        string fallbackKitId,
+        IReadOnlyDictionary<string, StarterKitData> starterKitDb = null)
     {
+        string fallbackWeaponClass = GameItem.Types.WeaponClassRegistry.DefaultPlayableKey;
+        if (starterKitDb != null && !string.IsNullOrEmpty(fallbackKitId) &&
+            starterKitDb.TryGetValue(fallbackKitId, out StarterKitData kit) && kit != null &&
+            !string.IsNullOrWhiteSpace(kit.weaponClass))
+        {
+            fallbackWeaponClass = GameItem.Types.WeaponClassRegistry.GetCanonicalKey(kit.weaponClass);
+        }
+
         return new RunSaveData
         {
             version = RunSaveData.CurrentVersion,
@@ -712,6 +734,7 @@ public static class SaveSystem
             playerGold = 0,
             playerMemorySharp = sourceData != null ? sourceData.playerMemorySharp : 0,
             selectedStarterKitId = fallbackKitId,
+            currentWeaponClass = fallbackWeaponClass,
             unlockedStarterKitIds = sourceData != null && sourceData.unlockedStarterKitIds != null
                 ? new List<string>(sourceData.unlockedStarterKitIds)
                 : new List<string>(),
@@ -1193,7 +1216,8 @@ public static class SaveSystem
         player.playerStat.player = player;
         player.playerStat.ResetSessionDefaults();
 
-        // 시작 무장 선택 및 기본 드로우 수·무기군 선반영
+        // 시작 무장 선택 및 기본 드로우 수·무기군(string 키) 선반영
+        bool weaponClassRestoredFromKit = false;
         if (!string.IsNullOrEmpty(data.selectedStarterKitId))
         {
             player.selectedStarterKitId = data.selectedStarterKitId;
@@ -1201,11 +1225,26 @@ public static class SaveSystem
                 ModLoader.Instance.StarterKitDatabase.TryGetValue(data.selectedStarterKitId, out StarterKitData savedKit) &&
                 savedKit != null)
             {
-                player.CurrentWeaponClass = savedKit.weaponClass;
+                player.CurrentWeaponClass = GameItem.Types.WeaponClassRegistry.GetCanonicalKey(savedKit.weaponClass);
+                weaponClassRestoredFromKit = true;
                 if (savedKit.baseDrawCount > 0)
                 {
                     player.playerStat.BaseDrawCount = savedKit.baseDrawCount;
                 }
+            }
+        }
+
+        if (!weaponClassRestoredFromKit && !string.IsNullOrWhiteSpace(data.currentWeaponClass))
+        {
+            string savedClass = GameItem.Types.WeaponClassRegistry.GetCanonicalKey(data.currentWeaponClass);
+            if (GameItem.Types.WeaponClassRegistry.Count <= 1 || GameItem.Types.WeaponClassRegistry.IsRegistered(savedClass))
+            {
+                player.CurrentWeaponClass = savedClass;
+            }
+            else
+            {
+                Debug.LogWarning($"[SaveSystem] 미등록 고아 무기군 '{data.currentWeaponClass}'을(를) 감지해 기본 무기군('{GameItem.Types.WeaponClassRegistry.DefaultPlayableKey}')으로 안전 폴백합니다.");
+                player.CurrentWeaponClass = GameItem.Types.WeaponClassRegistry.DefaultPlayableKey;
             }
         }
 

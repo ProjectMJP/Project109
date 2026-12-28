@@ -265,7 +265,7 @@ public class NarrativeProgressAndDialogueRouterTests
         player.AddRelic(testRelic.relicName);
         player.playerStat.InGameCurrencyGold = 250;
         player.character.curHealth = 50f; // 50 / 100 = 0.5
-        player.CurrentWeaponClass = WeaponClass.Dagger;
+        player.CurrentWeaponClass = "Dagger";
         gsm.SetInDungeonState(true);
         runManager.currentExploreMapFloor = 7;
 

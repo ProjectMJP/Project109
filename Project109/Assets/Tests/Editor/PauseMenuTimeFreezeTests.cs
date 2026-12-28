@@ -471,7 +471,7 @@ public class PauseMenuTimeFreezeTests
             rarity = RelicRarity.Common,
             obtainSource = ItemObtainSource.Standard,
             description = "테스트 설명",
-            weaponClasses = new List<WeaponClass> { WeaponClass.Common }
+            weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };
         ModLoader.Instance.RelicDatabase[testRelic.relicName] = testRelic;
 

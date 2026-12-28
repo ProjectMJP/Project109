@@ -12,7 +12,7 @@ namespace Project109.ModContentEditor.Core.Workspace
         public string SearchQuery { get; set; } = string.Empty;
         public bool ShowTestOnly { get; set; }
         public bool DirtyOnly { get; set; }
-        public WeaponClass? WeaponClassFilter { get; set; }
+        public string WeaponClassFilter { get; set; }
         public CardRarity? RarityFilter { get; set; }
         public string CardTypeFilter { get; set; }
 
@@ -29,7 +29,7 @@ namespace Project109.ModContentEditor.Core.Workspace
             }
 
             return ShowTestOnly ||
-                   WeaponClassFilter.HasValue ||
+                   !string.IsNullOrWhiteSpace(WeaponClassFilter) ||
                    RarityFilter.HasValue ||
                    !string.IsNullOrWhiteSpace(CardTypeFilter);
         }
@@ -73,33 +73,19 @@ namespace Project109.ModContentEditor.Core.Workspace
             return false;
         }
 
-        public static bool MatchesWeaponClass(IReadOnlyList<WeaponClass> weaponClasses, WeaponClass? filter)
+        public static bool MatchesWeaponClass(IReadOnlyList<string> weaponClasses, string filter)
         {
-            if (!filter.HasValue)
+            if (string.IsNullOrWhiteSpace(filter))
             {
                 return true;
             }
 
-            WeaponClass target = filter.Value;
-            if (target == WeaponClass.Common)
+            if (WeaponClassRegistry.IsCommon(filter))
             {
-                return WeaponClassUtility.IsCommonOnly(weaponClasses);
+                return WeaponClassRegistry.IsCommonOnly(weaponClasses);
             }
 
-            if (weaponClasses == null)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < weaponClasses.Count; i++)
-            {
-                if (weaponClasses[i] == target)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return WeaponClassRegistry.ContainsWeaponClass(weaponClasses, filter);
         }
 
         public static bool MatchesCard(

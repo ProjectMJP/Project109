@@ -108,7 +108,7 @@ namespace Project109.ModContentEditor.UI.Controllers
             List<string> flagIds = mergedFlags.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
             List<string> relicIds = _repo.GetMergedRelicIdsUpToMod(modId).OrderBy(k => k, StringComparer.Ordinal).ToList();
             List<string> cardIds = _repo.GetMergedCardIdsUpToMod(modId).OrderBy(k => k, StringComparer.Ordinal).ToList();
-            List<string> weaponClasses = Enum.GetNames(typeof(WeaponClass)).ToList();
+            List<string> weaponClasses = _repo.GetMergedWeaponClassesUpToMod(modId);
 
             // 1. 헤더 섹션
             var headerSection = new VisualElement();

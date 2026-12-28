@@ -53,9 +53,10 @@ public class CompendiumArchivePanel : UIPanelBase
     private readonly List<RelicData> _displayedRelics = new List<RelicData>();
     private readonly List<GameObject> _activeCardUIs = new List<GameObject>();
     private readonly List<RelicCompendiumItemUI> _activeRelicUIs = new List<RelicCompendiumItemUI>();
+    private readonly List<string> _classFilterOptions = new List<string>();
 
     private CompendiumTab _activeTab = CompendiumTab.Cards;
-    private CompendiumClassFilter _classFilter = CompendiumClassFilter.All;
+    private string _classFilter = CompendiumCatalogService.ClassFilterAll;
     private CompendiumCardRarityFilter _cardRarityFilter = CompendiumCardRarityFilter.All;
     private CompendiumCardObtainSourceFilter _cardObtainFilter = CompendiumCardObtainSourceFilter.All;
     private CompendiumCardSortCriteria _cardSortCriteria = CompendiumCardSortCriteria.Rarity;
@@ -66,7 +67,8 @@ public class CompendiumArchivePanel : UIPanelBase
     private bool _listenersBound;
 
     public CompendiumTab ActiveTab => _activeTab;
-    public CompendiumClassFilter CurrentClassFilter => _classFilter;
+    public string CurrentClassFilter => _classFilter;
+    public IReadOnlyList<string> ClassFilterOptions => _classFilterOptions;
     public IReadOnlyList<Card> CurrentDisplayedCards => _displayedCards;
     public IReadOnlyList<RelicData> CurrentDisplayedRelics => _displayedRelics;
     public int ActiveCardUICount => _activeCardUIs.Count;
@@ -194,7 +196,8 @@ public class CompendiumArchivePanel : UIPanelBase
         }
 
         _activeTab = initialTab;
-        _classFilter = CompendiumClassFilter.All;
+        CompendiumCatalogService.BuildClassFilterOptionsInto(_classFilterOptions, _sourceCards, _sourceRelics);
+        _classFilter = CompendiumCatalogService.ClassFilterAll;
         _cardRarityFilter = CompendiumCardRarityFilter.All;
         _cardObtainFilter = CompendiumCardObtainSourceFilter.All;
         _cardSortCriteria = CompendiumCardSortCriteria.Rarity;
@@ -219,13 +222,18 @@ public class CompendiumArchivePanel : UIPanelBase
 
     public void CycleClassFilter()
     {
-        _classFilter = (CompendiumClassFilter)(((int)_classFilter + 1) % 7);
+        if (_classFilterOptions.Count == 0)
+        {
+            CompendiumCatalogService.BuildClassFilterOptionsInto(_classFilterOptions, _sourceCards, _sourceRelics);
+        }
+
+        _classFilter = CompendiumCatalogService.GetNextClassFilter(_classFilter, _classFilterOptions);
         RefreshCurrentTabView();
     }
 
-    public void SetClassFilter(CompendiumClassFilter filter)
+    public void SetClassFilter(string filter)
     {
-        _classFilter = filter;
+        _classFilter = CompendiumCatalogService.NormalizeClassFilter(filter);
         RefreshCurrentTabView();
     }
 

@@ -253,7 +253,7 @@ public class GameItemRewardManager : MonoBehaviour
 
     public CardData GetRandomCardDataByDropTable(
         string dropTableID,
-        WeaponClass? weaponClassOverride = null,
+        string weaponClassOverride = null,
         System.Random rngOverride = null)
     {
         System.Random rng = ResolveRng(rngOverride);
@@ -262,7 +262,7 @@ public class GameItemRewardManager : MonoBehaviour
             return specificCard;
         }
 
-        WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
+        string activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
 
         _filteredCommonCards.Clear();
         _filteredUncommonCards.Clear();
@@ -306,7 +306,7 @@ public class GameItemRewardManager : MonoBehaviour
         int rareRate = dropTable != null ? dropTable.rareWeight : 0;
         int uniqueRate = dropTable != null ? dropTable.uniqueWeight : 0;
 
-        bool allowUnfilteredFallback = dropTable == null && !activeWeaponClass.HasValue;
+        bool allowUnfilteredFallback = dropTable == null && string.IsNullOrEmpty(activeWeaponClass);
         return PickWeightedByRarity(
             commonRate, uncommonRate, rareRate, uniqueRate,
             _filteredCommonCards, _filteredUncommonCards, _filteredRareCards, _filteredUniqueCards,
@@ -317,7 +317,7 @@ public class GameItemRewardManager : MonoBehaviour
 
     public RelicData GetRandomRelicDataByDropTable(
         string dropTableID,
-        WeaponClass? weaponClassOverride = null,
+        string weaponClassOverride = null,
         System.Random rngOverride = null)
     {
         RefreshOwnedRelicCache();
@@ -328,7 +328,7 @@ public class GameItemRewardManager : MonoBehaviour
             return specificRelic;
         }
 
-        WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
+        string activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
 
         _filteredCommonRelics.Clear();
         _filteredRareRelics.Clear();
@@ -364,7 +364,7 @@ public class GameItemRewardManager : MonoBehaviour
         int legendaryRate = dropTable != null ? (dropTable.legendaryWeight > 0 ? dropTable.legendaryWeight : dropTable.uniqueWeight) : 0;
         int bossRate = dropTable != null ? (dropTable.bossWeight > 0 ? dropTable.bossWeight : dropTable.uncommonWeight) : 0;
 
-        bool allowUnfilteredFallback = dropTable == null && !activeWeaponClass.HasValue && _ownedRelicNameSet.Count == 0;
+        bool allowUnfilteredFallback = dropTable == null && string.IsNullOrEmpty(activeWeaponClass) && _ownedRelicNameSet.Count == 0;
         return PickWeightedByRarity(
             commonRate, rareRate, legendaryRate, bossRate,
             _filteredCommonRelics, _filteredRareRelics, _filteredLegendaryRelics, _filteredBossRelics,
@@ -432,16 +432,16 @@ public class GameItemRewardManager : MonoBehaviour
         return false;
     }
 
-    private static WeaponClass? ResolveActiveWeaponClass(WeaponClass? weaponClassOverride)
+    private static string ResolveActiveWeaponClass(string weaponClassOverride)
     {
-        if (weaponClassOverride.HasValue)
+        if (!string.IsNullOrWhiteSpace(weaponClassOverride))
         {
-            return weaponClassOverride.Value;
+            return WeaponClassRegistry.GetCanonicalKey(weaponClassOverride);
         }
 
         if (GameSceneManager.instance != null && GameSceneManager.instance.player != null)
         {
-            return GameSceneManager.instance.player.CurrentWeaponClass;
+            return WeaponClassRegistry.GetCanonicalKey(GameSceneManager.instance.player.CurrentWeaponClass);
         }
 
         return null;
@@ -449,9 +449,9 @@ public class GameItemRewardManager : MonoBehaviour
 
     private static bool PassesWeaponAndDropTableFilter(
         string itemID,
-        List<WeaponClass> itemWeaponClasses,
+        List<string> itemWeaponClasses,
         DropTableData dropTable,
-        WeaponClass? activeWeaponClass)
+        string activeWeaponClass)
     {
         if (dropTable != null)
         {
@@ -467,11 +467,11 @@ public class GameItemRewardManager : MonoBehaviour
                 bool matchedAllowed = false;
                 for (int i = 0; i < dropTable.allowedWeaponClasses.Count; i++)
                 {
-                    WeaponClass allowed = dropTable.allowedWeaponClasses[i];
-                    if (WeaponClassUtility.MatchesWeaponClass(
+                    string allowed = dropTable.allowedWeaponClasses[i];
+                    if (WeaponClassRegistry.MatchesWeaponClass(
                             itemWeaponClasses,
                             allowed,
-                            includeCommon: allowed == WeaponClass.Common))
+                            includeCommon: WeaponClassRegistry.IsCommon(allowed)))
                     {
                         matchedAllowed = true;
                         break;
@@ -482,9 +482,9 @@ public class GameItemRewardManager : MonoBehaviour
         }
 
         // 3. 활성 플레이어 무기군 + 공용 단일 기준 필터링
-        if (activeWeaponClass.HasValue)
+        if (!string.IsNullOrEmpty(activeWeaponClass))
         {
-            return WeaponClassUtility.MatchesWeaponClass(itemWeaponClasses, activeWeaponClass.Value, includeCommon: true);
+            return WeaponClassRegistry.MatchesWeaponClass(itemWeaponClasses, activeWeaponClass, includeCommon: true);
         }
 
         return true;
@@ -748,12 +748,12 @@ public class GameItemRewardManager : MonoBehaviour
     public List<RelicData> GetBossMixedRelicChoices(
         int bossCount = 2,
         int rareOrHigherCount = 1,
-        WeaponClass? weaponClassOverride = null,
+        string weaponClassOverride = null,
         System.Random rngOverride = null)
     {
         RefreshOwnedRelicCache();
         System.Random rng = ResolveRng(rngOverride);
-        WeaponClass? activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
+        string activeWeaponClass = ResolveActiveWeaponClass(weaponClassOverride);
 
         List<RelicData> bossCandidates = new List<RelicData>();
         List<RelicData> rareCandidates = new List<RelicData>();

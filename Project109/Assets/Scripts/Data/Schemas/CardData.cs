@@ -31,15 +31,15 @@ public class CardData : IModAssetResolver, IIdentifiable
     [YamlIgnore]
     public string LocalizedDescription => LocalizationManager.GetOrDefault($"{ID}.desc", description);
 
-    // 카드가 속한 무기군 목록 (비어있거나 Common 포함 시 공용 카드)
-    public List<WeaponClass> weaponClasses { get; set; } = new List<WeaponClass>();
+    // 카드가 속한 무기군 키 목록 (비어있거나 "Common" 포함 시 공용 카드, 유저 모드는 "modId:weaponClass" 허용)
+    public List<string> weaponClasses { get; set; } = new List<string>();
 
     /// <summary>
-    /// 지정한 무기군(및 공용 포함 여부)에 이 카드가 등장 가능한지 판정합니다.
+    /// 지정한 무기군 키(및 공용 포함 여부)에 이 카드가 등장 가능한지 판정합니다.
     /// </summary>
-    public bool CanAppearForWeaponClass(WeaponClass targetWeaponClass, bool includeCommon = true)
+    public bool CanAppearForWeaponClass(string targetWeaponClass, bool includeCommon = true)
     {
-        return WeaponClassUtility.MatchesWeaponClass(weaponClasses, targetWeaponClass, includeCommon);
+        return WeaponClassRegistry.MatchesWeaponClass(weaponClasses, targetWeaponClass, includeCommon);
     }
 
     public string cardType { get; set; }

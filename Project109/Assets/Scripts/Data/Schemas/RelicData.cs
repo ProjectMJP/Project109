@@ -25,8 +25,8 @@ public class RelicData : IModAssetResolver, IIdentifiable
     [YamlIgnore]
     public string LocalizedFlavorText => LocalizationManager.GetOrDefault($"{ID}.flavor", flavorText);
 
-    // 등장 가능한 무기군 목록 (비어있거나 Common 포함 시 공용 유물)
-    public List<WeaponClass> weaponClasses { get; set; } = new List<WeaponClass>();
+    // 등장 가능한 무기군 키 목록 (비어있거나 "Common" 포함 시 공용 유물, 유저 모드는 "modId:weaponClass" 허용)
+    public List<string> weaponClasses { get; set; } = new List<string>();
 
     public GameItem.Types.RelicRarity rarity { get; set; }
     public GameItem.Types.ItemObtainSource obtainSource { get; set; } = GameItem.Types.ItemObtainSource.Standard;
@@ -65,11 +65,11 @@ public class RelicData : IModAssetResolver, IIdentifiable
     public string flavorText { get; set; }
 
     /// <summary>
-    /// 플레이어의 무기군에 이 유물이 등장할 수 있는지 체크합니다.
+    /// 플레이어의 무기군 키에 이 유물이 등장할 수 있는지 체크합니다.
     /// </summary>
-    public bool CanAppearForWeaponClass(WeaponClass targetWeaponClass, bool includeCommon = true)
+    public bool CanAppearForWeaponClass(string targetWeaponClass, bool includeCommon = true)
     {
-        return WeaponClassUtility.MatchesWeaponClass(weaponClasses, targetWeaponClass, includeCommon);
+        return WeaponClassRegistry.MatchesWeaponClass(weaponClasses, targetWeaponClass, includeCommon);
     }
 
     [YamlIgnore]

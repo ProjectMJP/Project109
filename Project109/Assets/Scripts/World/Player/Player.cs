@@ -93,34 +93,38 @@ public class Player : IDisposable
     // 유물 관리자
     public RelicManager relicManager;
 
-    // 선택된 시작 키트(무기/로드아웃) 및 대응하는 단일 무기군
+    // 선택된 시작 키트(무기/로드아웃) 및 대응하는 단일 무기군 키
     public string selectedStarterKitId { get; set; } = "warrior_starter";
-    public WeaponClass CurrentWeaponClass { get; set; } = WeaponClass.Sword;
+    public string CurrentWeaponClass { get; set; } = WeaponClassRegistry.DefaultPlayableKey;
 
-    // 해금된 시작 키트 ID, 무기 역사 스토리 키 및 일반 클리어 달성 무기군 집합
+    // 해금된 시작 키트 ID, 무기 역사 스토리 키 및 일반 클리어 달성 무기군 키 집합
     public HashSet<string> unlockedStarterKitIds { get; private set; } = new HashSet<string>();
     public HashSet<string> unlockedLoreKeys { get; private set; } = new HashSet<string>();
-    public HashSet<WeaponClass> clearedWeaponClasses { get; private set; } = new HashSet<WeaponClass>();
+    public HashSet<string> clearedWeaponClasses { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     // 슬롯별 영구 서사 진행도 (저장형 불리언/정수 플래그 + 대화 열람 이력; unlockedLoreKeys와 역할 분리)
     public NarrativeProgressState narrativeProgress { get; private set; } = new NarrativeProgressState();
 
     /// <summary>
-    /// 지정한 무기군의 1회 이상 일반 클리어 기록을 등록합니다. (Common 제외)
+    /// 지정한 무기군 키의 1회 이상 일반 클리어 기록을 등록합니다. (Common 제외)
     /// </summary>
-    public bool MarkWeaponClassCleared(WeaponClass weaponClass)
+    public bool MarkWeaponClassCleared(string weaponClass)
     {
-        if (weaponClass == WeaponClass.Common)
+        string canonical = WeaponClassRegistry.GetCanonicalKey(weaponClass);
+        if (string.IsNullOrEmpty(canonical) || WeaponClassRegistry.IsCommon(canonical))
         {
             return false;
         }
 
-        return clearedWeaponClasses.Add(weaponClass);
+        return clearedWeaponClasses.Add(canonical);
     }
 
-    public bool HasClearedWeaponClass(WeaponClass weaponClass)
+    public bool HasClearedWeaponClass(string weaponClass)
     {
-        return weaponClass != WeaponClass.Common && clearedWeaponClasses.Contains(weaponClass);
+        string canonical = WeaponClassRegistry.GetCanonicalKey(weaponClass);
+        return !string.IsNullOrEmpty(canonical) &&
+               !WeaponClassRegistry.IsCommon(canonical) &&
+               clearedWeaponClasses.Contains(canonical);
     }
 
     public void RestoreClearedWeaponClasses(IEnumerable<string> rawValues)
@@ -130,7 +134,7 @@ public class Player : IDisposable
 
         foreach (string raw in rawValues)
         {
-            if (WeaponClassUtility.TryParse(raw, out WeaponClass parsed) && parsed != WeaponClass.Common)
+            if (WeaponClassRegistry.TryParse(raw, out string parsed) && !WeaponClassRegistry.IsCommon(parsed))
             {
                 clearedWeaponClasses.Add(parsed);
             }
@@ -138,31 +142,41 @@ public class Player : IDisposable
     }
 
     /// <summary>
-    /// 진엔딩 1단계 선행 조건(해금된 5대 무기군별 1회 이상 일반 클리어)을 충족했는지 판정합니다.
+    /// 진엔딩 1단계 선행 조건(해금된 플레이 가능 무기군별 1회 이상 일반 클리어)을 충족했는지 판정합니다.
     /// </summary>
     public bool AreTruthKeysUnlocked()
     {
-        HashSet<WeaponClass> requiredClasses = new HashSet<WeaponClass>();
+        HashSet<string> requiredClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ModLoader.Instance != null && ModLoader.Instance.StarterKitDatabase != null)
         {
             foreach (StarterKitData kit in ModLoader.Instance.StarterKitDatabase.Values)
             {
-                if (kit != null && kit.weaponClass != WeaponClass.Common && IsStarterKitUnlocked(kit))
+                if (kit != null && !WeaponClassRegistry.IsCommon(kit.weaponClass) && IsStarterKitUnlocked(kit))
                 {
-                    requiredClasses.Add(kit.weaponClass);
+                    string canonical = WeaponClassRegistry.GetCanonicalKey(kit.weaponClass);
+                    if (!string.IsNullOrEmpty(canonical))
+                    {
+                        requiredClasses.Add(canonical);
+                    }
                 }
             }
         }
 
         if (requiredClasses.Count == 0)
         {
-            for (int i = 0; i < WeaponClassUtility.PlayableWeaponClasses.Length; i++)
+            List<string> playableClasses = WeaponClassRegistry.GetPlayableClassKeys();
+            for (int i = 0; i < playableClasses.Count; i++)
             {
-                requiredClasses.Add(WeaponClassUtility.PlayableWeaponClasses[i]);
+                requiredClasses.Add(playableClasses[i]);
             }
         }
 
-        foreach (WeaponClass required in requiredClasses)
+        if (requiredClasses.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (string required in requiredClasses)
         {
             if (!clearedWeaponClasses.Contains(required))
             {

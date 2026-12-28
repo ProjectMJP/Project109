@@ -593,26 +593,26 @@ specialUpgrades:
         {
             CardData swordRareAttack = CardTabClassifier.CreateNewPlayerCard("검술_섬광");
             swordRareAttack.displayName = "섬광 베기";
-            swordRareAttack.weaponClasses = new List<WeaponClass> { WeaponClass.Sword };
+            swordRareAttack.weaponClasses = new List<string> { "Sword" };
             swordRareAttack.rarity = CardRarity.Rare;
             swordRareAttack.cardType = "Attack";
             swordRareAttack.obtainSource = ItemObtainSource.TestOnly;
 
             CardData commonSkillEmpty = CardTabClassifier.CreateNewPlayerCard("공용_방어");
-            commonSkillEmpty.weaponClasses = new List<WeaponClass>(); // 빈 리스트 = Common
+            commonSkillEmpty.weaponClasses = new List<string>(); // 빈 리스트 = Common
             commonSkillEmpty.rarity = CardRarity.Common;
             commonSkillEmpty.cardType = "Skill";
             commonSkillEmpty.obtainSource = ItemObtainSource.Standard;
 
             CardData commonAttackExplicit = CardTabClassifier.CreateNewPlayerCard("공용_타격");
-            commonAttackExplicit.weaponClasses = new List<WeaponClass> { WeaponClass.Common };
+            commonAttackExplicit.weaponClasses = new List<string> { WeaponClassRegistry.CommonKey };
             commonAttackExplicit.rarity = CardRarity.Rare;
             commonAttackExplicit.cardType = "Attack";
             commonAttackExplicit.obtainSource = ItemObtainSource.Standard;
 
             CardData enemyCard = CardTabClassifier.CreateNewEnemyCard("돌진");
             enemyCard.displayName = "고블린 돌진";
-            enemyCard.weaponClasses = new List<WeaponClass> { WeaponClass.Bow };
+            enemyCard.weaponClasses = new List<string> { "Bow" };
             enemyCard.rarity = CardRarity.Unique;
             enemyCard.cardType = "Skill";
 
@@ -635,7 +635,7 @@ specialUpgrades:
             state.SearchQuery = "섬광";
             state.ShowTestOnly = true;
             state.DirtyOnly = true;
-            state.WeaponClassFilter = WeaponClass.Sword;
+            state.WeaponClassFilter = "Sword";
             state.RarityFilter = CardRarity.Rare;
             state.CardTypeFilter = "Attack";
             Assert.IsTrue(state.HasAnyFilter(includePlayerCardFilters: true));
@@ -650,20 +650,20 @@ specialUpgrades:
             // WeaponClass.Common 필터: 빈 리스트 & 명시적 Common만 매칭, Sword는 제외
             state.Reset();
             Assert.IsFalse(state.HasAnyFilter(includePlayerCardFilters: true));
-            state.WeaponClassFilter = WeaponClass.Common;
+            state.WeaponClassFilter = WeaponClassRegistry.CommonKey;
             Assert.IsTrue(CardListFilter.MatchesCard(recCommonEmpty, CardEditorTabKind.PlayerCard, enemyRefs, state));
             Assert.IsTrue(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
             Assert.IsFalse(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
 
             // WeaponClass.Sword 필터: Sword 명시 카드만 매칭, Common 제외
             state.ShowTestOnly = true;
-            state.WeaponClassFilter = WeaponClass.Sword;
+            state.WeaponClassFilter = "Sword";
             Assert.IsTrue(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
             Assert.IsFalse(CardListFilter.MatchesCard(recCommonEmpty, CardEditorTabKind.PlayerCard, enemyRefs, state));
             Assert.IsFalse(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
 
             // EnemyCard 탭에서는 플레이어 전용 필터(ShowTestOnly/WeaponClass/Rarity/CardType)가 무시됨
-            state.WeaponClassFilter = WeaponClass.Sword;
+            state.WeaponClassFilter = "Sword";
             state.RarityFilter = CardRarity.Common;
             state.CardTypeFilter = "Attack";
             Assert.IsFalse(state.HasAnyFilter(includePlayerCardFilters: false));
@@ -711,7 +711,7 @@ specialUpgrades:
 
             CardData enemyCard = CardTabClassifier.CreateNewEnemyCard("테스트공격");
             enemyCard.rarity = CardRarity.Rare;
-            enemyCard.weaponClasses = new List<WeaponClass> { WeaponClass.Sword };
+            enemyCard.weaponClasses = new List<string> { "Sword" };
             var enemyRec = new ModRecord<CardData>(enemyCard.cardName, "Core", "", enemyCard, "", DateTime.UtcNow);
 
             var controller = new CardEditorPaneController(repo, null);
@@ -728,7 +728,7 @@ specialUpgrades:
             Assert.AreEqual(DisplayStyle.None, controller.Root.Q("label-weapon-classes").style.display.value);
             Assert.AreEqual(DisplayStyle.None, controller.Root.Q("field-weapon-classes").style.display.value);
             Assert.AreEqual(CardRarity.Rare, enemyCard.rarity);
-            CollectionAssert.AreEqual(new[] { WeaponClass.Sword }, enemyCard.weaponClasses);
+            CollectionAssert.AreEqual(new[] { "Sword" }, enemyCard.weaponClasses);
         }
 
         [Test]
@@ -1204,7 +1204,7 @@ specialUpgrades:
             card.cardType = "Attack";
             card.rarity = CardRarity.Rare;
             card.stamina = 70;
-            card.weaponClasses = new List<WeaponClass> { WeaponClass.Sword, WeaponClass.Spear };
+            card.weaponClasses = new List<string> { "Sword", "Spear" };
             card.targetType = "SingleEnemy";
             card.targetMinDistance = 1;
             card.targetMaxDistance = 2;
@@ -1223,8 +1223,8 @@ specialUpgrades:
             Assert.AreEqual("공격", playerVm.CardTypeLabel);
             Assert.IsTrue(playerVm.ShowPlayerOnlyMetadata);
             Assert.AreEqual("희귀", playerVm.RarityLabel);
-            Assert.IsTrue(playerVm.WeaponClassSummary.Contains(WeaponClassUtility.GetDisplayName(WeaponClass.Sword)));
-            Assert.IsTrue(playerVm.WeaponClassSummary.Contains(WeaponClassUtility.GetDisplayName(WeaponClass.Spear)));
+            Assert.IsTrue(playerVm.WeaponClassSummary.Contains(WeaponClassRegistry.GetDisplayName("Sword")));
+            Assert.IsTrue(playerVm.WeaponClassSummary.Contains(WeaponClassRegistry.GetDisplayName("Spear")));
             Assert.AreEqual("피해 12. 배율 1.5. 미정 {unknown}. Thorns 부여. 소멸.", playerVm.DescriptionPreview);
             Assert.IsTrue(playerVm.HasCustomIcon);
             CollectionAssert.AreEqual(new[] { "Exhaust", "Preserve" }, playerVm.Tags);
@@ -1256,7 +1256,7 @@ specialUpgrades:
             card.cardType = "Attack";
             card.rarity = CardRarity.Rare;
             card.stamina = 45;
-            card.weaponClasses = new List<WeaponClass> { WeaponClass.Bow };
+            card.weaponClasses = new List<string> { "Bow" };
             card.description = "피해 {damage}";
             card.baseValues["damage"] = 9f;
             card.defaultTags = new List<string> { "Exhaust" };

@@ -767,8 +767,15 @@ namespace Project109.ModContentEditor.UI.Controllers
             numRow.Add(hpField);
             _routeSimBody.Add(numRow);
 
-            var weaponChoices = Enum.GetNames(typeof(WeaponClass)).ToList();
-            int weaponIdx = Math.Max(0, weaponChoices.IndexOf(_virtualState.WeaponClass));
+            var weaponChoices = _repo != null
+                ? _repo.GetMergedWeaponClassesUpToMod(_repo.ActiveModId)
+                : new List<string>(WeaponClassRegistry.GetAllNames());
+            if (!string.IsNullOrEmpty(_virtualState.WeaponClass) &&
+                !weaponChoices.Exists(c => string.Equals(c, _virtualState.WeaponClass, StringComparison.OrdinalIgnoreCase)))
+            {
+                weaponChoices.Add(_virtualState.WeaponClass);
+            }
+            int weaponIdx = Math.Max(0, weaponChoices.FindIndex(c => string.Equals(c, _virtualState.WeaponClass, StringComparison.OrdinalIgnoreCase)));
             var weaponDrop = new DropdownField("weaponClass", weaponChoices, weaponIdx);
             weaponDrop.RegisterValueChangedCallback(evt =>
             {

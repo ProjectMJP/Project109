@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using EventStructs;
+using GameItem.Types;
 using UnityEngine;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -170,6 +171,8 @@ public class ModLoader
         DialogueRouteDatabase.Clear();
         LocalizationManager.Clear();
         DamageTypeRegistry.Reset();
+        WeaponClassRegistry.Reset();
+        WeaponClassRegistry.SetLocalizationResolver(LocalizationManager.GetOrDefault);
         _loadedModIds.Clear();
         _currentModLoadOrder = 0;
 
@@ -279,6 +282,14 @@ public class ModLoader
             LoadDamageTypesFromPath(damageTypesPath, modId);
         }
 
+        // [무기군(WeaponClasses) 레지스트리 등록]
+        // Core -> 유저 모드 오름차순으로 YAML/WeaponClasses/*.yaml을 결정론적 등록합니다.
+        string weaponClassesPath = Path.Combine(modDir, "YAML", "WeaponClasses");
+        if (Directory.Exists(weaponClassesPath))
+        {
+            LoadWeaponClassesFromPath(weaponClassesPath, modId);
+        }
+
         // [루아 스크립트 경로 등록]
         // 모드가 가진 Scripts 폴더를 LuaManager에 검색 경로로 등록합니다.
         // (LuaManager는 내부적으로 하위 폴더(Scripts/Effects, Scripts/Relics 등)를 모두 자동 탐색합니다)
@@ -325,6 +336,18 @@ public class ModLoader
             LoadPredicatesFromPath(predicatesPath);
         }
 
+        // [시작 키트(StarterKit) 선행 로딩 — 미선언 유저 모드 무기군 자동 등록 및 키 정규화]
+        string starterKitsPath = Path.Combine(modDir, "YAML", "StarterKits");
+        if (Directory.Exists(starterKitsPath))
+        {
+            LoadDataFromPath(starterKitsPath, modDir, StarterKitDatabase, d => d.loadoutId, "시작 키트", kit =>
+            {
+                kit.isCoreMod = isCoreMod;
+                kit.loadOrder = _starterKitLoadOrder++;
+                kit.weaponClass = ResolveAndRegisterStarterKitWeaponClass(modId, kit.weaponClass);
+            });
+        }
+
         // [이펙트(Effect) 로딩]
         string effectsPath = Path.Combine(modDir, "YAML", "Effects");
         if (Directory.Exists(effectsPath))
@@ -336,31 +359,39 @@ public class ModLoader
         string relicsPath = Path.Combine(modDir, "YAML", "Relics");
         if (Directory.Exists(relicsPath))
         {
-            LoadDataFromPath(relicsPath, modDir, RelicDatabase, d => d.relicName, "유물");
+            LoadDataFromPath(relicsPath, modDir, RelicDatabase, d => d.relicName, "유물", relic =>
+            {
+                NormalizeWeaponClassListForMod(relic.weaponClasses, modId);
+            });
         }
 
         // [카드(Card) 로딩]
         string cardsPath = Path.Combine(modDir, "YAML", "Cards");
         if (Directory.Exists(cardsPath))
         {
-            LoadDataFromPath(cardsPath, modDir, CardDatabase, d => d.cardName, "카드");
+            LoadDataFromPath(cardsPath, modDir, CardDatabase, d => d.cardName, "카드", card =>
+            {
+                NormalizeWeaponClassListForMod(card.weaponClasses, modId);
+                if (card.specialUpgrades != null)
+                {
+                    for (int i = 0; i < card.specialUpgrades.Count; i++)
+                    {
+                        if (card.specialUpgrades[i] != null)
+                        {
+                            NormalizeWeaponClassListForMod(card.specialUpgrades[i].allowedWeaponClasses, modId);
+                        }
+                    }
+                }
+            });
         }
 
         // [공용 카드 강화 풀(CardUpgrades) 로딩]
         string cardUpgradesPath = Path.Combine(modDir, "YAML", "CardUpgrades");
         if (Directory.Exists(cardUpgradesPath))
         {
-            LoadDataFromPath(cardUpgradesPath, modDir, CardUpgradeDatabase, d => d.upgradeId, "카드 강화");
-        }
-
-        // [시작 키트(StarterKit) 로딩]
-        string starterKitsPath = Path.Combine(modDir, "YAML", "StarterKits");
-        if (Directory.Exists(starterKitsPath))
-        {
-            LoadDataFromPath(starterKitsPath, modDir, StarterKitDatabase, d => d.loadoutId, "시작 키트", kit =>
+            LoadDataFromPath(cardUpgradesPath, modDir, CardUpgradeDatabase, d => d.upgradeId, "카드 강화", upgrade =>
             {
-                kit.isCoreMod = isCoreMod;
-                kit.loadOrder = _starterKitLoadOrder++;
+                NormalizeWeaponClassListForMod(upgrade.allowedWeaponClasses, modId);
             });
         }
 
@@ -396,7 +427,10 @@ public class ModLoader
         string dropTablesPath = Path.Combine(modDir, "YAML", "DropTables");
         if (Directory.Exists(dropTablesPath))
         {
-            LoadDataFromPath(dropTablesPath, modDir, DropTableDatabase, d => d.dropTableID, "드롭 테이블");
+            LoadDataFromPath(dropTablesPath, modDir, DropTableDatabase, d => d.dropTableID, "드롭 테이블", dropTable =>
+            {
+                NormalizeWeaponClassListForMod(dropTable.allowedWeaponClasses, modId);
+            });
         }
 
         // [전투 행동 키워드(Keyword) 로딩]
@@ -512,6 +546,115 @@ public class ModLoader
             catch (Exception e)
             {
                 Debug.LogError($"[ModLoader] 피해 유형 YAML 파싱 에러 ({file}):\n{e.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 지정한 YAML/WeaponClasses 디렉터리에서 모든 *.yaml 파일을 알파벳 오름차순으로 읽어
+    /// WeaponClassRegistry에 등록합니다.
+    /// </summary>
+    public static void LoadWeaponClassesFromPath(string weaponClassesPath, string modId)
+    {
+        if (string.IsNullOrEmpty(weaponClassesPath) || !Directory.Exists(weaponClassesPath))
+        {
+            return;
+        }
+
+        string[] yamlFiles = Directory.GetFiles(weaponClassesPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
+
+        foreach (string file in yamlFiles)
+        {
+            try
+            {
+                string yamlContent = File.ReadAllText(file);
+                WeaponClassData data = _yamlDeserializer.Deserialize<WeaponClassData>(yamlContent);
+                if (data == null) continue;
+
+                if (!string.IsNullOrWhiteSpace(data.weaponClassId))
+                {
+                    WeaponClassRegistry.RegisterForMod(
+                        modId,
+                        data.weaponClassId,
+                        data.displayName,
+                        data.isPlayable,
+                        data.sortOrder);
+                }
+
+                if (data.weaponClasses != null)
+                {
+                    for (int i = 0; i < data.weaponClasses.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(data.weaponClasses[i]))
+                        {
+                            WeaponClassRegistry.RegisterForMod(modId, data.weaponClasses[i]);
+                        }
+                    }
+                }
+
+                if (data.entries != null)
+                {
+                    for (int i = 0; i < data.entries.Count; i++)
+                    {
+                        WeaponClassEntryData entry = data.entries[i];
+                        if (entry != null && !string.IsNullOrWhiteSpace(entry.weaponClassId))
+                        {
+                            WeaponClassRegistry.RegisterForMod(
+                                modId,
+                                entry.weaponClassId,
+                                entry.displayName,
+                                entry.isPlayable,
+                                entry.sortOrder);
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[ModLoader] 무기군 YAML 파싱 에러 ({file}):\n{e.Message}");
+            }
+        }
+    }
+
+    private static string ResolveAndRegisterStarterKitWeaponClass(string modId, string rawWeaponClass)
+    {
+        if (string.IsNullOrWhiteSpace(rawWeaponClass))
+        {
+            return WeaponClassRegistry.DefaultPlayableKey;
+        }
+
+        string resolved = WeaponClassRegistry.ResolveKeyForMod(modId, rawWeaponClass);
+        if (!WeaponClassRegistry.IsRegistered(resolved))
+        {
+            int id = WeaponClassRegistry.RegisterForMod(modId, rawWeaponClass, isPlayable: true);
+            string registered = WeaponClassRegistry.GetName(id);
+            if (!string.IsNullOrEmpty(registered))
+            {
+                return registered;
+            }
+        }
+
+        return resolved;
+    }
+
+    private static void NormalizeWeaponClassListForMod(List<string> weaponClasses, string modId)
+    {
+        if (weaponClasses == null || weaponClasses.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = weaponClasses.Count - 1; i >= 0; i--)
+        {
+            string resolved = WeaponClassRegistry.ResolveKeyForMod(modId, weaponClasses[i]);
+            if (string.IsNullOrEmpty(resolved))
+            {
+                weaponClasses.RemoveAt(i);
+            }
+            else
+            {
+                weaponClasses[i] = resolved;
             }
         }
     }

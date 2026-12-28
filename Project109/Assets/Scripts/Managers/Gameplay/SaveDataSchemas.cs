@@ -138,8 +138,9 @@ public class RunSaveData
     public List<PendingRewardEntry> pendingRewards = new List<PendingRewardEntry>();
     public ActiveShopSaveData activeShopState;
 
-    // 시작 무장(진열대) 선택, 해금 상태 및 무기군별 일반 클리어 기록 저장용
+    // 시작 무장(진열대) 선택, 현재 무기군(string 키 고정), 해금 상태 및 무기군별 일반 클리어 기록 저장용
     public string selectedStarterKitId;
+    public string currentWeaponClass;
     public List<string> unlockedStarterKitIds = new List<string>();
     public List<string> unlockedLoreKeys = new List<string>();
     public List<string> clearedWeaponClasses = new List<string>();
@@ -159,6 +160,7 @@ public sealed class SaveOrphanValidationResult
 {
     public List<string> MissingModIds { get; } = new List<string>();
     public string MissingStarterKitId { get; set; }
+    public string MissingWeaponClass { get; set; }
     public List<string> MissingCardIds { get; } = new List<string>();
     public List<string> MissingUpgradeIds { get; } = new List<string>();
     public List<string> MissingRelicIds { get; } = new List<string>();
@@ -169,6 +171,7 @@ public sealed class SaveOrphanValidationResult
 
     public bool HasOrphanContentIds =>
         !string.IsNullOrEmpty(MissingStarterKitId) ||
+        !string.IsNullOrEmpty(MissingWeaponClass) ||
         MissingCardIds.Count > 0 ||
         MissingUpgradeIds.Count > 0 ||
         MissingRelicIds.Count > 0 ||
@@ -190,6 +193,8 @@ public sealed class SaveOrphanValidationResult
             lines.Add($"• 누락된 모드: {string.Join(", ", MissingModIds)}");
         if (!string.IsNullOrEmpty(MissingStarterKitId))
             lines.Add($"• 장착 무기 키트: {MissingStarterKitId}");
+        if (!string.IsNullOrEmpty(MissingWeaponClass))
+            lines.Add($"• 장착 무기군: {MissingWeaponClass}");
         if (MissingCardIds.Count > 0)
             lines.Add($"• 카드({MissingCardIds.Count}건): {FormatPreview(MissingCardIds)}");
         if (MissingUpgradeIds.Count > 0)
