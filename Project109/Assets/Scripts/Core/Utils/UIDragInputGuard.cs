@@ -12,6 +12,12 @@ public static class UIDragInputGuard
     private static readonly Predicate<object> _isDeadOwnerPredicate = IsDeadOwner;
     private static int _lastCancelFrame = -1;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        ClearAll();
+    }
+
     /// <summary>
     /// 현재 프레임에서 UI 드래그 취소가 발생했는지 여부입니다.
     /// 동일 프레임 내 우클릭 취소와 카메라 팬 시작이 경합할 때 카메라 팬 진입을 차단합니다.

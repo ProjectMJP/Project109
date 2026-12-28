@@ -66,13 +66,16 @@ public class ModLoader
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
+        CompendiumCatalogService.InvalidateCache();
         if (_instance != null)
         {
             ModLoader previous = _instance;
             _instance = null;
             LuaManager.OnBeforeLuaEnvDispose -= previous.DisposeLuaResources;
             previous.DisposeLuaResources();
+            previous.ClearRuntimeIconReferences();
         }
+        ModAssetLoader.ReleaseRuntimeIcons();
     }
 
     public static ModLoader Instance
@@ -119,12 +122,38 @@ public class ModLoader
         }
     }
 
+    /// <summary>
+    /// 모드 스키마에 연결된 런타임 아이콘 스프라이트 참조를 비웁니다.
+    /// </summary>
+    private void ClearRuntimeIconReferences()
+    {
+        foreach (CardData data in CardDatabase.Values)
+        {
+            if (data != null) data.cardSprite = null;
+        }
+        foreach (RelicData data in RelicDatabase.Values)
+        {
+            if (data != null) data.iconSprite = null;
+        }
+        foreach (EffectData data in EffectDatabase.Values)
+        {
+            if (data != null) data.iconSprite = null;
+        }
+        foreach (StarterKitData data in StarterKitDatabase.Values)
+        {
+            data?.ClearRuntimeSpriteReference();
+        }
+    }
+
     public void LoadAllMods()
     {
-        // PlayMode 재진입 또는 핫 리로드 시 LuaManager 종료 훅 구독을 보장하고 기존 Lua 참조를 선제 해제
+        // PlayMode 재진입 또는 핫 리로드 시 LuaManager 종료 훅 구독을 보장하고 기존 도감·Lua·아이콘 리소스를 선제 해제
         LuaManager.OnBeforeLuaEnvDispose -= DisposeLuaResources;
         LuaManager.OnBeforeLuaEnvDispose += DisposeLuaResources;
+        CompendiumCatalogService.InvalidateCache();
         DisposeLuaResources();
+        ClearRuntimeIconReferences();
+        ModAssetLoader.ReleaseRuntimeIcons();
 
         EffectDatabase.Clear();
         RelicDatabase.Clear();
@@ -197,6 +226,10 @@ public class ModLoader
     public void LoadUserModsFromRoot(string userModsRoot)
     {
         string[] sortedUserModDirs = GetSortedUserModDirectories(userModsRoot);
+        if (sortedUserModDirs.Length > 0)
+        {
+            CompendiumCatalogService.InvalidateCache();
+        }
         for (int i = 0; i < sortedUserModDirs.Length; i++)
         {
             string modDir = sortedUserModDirs[i];

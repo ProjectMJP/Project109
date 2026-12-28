@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using XLua;
@@ -9,6 +10,98 @@ using XLua;
 /// </summary>
 public static class ModAssetLoader
 {
+    private readonly struct CachedRuntimeIcon
+    {
+        public readonly Sprite Sprite;
+        public readonly Texture2D Texture;
+
+        public CachedRuntimeIcon(Sprite sprite, Texture2D texture)
+        {
+            Sprite = sprite;
+            Texture = texture;
+        }
+    }
+
+    private static readonly StringComparer _pathComparer =
+        Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly Dictionary<string, CachedRuntimeIcon> _runtimeIconCache =
+        new Dictionary<string, CachedRuntimeIcon>(_pathComparer);
+    private static bool _quittingHooked;
+
+    /// <summary>
+    /// 현재 ModAssetLoader가 캐싱·추적 중인 런타임 로드 아이콘 수입니다.
+    /// </summary>
+    public static int CachedRuntimeIconCount => _runtimeIconCache.Count;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        ReleaseRuntimeIcons();
+        _quittingHooked = false;
+        EnsureQuittingHooked();
+    }
+
+    /// <summary>
+    /// ModAssetLoader를 통해 디스크에서 로드·공유된 모든 런타임 아이콘 Sprite 및 Texture2D 네이티브 리소스를 일괄 파괴합니다.
+    /// (AssetCacheManager가 소유한 Addressables 스프라이트는 추적 대상이 아니므로 영향을 받지 않습니다.)
+    /// </summary>
+    public static void ReleaseRuntimeIcons()
+    {
+        if (_runtimeIconCache.Count == 0)
+        {
+            return;
+        }
+
+        foreach (CachedRuntimeIcon entry in _runtimeIconCache.Values)
+        {
+            ImageLoader.DestroySpriteAndTexture(entry.Sprite, entry.Texture);
+        }
+
+        _runtimeIconCache.Clear();
+    }
+
+    /// <summary>
+    /// 지정된 절대 경로의 이미지 파일을 로드하여 Sprite로 반환합니다.
+    /// 동일 경로 요청은 기존에 디코딩된 Sprite/Texture2D를 공유하여 중복 디코딩과 누수를 방지하며,
+    /// 모든 런타임 로드 리소스는 ReleaseRuntimeIcons/재로드/종료 시 일괄 해제됩니다.
+    /// </summary>
+    public static bool TryLoadIconFromPath(
+        string absolutePath,
+        int maxPixelSize,
+        out Sprite loadedSprite)
+    {
+        loadedSprite = null;
+        if (string.IsNullOrEmpty(absolutePath) || !File.Exists(absolutePath))
+        {
+            return false;
+        }
+
+        string normalizedPath = NormalizePathKey(absolutePath);
+        if (_runtimeIconCache.TryGetValue(normalizedPath, out CachedRuntimeIcon cached))
+        {
+            if (cached.Sprite != null && cached.Texture != null)
+            {
+                loadedSprite = cached.Sprite;
+                return true;
+            }
+
+            // 외부에서 부분 파괴된 잔여 리소스가 남아있으면 정리 후 재로드
+            ImageLoader.DestroySpriteAndTexture(cached.Sprite, cached.Texture);
+            _runtimeIconCache.Remove(normalizedPath);
+        }
+
+        Sprite sprite = ImageLoader.LoadCustomSprite(normalizedPath, maxPixelSize);
+        if (sprite == null)
+        {
+            return false;
+        }
+
+        EnsureQuittingHooked();
+        _runtimeIconCache[normalizedPath] = new CachedRuntimeIcon(sprite, sprite.texture);
+        loadedSprite = sprite;
+        return true;
+    }
+
     /// <summary>
     /// 지정된 모드 폴더 하위에서 아이템 ID와 일치하는 아이콘 이미지를 로드하고,
     /// 없을 경우 Default.png 폴백 로드를 시도합니다.
@@ -29,19 +122,37 @@ public static class ModAssetLoader
         string expectedImagePath = Path.Combine(modDirectory, "Icons", categoryFolder, itemId + ".png");
         if (File.Exists(expectedImagePath))
         {
-            loadedSprite = ImageLoader.LoadCustomSprite(expectedImagePath, maxPixelSize);
-            return loadedSprite != null;
+            return TryLoadIconFromPath(expectedImagePath, maxPixelSize, out loadedSprite);
         }
 
         string defaultImagePath = Path.Combine(modDirectory, "Icons", categoryFolder, "Default.png");
         if (File.Exists(defaultImagePath))
         {
-            loadedSprite = ImageLoader.LoadCustomSprite(defaultImagePath, maxPixelSize);
-            return loadedSprite != null;
+            return TryLoadIconFromPath(defaultImagePath, maxPixelSize, out loadedSprite);
         }
 
         Debug.LogWarning($"[{categoryFolder}: {itemId}] 전용 아이콘 및 기본 아이콘(Default.png)을 찾을 수 없지만 실행을 계속합니다.");
         return false;
+    }
+
+    private static string NormalizePathKey(string absolutePath)
+    {
+        try
+        {
+            return Path.GetFullPath(absolutePath);
+        }
+        catch (Exception)
+        {
+            return absolutePath;
+        }
+    }
+
+    private static void EnsureQuittingHooked()
+    {
+        if (_quittingHooked) return;
+        Application.quitting -= ReleaseRuntimeIcons;
+        Application.quitting += ReleaseRuntimeIcons;
+        _quittingHooked = true;
     }
 
     /// <summary>

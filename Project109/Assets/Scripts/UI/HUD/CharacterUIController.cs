@@ -39,6 +39,12 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
 
     private static readonly Dictionary<Character, CharacterUIController> _controllersByCharacter = new Dictionary<Character, CharacterUIController>();
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        _controllersByCharacter.Clear();
+    }
+
     /// <summary>
     /// 지정된 캐릭터에 대응하는 CharacterUIController의 타임라인 하이라이트 상태를 설정합니다.
     /// </summary>

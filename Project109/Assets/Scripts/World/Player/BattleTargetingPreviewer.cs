@@ -27,9 +27,11 @@ public class BattleTargetingPreviewer
         = new List<Func<IReadOnlyList<Character>, Card, bool>>(4);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetTimelinePreviewHandlers()
+    private static void ResetStaticState()
     {
         _timelinePreviewHandlers.Clear();
+        OnExternalTargetingTargetsChanged = null;
+        OnTargetingPreviewCleared = null;
     }
 
     /// <summary>

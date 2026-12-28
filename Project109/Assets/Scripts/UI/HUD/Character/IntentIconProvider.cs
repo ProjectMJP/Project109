@@ -8,6 +8,40 @@ public static class IntentIconProvider
 {
     private const int IconSize = 32;
     private static readonly Sprite[] _fallbackSprites = new Sprite[9];
+    private static readonly Texture2D[] _fallbackTextures = new Texture2D[9];
+    private static bool _quittingHooked;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        ReleaseFallbackSprites();
+        _quittingHooked = false;
+        EnsureQuittingHooked();
+    }
+
+    /// <summary>
+    /// 정적 캐싱된 행동 예고 폴백 Sprite와 Texture2D 네이티브 리소스를 명시적으로 해제합니다.
+    /// </summary>
+    public static void ReleaseFallbackSprites()
+    {
+        for (int i = 0; i < _fallbackSprites.Length; i++)
+        {
+            Sprite sprite = _fallbackSprites[i];
+            Texture2D texture = _fallbackTextures[i];
+            _fallbackSprites[i] = null;
+            _fallbackTextures[i] = null;
+
+            ImageLoader.DestroySpriteAndTexture(sprite, texture);
+        }
+    }
+
+    private static void EnsureQuittingHooked()
+    {
+        if (_quittingHooked) return;
+        Application.quitting -= ReleaseFallbackSprites;
+        Application.quitting += ReleaseFallbackSprites;
+        _quittingHooked = true;
+    }
 
     /// <summary>
     /// 행동 예고 유형별 UI 배지 대표 색상을 반환합니다.
@@ -76,13 +110,21 @@ public static class IntentIconProvider
             type = EnemyIntentType.None;
         }
 
-        if (_fallbackSprites[index] != null)
+        EnsureQuittingHooked();
+
+        if (_fallbackSprites[index] != null && _fallbackTextures[index] != null)
         {
             return _fallbackSprites[index];
         }
 
-        Sprite generated = CreateFallbackSprite(type);
+        // 부분 파괴된 잔여 리소스가 있으면 정리 후 재생성
+        ImageLoader.DestroySpriteAndTexture(_fallbackSprites[index], _fallbackTextures[index]);
+        _fallbackSprites[index] = null;
+        _fallbackTextures[index] = null;
+
+        Sprite generated = CreateFallbackSprite(type, out Texture2D generatedTexture);
         _fallbackSprites[index] = generated;
+        _fallbackTextures[index] = generatedTexture;
         return generated;
     }
 
@@ -102,7 +144,7 @@ public static class IntentIconProvider
         }
     }
 
-    private static Sprite CreateFallbackSprite(EnemyIntentType type)
+    private static Sprite CreateFallbackSprite(EnemyIntentType type, out Texture2D texture)
     {
         bool[] mask = new bool[IconSize * IconSize];
         BuildSymbolMask(mask, type);
@@ -130,7 +172,7 @@ public static class IntentIconProvider
             }
         }
 
-        Texture2D texture = new Texture2D(IconSize, IconSize, TextureFormat.RGBA32, false)
+        texture = new Texture2D(IconSize, IconSize, TextureFormat.RGBA32, false)
         {
             filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp,

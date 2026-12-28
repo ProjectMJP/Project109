@@ -116,6 +116,14 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     private static int _activeCardDragCount = 0;
     private static CardUI _activeEffectAreaPreviewOwner;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        _activeDraggingCards.Clear();
+        _activeCardDragCount = 0;
+        _activeEffectAreaPreviewOwner = null;
+    }
+
     /// <summary>
     /// 현재 드래그 중인 카드 UI가 하나 이상 존재하는지 여부입니다.
     /// </summary>

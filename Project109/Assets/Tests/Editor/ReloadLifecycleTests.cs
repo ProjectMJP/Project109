@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -9,16 +11,12 @@ using UnityEngine.TestTools;
 public class ReloadLifecycleTests
 {
     private readonly List<UnityEngine.Object> _createdObjects = new List<UnityEngine.Object>();
+    private readonly List<string> _tempDirectories = new List<string>();
+    private LuaManager _createdLuaManager;
 
     [TearDown]
     public void TearDown()
     {
-        SetStaticField<PlayerInputController>("_instance", null);
-        SetStaticField<PlayerInputController>("_isShuttingDown", false);
-        SetStaticAutoProperty<GameSceneManager>("instance", null);
-        SetStaticAutoProperty<RunManager>("instance", null);
-        SetStaticAutoProperty<AssetCacheManager>("instance", null);
-
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {
             if (_createdObjects[i] != null)
@@ -27,6 +25,29 @@ public class ReloadLifecycleTests
             }
         }
         _createdObjects.Clear();
+
+        if (_createdLuaManager != null)
+        {
+            _createdLuaManager.Dispose();
+            _createdLuaManager = null;
+            EditorTestResetUtility.ResetLuaAndModStaticState();
+        }
+        else
+        {
+            ModAssetLoader.ReleaseRuntimeIcons();
+        }
+
+        EditorTestResetUtility.ResetTransientSingletons();
+
+        for (int i = _tempDirectories.Count - 1; i >= 0; i--)
+        {
+            string dir = _tempDirectories[i];
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+        _tempDirectories.Clear();
     }
 
     private T Track<T>(T obj) where T : UnityEngine.Object
@@ -319,5 +340,327 @@ public class ReloadLifecycleTests
                 battleDb[kvp.Key] = kvp.Value;
             }
         }
+    }
+
+    [Test]
+    public void ImageLoader_LoadCustomSprite_DestroysTemporaryTextureOnDecodeFailure_AndDestroysValidResourceCleanly()
+    {
+        string tempDir = CreateTempDirectory("ImageLoaderTest");
+        string corruptName = $"corrupt_decode_{Guid.NewGuid():N}";
+        string corruptPath = Path.Combine(tempDir, corruptName + ".png");
+        File.WriteAllBytes(corruptPath, new byte[] { 0x00, 0x11, 0x22, 0x33, 0x44 });
+
+        // 디코딩 실패 시 null을 반환하고 임시 Texture2D가 메모리에 남지 않아야 함
+        Sprite corruptSprite = ImageLoader.LoadCustomSprite(corruptPath);
+        Assert.IsNull(corruptSprite);
+
+        Texture2D[] allTextures = Resources.FindObjectsOfTypeAll<Texture2D>();
+        bool foundLeakedTempTexture = false;
+        for (int i = 0; i < allTextures.Length; i++)
+        {
+            if (allTextures[i] != null && string.Equals(allTextures[i].name, corruptName, StringComparison.Ordinal))
+            {
+                foundLeakedTempTexture = true;
+                break;
+            }
+        }
+        Assert.IsFalse(foundLeakedTempTexture, "ImageLoader.LoadCustomSprite 디코딩 실패 시 임시 Texture2D가 즉시 파괴되어야 합니다.");
+
+        // 정상 PNG는 로드 후 HideAndDontSave를 유지하며 DestroySpriteAndTexture로 Sprite/Texture2D 모두 해제됨
+        string validPath = Path.Combine(tempDir, "valid_icon.png");
+        WriteValidPngFile(validPath);
+
+        Sprite validSprite = ImageLoader.LoadCustomSprite(validPath);
+        Assert.IsNotNull(validSprite);
+        Assert.IsNotNull(validSprite.texture);
+        Texture2D validTex = validSprite.texture;
+        Assert.AreEqual(HideFlags.HideAndDontSave, validSprite.hideFlags);
+        Assert.AreEqual(HideFlags.HideAndDontSave, validTex.hideFlags);
+
+        ImageLoader.DestroySpriteAndTexture(validSprite, validTex);
+        Assert.IsTrue(validSprite == null);
+        Assert.IsTrue(validTex == null);
+    }
+
+    [Test]
+    public void ModAssetLoader_SharesSamePathIcons_AndReleasesAllRuntimeSpritesAndTextures()
+    {
+        ModAssetLoader.ReleaseRuntimeIcons();
+        Assert.AreEqual(0, ModAssetLoader.CachedRuntimeIconCount);
+
+        string tempModDir = CreateTempDirectory("ModAssetIconCacheTest");
+        string cardIconsDir = Path.Combine(tempModDir, "Icons", "Cards");
+        string kitIconsDir = Path.Combine(tempModDir, "Icons", "StarterKits");
+        Directory.CreateDirectory(cardIconsDir);
+        Directory.CreateDirectory(kitIconsDir);
+
+        WriteValidPngFile(Path.Combine(cardIconsDir, "Default.png"));
+        WriteValidPngFile(Path.Combine(kitIconsDir, "TestKit.png"));
+
+        // 서로 다른 카드가 Default.png로 폴백할 때 동일 Sprite/Texture2D를 공유해야 함
+        Assert.IsTrue(ModAssetLoader.TryLoadIconWithFallback(tempModDir, "Cards", "CardMissingA", 256, out Sprite spriteA));
+        Assert.IsTrue(ModAssetLoader.TryLoadIconWithFallback(tempModDir, "Cards", "CardMissingB", 256, out Sprite spriteB));
+        Assert.IsNotNull(spriteA);
+        Assert.AreSame(spriteA, spriteB, "동일 Default.png 폴백 아이콘은 중복 디코딩 없이 동일 Sprite를 공유해야 합니다.");
+        Assert.AreSame(spriteA.texture, spriteB.texture);
+        Assert.AreEqual(1, ModAssetLoader.CachedRuntimeIconCount);
+
+        // StarterKitData도 ModAssetLoader를 경유하여 추적·공유되어야 함
+        StarterKitData kit1 = new StarterKitData { loadoutId = "TestKit" };
+        StarterKitData kit2 = new StarterKitData { loadoutId = "TestKit" };
+        Assert.IsTrue(kit1.ResolveAndValidate(tempModDir));
+        Assert.IsTrue(kit2.ResolveAndValidate(tempModDir));
+        Assert.IsNotNull(kit1.weaponSprite);
+        Assert.AreSame(kit1.weaponSprite, kit2.weaponSprite);
+        Assert.AreEqual(2, ModAssetLoader.CachedRuntimeIconCount);
+
+        Texture2D defaultTex = spriteA.texture;
+        Sprite kitSprite = kit1.weaponSprite;
+        Texture2D kitTex = kitSprite.texture;
+
+        // SubsystemRegistration ResetStaticState 호출 시 모든 추적 Sprite/Texture2D가 파괴되고 캐시가 비워짐
+        AssertHasSubsystemRegistrationAttribute(typeof(ModAssetLoader), "ResetStaticState");
+        EditorTestResetUtility.InvokeStaticMethod(typeof(ModAssetLoader), "ResetStaticState");
+
+        Assert.AreEqual(0, ModAssetLoader.CachedRuntimeIconCount);
+        Assert.IsTrue(spriteA == null);
+        Assert.IsTrue(defaultTex == null);
+        Assert.IsTrue(kitSprite == null);
+        Assert.IsTrue(kitTex == null);
+    }
+
+    [Test]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void ModLoader_ReloadAndReset_ReleasesRuntimeIcons_AndInvalidatesCompendiumCache()
+    {
+        EditorTestResetUtility.ResetLuaAndModStaticState();
+
+        GameObject luaGo = Track(new GameObject("TestLuaManager_ModReload"));
+        _createdLuaManager = luaGo.AddComponent<LuaManager>();
+        InvokePrivateMethod(_createdLuaManager, "Awake");
+
+        // 1회차 모드 로드 및 도감 캐시 구축
+        ModLoader.Instance.LoadAllMods();
+        Assert.Greater(ModLoader.Instance.RelicDatabase.Count, 1);
+        Assert.Greater(ModAssetLoader.CachedRuntimeIconCount, 0);
+
+        // Core 유물들이 Icons/Relics/Default.png를 단일 인스턴스로 공유하는지 확인
+        Sprite sharedRelicSprite = null;
+        int sharedCount = 0;
+        foreach (RelicData relic in ModLoader.Instance.RelicDatabase.Values)
+        {
+            if (relic != null && relic.iconSprite != null)
+            {
+                if (sharedRelicSprite == null)
+                {
+                    sharedRelicSprite = relic.iconSprite;
+                }
+                if (ReferenceEquals(sharedRelicSprite, relic.iconSprite))
+                {
+                    sharedCount++;
+                }
+            }
+        }
+        Assert.IsNotNull(sharedRelicSprite, "Core 유물 기본 아이콘(Default.png)이 로드되어야 합니다.");
+        Assert.Greater(sharedCount, 1, "동일 Default.png를 참조하는 Core 유물들이 동일 Sprite를 공유해야 합니다.");
+        Texture2D firstLoadRelicTex = sharedRelicSprite.texture;
+        Assert.IsNotNull(firstLoadRelicTex);
+
+        IReadOnlyList<Card> firstCompendiumCards = CompendiumCatalogService.GetCards();
+        IReadOnlyList<RelicData> firstCompendiumRelics = CompendiumCatalogService.GetRelics();
+        Assert.Greater(firstCompendiumCards.Count, 0);
+        Assert.Greater(firstCompendiumRelics.Count, 0);
+
+        Card firstCachedCard = firstCompendiumCards[0];
+        CardData firstCachedCardData = firstCachedCard.cardData;
+        Assert.IsNotNull(firstCachedCardData.luaPrototype);
+
+        // 2회차 ModLoader.LoadAllMods() 재호출: 도감 캐시 무효화 + 구 런타임 아이콘/Lua 해제 + 신규 재로드 보장
+        ModLoader.Instance.LoadAllMods();
+
+        Assert.AreEqual(0, CompendiumCatalogService.CachedCards.Count, "ModLoader.LoadAllMods() 재호출 시 도감 카드 캐시가 즉시 무효화되어야 합니다.");
+        Assert.IsTrue(firstCachedCard.IsDisposed, "이전 도감 카드 인스턴스의 Lua 리소스가 해제되어야 합니다.");
+        Assert.IsNull(firstCachedCardData.luaPrototype, "이전 CardData의 luaPrototype이 해제되어야 합니다.");
+        Assert.IsTrue(sharedRelicSprite == null, "이전 모드의 런타임 로드 아이콘 Sprite가 파괴되어야 합니다.");
+        Assert.IsTrue(firstLoadRelicTex == null, "이전 모드의 런타임 로드 아이콘 Texture2D가 파괴되어야 합니다.");
+
+        // 재로드 후 도감 재구축 시 유효한 신규 CardData/luaPrototype/아이콘이 반환되어야 함
+        IReadOnlyList<Card> secondCompendiumCards = CompendiumCatalogService.GetCards();
+        IReadOnlyList<RelicData> secondCompendiumRelics = CompendiumCatalogService.GetRelics();
+        Assert.Greater(secondCompendiumCards.Count, 0);
+        Assert.Greater(secondCompendiumRelics.Count, 0);
+        Assert.IsFalse(secondCompendiumCards[0].IsDisposed);
+        Assert.IsNotNull(secondCompendiumCards[0].cardData.luaPrototype);
+
+        Sprite secondRelicSprite = null;
+        foreach (RelicData relic in secondCompendiumRelics)
+        {
+            if (relic != null && relic.iconSprite != null)
+            {
+                secondRelicSprite = relic.iconSprite;
+                break;
+            }
+        }
+        Assert.IsNotNull(secondRelicSprite);
+        Texture2D secondRelicTex = secondRelicSprite.texture;
+        Assert.IsNotNull(secondRelicTex);
+
+        // ModLoader.ResetStaticState() 호출 시 도감 캐시 및 런타임 아이콘이 일괄 정리되어야 함
+        AssertHasSubsystemRegistrationAttribute(typeof(ModLoader), "ResetStaticState");
+        EditorTestResetUtility.InvokeStaticMethod<ModLoader>("ResetStaticState");
+
+        Assert.AreEqual(0, CompendiumCatalogService.CachedCards.Count);
+        Assert.AreEqual(0, ModAssetLoader.CachedRuntimeIconCount);
+        Assert.IsTrue(secondRelicSprite == null);
+        Assert.IsTrue(secondRelicTex == null);
+    }
+
+    [Test]
+    public void IntentIconProvider_ReleaseAndSubsystemReset_DestroysFallbackSpritesAndTextures_AndRecreatesCleanly()
+    {
+        IntentIconProvider.ReleaseFallbackSprites();
+
+        Sprite attackSprite = IntentIconProvider.GetIntentIcon(EnemyIntentType.Attack);
+        Sprite defendSprite = IntentIconProvider.GetIntentIcon(EnemyIntentType.Defend);
+        Assert.IsNotNull(attackSprite);
+        Assert.IsNotNull(attackSprite.texture);
+        Assert.IsNotNull(defendSprite);
+        Assert.IsNotNull(defendSprite.texture);
+        Assert.AreSame(attackSprite, IntentIconProvider.GetIntentIcon(EnemyIntentType.Attack));
+
+        Texture2D attackTex = attackSprite.texture;
+        Texture2D defendTex = defendSprite.texture;
+
+        // 명시 해제 시 Sprite와 Texture2D 모두 파괴
+        IntentIconProvider.ReleaseFallbackSprites();
+        Assert.IsTrue(attackSprite == null);
+        Assert.IsTrue(attackTex == null);
+        Assert.IsTrue(defendSprite == null);
+        Assert.IsTrue(defendTex == null);
+
+        // 재요청 시 정상 재생성 후 SubsystemRegistration ResetStaticState로 재해제 및 quitting 훅 등록 확인
+        Sprite recreated = IntentIconProvider.GetIntentIcon(EnemyIntentType.Attack);
+        Assert.IsNotNull(recreated);
+        Texture2D recreatedTex = recreated.texture;
+        Assert.IsNotNull(recreatedTex);
+
+        AssertHasSubsystemRegistrationAttribute(typeof(IntentIconProvider), "ResetStaticState");
+        EditorTestResetUtility.InvokeStaticMethod(typeof(IntentIconProvider), "ResetStaticState");
+
+        Assert.IsTrue(recreated == null);
+        Assert.IsTrue(recreatedTex == null);
+        FieldInfo quittingHookField = typeof(IntentIconProvider).GetField("_quittingHooked", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(quittingHookField);
+        Assert.IsTrue((bool)quittingHookField.GetValue(null));
+    }
+
+    [Test]
+    public void DomainReload_SubsystemRegistrationReset_ClearsUIDragGuard_Previewer_CharacterUI_AndCardUI()
+    {
+        // 1. UIDragInputGuard
+        AssertHasSubsystemRegistrationAttribute(typeof(UIDragInputGuard), "ResetStaticState");
+        object dragOwner = new object();
+        UIDragInputGuard.BeginDrag(dragOwner);
+        UIDragInputGuard.NotifyDragCanceled();
+        Assert.IsTrue(UIDragInputGuard.IsAnyUIDragging);
+        Assert.IsTrue(UIDragInputGuard.WasDragCanceledThisFrame);
+
+        EditorTestResetUtility.InvokeStaticMethod(typeof(UIDragInputGuard), "ResetStaticState");
+        Assert.IsFalse(UIDragInputGuard.IsAnyUIDragging);
+        Assert.IsFalse(UIDragInputGuard.WasDragCanceledThisFrame);
+
+        // 2. BattleTargetingPreviewer (타임라인 핸들러 + 정적 이벤트 2종)
+        AssertHasSubsystemRegistrationAttribute(typeof(BattleTargetingPreviewer), "ResetStaticState");
+        int externalTargetsCallCount = 0;
+        int previewClearedCallCount = 0;
+        Func<IReadOnlyList<Character>, Card, bool> timelineHandler = (_, __) => true;
+        Action<IReadOnlyList<Character>> externalHandler = _ => externalTargetsCallCount++;
+        Action clearedHandler = () => previewClearedCallCount++;
+
+        BattleTargetingPreviewer.OnTimelineTargetingPreviewRequested += timelineHandler;
+        BattleTargetingPreviewer.OnExternalTargetingTargetsChanged += externalHandler;
+        BattleTargetingPreviewer.OnTargetingPreviewCleared += clearedHandler;
+        Assert.IsTrue(BattleTargetingPreviewer.InvokeTimelineTargetingPreview(null, null));
+
+        EditorTestResetUtility.InvokeStaticMethod<BattleTargetingPreviewer>("ResetStaticState");
+        Assert.IsFalse(BattleTargetingPreviewer.InvokeTimelineTargetingPreview(null, null));
+
+        BattleTargetingPreviewer previewer = new BattleTargetingPreviewer(null, null, null);
+        previewer.ApplyTargetingHighlights(null, null);
+        previewer.ClearTargetingHighlights();
+        Assert.AreEqual(0, externalTargetsCallCount, "ResetStaticState 이후 OnExternalTargetingTargetsChanged 구독자가 초기화되어야 합니다.");
+        Assert.AreEqual(0, previewClearedCallCount, "ResetStaticState 이후 OnTargetingPreviewCleared 구독자가 초기화되어야 합니다.");
+
+        // 3. CharacterUIController._controllersByCharacter
+        AssertHasSubsystemRegistrationAttribute(typeof(CharacterUIController), "ResetStaticState");
+        GameObject charGo = Track(new GameObject("TestDomainReloadCharUI"));
+        Character character = charGo.AddComponent<Character>();
+        CharacterUIController uiCtrl = charGo.AddComponent<CharacterUIController>();
+        InvokePrivateMethod(character, "Awake");
+        InvokePrivateMethod(uiCtrl, "Awake");
+
+        FieldInfo controllersDictField = typeof(CharacterUIController).GetField("_controllersByCharacter", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(controllersDictField);
+        Dictionary<Character, CharacterUIController> controllersDict = (Dictionary<Character, CharacterUIController>)controllersDictField.GetValue(null);
+        Assert.IsTrue(controllersDict.ContainsKey(character));
+
+        EditorTestResetUtility.InvokeStaticMethod<CharacterUIController>("ResetStaticState");
+        Assert.AreEqual(0, controllersDict.Count, "ResetStaticState 이후 _controllersByCharacter가 비워져야 합니다.");
+
+        // 4. CardUI (_activeDraggingCards, _activeCardDragCount, _activeEffectAreaPreviewOwner)
+        AssertHasSubsystemRegistrationAttribute(typeof(CardUI), "ResetStaticState");
+        GameObject cardGo = Track(new GameObject("TestDomainReloadCardUI", typeof(RectTransform)));
+        CardUI cardUI = cardGo.AddComponent<CardUI>();
+        FieldInfo draggingListField = typeof(CardUI).GetField("_activeDraggingCards", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo dragCountField = typeof(CardUI).GetField("_activeCardDragCount", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo previewOwnerField = typeof(CardUI).GetField("_activeEffectAreaPreviewOwner", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(draggingListField);
+        Assert.IsNotNull(dragCountField);
+        Assert.IsNotNull(previewOwnerField);
+
+        List<CardUI> draggingList = (List<CardUI>)draggingListField.GetValue(null);
+        draggingList.Add(cardUI);
+        dragCountField.SetValue(null, 1);
+        previewOwnerField.SetValue(null, cardUI);
+        Assert.IsTrue(CardUI.IsAnyCardDragging);
+
+        EditorTestResetUtility.InvokeStaticMethod<CardUI>("ResetStaticState");
+        Assert.IsFalse(CardUI.IsAnyCardDragging);
+        Assert.AreEqual(0, draggingList.Count);
+        Assert.AreEqual(0, (int)dragCountField.GetValue(null));
+        Assert.IsNull(previewOwnerField.GetValue(null));
+    }
+
+    private string CreateTempDirectory(string prefix)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"Project109_{prefix}_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        _tempDirectories.Add(path);
+        return path;
+    }
+
+    private static void WriteValidPngFile(string path)
+    {
+        Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            tex.SetPixels(new[] { Color.white, Color.red, Color.green, Color.blue });
+            tex.Apply(false, false);
+            byte[] pngBytes = tex.EncodeToPNG();
+            File.WriteAllBytes(path, pngBytes);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(tex);
+        }
+    }
+
+    private static void AssertHasSubsystemRegistrationAttribute(Type targetType, string methodName)
+    {
+        MethodInfo method = targetType.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.IsNotNull(method, $"{targetType.Name}.{methodName} 정적 메서드가 존재해야 합니다.");
+        RuntimeInitializeOnLoadMethodAttribute attr = method.GetCustomAttribute<RuntimeInitializeOnLoadMethodAttribute>();
+        Assert.IsNotNull(attr, $"{targetType.Name}.{methodName}에 [RuntimeInitializeOnLoadMethod] 특성이 필요합니다.");
+        Assert.AreEqual(RuntimeInitializeLoadType.SubsystemRegistration, attr.loadType);
     }
 }

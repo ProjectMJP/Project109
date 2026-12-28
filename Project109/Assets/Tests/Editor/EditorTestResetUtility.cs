@@ -47,6 +47,10 @@ public static class EditorTestResetUtility
         BattleManager.SetGlobalBattleSpeedIndex(0, savePrefs: false);
         GameFeelAccessibilitySettings.ResetToDefaults(savePrefs: false);
         UIDragInputGuard.ClearAll();
+        IntentIconProvider.ReleaseFallbackSprites();
+        InvokeStaticMethod<BattleTargetingPreviewer>("ResetStaticState");
+        InvokeStaticMethod<CharacterUIController>("ResetStaticState");
+        InvokeStaticMethod<CardUI>("ResetStaticState");
         TimeScaleCoordinator.ResetAll();
     }
 
@@ -60,6 +64,7 @@ public static class EditorTestResetUtility
         InvokeStaticMethod(typeof(CompendiumCatalogService), "ResetStaticState");
         InvokeStaticMethod(typeof(ModObjectFactory), "ResetStaticState");
         InvokeStaticMethod<ModLoader>("ResetStaticState");
+        ModAssetLoader.ReleaseRuntimeIcons();
         InvokeStaticMethod<LuaManager>("ResetStaticState");
         InvokeStaticMethod(typeof(NarrativeRuntimeConditions), "ResetStaticState");
         NarrativeConditionRegistry.ResetToBuiltInDefaults();

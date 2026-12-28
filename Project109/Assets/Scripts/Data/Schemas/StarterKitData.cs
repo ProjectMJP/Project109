@@ -112,6 +112,14 @@ public class StarterKitData : IModAssetResolver, IIdentifiable
     [YamlIgnore]
     public string LocalizedDisplayName => LocalizationManager.GetOrDefault(displayName, displayName);
 
+    /// <summary>
+    /// 런타임에 로드된 무기 스프라이트 참조를 비웁니다. (모드 재로드·리셋 시 Dangling 참조 방지)
+    /// </summary>
+    public void ClearRuntimeSpriteReference()
+    {
+        weaponSprite = null;
+    }
+
     public bool ResolveAndValidate(string modDirectory, XLua.LuaEnv luaEnv = null)
     {
         weaponSprite = null;
@@ -123,7 +131,8 @@ public class StarterKitData : IModAssetResolver, IIdentifiable
             string candidatePath = Path.Combine(modDirectory, normalizedRelative);
             if (File.Exists(candidatePath))
             {
-                weaponSprite = ImageLoader.LoadCustomSprite(candidatePath, 512);
+                ModAssetLoader.TryLoadIconFromPath(candidatePath, 512, out Sprite loadedSprite);
+                weaponSprite = loadedSprite;
                 return true;
             }
 
@@ -151,7 +160,8 @@ public class StarterKitData : IModAssetResolver, IIdentifiable
             string conventionPath = Path.Combine(modDirectory, "Icons", "StarterKits", $"{loadoutId}.png");
             if (File.Exists(conventionPath))
             {
-                weaponSprite = ImageLoader.LoadCustomSprite(conventionPath, 512);
+                ModAssetLoader.TryLoadIconFromPath(conventionPath, 512, out Sprite conventionSprite);
+                weaponSprite = conventionSprite;
             }
         }
 
