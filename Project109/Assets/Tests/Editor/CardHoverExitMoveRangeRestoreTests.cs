@@ -497,4 +497,147 @@ public class CardHoverExitMoveRangeRestoreTests
             UIDragInputGuard.EndDrag(externalDragOwner);
         }
     }
+
+    [Test]
+    public void CardUI_ResetForPool_And_BattleHandPanel_CastDiscardPoolReturn_ClearsEffectAreaAndRestoresMoveRange()
+    {
+        BattleHoverFixture fx = CreateFixture(playerMoveRange: 1);
+        fx.HandPanel.contentTransform = fx.HandPanel.transform;
+        fx.HandPanel.CardUIFactoryOverrideForTest = parent =>
+        {
+            GameObject go = Track(new GameObject("PooledHandCard", typeof(RectTransform)));
+            go.transform.SetParent(parent, false);
+            CardUI ui = go.AddComponent<CardUI>();
+            InvokePrivateMethod(ui, "Awake");
+            return go;
+        };
+
+        // 1. CardUI.ResetForPool() 직접 호출 시 bShowEffectAreaUI 해제 전 범위 타일 정리 및 이동 범위 복원 검증
+        Card directSnipe = CreateCard("DirectSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        CardUI directCardUI = CreateHandCardUI(directSnipe, "DirectResetCard");
+        directCardUI.OnPointerEnter(null);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        directCardUI.ResetForPool();
+        Assert.IsFalse(directCardUI.bShowEffectAreaUI);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "ResetForPool() 시 전장 카드 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "ResetForPool() 시 비타깃팅 이동 가능 칸이 복원되어야 합니다.");
+
+        // 2. SetCasting(true) / SetDiscarding(true) 단독 진입 시 범위 타일 정리 및 이동 범위 복원 검증
+        Card castDirectCard = CreateCard("CastDirect", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        CardUI castDirectUI = CreateHandCardUI(castDirectCard, "CastDirectCard");
+        castDirectUI.OnPointerEnter(null);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        castDirectUI.SetCasting(true);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "SetCasting(true) 진입 시 전장 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "SetCasting(true) 진입 시 이동 가능 칸이 복원되어야 합니다.");
+
+        // 3. BattleHandPanel 연동: 시전(ResolvePlayedCard) · 버림(DiscardCard) · 패널 닫기(OnClose -> ReturnCardObjectToPool)
+        Card castCard = CreateCard("HandCastSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        Card discardCard = CreateCard("HandDiscardSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        Card closeCard = CreateCard("HandCloseSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        fx.Player.battleDeck.hand.Add(castCard);
+        fx.Player.battleDeck.hand.Add(discardCard);
+        fx.Player.battleDeck.hand.Add(closeCard);
+        fx.HandPanel.BindBattleDeck(fx.Player.battleDeck);
+
+        CardUI handCastUI = fx.HandPanel.GetHandCardUI(0);
+        Assert.IsNotNull(handCastUI);
+        handCastUI.OnPointerEnter(null);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        fx.Player.battleDeck.ResolvePlayedCard(castCard);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "시전 애니메이션 진입 시 범위 타일이 잔류하면 안 됩니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "시전 완료 후 이동 가능 칸이 복원되어야 합니다.");
+
+        CardUI handDiscardUI = fx.HandPanel.GetHandCardUI(0);
+        Assert.IsNotNull(handDiscardUI);
+        handDiscardUI.OnPointerEnter(null);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        fx.Player.battleDeck.DiscardCard(discardCard);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "버림 애니메이션 진입 시 범위 타일이 잔류하면 안 됩니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "버림 완료 후 이동 가능 칸이 복원되어야 합니다.");
+
+        CardUI handCloseUI = fx.HandPanel.GetHandCardUI(0);
+        Assert.IsNotNull(handCloseUI);
+        handCloseUI.OnPointerEnter(null);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        fx.HandPanel.OnClose();
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "BattleHandPanel.OnClose() 반납 시 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "BattleHandPanel.OnClose() 반납 시 이동 가능 칸이 복원되어야 합니다.");
+
+        // 4. 경계 케이스: 플레이어 TargetSelection 진행 중에는 ResetForPool/SetDiscarding이 타깃팅 타일을 유지해야 함
+        Card targetingAttack = CreateCard("TargetAttack", "SingleEnemy", fx.PlayerChar, minDist: 1, maxDist: 2);
+        Card otherCard = CreateCard("OtherResetCard", "Self", fx.PlayerChar, minDist: 0, maxDist: 0);
+        CardUI otherCardUI = CreateHandCardUI(otherCard, "OtherResetCardUI");
+
+        fx.Controller.TryUseCard(targetingAttack);
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count);
+
+        otherCardUI.SetDiscarding(true);
+        otherCardUI.ResetForPool();
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "TargetSelection 진행 중에는 타깃팅 범위 타일이 보존되어야 합니다.");
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "TargetSelection 진행 중에는 이동 타일이 오복원되면 안 됩니다.");
+    }
+
+    [Test]
+    public void CardDetailPanel_OnCloseAndOnDisable_ClearsBattlefieldEffectAreaAndRestoresMoveRange()
+    {
+        BattleHoverFixture fx = CreateFixture(playerMoveRange: 1);
+
+        GameObject detailGo = Track(new GameObject("TestCardDetailPanel", typeof(RectTransform)));
+        CardDetailPanel detailPanel = detailGo.AddComponent<CardDetailPanel>();
+
+        GameObject cardUiGo = Track(new GameObject("DetailCardUI", typeof(RectTransform)));
+        cardUiGo.transform.SetParent(detailGo.transform, false);
+        CardUI detailCardUI = cardUiGo.AddComponent<CardUI>();
+        InvokePrivateMethod(detailCardUI, "Awake");
+        detailPanel.cardUI = detailCardUI;
+
+        GameObject descRootGo = Track(new GameObject("DetailDescRoot", typeof(RectTransform)));
+        descRootGo.transform.SetParent(detailGo.transform, false);
+        SetPrivateField(detailPanel, "detailDescriptionUITransform", descRootGo.transform);
+
+        Card snipeCard = CreateCard("DetailSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+
+        // 1. Card 오버로드로 상세 팝업 오픈 -> 전장 범위 타일 표시 후 Close() 시 해제 및 이동 범위 복원
+        detailPanel.OnCardCheckUI(snipeCard);
+        Assert.IsTrue(detailPanel.gameObject.activeSelf);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 오픈 시 카드 범위 타일이 표시되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        detailPanel.Close();
+        Assert.IsFalse(detailPanel.gameObject.activeSelf, "DestroyOnClose == false 캐시 패널은 Close() 시 비활성화되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 닫기 시 전장 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "비타깃팅 상태에서 CardDetailPanel 닫기 시 이동 가능 칸이 복원되어야 합니다.");
+
+        // 2. CardData 오버로드로 재오픈 -> OnClose 없이 비정상 비활성화(OnDisable)되어도 동일하게 해제·복원
+        detailPanel.OnCardCheckUI(snipeCard.cardData);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        detailPanel.gameObject.SetActive(false);
+        InvokePrivateMethod(detailPanel, "OnDisable");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel.OnDisable() 시 전장 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "비타깃팅 OnDisable() 시 이동 가능 칸이 복원되어야 합니다.");
+
+        // 3. TargetSelection 진행 중 닫기 시 이동 가능 칸이 오복원되지 않아야 함
+        Card attackCard = CreateCard("DetailTargetAttack", "SingleEnemy", fx.PlayerChar, minDist: 1, maxDist: 2);
+        fx.Controller.TryUseCard(attackCard);
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+
+        detailPanel.OnCardCheckUI(snipeCard);
+        detailPanel.Close();
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "타깃팅 상태에서 CardDetailPanel 닫기 시 이동 가능 칸이 오복원되면 안 됩니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 닫기 시 상세 카드의 범위 타일이 해제되어야 합니다.");
+    }
 }

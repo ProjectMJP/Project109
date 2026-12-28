@@ -134,6 +134,39 @@ public class UncoveredUIAndLoaderUnitTests
         Assert.DoesNotThrow(() => handler.EnableEraseCardUI());
     }
 
+    [Test]
+    public void RestoreUIHandler_CachedCloseAndReopen_ClearsStaleHoverDescription()
+    {
+        GameObject handlerGo = Track(new GameObject("TestRestoreUIHandler_CacheReuse"));
+        RestoreUIHandler handler = handlerGo.AddComponent<RestoreUIHandler>();
+        GameObject descGo = Track(new GameObject("DescText_CacheReuse"));
+        TextMeshProUGUI descText = descGo.AddComponent<TextMeshProUGUI>();
+        handler.description = descText;
+
+        PointerEventData pointerData = new PointerEventData(null);
+
+        // 1. 버튼 호버 상태에서 PointerExit 없이 즉시 Close() 시 설명 텍스트가 초기화되어야 함
+        handler.OnPointerEnterAction(pointerData, RestoreUICategory.Heal);
+        Assert.IsNotEmpty(descText.text);
+
+        handler.Close();
+        Assert.IsFalse(handler.gameObject.activeSelf, "DestroyOnClose == false 캐시 패널은 Close() 시 비활성화되어야 합니다.");
+        Assert.AreEqual(string.Empty, descText.text, "Close() 시 잔류 호버 설명 텍스트가 초기화되어야 합니다.");
+
+        // 2. 외부에서 잔류 텍스트가 남아 있더라도 재오픈(OnEnable/OnOpen) 시 즉시 초기화되어야 함
+        descText.text = "이전 방문 잔류 문구";
+        handler.gameObject.SetActive(true);
+        handler.OnOpen();
+        Assert.AreEqual(string.Empty, descText.text, "캐시 패널 재오픈 시 description 텍스트가 비어 있어야 합니다.");
+
+        // 3. OnClose 없이 비정상 비활성화(OnDisable)되어도 설명 텍스트가 초기화되어야 함
+        handler.OnPointerEnterAction(pointerData, RestoreUICategory.Erase);
+        Assert.IsNotEmpty(descText.text);
+        handler.gameObject.SetActive(false);
+        InvokePrivateMethod(handler, "OnDisable");
+        Assert.AreEqual(string.Empty, descText.text, "OnDisable() 시 잔류 호버 설명 텍스트가 초기화되어야 합니다.");
+    }
+
     // 2. MainMenuController: 슬롯 패널 토글, 세이브 유무별 슬롯 텍스트 표시 및 슬롯 삭제 검증
     [Test]
     public void MainMenuController_RefreshSlotUI_AndDeleteSlot_ReflectsSaveFileState()

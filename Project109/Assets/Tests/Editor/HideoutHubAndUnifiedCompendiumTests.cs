@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using GameItem.Types;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEngine;
@@ -268,6 +270,75 @@ public class HideoutHubAndUnifiedCompendiumTests
             {
                 Assert.AreNotEqual(RewardType.Potion, entries[i].rewardType,
                     $"Phase 2 보류 대상인 Potion 보상이 {type} 전투 보상에 포함되어서는 안 됩니다.");
+            }
+        }
+    }
+
+    [Test]
+    public void StarterKitShowcasePanel_OnClose_ClosesOpenedDeckPanelDisposesPreviewCardsAndCallsBaseOnClose()
+    {
+        const string prefabPath = "Assets/Prefab/UI/StarterKitShowcasePanel.prefab";
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        Assert.IsNotNull(prefab, $"StarterKitShowcasePanel.prefab을 찾을 수 없습니다: {prefabPath}");
+
+        GameObject showcaseGo = Track(UnityEngine.Object.Instantiate(prefab));
+        StarterKitShowcasePanel showcase = showcaseGo.GetComponent<StarterKitShowcasePanel>();
+        Assert.IsNotNull(showcase);
+        Assert.IsFalse(showcase.DestroyOnClose, "StarterKitShowcasePanel은 캐시 재사용 패널(DestroyOnClose == false)이어야 합니다.");
+
+        MethodInfo awakeMethod = typeof(StarterKitShowcasePanel).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(awakeMethod);
+        awakeMethod.Invoke(showcase, null);
+
+        // 1. 미리보기 임시 카드 및 열려 있는 CardDeckViewPanel, 상태 문구, 모션 비정상 중간 상태 세팅
+        Card previewCard = CreateTestCard("starter_preview_card", CardRarity.Common, ItemObtainSource.Standard, WeaponClass.Sword);
+        FieldInfo previewCardsField = typeof(StarterKitShowcasePanel).GetField("_previewCards", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(previewCardsField);
+        List<Card> previewCards = (List<Card>)previewCardsField.GetValue(showcase);
+        previewCards.Add(previewCard);
+
+        GameObject deckPanelGo = Track(new GameObject("OpenedStartCardsDeckPanel", typeof(RectTransform)));
+        CardDeckViewPanel openedDeckPanel = deckPanelGo.AddComponent<CardDeckViewPanel>();
+        FieldInfo openedDeckField = typeof(StarterKitShowcasePanel).GetField("_openedDeckPanel", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(openedDeckField);
+        openedDeckField.SetValue(showcase, openedDeckPanel);
+        Assert.IsTrue(deckPanelGo.activeSelf);
+
+        FieldInfo statusTextField = typeof(StarterKitShowcasePanel).GetField("statusMessageText", BindingFlags.Instance | BindingFlags.NonPublic);
+        TextMeshProUGUI statusText = statusTextField != null ? (TextMeshProUGUI)statusTextField.GetValue(showcase) : null;
+        if (statusText != null)
+        {
+            statusText.text = "이전 상태 메시지";
+        }
+
+        if (showcase.PlayStandardOpenMotion)
+        {
+            if (showcase.MotionCanvasGroup != null) showcase.MotionCanvasGroup.alpha = 0.25f;
+            if (showcase.MotionTargetRect != null) showcase.MotionTargetRect.localScale = new Vector3(0.5f, 0.5f, 1f);
+        }
+
+        // 2. OnClose() 호출 시 열려 있던 덱 패널 닫기 + 참조 정리 + 미리보기 카드 Dispose + base.OnClose() 모션 원복 검증
+        showcase.OnClose();
+
+        Assert.IsNull(openedDeckField.GetValue(showcase), "OnClose() 후 _openedDeckPanel 참조가 null로 정리되어야 합니다.");
+        Assert.IsFalse(deckPanelGo.activeSelf, "열려 있던 시작 카드 보기용 CardDeckViewPanel이 OnClose() 시 함께 닫혀야 합니다.");
+        Assert.AreEqual(0, previewCards.Count, "OnClose() 시 _previewCards 목록이 비워져야 합니다.");
+        Assert.IsTrue(previewCard.IsDisposed, "OnClose() 시 임시 미리보기 Card 인스턴스가 Dispose()되어야 합니다.");
+
+        if (statusText != null)
+        {
+            Assert.AreEqual(string.Empty, statusText.text, "OnClose() 시 상태 메시지가 초기화되어야 합니다.");
+        }
+
+        if (showcase.PlayStandardOpenMotion)
+        {
+            if (showcase.MotionCanvasGroup != null)
+            {
+                Assert.AreEqual(1f, showcase.MotionCanvasGroup.alpha, 0.001f, "base.OnClose() 호출로 MotionCanvasGroup.alpha가 1로 원복되어야 합니다.");
+            }
+            if (showcase.MotionTargetRect != null)
+            {
+                Assert.AreEqual(Vector3.one, showcase.MotionTargetRect.localScale, "base.OnClose() 호출로 MotionTargetRect.localScale이 Vector3.one으로 원복되어야 합니다.");
             }
         }
     }

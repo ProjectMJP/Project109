@@ -618,4 +618,63 @@ public class BattleHandPeekAndHoverTests
         UIDragInputGuard.ClearAll();
         SetStaticAutoProperty<GameSceneManager>("instance", null);
     }
+
+    [Test]
+    public void CardUI_ResetForPool_ClearsListenersHoverDelegatesAndRestoresInitialSprite()
+    {
+        var (canvas, eventSystem) = CreateTestCanvas("PoolResetFullCanvas");
+        CardUI cardUI = InstantiateActionCardUI(canvas.transform, "FullResetCardUI");
+        Assert.IsNotNull(cardUI.cardImage, "ActionCard.prefab에 cardImage가 바인딩되어 있어야 합니다.");
+
+        Sprite initialSprite = cardUI.cardImage.sprite;
+
+        Texture2D tex = Track(new Texture2D(4, 4));
+        Sprite overrideSprite = Track(Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f)));
+
+        CardData cardWithSprite = new CardData
+        {
+            cardName = "스프라이트카드",
+            displayName = "스프라이트카드",
+            stamina = 1,
+            targetType = "Self",
+            cardSprite = overrideSprite
+        };
+        cardUI.UpdateCardData(cardWithSprite);
+        Assert.AreSame(overrideSprite, cardUI.cardImage.sprite, "카드 데이터 적용 시 cardImage.sprite가 교체되어야 합니다.");
+
+        int clickCalls = 0;
+        int hoverStartCalls = 0;
+        int hoverEndCalls = 0;
+        cardUI.OnCardClick.AddListener(() => clickCalls++);
+        cardUI.OnHoverZoomStarted += _ => hoverStartCalls++;
+        cardUI.OnHoverZoomEnded += _ => hoverEndCalls++;
+        cardUI.enableZoom = true;
+
+        // ResetForPool 단일 진입점으로 리스너·호버 델리게이트·초기 스프라이트 일괄 초기화 검증
+        cardUI.ResetForPool();
+
+        Assert.AreSame(initialSprite, cardUI.cardImage.sprite, "ResetForPool()은 초기 cardImage.sprite를 복원해야 합니다.");
+
+        cardUI.OnCardClick.Invoke();
+        Assert.AreEqual(0, clickCalls, "ResetForPool() 후 이전 OnCardClick 리스너가 남아 있으면 안 됩니다.");
+
+        cardUI.enableZoom = true;
+        PointerEventData pointerData = new PointerEventData(eventSystem);
+        cardUI.OnPointerEnter(pointerData);
+        cardUI.OnPointerExit(pointerData);
+        Assert.AreEqual(0, hoverStartCalls, "ResetForPool() 후 이전 OnHoverZoomStarted 델리게이트가 남아 있으면 안 됩니다.");
+        Assert.AreEqual(0, hoverEndCalls, "ResetForPool() 후 이전 OnHoverZoomEnded 델리게이트가 남아 있으면 안 됩니다.");
+
+        // 풀 재사용 후 cardSprite == null 카드로 갱신해도 직전 overrideSprite가 잔류하지 않아야 함
+        CardData cardWithoutSprite = new CardData
+        {
+            cardName = "무스프라이트카드",
+            displayName = "무스프라이트카드",
+            stamina = 1,
+            targetType = "Self",
+            cardSprite = null
+        };
+        cardUI.UpdateCardData(cardWithoutSprite);
+        Assert.AreSame(initialSprite, cardUI.cardImage.sprite, "cardSprite가 null인 카드 재사용 시 기본 스프라이트가 유지되어야 합니다.");
+    }
 }
