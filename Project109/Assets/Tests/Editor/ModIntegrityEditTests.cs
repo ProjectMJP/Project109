@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using GameItem.Types;
 using NUnit.Framework;
@@ -87,6 +88,140 @@ public class ModIntegrityEditTests
         Assert.Greater(dialogues.Count, 0, "Dialogues YAML이 1개 이상 로드되어야 합니다.");
         Assert.Greater(interactables.Count, 0, "Interactables YAML이 1개 이상 로드되어야 합니다.");
         Assert.Greater(dropTables.Count, 0, "DropTables YAML이 1개 이상 로드되어야 합니다.");
+    }
+
+    // =========================================================================
+    // 1-B. Core 모드 잔여 7종 YAML 전수 엄격 역직렬화 + 16개 YAML 폴더 완전성 검증
+    // =========================================================================
+    [Test]
+    public void CoreMod_AllRemainingSevenYamlDomains_AndDirectoryCompleteness_DeserializeStrictly()
+    {
+        var errors = new List<string>();
+
+        // 1. 개별 엔티티 스키마 2종 (CardUpgrades, Keywords)
+        var cardUpgrades = LoadYamlDomainStrictly<CardUpgradeOptionData>("CardUpgrades", d => d.upgradeId, errors);
+        var keywords = LoadYamlDomainStrictly<KeywordData>("Keywords", d => d.keywordId, errors);
+
+        // 2. 레지스트리 번들 스키마 5종 (DamageTypes, WeaponClasses, Locations, Stats, VFXPresets)
+        var damageTypes = LoadYamlRegistryIdsStrictly<DamageTypeData>("DamageTypes", ExtractDamageTypeIds, errors);
+        var weaponClasses = LoadYamlRegistryIdsStrictly<WeaponClassData>("WeaponClasses", ExtractWeaponClassIds, errors);
+        var locations = LoadYamlRegistryIdsStrictly<LocationTypeData>("Locations", ExtractLocationTypeIds, errors);
+        var stats = LoadYamlRegistryIdsStrictly<StatTargetData>("Stats", ExtractStatTargetIds, errors);
+        var vfxPresets = LoadYamlRegistryIdsStrictly<CombatVFXPresetData>("VFXPresets", ExtractVfxPresetIds, errors);
+
+        // 3. Core/YAML 하위 전체 디렉터리 누락 방지 (향후 신규 YAML 폴더 추가 시 미검증 방치 차단)
+        var coveredFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Cards", "Relics", "Effects", "Enemies", "Battles",
+            "StarterKits", "Dialogues", "Interactables", "DropTables",
+            "CardUpgrades", "Keywords", "DamageTypes", "WeaponClasses",
+            "Locations", "Stats", "VFXPresets"
+        };
+
+        string yamlRoot = Path.Combine(CoreModRoot, "YAML");
+        Assert.IsTrue(Directory.Exists(yamlRoot), $"Core YAML 루트를 찾을 수 없습니다: {yamlRoot}");
+        string[] actualDirs = Directory.GetDirectories(yamlRoot);
+        for (int i = 0; i < actualDirs.Length; i++)
+        {
+            string folderName = Path.GetFileName(actualDirs[i]);
+            if (!coveredFolders.Contains(folderName))
+            {
+                errors.Add($"[YAML:DirectoryCompleteness] 미검증 Core YAML 폴더 감지: '{folderName}' — ModIntegrityEditTests에 엄격 역직렬화 검증을 추가하세요.");
+            }
+        }
+
+        Assert.IsEmpty(errors, "Core 모드 잔여 7종 YAML 엄격 역직렬화 및 폴더 완전성 오류:\n" + string.Join("\n", errors));
+
+        Assert.Greater(cardUpgrades.Count, 0, "CardUpgrades YAML이 1개 이상 로드되어야 합니다.");
+        Assert.Greater(keywords.Count, 0, "Keywords YAML이 1개 이상 로드되어야 합니다.");
+        Assert.Greater(damageTypes.Count, 0, "DamageTypes YAML이 1개 이상 로드되어야 합니다.");
+        Assert.Greater(weaponClasses.Count, 0, "WeaponClasses YAML이 1개 이상 로드되어야 합니다.");
+        Assert.Greater(locations.Count, 0, "Locations YAML이 1개 이상 로드되어야 합니다.");
+        Assert.Greater(stats.Count, 0, "Stats YAML이 1개 이상 로드되어야 합니다.");
+        Assert.Greater(vfxPresets.Count, 0, "VFXPresets YAML이 1개 이상 로드되어야 합니다.");
+    }
+
+    // =========================================================================
+    // 3-B. Core 모드 전체 Lua 스크립트 C# Enum 멤버 실존성 리플렉션 전수 검증 (182-A)
+    // =========================================================================
+    [Test]
+    public void CoreMod_AllLuaScripts_EnumMemberReferences_ExistOnExposedCSharpEnums()
+    {
+        var exposedEnums = new Dictionary<string, Type>(StringComparer.Ordinal)
+        {
+            ["EventStructs.DamageFlag"] = typeof(EventStructs.DamageFlag),
+            ["EventStructs.HealFlag"] = typeof(EventStructs.HealFlag),
+            ["EventStructs.StaminaFlag"] = typeof(EventStructs.StaminaFlag),
+            ["EventStructs.ShieldFlag"] = typeof(EventStructs.ShieldFlag),
+            ["EventStructs.CardFlag"] = typeof(EventStructs.CardFlag),
+            ["EventStructs.MoveFlag"] = typeof(EventStructs.MoveFlag),
+            ["EventStructs.EffectFlag"] = typeof(EventStructs.EffectFlag),
+            ["EventStructs.EventPriority"] = typeof(EventPriority),
+            ["EventStructs.StatModifierOp"] = typeof(StatModifierOp),
+            ["EventStructs.StatModifierLifetime"] = typeof(StatModifierLifetime),
+            ["EventStructs.FacingZone"] = typeof(FacingZone),
+            ["EventStructs.FacingHitRelation"] = typeof(FacingHitRelation),
+            ["EventStructs.FacingOriginMode"] = typeof(FacingOriginMode),
+            ["LookDirection"] = typeof(LookDirection),
+            ["EnemyIntentType"] = typeof(EnemyIntentType),
+            ["HazardTargetFaction"] = typeof(HazardTargetFaction)
+        };
+
+        var validEventStructsKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "DamageInfo", "HealInfo", "StaminaInfo", "TurnEndStaminaInfo",
+            "ShieldInfo", "CardInfo", "MoveInfo", "EffectInfo",
+            "DamageFlag", "HealFlag", "StaminaFlag", "ShieldFlag",
+            "CardFlag", "MoveFlag", "EffectFlag", "EventPriority",
+            "DamageTypeRegistry", "StatTargetRegistry", "CombatVFXPresetRegistry",
+            "StatModifierOp", "StatModifierLifetime",
+            "FacingZone", "FacingHitRelation", "FacingOriginMode",
+            "CardTag", "UnitTag"
+        };
+
+        // LuaManager.cs의 InitLuaEnv()에서 향후 추가되는 노출 Enum/EventStructs 항목도 자동 반영
+        DiscoverExposedLuaEnumsFromLuaManager(exposedEnums, validEventStructsKeys);
+
+        foreach (KeyValuePair<string, Type> kvp in exposedEnums)
+        {
+            Assert.IsTrue(kvp.Value != null && kvp.Value.IsEnum,
+                $"노출 Enum 매핑 '{kvp.Key}' -> '{kvp.Value?.FullName}'가 유효한 C# enum 타입이 아닙니다.");
+        }
+
+        // 1. 부정 검증(Negative Guard): 존재하지 않는 Enum 멤버/테이블 키는 차단하고, 주석·문자열은 무시해야 함
+        var negativeErrors = new List<string>();
+        ValidateLuaEnumMemberAccesses(
+            "-- EventStructs.DamageFlag.IgnoredInComment\n" +
+            "--[[ LookDirection.IgnoredInBlockComment ]]\n" +
+            "local s = 'EventStructs.DamageFlag.IgnoredInString'\n" +
+            "local ok = EventStructs.DamageFlag.Normal\n" +
+            "local bad1 = EventStructs.DamageFlag.NonExistentFlag\n" +
+            "local bad2 = LookDirection.InvalidDirection\n" +
+            "local bad3 = EventStructs.NoSuchEnum.Value\n",
+            "NegativeGuard.lua",
+            exposedEnums,
+            validEventStructsKeys,
+            negativeErrors);
+        Assert.AreEqual(3, negativeErrors.Count,
+            $"부정 검증에서 정확히 3건의 미정의 Enum 참조를 검출해야 합니다. 실제({negativeErrors.Count}):\n" + string.Join("\n", negativeErrors));
+
+        // 2. Core 모드 전체 Lua 스크립트 전수 검증
+        string scriptsRoot = Path.Combine(CoreModRoot, "Scripts");
+        Assert.IsTrue(Directory.Exists(scriptsRoot), $"Core Scripts 디렉터리를 찾을 수 없습니다: {scriptsRoot}");
+
+        string[] allLuaFiles = Directory.GetFiles(scriptsRoot, "*.lua", SearchOption.AllDirectories);
+        Assert.Greater(allLuaFiles.Length, 0, "Core 모드 Lua 스크립트가 1개 이상 존재해야 합니다.");
+
+        var errors = new List<string>();
+        for (int i = 0; i < allLuaFiles.Length; i++)
+        {
+            string filePath = allLuaFiles[i];
+            string relPath = filePath.Substring(scriptsRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string content = File.ReadAllText(filePath, Encoding.UTF8);
+            ValidateLuaEnumMemberAccesses(content, relPath, exposedEnums, validEventStructsKeys, errors);
+        }
+
+        Assert.IsEmpty(errors, "Core 모드 Lua Enum 멤버 실존성 검증 오류:\n" + string.Join("\n", errors));
     }
 
     // =========================================================================
@@ -650,6 +785,401 @@ public class ModIntegrityEditTests
         return result;
     }
 
+    private static List<string> LoadYamlRegistryIdsStrictly<T>(
+        string yamlSubFolder,
+        Action<T, string, List<string>, List<string>> idExtractor,
+        List<string> errors) where T : class
+    {
+        var collectedIds = new List<string>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string folderPath = Path.Combine(CoreModRoot, "YAML", yamlSubFolder);
+        if (!Directory.Exists(folderPath))
+        {
+            errors.Add($"[YAML:{yamlSubFolder}] 폴더를 찾을 수 없습니다: {folderPath}");
+            return collectedIds;
+        }
+
+        string[] yamlFiles = Directory.GetFiles(folderPath, "*.yaml", SearchOption.AllDirectories);
+        Array.Sort(yamlFiles, StringComparer.Ordinal);
+        if (yamlFiles.Length == 0)
+        {
+            errors.Add($"[YAML:{yamlSubFolder}] 폴더 내에 *.yaml 파일이 없습니다.");
+            return collectedIds;
+        }
+
+        for (int i = 0; i < yamlFiles.Length; i++)
+        {
+            string filePath = yamlFiles[i];
+            string fileName = Path.GetFileName(filePath);
+            try
+            {
+                string content = File.ReadAllText(filePath, Encoding.UTF8);
+                T data = StrictDeserializer.Deserialize<T>(content);
+                if (data == null)
+                {
+                    errors.Add($"[YAML:{yamlSubFolder}/{fileName}] 역직렬화 결과가 null입니다.");
+                    continue;
+                }
+
+                var fileIds = new List<string>();
+                idExtractor(data, $"{yamlSubFolder}/{fileName}", fileIds, errors);
+                if (fileIds.Count == 0)
+                {
+                    errors.Add($"[YAML:{yamlSubFolder}/{fileName}] 선언된 항목 ID가 0건입니다.");
+                    continue;
+                }
+
+                for (int j = 0; j < fileIds.Count; j++)
+                {
+                    string id = fileIds[j];
+                    if (string.IsNullOrWhiteSpace(id))
+                    {
+                        errors.Add($"[YAML:{yamlSubFolder}/{fileName}] 빈 ID 항목이 포함되어 있습니다.");
+                        continue;
+                    }
+
+                    if (!seenIds.Add(id))
+                    {
+                        errors.Add($"[YAML:{yamlSubFolder}/{fileName}] 중복 ID 감지: '{id}'");
+                        continue;
+                    }
+
+                    collectedIds.Add(id);
+                }
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"[YAML:{yamlSubFolder}/{fileName}] 파싱 실패: {ex.Message}");
+            }
+        }
+
+        return collectedIds;
+    }
+
+    private static void ExtractDamageTypeIds(DamageTypeData data, string label, List<string> ids, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(data.damageTypeId)) ids.Add(data.damageTypeId.Trim());
+        if (data.damageTypes != null)
+        {
+            for (int i = 0; i < data.damageTypes.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(data.damageTypes[i]))
+                    errors.Add($"[YAML:{label}] damageTypes[{i}]가 비어 있습니다.");
+                else
+                    ids.Add(data.damageTypes[i].Trim());
+            }
+        }
+    }
+
+    private static void ExtractWeaponClassIds(WeaponClassData data, string label, List<string> ids, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(data.weaponClassId)) ids.Add(data.weaponClassId.Trim());
+        if (data.weaponClasses != null)
+        {
+            for (int i = 0; i < data.weaponClasses.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(data.weaponClasses[i]))
+                    errors.Add($"[YAML:{label}] weaponClasses[{i}]가 비어 있습니다.");
+                else
+                    ids.Add(data.weaponClasses[i].Trim());
+            }
+        }
+        if (data.entries != null)
+        {
+            for (int i = 0; i < data.entries.Count; i++)
+            {
+                WeaponClassEntryData entry = data.entries[i];
+                if (entry == null || string.IsNullOrWhiteSpace(entry.weaponClassId))
+                    errors.Add($"[YAML:{label}] entries[{i}].weaponClassId가 비어 있습니다.");
+                else
+                    ids.Add(entry.weaponClassId.Trim());
+            }
+        }
+    }
+
+    private static void ExtractLocationTypeIds(LocationTypeData data, string label, List<string> ids, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(data.locationId)) ids.Add(data.locationId.Trim());
+        if (data.locations != null)
+        {
+            for (int i = 0; i < data.locations.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(data.locations[i]))
+                    errors.Add($"[YAML:{label}] locations[{i}]가 비어 있습니다.");
+                else
+                    ids.Add(data.locations[i].Trim());
+            }
+        }
+        if (data.entries != null)
+        {
+            for (int i = 0; i < data.entries.Count; i++)
+            {
+                LocationTypeEntryData entry = data.entries[i];
+                if (entry == null || string.IsNullOrWhiteSpace(entry.locationId))
+                    errors.Add($"[YAML:{label}] entries[{i}].locationId가 비어 있습니다.");
+                else
+                    ids.Add(entry.locationId.Trim());
+            }
+        }
+    }
+
+    private static void ExtractStatTargetIds(StatTargetData data, string label, List<string> ids, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(data.statId)) ids.Add(data.statId.Trim());
+        if (data.stats != null)
+        {
+            for (int i = 0; i < data.stats.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(data.stats[i]))
+                    errors.Add($"[YAML:{label}] stats[{i}]가 비어 있습니다.");
+                else
+                    ids.Add(data.stats[i].Trim());
+            }
+        }
+        if (data.entries != null)
+        {
+            for (int i = 0; i < data.entries.Count; i++)
+            {
+                StatTargetEntryData entry = data.entries[i];
+                if (entry == null || string.IsNullOrWhiteSpace(entry.statId))
+                    errors.Add($"[YAML:{label}] entries[{i}].statId가 비어 있습니다.");
+                else
+                    ids.Add(entry.statId.Trim());
+            }
+        }
+    }
+
+    private static void ExtractVfxPresetIds(CombatVFXPresetData data, string label, List<string> ids, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(data.presetId)) ids.Add(data.presetId.Trim());
+        if (data.presets != null)
+        {
+            for (int i = 0; i < data.presets.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(data.presets[i]))
+                    errors.Add($"[YAML:{label}] presets[{i}]가 비어 있습니다.");
+                else
+                    ids.Add(data.presets[i].Trim());
+            }
+        }
+        if (data.entries != null)
+        {
+            for (int i = 0; i < data.entries.Count; i++)
+            {
+                CombatVFXPresetEntryData entry = data.entries[i];
+                if (entry == null || string.IsNullOrWhiteSpace(entry.presetId))
+                    errors.Add($"[YAML:{label}] entries[{i}].presetId가 비어 있습니다.");
+                else
+                    ids.Add(entry.presetId.Trim());
+            }
+        }
+    }
+
+    private static readonly Regex LuaCommentOrStringRegex = new Regex(
+        @"--\[(=*)\[[\s\S]*?\]\1\]|--[^\r\n]*|""(?:\\.|[^""\\\r\n])*""|'(?:\\.|[^'\\\r\n])*'",
+        RegexOptions.Compiled);
+
+    private static readonly Regex LuaEventStructsAccessRegex = new Regex(
+        @"(?<![A-Za-z0-9_.:])EventStructs\.([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_]*))?",
+        RegexOptions.Compiled);
+
+    private static readonly Regex LuaCsBindingLineRegex = new Regex(
+        @"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*CS\.([A-Za-z_][A-Za-z0-9_.]*)\s*,?\s*$",
+        RegexOptions.Compiled);
+
+    private static void DiscoverExposedLuaEnumsFromLuaManager(
+        Dictionary<string, Type> exposedEnums,
+        HashSet<string> validEventStructsKeys)
+    {
+        string luaManagerPath = Path.Combine(Application.dataPath, "Scripts", "Lua", "LuaManager.cs");
+        if (!File.Exists(luaManagerPath))
+        {
+            return;
+        }
+
+        Assembly runtimeAssembly = typeof(CardData).Assembly;
+        string[] lines = File.ReadAllLines(luaManagerPath, Encoding.UTF8);
+        bool inInitLuaEnv = false;
+        bool inEventStructsTable = false;
+        bool inUnityEngineTable = false;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (!inInitLuaEnv)
+            {
+                if (line.Contains("EventStructs = {"))
+                {
+                    inInitLuaEnv = true;
+                    inEventStructsTable = true;
+                }
+                continue;
+            }
+
+            if (line.Contains("CS = nil"))
+            {
+                break;
+            }
+
+            if (inEventStructsTable)
+            {
+                if (line.Trim() == "}")
+                {
+                    inEventStructsTable = false;
+                    continue;
+                }
+
+                Match tableMatch = LuaCsBindingLineRegex.Match(line);
+                if (tableMatch.Success)
+                {
+                    string alias = tableMatch.Groups[1].Value;
+                    string csTypeName = tableMatch.Groups[2].Value;
+                    validEventStructsKeys.Add(alias);
+
+                    Type resolved = runtimeAssembly.GetType(csTypeName);
+                    if (resolved != null && resolved.IsEnum)
+                    {
+                        exposedEnums["EventStructs." + alias] = resolved;
+                    }
+                }
+                continue;
+            }
+
+            if (line.Contains("UnityEngine = {"))
+            {
+                inUnityEngineTable = true;
+                continue;
+            }
+            if (inUnityEngineTable)
+            {
+                if (line.Trim() == "}")
+                {
+                    inUnityEngineTable = false;
+                }
+                continue;
+            }
+
+            Match globalMatch = LuaCsBindingLineRegex.Match(line);
+            if (globalMatch.Success)
+            {
+                string alias = globalMatch.Groups[1].Value;
+                string csTypeName = globalMatch.Groups[2].Value;
+                Type resolved = runtimeAssembly.GetType(csTypeName);
+                if (resolved != null && resolved.IsEnum)
+                {
+                    exposedEnums[alias] = resolved;
+                }
+            }
+        }
+    }
+
+    private static string StripLuaCommentsAndStringsPreservingLines(string luaSource)
+    {
+        if (string.IsNullOrEmpty(luaSource)) return string.Empty;
+
+        return LuaCommentOrStringRegex.Replace(luaSource, match =>
+        {
+            string value = match.Value;
+            if (value.IndexOf('\n') < 0)
+            {
+                return " ";
+            }
+
+            var sb = new StringBuilder(value.Length);
+            for (int i = 0; i < value.Length; i++)
+            {
+                if (value[i] == '\n') sb.Append('\n');
+            }
+            return sb.ToString();
+        });
+    }
+
+    private static int GetLineNumberAtIndex(string text, int index)
+    {
+        int line = 1;
+        int limit = Math.Min(index, text.Length);
+        for (int i = 0; i < limit; i++)
+        {
+            if (text[i] == '\n') line++;
+        }
+        return line;
+    }
+
+    private static void ValidateLuaEnumMemberAccesses(
+        string luaSource,
+        string displayPath,
+        Dictionary<string, Type> exposedEnums,
+        HashSet<string> validEventStructsKeys,
+        List<string> errors)
+    {
+        string cleaned = StripLuaCommentsAndStringsPreservingLines(luaSource);
+
+        var memberCache = new Dictionary<Type, HashSet<string>>();
+        HashSet<string> GetEnumMembers(Type enumType)
+        {
+            if (!memberCache.TryGetValue(enumType, out HashSet<string> set))
+            {
+                set = new HashSet<string>(Enum.GetNames(enumType), StringComparer.Ordinal);
+                memberCache[enumType] = set;
+            }
+            return set;
+        }
+
+        // 1. EventStructs.<Key>(.<Member>)? 검증
+        MatchCollection eventMatches = LuaEventStructsAccessRegex.Matches(cleaned);
+        for (int i = 0; i < eventMatches.Count; i++)
+        {
+            Match m = eventMatches[i];
+            string key = m.Groups[1].Value;
+            bool hasMember = m.Groups[2].Success;
+            string member = hasMember ? m.Groups[2].Value : null;
+            int line = GetLineNumberAtIndex(cleaned, m.Index);
+
+            if (!validEventStructsKeys.Contains(key))
+            {
+                errors.Add($"[LuaEnum:{displayPath}:L{line}] 'EventStructs.{key}'는 LuaManager.InitLuaEnv()에 노출되지 않은 항목입니다.");
+                continue;
+            }
+
+            if (hasMember && exposedEnums.TryGetValue("EventStructs." + key, out Type enumType))
+            {
+                if (!GetEnumMembers(enumType).Contains(member))
+                {
+                    errors.Add($"[LuaEnum:{displayPath}:L{line}] 'EventStructs.{key}.{member}'가 C# enum '{enumType.FullName}'에 존재하지 않습니다.");
+                }
+            }
+        }
+
+        // 2. 전역 노출 Enum (<GlobalEnum>.<Member>) 검증
+        var topLevelNames = new List<string>();
+        foreach (string key in exposedEnums.Keys)
+        {
+            if (!key.StartsWith("EventStructs.", StringComparison.Ordinal))
+            {
+                topLevelNames.Add(Regex.Escape(key));
+            }
+        }
+
+        if (topLevelNames.Count > 0)
+        {
+            string pattern = $@"(?<![A-Za-z0-9_.:])({string.Join("|", topLevelNames)})\.([A-Za-z_][A-Za-z0-9_]*)";
+            MatchCollection globalMatches = Regex.Matches(cleaned, pattern);
+            for (int i = 0; i < globalMatches.Count; i++)
+            {
+                Match m = globalMatches[i];
+                string enumAlias = m.Groups[1].Value;
+                string member = m.Groups[2].Value;
+                int line = GetLineNumberAtIndex(cleaned, m.Index);
+
+                if (exposedEnums.TryGetValue(enumAlias, out Type enumType) &&
+                    !GetEnumMembers(enumType).Contains(member))
+                {
+                    errors.Add($"[LuaEnum:{displayPath}:L{line}] '{enumAlias}.{member}'가 C# enum '{enumType.FullName}'에 존재하지 않습니다.");
+                }
+            }
+        }
+    }
+
     private static HashSet<string> CollectLuaBaseNames(string scriptSubFolder)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -751,10 +1281,13 @@ public class ModIntegrityEditTests
         string[] requiredGameTypes =
         {
             "AssetData", "BattleData", "CardData", "CardUpgradeTier", "RolledUpgradeChoice", "CardUpgradeOptionData",
-            "CharacterStat", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",
+            "CharacterStat", "CustomStatEntry", "StatTargetEntryData", "StatTargetData", "StatTargetMetadata", "StatTargetRegistry",
+            "DamageTypeData", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",
             "EffectArea", "EffectType", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
             "KeywordData", "ModData", "NPCUnitData", "RelicData", "RewardItemConfig", "RewardData",
             "PendingRewardEntry", "PendingRewardSession", "StartEffectInfo", "WeaponLoreEntry", "StarterKitData",
+            "WeaponClassData", "WeaponClassEntryData",
+            "LocationTypeData", "LocationTypeEntryData", "LocationTypeMetadata", "LocationTypeRegistry",
             "CombatVFXPresetData", "CombatVFXPresetEntryData", "CombatVFXPresetMetadata", "CombatVFXPresetRegistry",
             "CombatVFXRequest", "CombatVFXServiceLocator", "ICombatVFXService",
             "TooltipSemanticCategory", "TruthKeyType", "ExtraEncountType", "BattleExtraRewardType",
@@ -860,7 +1393,12 @@ public class ModIntegrityEditTests
             typeof(RewardData),
             typeof(PendingRewardSession),
             typeof(RunSaveData),
-            typeof(ExploreMapData)
+            typeof(ExploreMapData),
+            typeof(WeaponClassData),
+            typeof(LocationTypeData),
+            typeof(StatTargetData),
+            typeof(CombatVFXPresetData),
+            typeof(DamageTypeData)
         };
 
         Type legacyEnvelope = typeof(SaveSystem).GetNestedType("LegacyRelicNamesV0Envelope", BindingFlags.NonPublic | BindingFlags.Public);
