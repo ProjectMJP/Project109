@@ -692,12 +692,16 @@ public class Character : MonoBehaviour, IDamageable
     private static readonly List<DeferredCollisionFeedback> _pendingDeferredCollisionFeedbacks = new List<DeferredCollisionFeedback>(4);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetDeferredCollisionFeedbackState()
+    private static void ResetStaticState()
     {
         EnableCombatDamageAuditLog = false;
         _collisionFeedbackDeferDepth = 0;
         _forceDeferCollisionFeedbackInEditMode = false;
         _pendingDeferredCollisionFeedbacks.Clear();
+        OnCharacterDamagedIndicator = null;
+        OnCharacterHealedIndicator = null;
+        OnCharacterShieldGained = null;
+        OnCharacterAnyDied = null;
     }
 
     private void OnDisable()

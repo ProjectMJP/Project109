@@ -51,6 +51,7 @@ public static class EditorTestResetUtility
         InvokeStaticMethod<BattleTargetingPreviewer>("ResetStaticState");
         InvokeStaticMethod<CharacterUIController>("ResetStaticState");
         InvokeStaticMethod<CardUI>("ResetStaticState");
+        InvokeStaticMethod<Character>("ResetStaticState");
         TimeScaleCoordinator.ResetAll();
     }
 

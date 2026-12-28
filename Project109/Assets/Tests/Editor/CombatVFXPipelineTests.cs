@@ -626,4 +626,41 @@ presets:
             EditorTestResetUtility.ResetLuaAndModStaticState();
         }
     }
+
+    [Test]
+    public void CombatVFXPresetRegistry_ReRegistration_OverridesUseUnscaledTimeTrueToFalse_AndGetOrRegisterPreservesMetadata()
+    {
+        CombatVFXManager manager = CreateManager();
+
+        // 1. 커스텀 프리셋은 재등록 시 useUnscaledTime: true -> false -> true 명시 전환이 가능해야 함
+        int customId = CombatVFXPresetRegistry.RegisterForMod("vfxMod", "ChronoBurst", "#38BDF8", 0.40f, "AoEWave", useUnscaledTime: true);
+        Assert.IsTrue(CombatVFXPresetRegistry.GetUseUnscaledTime(customId));
+
+        int sameId = CombatVFXPresetRegistry.RegisterForMod("vfxMod", "ChronoBurst", "#38BDF8", 0.40f, "AoEWave", useUnscaledTime: false);
+        Assert.AreEqual(customId, sameId);
+        Assert.IsFalse(CombatVFXPresetRegistry.GetUseUnscaledTime(customId),
+            "커스텀 VFX 프리셋 재등록 시 useUnscaledTime을 true -> false로 덮어쓸 수 있어야 합니다.");
+
+        CombatVFXPresetRegistry.RegisterForMod("vfxMod", "ChronoBurst", useUnscaledTime: true);
+        Assert.IsTrue(CombatVFXPresetRegistry.GetUseUnscaledTime(customId));
+
+        // 2. GetOrRegister 및 RegisterPresetPrefabByKey는 기존 커스텀 프리셋의 useUnscaledTime(true)을 덮어쓰지 않아야 함
+        GameObject prefab = new GameObject("ChronoBurstPrefab");
+        prefab.SetActive(false);
+        _createdObjects.Add(prefab);
+
+        Assert.AreEqual(customId, CombatVFXPresetRegistry.GetOrRegister("vfxMod:ChronoBurst"));
+        Assert.IsTrue(CombatVFXPresetRegistry.GetUseUnscaledTime(customId),
+            "GetOrRegister는 이미 등록된 커스텀 프리셋의 useUnscaledTime을 초기화하면 안 됩니다.");
+
+        Assert.IsTrue(manager.RegisterPresetPrefabByKey("vfxMod:ChronoBurst", prefab));
+        Assert.IsTrue(CombatVFXPresetRegistry.GetUseUnscaledTime(customId),
+            "RegisterPresetPrefabByKey는 이미 등록된 커스텀 프리셋의 useUnscaledTime 메타데이터를 보존해야 합니다.");
+
+        // 3. 기본 16종 중 PlayerDeath(15)는 useUnscaledTime == true 불변식을 유지해야 함
+        Assert.AreEqual(CombatVFXPresetRegistry.PlayerDeathId,
+            CombatVFXPresetRegistry.Register(CombatVFXPresetRegistry.PlayerDeathKey, "#000000", 0.1f, "Slash", useUnscaledTime: false));
+        Assert.IsTrue(CombatVFXPresetRegistry.GetUseUnscaledTime(CombatVFXPresetRegistry.PlayerDeathId),
+            "기본 16종 VFX 프리셋의 useUnscaledTime은 불변으로 보호되어야 합니다.");
+    }
 }

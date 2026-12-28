@@ -1280,4 +1280,39 @@ public class ExploreMapAndWeaponClassTests
         Assert.IsTrue(restoredWithoutMod.HasClearedWeaponClass(reaperKey),
             "삭제된 모드의 영구 클리어 기록 문자열은 손실 없이 무해 보존되어야 합니다.");
     }
+
+    [Test]
+    public void WeaponClassRegistry_ReRegistration_AllowsExplicitPlayableOverrideTrueToFalse_AndPreservesCommonInvariant()
+    {
+        WeaponClassRegistry.Reset();
+
+        // 1. 일반/유저 모드 무기군은 재등록 시 isPlayable: true -> false -> true 명시 전환이 가능해야 함
+        int reaperId = WeaponClassRegistry.RegisterForMod("OverrideMod", "Reaper", displayName: "사신", isPlayable: true, sortOrder: 10);
+        Assert.IsTrue(WeaponClassRegistry.TryGetMetadata(reaperId, out WeaponClassMetadata initialMeta));
+        Assert.IsTrue(initialMeta.IsPlayable);
+        CollectionAssert.Contains(WeaponClassRegistry.GetPlayableClassKeys(), "OverrideMod:Reaper");
+
+        int overriddenId = WeaponClassRegistry.RegisterForMod("OverrideMod", "Reaper", displayName: "사신(비활성)", isPlayable: false, sortOrder: 10);
+        Assert.AreEqual(reaperId, overriddenId);
+        Assert.IsTrue(WeaponClassRegistry.TryGetMetadata(reaperId, out WeaponClassMetadata disabledMeta));
+        Assert.IsFalse(disabledMeta.IsPlayable, "명시 재등록으로 IsPlayable을 true -> false로 덮어쓸 수 있어야 합니다.");
+        Assert.AreEqual("사신(비활성)", disabledMeta.DefaultDisplayName);
+        CollectionAssert.DoesNotContain(WeaponClassRegistry.GetPlayableClassKeys(), "OverrideMod:Reaper");
+
+        // 2. GetOrRegister는 이미 등록된 무기군의 IsPlayable(false) 메타데이터를 덮어쓰지 않고 기존 ID만 반환해야 함
+        Assert.AreEqual(reaperId, WeaponClassRegistry.GetOrRegister("OverrideMod:Reaper"));
+        Assert.IsTrue(WeaponClassRegistry.TryGetMetadata(reaperId, out WeaponClassMetadata preservedMeta));
+        Assert.IsFalse(preservedMeta.IsPlayable, "GetOrRegister는 이미 등록된 무기군의 IsPlayable을 true로 되돌리면 안 됩니다.");
+
+        // 3. 다시 true로 복원 가능
+        WeaponClassRegistry.RegisterForMod("OverrideMod", "Reaper", isPlayable: true);
+        Assert.IsTrue(WeaponClassRegistry.TryGetMetadata(reaperId, out WeaponClassMetadata restoredMeta));
+        Assert.IsTrue(restoredMeta.IsPlayable);
+
+        // 4. 엔진 불변식 Common(0)은 isPlayable: true로 재등록해도 항상 false 유지
+        int commonId = WeaponClassRegistry.Register(WeaponClassRegistry.CommonKey, displayName: "공용", isPlayable: true, sortOrder: 0);
+        Assert.AreEqual(WeaponClassRegistry.CommonId, commonId);
+        Assert.IsTrue(WeaponClassRegistry.TryGetMetadata(WeaponClassRegistry.CommonId, out WeaponClassMetadata commonMeta));
+        Assert.IsFalse(commonMeta.IsPlayable, "Common(0) 무기군은 항상 IsPlayable == false 불변식을 유지해야 합니다.");
+    }
 }

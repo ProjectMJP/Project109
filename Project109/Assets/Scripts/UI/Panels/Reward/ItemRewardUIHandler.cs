@@ -21,6 +21,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
     private bool _isInteractable = true;
     private bool _isHovered;
     private bool _isPressed;
+    private bool _isShowingTooltip;
     private bool _isChoiceIndicator;
     private Color _normalIndicatorColor = UIStyleTokens.TextSecondary;
     private Color _hoverIndicatorColor = UIStyleTokens.AccentGold;
@@ -48,6 +49,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
 
     public PendingRewardEntry BoundEntry => _boundEntry;
     public bool IsInteractable => _isInteractable;
+    public bool IsShowingTooltip => _isShowingTooltip;
 
     private void Awake()
     {
@@ -65,6 +67,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
     private void OnDisable()
     {
         CancelAllMotions();
+        HideOwnedTooltip();
         _isHovered = false;
         _isPressed = false;
         ApplyVisualStateImmediate();
@@ -73,6 +76,20 @@ public class ItemRewardUIHandler : MonoBehaviour,
     private void OnDestroy()
     {
         CancelAllMotions();
+    }
+
+    /// <summary>
+    /// 이 보상 슬롯이 직접 표시해 소유 중인 툴팁이 있을 때만 닫습니다.
+    /// </summary>
+    public void HideOwnedTooltip()
+    {
+        if (!_isShowingTooltip) return;
+
+        _isShowingTooltip = false;
+        if (TooltipManager.HasInstance && TooltipManager.Instance.gameObject.activeSelf)
+        {
+            TooltipManager.Instance.HideTooltip();
+        }
     }
 
     public void SetInteractable(bool interactable)
@@ -84,6 +101,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
         {
             _isHovered = false;
             _isPressed = false;
+            HideOwnedTooltip();
         }
         else if (wasDisabled && slotCanvasGroup != null)
         {
@@ -95,6 +113,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
     public void BindPendingEntry(PendingRewardEntry entry, RewardListUIHandler ownerPanel)
     {
         ResolveStyleReferences();
+        HideOwnedTooltip();
         _boundEntry = entry;
         _ownerPanel = ownerPanel;
         _resolvedRelicData = null;
@@ -243,10 +262,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
             return;
         }
 
-        if (TooltipManager.HasInstance)
-        {
-            TooltipManager.Instance.HideTooltip();
-        }
+        HideOwnedTooltip();
 
         if (_rewardType == RewardType.CardChoice || _rewardType == RewardType.SpecificCard)
         {
@@ -300,24 +316,29 @@ public class ItemRewardUIHandler : MonoBehaviour,
         if ((_rewardType == RewardType.Relic || _rewardType == RewardType.SpecificRelic) && _resolvedRelicData != null)
         {
             TooltipManager.Instance.ShowTooltip(_resolvedRelicData.LocalizedName, _resolvedRelicData.LocalizedDescription, targetRect);
+            _isShowingTooltip = true;
         }
         else if (_rewardType == RewardType.CardChoice)
         {
             int count = _boundEntry.amount > 0 ? _boundEntry.amount : 4;
             TooltipManager.Instance.ShowTooltip("카드 보상", $"제시된 {count}장의 카드 중 1장을 선택해 덱에 추가합니다.", targetRect);
+            _isShowingTooltip = true;
         }
         else if (_rewardType == RewardType.RelicChoice)
         {
             int count = _boundEntry.amount > 0 ? _boundEntry.amount : 3;
             TooltipManager.Instance.ShowTooltip("보스 유물 보상", $"제시된 {count}개의 유물 중 1개를 선택해 획득합니다.", targetRect);
+            _isShowingTooltip = true;
         }
         else if (_rewardType == RewardType.Gold)
         {
             TooltipManager.Instance.ShowTooltip("골드", $"{_rewardValue} 골드를 획득합니다.", targetRect);
+            _isShowingTooltip = true;
         }
         else if (_rewardType == RewardType.MemorySharp)
         {
             TooltipManager.Instance.ShowTooltip("기억의 파편", $"기억의 파편 {_rewardValue}개를 획득합니다.", targetRect);
+            _isShowingTooltip = true;
         }
     }
 
@@ -327,10 +348,7 @@ public class ItemRewardUIHandler : MonoBehaviour,
         _isPressed = false;
         AnimateVisualState();
 
-        if (TooltipManager.HasInstance)
-        {
-            TooltipManager.Instance.HideTooltip();
-        }
+        HideOwnedTooltip();
     }
 
     public void OnPointerDown(PointerEventData eventData)

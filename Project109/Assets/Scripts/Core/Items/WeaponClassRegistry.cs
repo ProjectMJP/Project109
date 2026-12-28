@@ -208,7 +208,7 @@ namespace GameItem.Types
                     ? displayName.Trim()
                     : current.DefaultDisplayName;
                 int updatedSortOrder = sortOrder != int.MaxValue ? sortOrder : current.SortOrder;
-                bool updatedPlayable = isCommonKey ? false : (current.IsPlayable || effectivePlayable);
+                bool updatedPlayable = isCommonKey ? false : effectivePlayable;
                 _idToMetadata[existingId] = new WeaponClassMetadata(existingId, current.Key, updatedDisplay, updatedPlayable, updatedSortOrder);
                 return existingId;
             }
@@ -259,7 +259,7 @@ namespace GameItem.Types
         /// </summary>
         public static int GetOrRegister(string weaponClassKey)
         {
-            return Register(weaponClassKey);
+            return TryGetId(weaponClassKey, out int existingId) ? existingId : Register(weaponClassKey);
         }
 
         /// <summary>

@@ -78,7 +78,7 @@ public static class StatTargetRegistry
     private static Func<string, string, string> _localizationResolver;
 
     /// <summary>
-    /// 레지스트리 변경(Reset 또는 신규 스탯 등록)마다 증가하는 세대 카운터입니다.
+    /// 레지스트리 변경(Reset, 신규 스탯 등록, 기존 스탯 메타데이터 갱신)마다 증가하는 세대 카운터입니다.
     /// 런타임 CharacterStat의 정수 인덱스 배열 캐시 무효화에 사용됩니다.
     /// </summary>
     public static int Version { get; private set; }
@@ -157,7 +157,10 @@ public static class StatTargetRegistry
             sortOrder: 3,
             allowOverrideBuiltInFormula: true);
 
-        Version++;
+        unchecked
+        {
+            Version++;
+        }
     }
 
     /// <summary>
@@ -348,7 +351,7 @@ public static class StatTargetRegistry
                     current.HasMaxClamp,
                     current.MaxClamp,
                     current.IsInteger,
-                    showInUI || current.ShowInUI,
+                    showInUI,
                     updatedSortOrder);
             }
             else
@@ -366,6 +369,11 @@ public static class StatTargetRegistry
                     isInteger,
                     showInUI,
                     updatedSortOrder);
+            }
+
+            unchecked
+            {
+                Version++;
             }
 
             return existingId;
@@ -392,7 +400,12 @@ public static class StatTargetRegistry
             isInteger,
             showInUI,
             effectiveSortOrder));
-        Version++;
+
+        unchecked
+        {
+            Version++;
+        }
+
         return newId;
     }
 
@@ -415,7 +428,7 @@ public static class StatTargetRegistry
     /// </summary>
     public static int GetOrRegister(string statKey)
     {
-        return Register(statKey);
+        return TryGetId(statKey, out int existingId) ? existingId : Register(statKey);
     }
 
     /// <summary>

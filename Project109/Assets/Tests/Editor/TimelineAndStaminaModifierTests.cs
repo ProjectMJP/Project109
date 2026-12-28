@@ -978,4 +978,70 @@ sortOrder: 20
         Assert.AreEqual(0.25f, restoredUnit.GetStat(reorderedCritId), 0.0001f);
         Assert.AreEqual(12f, restoredUnit.GetStat(reorderedArmorId), 0.0001f);
     }
+
+    [Test]
+    public void StatTargetRegistry_ReRegistration_OverridesShowInUITrueToFalse_AndIncrementsVersionOnMetadataUpdate()
+    {
+        StatTargetRegistry.Reset();
+
+        // 1. 기본 4종 스탯(MaxHealth)은 showInUI: true -> false -> true 명시 전환이 가능하며 공식/하한 불변식은 유지
+        Assert.IsTrue(StatTargetRegistry.TryGetMetadata(StatTargetRegistry.MaxHealthId, out StatTargetMetadata initialBuiltIn));
+        Assert.IsTrue(initialBuiltIn.ShowInUI);
+        Assert.AreEqual(1f, initialBuiltIn.MinClamp, 0.0001f);
+
+        int versionBeforeBuiltInUpdate = StatTargetRegistry.Version;
+        int sameBuiltInId = StatTargetRegistry.Register(
+            StatTargetRegistry.MaxHealthKey,
+            displayName: "생명력",
+            defaultBaseValue: 999f,
+            minClamp: -50f,
+            showInUI: false,
+            sortOrder: 2);
+        Assert.AreEqual(StatTargetRegistry.MaxHealthId, sameBuiltInId);
+        Assert.Greater(StatTargetRegistry.Version, versionBeforeBuiltInUpdate, "기본 스탯 메타데이터 갱신 시 Version이 증가해야 합니다.");
+        Assert.IsTrue(StatTargetRegistry.TryGetMetadata(StatTargetRegistry.MaxHealthId, out StatTargetMetadata updatedBuiltIn));
+        Assert.IsFalse(updatedBuiltIn.ShowInUI, "기본 스탯 재등록 시 showInUI가 true -> false로 덮어써져야 합니다.");
+        Assert.AreEqual("생명력", updatedBuiltIn.DefaultDisplayName);
+        Assert.AreEqual(1f, updatedBuiltIn.MinClamp, 0.0001f, "기본 스탯의 하한 불변식은 보호되어야 합니다.");
+
+        // 2. 커스텀 스탯 등록 후 메타데이터 갱신 시 showInUI true -> false 전환 및 Version 증가 검증
+        int customId = StatTargetRegistry.RegisterForMod(
+            "override_mod",
+            "critRate",
+            displayName: "치명타",
+            defaultBaseValue: 0.05f,
+            minClamp: 0f,
+            hasMaxClamp: true,
+            maxClamp: 1f,
+            showInUI: true,
+            sortOrder: 10);
+        int versionAfterCreate = StatTargetRegistry.Version;
+
+        int updatedCustomId = StatTargetRegistry.RegisterForMod(
+            "override_mod",
+            "critRate",
+            displayName: "치명타율",
+            defaultBaseValue: 0.15f,
+            minClamp: 0.05f,
+            hasMaxClamp: true,
+            maxClamp: 0.85f,
+            isInteger: false,
+            showInUI: false,
+            sortOrder: 12);
+        Assert.AreEqual(customId, updatedCustomId);
+        Assert.Greater(StatTargetRegistry.Version, versionAfterCreate, "커스텀 스탯 메타데이터 갱신 시 Version이 증가해야 합니다.");
+        Assert.IsTrue(StatTargetRegistry.TryGetMetadata(customId, out StatTargetMetadata updatedCustom));
+        Assert.IsFalse(updatedCustom.ShowInUI);
+        Assert.AreEqual(0.15f, updatedCustom.DefaultBaseValue, 0.0001f);
+        Assert.AreEqual(0.05f, updatedCustom.MinClamp, 0.0001f);
+        Assert.AreEqual(0.85f, updatedCustom.MaxClamp, 0.0001f);
+
+        // 3. GetOrRegister는 이미 등록된 스탯의 메타데이터를 덮어쓰지 않고 Version도 불필요하게 올리지 않아야 함
+        int versionBeforeLookup = StatTargetRegistry.Version;
+        Assert.AreEqual(customId, StatTargetRegistry.GetOrRegister("override_mod:critRate"));
+        Assert.AreEqual(versionBeforeLookup, StatTargetRegistry.Version);
+        Assert.IsTrue(StatTargetRegistry.TryGetMetadata(customId, out StatTargetMetadata afterLookup));
+        Assert.AreEqual(0.15f, afterLookup.DefaultBaseValue, 0.0001f);
+        Assert.AreEqual(0.85f, afterLookup.MaxClamp, 0.0001f);
+    }
 }

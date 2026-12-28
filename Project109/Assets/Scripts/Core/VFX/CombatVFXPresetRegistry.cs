@@ -319,7 +319,7 @@ public static class CombatVFXPresetRegistry
             int updatedFallback = !string.IsNullOrWhiteSpace(fallbackPresetKey)
                 ? resolvedFallbackId
                 : current.FallbackProceduralPresetId;
-            bool updatedUnscaled = useUnscaledTime || current.UseUnscaledTime;
+            bool updatedUnscaled = useUnscaledTime;
 
             _idToMetadata[existingId] = new CombatVFXPresetMetadata(
                 existingId,
@@ -374,7 +374,7 @@ public static class CombatVFXPresetRegistry
     /// </summary>
     public static int GetOrRegister(string presetKey)
     {
-        return Register(presetKey);
+        return TryGetId(presetKey, out int existingId) ? existingId : Register(presetKey);
     }
 
     /// <summary>

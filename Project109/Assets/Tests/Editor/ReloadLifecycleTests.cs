@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using EventStructs;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -629,6 +630,97 @@ public class ReloadLifecycleTests
         Assert.AreEqual(0, draggingList.Count);
         Assert.AreEqual(0, (int)dragCountField.GetValue(null));
         Assert.IsNull(previewOwnerField.GetValue(null));
+    }
+
+    [Test]
+    public void DomainReload_SubsystemRegistrationReset_ClearsCharacterStaticEventsAndDeferredState()
+    {
+        AssertHasSubsystemRegistrationAttribute(typeof(Character), "ResetStaticState");
+
+        FieldInfo damagedField = typeof(Character).GetField("OnCharacterDamagedIndicator", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo healedField = typeof(Character).GetField("OnCharacterHealedIndicator", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo shieldField = typeof(Character).GetField("OnCharacterShieldGained", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo diedField = typeof(Character).GetField("OnCharacterAnyDied", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo deferDepthField = typeof(Character).GetField("_collisionFeedbackDeferDepth", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo forceDeferField = typeof(Character).GetField("_forceDeferCollisionFeedbackInEditMode", BindingFlags.Static | BindingFlags.NonPublic);
+
+        Assert.IsNotNull(damagedField);
+        Assert.IsNotNull(healedField);
+        Assert.IsNotNull(shieldField);
+        Assert.IsNotNull(diedField);
+        Assert.IsNotNull(deferDepthField);
+        Assert.IsNotNull(forceDeferField);
+
+        int damagedCalls = 0;
+        int healedCalls = 0;
+        int shieldCalls = 0;
+        int diedCalls = 0;
+
+        Action<Character, DamageInfo> onDamaged = (_, __) => damagedCalls++;
+        Action<Character, float> onHealed = (_, __) => healedCalls++;
+        Action<Character, float> onShield = (_, __) => shieldCalls++;
+        Action<Character> onDied = _ => diedCalls++;
+
+        try
+        {
+            Character.OnCharacterDamagedIndicator += onDamaged;
+            Character.OnCharacterHealedIndicator += onHealed;
+            Character.OnCharacterShieldGained += onShield;
+            Character.OnCharacterAnyDied += onDied;
+            Character.EnableCombatDamageAuditLog = true;
+            deferDepthField.SetValue(null, 2);
+            forceDeferField.SetValue(null, true);
+
+            Assert.IsNotNull(damagedField.GetValue(null));
+            Assert.IsNotNull(healedField.GetValue(null));
+            Assert.IsNotNull(shieldField.GetValue(null));
+            Assert.IsNotNull(diedField.GetValue(null));
+
+            // 1. SubsystemRegistration ResetStaticState 직접 호출 시 정적 이벤트 4종 및 지연 피드백 상태 일괄 초기화
+            EditorTestResetUtility.InvokeStaticMethod<Character>("ResetStaticState");
+
+            Assert.IsNull(damagedField.GetValue(null), "OnCharacterDamagedIndicator가 초기화되어야 합니다.");
+            Assert.IsNull(healedField.GetValue(null), "OnCharacterHealedIndicator가 초기화되어야 합니다.");
+            Assert.IsNull(shieldField.GetValue(null), "OnCharacterShieldGained가 초기화되어야 합니다.");
+            Assert.IsNull(diedField.GetValue(null), "OnCharacterAnyDied가 초기화되어야 합니다.");
+            Assert.IsFalse(Character.EnableCombatDamageAuditLog);
+            Assert.AreEqual(0, (int)deferDepthField.GetValue(null));
+            Assert.IsFalse((bool)forceDeferField.GetValue(null));
+
+            // 2. EditorTestResetUtility.ResetTransientSingletons() 경로에서도 동일하게 정적 이벤트 4종이 정리됨
+            Character.OnCharacterDamagedIndicator += onDamaged;
+            Character.OnCharacterHealedIndicator += onHealed;
+            Character.OnCharacterShieldGained += onShield;
+            Character.OnCharacterAnyDied += onDied;
+
+            EditorTestResetUtility.ResetTransientSingletons();
+
+            Assert.IsNull(damagedField.GetValue(null));
+            Assert.IsNull(healedField.GetValue(null));
+            Assert.IsNull(shieldField.GetValue(null));
+            Assert.IsNull(diedField.GetValue(null));
+
+            // 초기화 후 실제 피해/사망 발생 시 잔여 구독자가 호출되지 않아야 함
+            GameObject charGo = Track(new GameObject("TestStaticEventResetChar"));
+            Character target = charGo.AddComponent<Character>();
+            InvokePrivateMethod(target, "Awake");
+            target.InitializeStat(new CharacterStat { maxHealth = 20f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+            target.curHealth = 20f;
+            target.TakeDamage(new DamageInfo(null, target, 30f, DamageFlag.Normal));
+
+            Assert.AreEqual(0, damagedCalls);
+            Assert.AreEqual(0, healedCalls);
+            Assert.AreEqual(0, shieldCalls);
+            Assert.AreEqual(0, diedCalls);
+        }
+        finally
+        {
+            Character.OnCharacterDamagedIndicator -= onDamaged;
+            Character.OnCharacterHealedIndicator -= onHealed;
+            Character.OnCharacterShieldGained -= onShield;
+            Character.OnCharacterAnyDied -= onDied;
+            EditorTestResetUtility.InvokeStaticMethod<Character>("ResetStaticState");
+        }
     }
 
     private string CreateTempDirectory(string prefix)

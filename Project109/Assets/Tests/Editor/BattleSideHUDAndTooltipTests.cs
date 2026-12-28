@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using EventStructs;
+using GameItem.Types;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -1201,6 +1202,144 @@ public class BattleSideHUDAndTooltipTests
         Assert.IsNull(relicUI.relicData);
         Assert.AreSame(defaultRelicSprite, relicUI.relicImage.sprite, "null Relic 전달 시 기본 스프라이트로 복원되어야 합니다.");
         Assert.IsFalse(relicUI.relicImage.enabled);
+    }
+
+    [Test]
+    public void ShopItemTrigger_PreservesExternalTooltipWhenNotOwned_AndHidesOwnedTooltipOnExitOrDisable()
+    {
+        Canvas canvas = CreateTestCanvas("ShopTooltipOwnershipCanvas");
+        TooltipManager tooltipManager = CreateTestTooltipManager(canvas);
+
+        GameObject relicHolderGo = Track(new GameObject("ShopRelicHolder", typeof(RectTransform)));
+        relicHolderGo.transform.SetParent(canvas.transform, false);
+        RelicUI relicUI = relicHolderGo.AddComponent<RelicUI>();
+        relicUI.relicData = new RelicData
+        {
+            relicName = "상점 유물",
+            description = "상점 유물 설명"
+        };
+
+        GameObject triggerGo = Track(new GameObject("ShopItemTriggerObj", typeof(RectTransform)));
+        triggerGo.transform.SetParent(canvas.transform, false);
+        ShopItemTrigger trigger = triggerGo.AddComponent<ShopItemTrigger>();
+        trigger.ShopItemType = ShopItems.Relic;
+        trigger.relicHandler = relicUI;
+
+        // 1. 비소유 상태에서 OnPointerExit / OnDisable은 외부 활성 툴팁을 닫지 않아야 함
+        tooltipManager.ShowTooltip("외부 툴팁", "타 UI가 표시 중인 활성 툴팁");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+        Assert.IsFalse(trigger.IsShowingTooltip);
+
+        trigger.OnPointerExit(new PointerEventData(null));
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비소유 ShopItemTrigger.OnPointerExit()는 외부 활성 툴팁을 닫으면 안 됩니다.");
+
+        triggerGo.SetActive(false);
+        InvokePrivateMethod(trigger, "OnDisable");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비소유 ShopItemTrigger.OnDisable()은 외부 활성 툴팁을 닫으면 안 됩니다.");
+
+        // 2. 본인 소유 툴팁 표시 후 OnPointerExit 정상 정리
+        triggerGo.SetActive(true);
+        trigger.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(trigger.IsShowingTooltip);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+        trigger.OnPointerExit(new PointerEventData(null));
+        Assert.IsFalse(trigger.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 ShopItemTrigger.OnPointerExit()는 툴팁을 닫아야 합니다.");
+
+        // 3. 본인 소유 툴팁 표시 후 OnDisable 정상 정리
+        trigger.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(trigger.IsShowingTooltip);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+        triggerGo.SetActive(false);
+        InvokePrivateMethod(trigger, "OnDisable");
+        Assert.IsFalse(trigger.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 ShopItemTrigger.OnDisable()은 툴팁을 닫아야 합니다.");
+
+        // 4. relicData가 null인 경우 OnPointerEnter는 소유권을 획득하지 않으며 외부 툴팁에 간섭하지 않아야 함
+        triggerGo.SetActive(true);
+        relicUI.relicData = null;
+        tooltipManager.ShowTooltip("외부 툴팁 2", "유지되어야 하는 툴팁");
+        trigger.OnPointerEnter(new PointerEventData(null));
+        Assert.IsFalse(trigger.IsShowingTooltip);
+        trigger.OnPointerExit(new PointerEventData(null));
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "relicData == null로 툴팁을 띄우지 못한 ShopItemTrigger는 외부 툴팁을 닫으면 안 됩니다.");
+    }
+
+    [Test]
+    public void ItemRewardUIHandler_PreservesExternalTooltipWhenNotOwned_AndHidesOwnedTooltipOnClickExitDisable()
+    {
+        GameObject rewardItemPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/Reward/RewardItem.prefab");
+        Assert.IsNotNull(rewardItemPrefab, "RewardItem.prefab을 찾을 수 없습니다.");
+
+        Canvas canvas = CreateTestCanvas("RewardTooltipOwnershipCanvas");
+        TooltipManager tooltipManager = CreateTestTooltipManager(canvas);
+
+        GameObject itemGo = Track(UnityEngine.Object.Instantiate(rewardItemPrefab, canvas.transform, false));
+        ItemRewardUIHandler handler = itemGo.GetComponent<ItemRewardUIHandler>();
+        Assert.IsNotNull(handler);
+        InvokePrivateMethod(handler, "Awake");
+
+        handler.BindPendingEntry(new PendingRewardEntry { entryId = "r_gold", rewardType = RewardType.Gold, amount = 40 }, null);
+
+        // 1. 비소유 상태에서 OnPointerExit / OnPointerClick / SetInteractable(false) / OnDisable은 외부 활성 툴팁을 유지해야 함
+        tooltipManager.ShowTooltip("외부 툴팁", "타 UI가 표시 중인 활성 툴팁");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+        Assert.IsFalse(handler.IsShowingTooltip);
+
+        handler.OnPointerExit(new PointerEventData(null));
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비소유 ItemRewardUIHandler.OnPointerExit()는 외부 툴팁을 닫으면 안 됩니다.");
+
+        handler.OnPointerClick(new PointerEventData(null));
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비소유 ItemRewardUIHandler.OnPointerClick()는 외부 툴팁을 닫으면 안 됩니다.");
+
+        handler.SetInteractable(false);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비소유 ItemRewardUIHandler.SetInteractable(false)는 외부 툴팁을 닫으면 안 됩니다.");
+
+        itemGo.SetActive(false);
+        InvokePrivateMethod(handler, "OnDisable");
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "비소유 ItemRewardUIHandler.OnDisable()은 외부 툴팁을 닫으면 안 됩니다.");
+
+        // 2. 본인 소유 툴팁 표시 후 OnPointerExit / OnPointerClick / SetInteractable(false) / OnDisable 각각 정상 정리
+        itemGo.SetActive(true);
+        handler.SetInteractable(true);
+        handler.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(handler.IsShowingTooltip);
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf);
+
+        handler.OnPointerExit(new PointerEventData(null));
+        Assert.IsFalse(handler.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf);
+
+        handler.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(handler.IsShowingTooltip);
+        handler.OnPointerClick(new PointerEventData(null));
+        Assert.IsFalse(handler.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 OnPointerClick()는 툴팁을 닫아야 합니다.");
+
+        handler.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(handler.IsShowingTooltip);
+        handler.SetInteractable(false);
+        Assert.IsFalse(handler.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 SetInteractable(false)는 툴팁을 닫아야 합니다.");
+
+        handler.SetInteractable(true);
+        handler.OnPointerEnter(new PointerEventData(null));
+        Assert.IsTrue(handler.IsShowingTooltip);
+        itemGo.SetActive(false);
+        InvokePrivateMethod(handler, "OnDisable");
+        Assert.IsFalse(handler.IsShowingTooltip);
+        Assert.IsFalse(tooltipManager.gameObject.activeSelf, "본인 소유 툴팁 표시 중 OnDisable()은 툴팁을 닫아야 합니다.");
+
+        // 3. 툴팁을 띄우지 않는 SpecificCard 타입은 OnPointerEnter 후에도 외부 툴팁을 닫지 않아야 함
+        itemGo.SetActive(true);
+        handler.BindPendingEntry(new PendingRewardEntry { entryId = "r_card", rewardType = RewardType.SpecificCard, referenceID = "DummyCard" }, null);
+        tooltipManager.ShowTooltip("외부 툴팁 2", "유지되어야 하는 툴팁");
+        handler.OnPointerEnter(new PointerEventData(null));
+        Assert.IsFalse(handler.IsShowingTooltip);
+        handler.OnPointerExit(new PointerEventData(null));
+        Assert.IsTrue(tooltipManager.gameObject.activeSelf, "툴팁을 표시하지 않은 SpecificCard 슬롯은 외부 툴팁을 닫으면 안 됩니다.");
     }
 
     [Test]
