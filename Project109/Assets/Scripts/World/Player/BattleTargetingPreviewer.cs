@@ -205,7 +205,8 @@ public class BattleTargetingPreviewer
 
                     if (GameMap.current != null)
                     {
-                        GameMap.current.CalculateCardAoECoordsNonAlloc(playerCoord, hoveredCoord, card, facing, _aoeListScratch);
+                        CharacterFaction? casterFaction = _controlledCharacter != null ? (CharacterFaction?)_controlledCharacter.faction : null;
+                        GameMap.current.CalculateCardAoECoordsNonAlloc(playerCoord, hoveredCoord, card, facing, _aoeListScratch, casterFaction);
                         if (_aoeListScratch.Count > 0)
                         {
                             for (int i = 0; i < _aoeListScratch.Count; i++)
@@ -442,7 +443,8 @@ public class BattleTargetingPreviewer
             if (GameMap.current != null && effectiveAreas != null && effectiveAreas.Count > 0)
             {
                 _targetingAoeCoordBuffer.Clear();
-                GameMap.current.CalculateCardAoECoordsNonAlloc(casterCoord, casterCoord, card, casterFacing, _aoeListScratch);
+                CharacterFaction? casterFaction = _controlledCharacter != null ? (CharacterFaction?)_controlledCharacter.faction : null;
+                GameMap.current.CalculateCardAoECoordsNonAlloc(casterCoord, casterCoord, card, casterFacing, _aoeListScratch, casterFaction);
                 for (int i = 0; i < _aoeListScratch.Count; i++)
                 {
                     _targetingAoeCoordBuffer.Add(_aoeListScratch[i]);
@@ -461,7 +463,8 @@ public class BattleTargetingPreviewer
             if (GameMap.current != null)
             {
                 _targetingAoeCoordBuffer.Clear();
-                GameMap.current.CalculateCardAoECoordsNonAlloc(casterCoord, casterCoord, card, casterFacing, _aoeListScratch);
+                CharacterFaction? casterFaction = _controlledCharacter != null ? (CharacterFaction?)_controlledCharacter.faction : null;
+                GameMap.current.CalculateCardAoECoordsNonAlloc(casterCoord, casterCoord, card, casterFacing, _aoeListScratch, casterFaction);
                 if (_aoeListScratch.Count > 0)
                 {
                     for (int i = 0; i < _aoeListScratch.Count; i++)

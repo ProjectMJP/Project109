@@ -23,12 +23,9 @@ public static class AIPositionPlanner
         Tile targetTile = (target.characterMove != null) ? target.characterMove.GetCurrentTile() : null;
         if (casterTile == null || targetTile == null) return null;
 
-        int minRange = card.cardData != null ? card.cardData.targetMinDistance : 0;
-        int maxRange = card.cardData != null ? card.cardData.targetMaxDistance : 99;
-
-        // 1. 이미 현재 위치에서 사거리가 만족되는지 확인
+        // 1. 이미 현재 위치에서 사거리 및 직사 사선(LoS)이 모두 만족되는지 확인
         int currentDist = Tile.GetDistance(casterTile, targetTile);
-        if (currentDist >= minRange && currentDist <= maxRange)
+        if (gameMap.CanCardHitTargetFromTile(casterTile, targetTile, card, caster))
         {
             return casterTile; // 이동 필요 없음
         }
@@ -81,7 +78,7 @@ public static class AIPositionPlanner
                 }
 
                 int distToTarget = Tile.GetDistance(tile, targetTile);
-                if (distToTarget >= minRange && distToTarget <= maxRange)
+                if (gameMap.CanCardHitTargetFromTile(tile, targetTile, card, caster))
                 {
                     if (pathCost < bestInRangeCost ||
                         (pathCost == bestInRangeCost && stepCount < bestInRangeSteps) ||

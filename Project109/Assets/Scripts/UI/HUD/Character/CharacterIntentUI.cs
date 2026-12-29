@@ -556,7 +556,8 @@ public class CharacterIntentUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoolable
                 facing = ownerChar.characterMove.facingDirection;
             }
 
-            GameMap.current.ShowCardAoE(originCoord, targetCoord, _currentIntent.plannedCard, facing);
+            CharacterFaction? casterFaction = ownerChar != null ? (CharacterFaction?)ownerChar.faction : null;
+            GameMap.current.ShowCardAoE(originCoord, targetCoord, _currentIntent.plannedCard, facing, casterFaction);
             _hasHighlightedAoE = true;
         }
         else if (_hasHighlightedAoE)

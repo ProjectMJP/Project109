@@ -505,4 +505,220 @@ public class EnemyAITargetingSummonBossPhaseTests
         Assert.AreEqual(1, Tile.GetDistance(optimal, map.GetTile(4, 1)), "사거리 1을 만족하는 타일이어야 합니다.");
         Assert.IsNull(optimal.occupyingTrap, "단일 Dijkstra는 위험 타일(3,1) 대신 안전한 사거리 1 타일을 우선 선택해야 합니다.");
     }
+
+    [Test]
+    public void GameMap_ProjectileLineOfSight_PassesThroughFriendlies_BlocksWallDestructibleAndHostiles()
+    {
+        GameMap map = CreateHexMap(7, 5);
+        Character player = CreateCharacter("Player", CharacterFaction.Player);
+        Character summon = CreateCharacter("AllySummon", CharacterFaction.Ally);
+        Character enemyShooter = CreateCharacter("EnemyShooter", CharacterFaction.Enemy);
+        Character enemyAlly = CreateCharacter("EnemyAlly", CharacterFaction.Enemy);
+        Character enemyTarget = CreateCharacter("EnemyTarget", CharacterFaction.Enemy);
+
+        // 일직선 배치 (even row=2): (1,2) -> (2,2) -> (3,2)
+        PlaceOnTile(enemyShooter, map.GetTile(1, 2));
+        PlaceOnTile(enemyAlly, map.GetTile(2, 2));
+        PlaceOnTile(player, map.GetTile(3, 2));
+
+        CardData directRangedData = new CardData
+        {
+            cardName = "TestDirectRanged",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 2,
+            targetMaxDistance = 3,
+            isPiercing = false,
+            ignoreObstacles = false
+        };
+        Card enemyRangedCard = new Card(directRangedData, enemyShooter, null, -20);
+
+        // 1. 적 시전자 -> 중간 적 아군 관통 -> 플레이어 명중 가능
+        Assert.IsFalse(map.IsTileBlockingProjectile(map.GetTile(2, 2), CharacterFaction.Enemy), "시전자와 같은 진영(Enemy) 유닛은 사선을 차단하면 안 됩니다.");
+        Assert.IsTrue(map.IsTileBlockingProjectile(map.GetTile(2, 2), CharacterFaction.Player), "적대 진영(Enemy vs Player) 유닛은 사선을 차단해야 합니다.");
+        Assert.IsTrue(map.HasDirectLineOfSight(new Vector2Int(1, 2), new Vector2Int(3, 2), CharacterFaction.Enemy));
+        Assert.IsTrue(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), enemyRangedCard, enemyShooter));
+
+        // 2. 플레이어 시전자 -> 중간 아군 소환수 관통 -> 적 명중 및 TargetingStrategies 정합성 확인
+        map.GetTile(1, 2).occupyingCharacter = null;
+        map.GetTile(2, 2).occupyingCharacter = null;
+        map.GetTile(3, 2).occupyingCharacter = null;
+        PlaceOnTile(player, map.GetTile(1, 2));
+        PlaceOnTile(summon, map.GetTile(2, 2));
+        PlaceOnTile(enemyTarget, map.GetTile(3, 2));
+        player.characterMove.SetFacingDirection(LookDirection.East, updateRotation: false);
+
+        Card playerRangedCard = new Card(directRangedData, player, null, -21);
+        Assert.IsFalse(map.IsTileBlockingProjectile(map.GetTile(2, 2), CharacterFaction.Player), "플레이어 시선에서 아군 소환수(Ally)는 관통되어야 합니다.");
+        Assert.IsTrue(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), playerRangedCard, player));
+
+        using Player pModel = new Player(player);
+        PlayerBattleController pbc = new PlayerBattleController(pModel);
+        ITargetingStrategy singleStrategy = pbc.GetTargetingStrategy(CardTypes.TargetType.SingleEnemy);
+        bool singleHit = singleStrategy.TryCollectTargetsOnTileClicked(pbc, playerRangedCard, map.GetTile(3, 2), out List<Character> singleTargets, out _);
+        Assert.IsTrue(singleHit);
+        CollectionAssert.Contains(singleTargets, enemyTarget, "SingleEnemy 타깃팅은 아군 소환수를 관통해 뒤쪽 적을 수집해야 합니다.");
+
+        Card playerDirCard = new Card(new CardData
+        {
+            cardName = "TestDirectLine",
+            cardType = "Attack",
+            targetType = "Directional",
+            targetMinDistance = 1,
+            targetMaxDistance = 3,
+            isPiercing = false,
+            ignoreObstacles = false,
+            additionalEffectAreaList = new List<EffectArea>
+            {
+                new EffectArea { areaType = "DirectionalLine", distance = 3, width = 1 }
+            }
+        }, player, null, -22);
+        ITargetingStrategy dirStrategy = pbc.GetTargetingStrategy(CardTypes.TargetType.Directional);
+        List<Character> dirTargets = dirStrategy.CollectImmediateTargets(pbc, playerDirCard, new Vector2Int(1, 2));
+        CollectionAssert.Contains(dirTargets, enemyTarget, "Directional 비관통 직선도 아군 소환수를 관통해 뒤쪽 적을 수집해야 합니다.");
+
+        // 3. 중간 적대 유닛 차단 확인 (Player -> EnemyAlly(2,2) -> EnemyTarget(3,2))
+        map.GetTile(2, 2).occupyingCharacter = null;
+        PlaceOnTile(enemyAlly, map.GetTile(2, 2));
+        Assert.IsFalse(map.HasDirectLineOfSight(new Vector2Int(1, 2), new Vector2Int(3, 2), CharacterFaction.Player));
+        Assert.IsFalse(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), playerRangedCard, player));
+
+        // 4. Wall / Obstacle / DestructibleObject 차단 및 곡사/관통 예외 검증
+        map.GetTile(2, 2).occupyingCharacter = null;
+        map.GetTile(2, 2).terrainType = TerrainType.Wall;
+        Assert.IsFalse(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), playerRangedCard, player));
+
+        Card arcCard = new Card(new CardData
+        {
+            cardName = "TestArc",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 2,
+            targetMaxDistance = 3,
+            ignoreObstacles = true
+        }, player, null, -23);
+        Card pierceCard = new Card(new CardData
+        {
+            cardName = "TestPierce",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 2,
+            targetMaxDistance = 3,
+            isPiercing = true
+        }, player, null, -24);
+        Assert.IsTrue(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), arcCard, player), "곡사 카드는 벽 너머 사거리만으로 명중 가능해야 합니다.");
+        Assert.IsTrue(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), pierceCard, player), "관통 카드는 벽 너머 사거리만으로 명중 가능해야 합니다.");
+
+        map.GetTile(2, 2).terrainType = TerrainType.Obstacle;
+        Assert.IsFalse(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), playerRangedCard, player));
+
+        map.GetTile(2, 2).terrainType = TerrainType.Walkable;
+        GameObject destGo = Track(new GameObject("DestructibleBlocker"));
+        DestructibleObject dest = destGo.AddComponent<DestructibleObject>();
+        dest.Initialize(10f);
+        dest.BindToTile(map.GetTile(2, 2));
+        Assert.IsFalse(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), playerRangedCard, player), "생존 파괴 가능 오브젝트는 직사 사선을 차단해야 합니다.");
+        dest.TakeDamage(new DamageInfo(player, null, 999f, DamageFlag.Normal));
+        Assert.IsTrue(dest.isDead);
+        Assert.IsTrue(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), playerRangedCard, player), "파괴된 오브젝트 타일은 사선을 차단하지 않아야 합니다.");
+    }
+
+    [Test]
+    public void AIPositionPlannerAndIntent_RangedDirectAttack_DetoursAroundObstacle_AndMatchesExecution()
+    {
+        GameMap map = CreateHexMap(7, 5);
+        Character shooter = CreateCharacter("RangedShooter", CharacterFaction.Enemy, maxHp: 50f, maxStamina: 60f, regen: 20f);
+        shooter.curCharacterStat.moveRange = 2;
+        shooter.curMoveRange = 2;
+        Character player = CreateCharacter("PlayerTarget", CharacterFaction.Player, maxHp: 100f);
+
+        PlaceOnTile(shooter, map.GetTile(1, 2));
+        PlaceOnTile(player, map.GetTile(3, 2));
+        // 직사 사선(1,2 -> 2,2 -> 3,2) 중앙을 장애물로 차단
+        map.GetTile(2, 2).terrainType = TerrainType.Obstacle;
+
+        CardData directCard = new CardData
+        {
+            cardName = "TestBoneJavelin",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 2,
+            targetMaxDistance = 3,
+            stamina = 45,
+            baseValues = new Dictionary<string, float> { ["damage"] = 8f }
+        };
+        Card card = new Card(directCard, shooter, null, -30);
+
+        // 1. 사거리(2) 안이라도 직사 사선이 막혀 있으면 정지하지 않고 사선 확보 타일로 우회 이동
+        Assert.IsFalse(map.CanCardHitTargetFromTile(map.GetTile(1, 2), map.GetTile(3, 2), card, shooter));
+        Tile optimal = AIPositionPlanner.PlanOptimalPosition(shooter, player, card, map);
+        Assert.IsNotNull(optimal);
+        Assert.AreNotEqual(map.GetTile(1, 2), optimal, "사거리 내라도 직사 사선이 막혀 있으면 우회 타일을 선택해야 합니다.");
+        Assert.IsTrue(map.CanCardHitTargetFromTile(optimal, map.GetTile(3, 2), card, shooter), "선정된 우회 타일은 사거리와 사선을 모두 만족해야 합니다.");
+
+        // 2. NPCUnitController Intent 일치 검증: 이동력 충분 시 AttackMove 예고
+        GameObject runGo = Track(new GameObject("RunManagerLoS"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        BattleManager bm = new BattleManager();
+        SetInstanceProperty(runManager, "battleManager", bm);
+        SetStaticProperty(typeof(RunManager), "instance", runManager);
+
+        NPCUnitController shooterCtrl = new NPCUnitController(
+            shooter,
+            new NPCUnitData { unitId = "RangedShooter", monsterType = "Minion", characterStat = shooter.curCharacterStat },
+            id => id == directCard.cardName ? directCard : null);
+        shooterCtrl.SetPhaseCardSelector(_ => directCard.cardName);
+
+        bm.InitBattle(
+            new List<ICharacterController> { new DummyController(player) },
+            new List<ICharacterController> { shooterCtrl });
+        bm.StartCombat();
+        shooterCtrl.EvaluateNextIntent();
+
+        Assert.AreEqual(EnemyIntentType.AttackMove, shooter.CurrentIntent.intentType, "우회 이동으로 사선 확보가 가능하면 AttackMove를 예고해야 합니다.");
+        Assert.IsTrue(shooter.CurrentIntent.requiresMove);
+        Assert.IsTrue(shooter.CurrentIntent.canReachTarget);
+
+        // 3. 이동력 0으로 사선 확보 불가 시 Stunned 예고 및 0타깃 헛시전 차단
+        shooter.curCharacterStat.moveRange = 0;
+        shooter.curMoveRange = 0;
+        shooterCtrl.RefreshIntentState();
+        Assert.AreEqual(EnemyIntentType.Stunned, shooter.CurrentIntent.intentType, "이동 불가+사선 차단 시 Attack 예고 대신 Stunned여야 합니다.");
+        Assert.IsFalse(shooter.CurrentIntent.canReachTarget);
+
+        shooter.curStamina = shooter.curCharacterStat.maxStamina;
+        bm.RequestTurnStart(shooter);
+        Assert.IsFalse(ActionQueueManager.HasInstance && ActionQueueManager.Instance.IsBusy, "사선 차단 상태에서 CardPlayAction이 적재되면 안 됩니다.");
+        Assert.AreEqual(100f, player.curHealth, 0.001f);
+
+        // 4. 사거리·사선 타일이 모두 벽으로 봉쇄되면 접근 폴백(MoveOnly)
+        shooter.curCharacterStat.moveRange = 2;
+        shooter.curMoveRange = 2;
+        for (int c = 0; c < map.mapColumn; c++)
+        {
+            for (int r = 0; r < map.mapRow; r++)
+            {
+                Tile t = map.GetTile(c, r);
+                if (t == map.GetTile(1, 2) || t == map.GetTile(3, 2)) continue;
+                int d = Tile.GetDistance(t, map.GetTile(3, 2));
+                if (d >= 2 && d <= 3 && t != map.GetTile(0, 2))
+                {
+                    t.terrainType = TerrainType.Wall;
+                }
+            }
+        }
+        // (0,2)는 거리 3이지만 (1,2)가 열려 있고 (2,2)는 장애물 -> 모든 사거리·사선 타일 차단
+        map.GetTile(0, 2).terrainType = TerrainType.Walkable;
+        shooterCtrl.RefreshIntentState();
+        Assert.IsFalse(shooter.CurrentIntent.canReachTarget, "모든 사선 타일이 막히면 canReachTarget은 false여야 합니다.");
+        Assert.AreNotEqual(EnemyIntentType.Attack, shooter.CurrentIntent.intentType);
+        Assert.AreNotEqual(EnemyIntentType.AttackMove, shooter.CurrentIntent.intentType);
+
+        shooterCtrl.Dispose();
+        bm.ClearBattle();
+        if (ActionQueueManager.HasInstance)
+        {
+            UnityEngine.Object.DestroyImmediate(ActionQueueManager.Instance.gameObject);
+        }
+    }
 }

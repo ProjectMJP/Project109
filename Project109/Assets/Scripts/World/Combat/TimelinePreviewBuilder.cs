@@ -136,7 +136,8 @@ public sealed class TimelinePreviewBuilder
             {
                 LookDirection facing = playerChar.characterMove != null ? playerChar.characterMove.facingDirection : LookDirection.East;
                 Vector2Int originCoord = playerTile.GetCoord();
-                GameMap.current.CalculateCardAoECoordsNonAlloc(originCoord, originCoord, card, facing, _aoeListScratch);
+                CharacterFaction? casterFaction = playerChar != null ? (CharacterFaction?)playerChar.faction : null;
+                GameMap.current.CalculateCardAoECoordsNonAlloc(originCoord, originCoord, card, facing, _aoeListScratch, casterFaction);
 
                 _aoeCoordScratch.Clear();
                 for (int i = 0; i < _aoeListScratch.Count; i++)

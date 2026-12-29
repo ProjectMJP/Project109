@@ -264,7 +264,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (canUseCard && requiresHostile)
         {
             Tile finalTile = (moveTarget != null) ? moveTarget : currentTile;
-            canUseCard = IsHostileInCardRange(plannedCard.cardData, finalTile, hostileTarget);
+            canUseCard = IsHostileInCardRangeAndLoS(plannedCard, finalTile, hostileTarget, gameMap);
         }
 
         if (!canUseCard)
@@ -333,7 +333,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             ? controlledCharacter.characterMove.GetCurrentTile()
             : null;
 
-        if (RequiresHostileTarget(plannedCard.cardData) && !IsHostileInCardRange(plannedCard.cardData, currentTileAfterMove, postMoveHostile))
+        if (RequiresHostileTarget(plannedCard.cardData) && !IsHostileInCardRangeAndLoS(plannedCard, currentTileAfterMove, postMoveHostile, ResolveGameMap()))
         {
             Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 이동 완료 후 사거리 내 적이 없어 턴을 조기 종료합니다.");
             OrientForMoveOnlyEarlyEnd(plannedCard);
@@ -351,6 +351,14 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             ? (LookDirection?)controlledCharacter.characterMove.facingDirection
             : null;
         List<Character> targets = CollectTargetsForCard(plannedCard, hostileTarget, currentTile, gameMap, out Vector2Int targetPos);
+
+        if (RequiresHostileTarget(plannedCard.cardData) && (targets == null || targets.Count == 0))
+        {
+            Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 카드 '{plannedCard.cardName}'의 유효 타깃이 없어(사선 차단 등) 헛시전을 취소하고 턴을 조기 종료합니다.");
+            OrientForMoveOnlyEarlyEnd(plannedCard);
+            EndNPCTurn();
+            return;
+        }
 
         // 카드 시전 액션을 큐에 적재 (AI 전용 강제 적재)
         CardPlayAction playAction = new CardPlayAction(controlledCharacter, plannedCard, targets, targetPos, preCastFacing);
@@ -578,7 +586,8 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         _aoeCoordSetScratch.Clear();
         try
         {
-            gameMap.CalculateCardAoECoordsNonAlloc(casterCoord, targetPos, plannedCard, facing, _aoeCoordsScratch);
+            CharacterFaction? casterFaction = controlledCharacter != null ? (CharacterFaction?)controlledCharacter.faction : null;
+            gameMap.CalculateCardAoECoordsNonAlloc(casterCoord, targetPos, plannedCard, facing, _aoeCoordsScratch, casterFaction);
             for (int i = 0; i < _aoeCoordsScratch.Count; i++)
             {
                 _aoeCoordSetScratch.Add(_aoeCoordsScratch[i]);
@@ -1024,12 +1033,12 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             return;
         }
 
-        // 4. 이동 후 도착 예정 타일 기준 타깃 사거리 도달 가능 여부 판정
+        // 4. 이동 후 도착 예정 타일 기준 타깃 사거리 및 직사 사선 도달 가능 여부 판정
         bool canReachTarget = true;
         if (requiresHostile)
         {
             Tile finalTile = (moveTarget != null) ? moveTarget : currentTile;
-            canReachTarget = IsHostileInCardRange(cardData, finalTile, hostileTarget);
+            canReachTarget = IsHostileInCardRangeAndLoS(plannedCard, finalTile, hostileTarget, gameMap);
         }
 
         if (!canReachTarget)
@@ -1189,9 +1198,9 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             || targetType == TargetType.AreaGround;
     }
 
-    private static bool IsHostileInCardRange(CardData cardData, Tile originTile, Character hostileTarget)
+    private bool IsHostileInCardRangeAndLoS(Card plannedCard, Tile originTile, Character hostileTarget, GameMap gameMap)
     {
-        if (cardData == null || originTile == null || hostileTarget == null)
+        if (plannedCard == null || plannedCard.cardData == null || originTile == null || hostileTarget == null)
         {
             return false;
         }
@@ -1202,8 +1211,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             return false;
         }
 
+        if (gameMap != null)
+        {
+            return gameMap.CanCardHitTargetFromTile(originTile, hostileTile, plannedCard, controlledCharacter);
+        }
+
         int dist = Tile.GetDistance(originTile, hostileTile);
-        return dist >= cardData.targetMinDistance && dist <= cardData.targetMaxDistance;
+        return dist >= plannedCard.GetEffectiveMinDistance() && dist <= plannedCard.GetEffectiveMaxDistance();
     }
 
     private static bool TryParseIntentTypeOverride(string intentTypeStr, out EnemyIntentType intentType)

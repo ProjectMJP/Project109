@@ -172,6 +172,7 @@ public class GameMap : MonoBehaviour
     private int _generalPickMask;
     private readonly List<Vector2Int> _aoeCoordsScratch = new List<Vector2Int>(32);
     private readonly List<Vector2Int> _lineCoordsScratch = new List<Vector2Int>(16);
+    private readonly List<Vector2Int> _losCheckScratch = new List<Vector2Int>(32);
 
     private Camera GetCachedMainCamera()
     {
@@ -912,21 +913,234 @@ public class GameMap : MonoBehaviour
         return HexMath.GetLine(originCoord, targetCoord, includeOrigin);
     }
 
-    private bool IsTileBlockingProjectile(Tile tile)
+    /// <summary>
+    /// 두 진영이 아군(동맹) 관계인지 판별합니다. (Neutral은 누구와도 아군이 아니며, Player와 Ally는 상호 아군)
+    /// </summary>
+    public static bool IsFriendlyFaction(CharacterFaction a, CharacterFaction b)
+    {
+        if (a == CharacterFaction.Neutral || b == CharacterFaction.Neutral)
+        {
+            return false;
+        }
+
+        if ((a == CharacterFaction.Player || a == CharacterFaction.Ally) &&
+            (b == CharacterFaction.Player || b == CharacterFaction.Ally))
+        {
+            return true;
+        }
+
+        return a == b;
+    }
+
+    private static bool ContainsCoord(List<Vector2Int> coords, Vector2Int target)
+    {
+        if (coords == null) return false;
+        for (int i = 0; i < coords.Count; i++)
+        {
+            if (coords[i] == target)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 지정한 타일이 비관통 직사/투사체 사선을 차단하는지 판정합니다.
+    /// 벽·장애물·파괴 가능 오브젝트·적대 유닛은 차단하고, casterFaction과 아군인 생존 유닛은 관통시킵니다.
+    /// </summary>
+    public bool IsTileBlockingProjectile(Tile tile, CharacterFaction? casterFaction = null)
     {
         if (tile == null) return true;
         if (tile.isBlocked) return true;
-        if (tile.occupyingCharacter != null && !tile.occupyingCharacter.isDead) return true;
         if (tile.occupyingDestructible != null && !tile.occupyingDestructible.isDead) return true;
+        if (tile.occupyingCharacter != null && !tile.occupyingCharacter.isDead)
+        {
+            if (casterFaction.HasValue && IsFriendlyFaction(casterFaction.Value, tile.occupyingCharacter.faction))
+            {
+                return false;
+            }
+            return true;
+        }
         return false;
+    }
+
+    /// <summary>
+    /// originCoord에서 targetCoord까지 육각 직선 보간 경로상 중간 타일이 사선을 차단하는지 검사합니다.
+    /// 목표 타일 자체의 점유 여부는 차단으로 간주하지 않습니다.
+    /// </summary>
+    public bool HasDirectLineOfSight(Vector2Int originCoord, Vector2Int targetCoord, CharacterFaction? casterFaction = null)
+    {
+        if (originCoord == targetCoord)
+        {
+            return true;
+        }
+
+        HexMath.GetLineNonAlloc(originCoord, targetCoord, _lineCoordsScratch, false);
+        for (int i = 0; i < _lineCoordsScratch.Count; i++)
+        {
+            Vector2Int coord = _lineCoordsScratch[i];
+            if (!IsValidCoordinate(coord.x, coord.y))
+            {
+                return false;
+            }
+
+            if (coord == targetCoord)
+            {
+                return true;
+            }
+
+            if (IsTileBlockingProjectile(GetTile(coord), casterFaction))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// originTile에서 targetTile의 대상에게 런타임 카드가 사거리 및 직사 사선(LoS) 조건을 만족해 실제 명중 가능한지 판정합니다.
+    /// </summary>
+    public bool CanCardHitTargetFromTile(Tile originTile, Tile targetTile, Card card, Character caster = null)
+    {
+        if (originTile == null || targetTile == null || card == null || card.cardData == null)
+        {
+            return false;
+        }
+
+        CharacterFaction? casterFaction = caster != null
+            ? (CharacterFaction?)caster.faction
+            : (card.owner != null ? (CharacterFaction?)card.owner.faction : null);
+
+        return CanCardHitTargetFromTile(
+            originTile,
+            targetTile,
+            card.cardData,
+            casterFaction,
+            card.GetEffectiveEffectAreaList(),
+            card.GetEffectiveMinDistance(),
+            card.GetEffectiveMaxDistance());
+    }
+
+    /// <summary>
+    /// originTile에서 targetTile의 대상에게 카드 데이터가 사거리 및 직사 사선(LoS) 조건을 만족해 실제 명중 가능한지 판정합니다.
+    /// </summary>
+    public bool CanCardHitTargetFromTile(
+        Tile originTile,
+        Tile targetTile,
+        CardData cardData,
+        CharacterFaction? casterFaction = null,
+        IReadOnlyList<EffectArea> effectAreaListOverride = null,
+        int? minDistanceOverride = null,
+        int? maxDistanceOverride = null)
+    {
+        if (originTile == null || targetTile == null || cardData == null)
+        {
+            return false;
+        }
+
+        int minDist = minDistanceOverride ?? cardData.targetMinDistance;
+        int maxDist = maxDistanceOverride ?? cardData.targetMaxDistance;
+        int dist = Tile.GetDistance(originTile, targetTile);
+        if (dist < minDist || dist > maxDist)
+        {
+            return false;
+        }
+
+        TargetType targetType = cardData.parsedTargetType;
+        if (targetType == TargetType.Self || targetType == TargetType.AllAllies || targetType == TargetType.AllEnemies)
+        {
+            return true;
+        }
+
+        if ((cardData.ignoreObstacles || cardData.isPiercing) && targetType != TargetType.Directional)
+        {
+            return true;
+        }
+
+        Vector2Int originCoord = originTile.GetCoord();
+        Vector2Int targetCoord = targetTile.GetCoord();
+        LookDirection simFacing = originCoord != targetCoord
+            ? HexMath.DirectionFromCoords(originCoord, targetCoord, LookDirection.East)
+            : LookDirection.East;
+        IReadOnlyList<EffectArea> effectiveAreas = effectAreaListOverride ?? cardData.additionalEffectAreaList;
+
+        if (targetType == TargetType.AreaSelf)
+        {
+            if (effectiveAreas == null || effectiveAreas.Count == 0 || originCoord == targetCoord)
+            {
+                return true;
+            }
+
+            CalculateCardAoECoordsNonAlloc(
+                originCoord,
+                originCoord,
+                cardData,
+                simFacing,
+                _losCheckScratch,
+                effectiveAreas,
+                minDist,
+                maxDist,
+                casterFaction);
+            return ContainsCoord(_losCheckScratch, targetCoord);
+        }
+
+        if (targetType == TargetType.Directional)
+        {
+            CalculateCardAoECoordsNonAlloc(
+                originCoord,
+                originCoord,
+                cardData,
+                simFacing,
+                _losCheckScratch,
+                effectiveAreas,
+                minDist,
+                maxDist,
+                casterFaction);
+            return ContainsCoord(_losCheckScratch, targetCoord);
+        }
+
+        if (effectiveAreas == null || effectiveAreas.Count == 0)
+        {
+            CalculateCardAoECoordsNonAlloc(
+                originCoord,
+                targetCoord,
+                cardData,
+                simFacing,
+                _losCheckScratch,
+                effectiveAreas,
+                minDist,
+                maxDist,
+                casterFaction);
+            return ContainsCoord(_losCheckScratch, targetCoord);
+        }
+
+        if (!HasDirectLineOfSight(originCoord, targetCoord, casterFaction))
+        {
+            return false;
+        }
+
+        CalculateCardAoECoordsNonAlloc(
+            originCoord,
+            targetCoord,
+            cardData,
+            simFacing,
+            _losCheckScratch,
+            effectiveAreas,
+            minDist,
+            maxDist,
+            casterFaction);
+        return ContainsCoord(_losCheckScratch, targetCoord);
     }
 
     /// <summary>
     /// 시전자 좌표, 타깃 좌표, 시선 방향 및 런타임 카드 인스턴스(개조 사거리·AoE 오버라이드 반영)를 바탕으로 효과 범위(AoE) 타일 좌표를 계산합니다.
     /// </summary>
-    public List<Vector2Int> CalculateCardAoECoords(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East)
+    public List<Vector2Int> CalculateCardAoECoords(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East, CharacterFaction? casterFaction = null)
     {
         if (card == null || card.cardData == null) return new List<Vector2Int>();
+        CharacterFaction? effectiveFaction = casterFaction ?? (card.owner != null ? (CharacterFaction?)card.owner.faction : null);
         return CalculateCardAoECoords(
             originCoord,
             targetCoord,
@@ -934,7 +1148,8 @@ public class GameMap : MonoBehaviour
             facing,
             card.GetEffectiveEffectAreaList(),
             card.GetEffectiveMinDistance(),
-            card.GetEffectiveMaxDistance());
+            card.GetEffectiveMaxDistance(),
+            effectiveFaction);
     }
 
     /// <summary>
@@ -945,11 +1160,13 @@ public class GameMap : MonoBehaviour
         Vector2Int targetCoord,
         Card card,
         LookDirection facing,
-        List<Vector2Int> results)
+        List<Vector2Int> results,
+        CharacterFaction? casterFaction = null)
     {
         if (results == null) return;
         results.Clear();
         if (card == null || card.cardData == null) return;
+        CharacterFaction? effectiveFaction = casterFaction ?? (card.owner != null ? (CharacterFaction?)card.owner.faction : null);
         CalculateCardAoECoordsNonAlloc(
             originCoord,
             targetCoord,
@@ -958,7 +1175,8 @@ public class GameMap : MonoBehaviour
             results,
             card.GetEffectiveEffectAreaList(),
             card.GetEffectiveMinDistance(),
-            card.GetEffectiveMaxDistance());
+            card.GetEffectiveMaxDistance(),
+            effectiveFaction);
     }
 
     public void CalculateCardAoECoordsNonAlloc(
@@ -969,7 +1187,8 @@ public class GameMap : MonoBehaviour
         List<Vector2Int> results,
         IReadOnlyList<EffectArea> effectAreaListOverride = null,
         int? minDistanceOverride = null,
-        int? maxDistanceOverride = null)
+        int? maxDistanceOverride = null,
+        CharacterFaction? casterFaction = null)
     {
         if (results == null) return;
         results.Clear();
@@ -1019,7 +1238,7 @@ public class GameMap : MonoBehaviour
                                 if (!IsValidCoordinate(coord.x, coord.y)) continue;
 
                                 results.Add(coord);
-                                if (IsTileBlockingProjectile(GetTile(coord)))
+                                if (IsTileBlockingProjectile(GetTile(coord), casterFaction))
                                 {
                                     blockedAtStep = true;
                                 }
@@ -1069,7 +1288,7 @@ public class GameMap : MonoBehaviour
                     if (!IsValidCoordinate(coord.x, coord.y)) continue;
 
                     results.Add(coord);
-                    if (!cardData.isPiercing && !cardData.ignoreObstacles && IsTileBlockingProjectile(GetTile(coord)))
+                    if (!cardData.isPiercing && !cardData.ignoreObstacles && IsTileBlockingProjectile(GetTile(coord), casterFaction))
                     {
                         break;
                     }
@@ -1084,7 +1303,7 @@ public class GameMap : MonoBehaviour
                     if (!IsValidCoordinate(coord.x, coord.y)) continue;
 
                     results.Add(coord);
-                    if (!cardData.isPiercing && IsTileBlockingProjectile(GetTile(coord)))
+                    if (!cardData.isPiercing && IsTileBlockingProjectile(GetTile(coord), casterFaction))
                     {
                         break;
                     }
@@ -1104,10 +1323,11 @@ public class GameMap : MonoBehaviour
         LookDirection facing = LookDirection.East,
         IReadOnlyList<EffectArea> effectAreaListOverride = null,
         int? minDistanceOverride = null,
-        int? maxDistanceOverride = null)
+        int? maxDistanceOverride = null,
+        CharacterFaction? casterFaction = null)
     {
         List<Vector2Int> aoeCoords = new List<Vector2Int>();
-        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, cardData, facing, aoeCoords, effectAreaListOverride, minDistanceOverride, maxDistanceOverride);
+        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, cardData, facing, aoeCoords, effectAreaListOverride, minDistanceOverride, maxDistanceOverride, casterFaction);
         return aoeCoords;
     }
 
@@ -1142,7 +1362,7 @@ public class GameMap : MonoBehaviour
     /// <summary>
     /// 런타임 카드 인스턴스(개조 사거리·AoE 오버라이드 포함)의 사거리와 폭발 범위(AoE)를 월드 타일맵에 실시간 표시합니다.
     /// </summary>
-    public void ShowCardAoE(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East)
+    public void ShowCardAoE(Vector2Int originCoord, Vector2Int targetCoord, Card card, LookDirection facing = LookDirection.East, CharacterFaction? casterFaction = null)
     {
         if (card == null || card.cardData == null || moveRangeIndicator == null) return;
         if (!moveRangeIndicator.gameObject.activeSelf)
@@ -1151,14 +1371,14 @@ public class GameMap : MonoBehaviour
         }
         bool skipRange = card.cardData.parsedTargetType == TargetType.AreaSelf || card.cardData.parsedTargetType == TargetType.Directional;
         List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, card);
-        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, card, facing, _aoeCoordsScratch);
+        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, card, facing, _aoeCoordsScratch, casterFaction);
         moveRangeIndicator.ShowCardAoETiles(rangeCoords, _aoeCoordsScratch, tileMap);
     }
 
     /// <summary>
     /// 카드의 사거리를 유지하면서, 마우스가 위치한 대상 타일 중심의 폭발 범위(AoE)를 월드 타일맵에 실시간 표시합니다.
     /// </summary>
-    public void ShowCardAoE(Vector2Int originCoord, Vector2Int targetCoord, CardData cardData, LookDirection facing = LookDirection.East)
+    public void ShowCardAoE(Vector2Int originCoord, Vector2Int targetCoord, CardData cardData, LookDirection facing = LookDirection.East, CharacterFaction? casterFaction = null)
     {
         if (cardData == null || moveRangeIndicator == null) return;
         if (!moveRangeIndicator.gameObject.activeSelf)
@@ -1167,8 +1387,19 @@ public class GameMap : MonoBehaviour
         }
         bool skipRange = cardData.parsedTargetType == TargetType.AreaSelf || cardData.parsedTargetType == TargetType.Directional;
         List<Vector2Int> rangeCoords = skipRange ? null : CalculateCardRangeCoords(originCoord, cardData);
-        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, cardData, facing, _aoeCoordsScratch);
+        CalculateCardAoECoordsNonAlloc(originCoord, targetCoord, cardData, facing, _aoeCoordsScratch, casterFaction: casterFaction);
         moveRangeIndicator.ShowCardAoETiles(rangeCoords, _aoeCoordsScratch, tileMap);
+    }
+
+    private CharacterFaction? GetPlayerFaction()
+    {
+        if (GameSceneManager.instance != null &&
+            GameSceneManager.instance.player != null &&
+            GameSceneManager.instance.player.character != null)
+        {
+            return GameSceneManager.instance.player.character.faction;
+        }
+        return null;
     }
 
     private LookDirection GetPlayerFacingDirection()
@@ -1204,7 +1435,7 @@ public class GameMap : MonoBehaviour
         // 1. 실제 월드 타일맵에 하이라이트 표시 (즉발 광역/방향형은 즉시 AoE G 채널 표시)
         if (newCardData.parsedTargetType == TargetType.AreaSelf || newCardData.parsedTargetType == TargetType.Directional)
         {
-            ShowCardAoE(originCoord, originCoord, newCardData, GetPlayerFacingDirection());
+            ShowCardAoE(originCoord, originCoord, newCardData, GetPlayerFacingDirection(), GetPlayerFaction());
         }
         else
         {
@@ -1221,7 +1452,8 @@ public class GameMap : MonoBehaviour
 
         if (card.cardData.parsedTargetType == TargetType.AreaSelf || card.cardData.parsedTargetType == TargetType.Directional)
         {
-            ShowCardAoE(originCoord, originCoord, card, GetPlayerFacingDirection());
+            CharacterFaction? faction = card.owner != null ? (CharacterFaction?)card.owner.faction : GetPlayerFaction();
+            ShowCardAoE(originCoord, originCoord, card, GetPlayerFacingDirection(), faction);
         }
         else
         {

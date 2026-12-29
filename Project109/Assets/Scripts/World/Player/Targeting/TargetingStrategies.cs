@@ -41,12 +41,12 @@ internal static class TargetingStrategyHelper
         }
     }
 
-    public static HashSet<Vector2Int> CollectAoECoords(Vector2Int originCoord, Vector2Int targetPos, Card card, LookDirection facing)
+    public static HashSet<Vector2Int> CollectAoECoords(Vector2Int originCoord, Vector2Int targetPos, Card card, LookDirection facing, CharacterFaction? casterFaction = null)
     {
         HashSet<Vector2Int> affectedCoords = new HashSet<Vector2Int>();
         if (GameMap.current != null && card != null && card.cardData != null)
         {
-            var aoeList = GameMap.current.CalculateCardAoECoords(originCoord, targetPos, card, facing);
+            var aoeList = GameMap.current.CalculateCardAoECoords(originCoord, targetPos, card, facing, casterFaction);
             if (aoeList != null && aoeList.Count > 0)
             {
                 for (int i = 0; i < aoeList.Count; i++)
@@ -140,7 +140,8 @@ public class AreaSelfTargetingStrategy : ITargetingStrategy
         if (GameMap.current != null && effectiveAreas != null && effectiveAreas.Count > 0)
         {
             TargetingStrategyHelper.GetCasterPose(controller, out _, out LookDirection facing);
-            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card, facing);
+            CharacterFaction? casterFaction = controller.controlledCharacter != null ? (CharacterFaction?)controller.controlledCharacter.faction : null;
+            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card, facing, casterFaction);
             HashSet<Vector2Int> set = new HashSet<Vector2Int>(aoeCoords) { casterPos };
             return controller.TargetQuery.CollectCharactersInCoords(set);
         }
@@ -178,7 +179,8 @@ public class DirectionalTargetingStrategy : ITargetingStrategy
         if (GameMap.current != null)
         {
             TargetingStrategyHelper.GetCasterPose(controller, out _, out LookDirection facing);
-            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card, facing);
+            CharacterFaction? casterFaction = controller.controlledCharacter != null ? (CharacterFaction?)controller.controlledCharacter.faction : null;
+            var aoeCoords = GameMap.current.CalculateCardAoECoords(casterPos, casterPos, card, facing, casterFaction);
             if (aoeCoords != null && aoeCoords.Count > 0)
             {
                 return controller.TargetQuery.CollectCharactersInCoords(new HashSet<Vector2Int>(aoeCoords));
@@ -282,7 +284,8 @@ public class SingleAllyTargetingStrategy : ITargetingStrategy
         // 클릭 시 새 시선 기준으로 AoE 범위를 수집하도록 LookAtTile을 선실행
         TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
         TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection updatedFacing);
-        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing);
+        CharacterFaction? casterFaction = controller.controlledCharacter != null ? (CharacterFaction?)controller.controlledCharacter.faction : null;
+        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing, casterFaction);
 
         controller.TargetQuery.CollectCharactersInCoordsNonAlloc(affectedCoords, TargetType.SingleAlly, targets);
         if (targets.Count == 0)
@@ -328,7 +331,8 @@ public class SingleEnemyTargetingStrategy : ITargetingStrategy
         // 지정형 클릭 시 반드시 시전자 6방향 회전(LookAtTile)을 선실행한 뒤 새 시선 기준으로 AoE 범위를 수집한다.
         TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
         TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection updatedFacing);
-        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing);
+        CharacterFaction? casterFaction = (controller != null && controller.controlledCharacter != null) ? (CharacterFaction?)controller.controlledCharacter.faction : null;
+        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing, casterFaction);
 
         targets = controller.TargetQuery.CollectCharactersInCoords(affectedCoords);
         bool hasDestructible = targetTile.occupyingDestructible != null && !targetTile.occupyingDestructible.isDead;
@@ -383,7 +387,8 @@ public class AreaGroundTargetingStrategy : ITargetingStrategy
         // 지정형 클릭 시 반드시 시전자 6방향 회전(LookAtTile)을 선실행한 뒤 새 시선 기준으로 AoE 범위를 수집한다.
         TargetingStrategyHelper.LookAtTargetTile(controller, targetTile);
         TargetingStrategyHelper.GetCasterPose(controller, out Vector2Int originCoord, out LookDirection updatedFacing);
-        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing);
+        CharacterFaction? casterFaction = (controller != null && controller.controlledCharacter != null) ? (CharacterFaction?)controller.controlledCharacter.faction : null;
+        HashSet<Vector2Int> affectedCoords = TargetingStrategyHelper.CollectAoECoords(originCoord, targetPos, card, updatedFacing, casterFaction);
 
         targets = controller.TargetQuery.CollectCharactersInCoords(affectedCoords);
         return true;

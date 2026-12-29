@@ -1645,7 +1645,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             LookDirection facing = (controlledCharacter != null && controlledCharacter.characterMove != null)
                 ? controlledCharacter.characterMove.facingDirection
                 : LookDirection.East;
-            GameMap.current.ShowCardAoE(playerCoord, hoveredCoord, activeCardForTargeting, facing);
+            CharacterFaction? casterFaction = controlledCharacter != null ? (CharacterFaction?)controlledCharacter.faction : null;
+            GameMap.current.ShowCardAoE(playerCoord, hoveredCoord, activeCardForTargeting, facing, casterFaction);
         }
         else if (GameMap.current != null)
         {

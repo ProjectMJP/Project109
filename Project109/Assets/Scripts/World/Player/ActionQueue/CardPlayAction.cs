@@ -505,7 +505,8 @@ public class CardPlayAction : BattleAction
         {
             Vector2Int originCoord = GameMap.current.GetCharacterCoordinate(caster);
             LookDirection facing = caster.characterMove != null ? caster.characterMove.facingDirection : LookDirection.East;
-            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing);
+            CharacterFaction? casterFaction = caster != null ? (CharacterFaction?)caster.faction : null;
+            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing, casterFaction);
 
             if (aoeCoords != null && aoeCoords.Count > 0)
             {
@@ -568,7 +569,8 @@ public class CardPlayAction : BattleAction
             ? caster.characterMove.facingDirection
             : LookDirection.East;
 
-        List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing);
+        CharacterFaction? casterFaction = caster != null ? (CharacterFaction?)caster.faction : null;
+        List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing, casterFaction);
         if (aoeCoords != null && aoeCoords.Count > 0)
         {
             GameMap.current.PlayTileImpacts(aoeCoords, intensity: 0.9f, flashColor: AoEImpactFlashColor);
@@ -611,7 +613,8 @@ public class CardPlayAction : BattleAction
             : LookDirection.East;
 
         HashSet<Vector2Int> hitCoords = new HashSet<Vector2Int>();
-        var aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing);
+        CharacterFaction? casterFaction = caster != null ? (CharacterFaction?)caster.faction : null;
+        var aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, info.targetPosition, card, facing, casterFaction);
         if (aoeCoords != null && aoeCoords.Count > 0)
         {
             for (int i = 0; i < aoeCoords.Count; i++)
@@ -916,7 +919,8 @@ public class CardPlayAction : BattleAction
                 ? caster.characterMove.facingDirection
                 : LookDirection.East;
 
-            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, targetPosition, card, facing);
+            CharacterFaction? casterFaction = caster != null ? (CharacterFaction?)caster.faction : null;
+            List<Vector2Int> aoeCoords = GameMap.current.CalculateCardAoECoords(originCoord, targetPosition, card, facing, casterFaction);
             if (aoeCoords != null && aoeCoords.Count > 0)
             {
                 Vector3 sum = Vector3.zero;
