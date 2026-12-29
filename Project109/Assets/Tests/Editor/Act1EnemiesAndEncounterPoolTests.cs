@@ -618,4 +618,107 @@ public class Act1EnemiesAndEncounterPoolTests
             }
         }
     }
+
+    // =========================================================================
+    // 7. [197-3] 적 체급별 maxStamina/regen 차등 밸런싱 및 카드 코스트 정합성 검증
+    // =========================================================================
+    [Test]
+    public void Act1Enemies_TieredStaminaAndCardCosts_PreventExcessiveCarryoverAndMatchTimeline()
+    {
+        var expectedEnemies = new Dictionary<string, (float maxStam, float regen, string[] cards)>
+        {
+            ["OblivionMinion"]       = (60f,  18f, new[] { "적_녹슨 검격", "적_허술한 방어" }),
+            ["OblivionThrower"]      = (60f,  18f, new[] { "적_뼈 투창", "적_출혈 뼈 투창", "적_후퇴 투척" }),
+            ["OblivionSlime"]        = (60f,  15f, new[] { "적_점액 뿌리기" }),
+            ["AmnesiacShieldbearer"] = (80f,  25f, new[] { "적_방패 밀어내기", "적_진형 수호" }),
+            ["DesertRaiderSpearman"] = (80f,  26f, new[] { "적_관통 투창", "적_창대 후퇴격" }),
+            ["FrenziedCharger"]      = (80f,  26f, new[] { "적_무모한 돌진", "적_전투 포효" }),
+            ["OblivionWarden"]       = (100f, 30f, new[] { "적_위압의 태세", "적_거인의 휩쓸기", "적_대지 분쇄" }),
+            ["ShadowStalker"]        = (100f, 40f, new[] { "적_배후 일섬", "적_연속 베기" }),
+            ["GoldenCentaurGeneral"] = (120f, 38f, new[] { "적_황금 진영", "적_황금 창 찌르기", "적_기마 돌진", "적_유성창 투척", "적_폭주 회전 베기", "적_강화 기마 돌진" })
+        };
+
+        Character player = CreateUnit("Player_Balance", CharacterFaction.Player, null, new CharacterStat
+        {
+            maxHealth = 100f,
+            maxStamina = 120f,
+            staminaRegenPerSecond = 40f,
+            moveRange = 3
+        });
+        StubUnitController playerCtrl = new StubUnitController(player);
+        TimelinePredictor predictor = new TimelinePredictor();
+        List<TimelineEntry> entries = new List<TimelineEntry>();
+
+        int verifiedCardCount = 0;
+        foreach (var kvp in expectedEnemies)
+        {
+            string unitId = kvp.Key;
+            float expMax = kvp.Value.maxStam;
+            float expRegen = kvp.Value.regen;
+
+            Assert.IsTrue(ModLoader.Instance.NPCUnitDatabase.TryGetValue(unitId, out NPCUnitData unitData));
+            Assert.AreEqual(expMax, unitData.characterStat.maxStamina, 0.001f, $"{unitId} maxStamina 불일치");
+            Assert.AreEqual(expRegen, unitData.characterStat.staminaRegenPerSecond, 0.001f, $"{unitId} staminaRegenPerSecond 불일치");
+            Assert.GreaterOrEqual(unitData.characterStat.maxStamina, Character.MinMaxStamina);
+            Assert.GreaterOrEqual(unitData.characterStat.staminaRegenPerSecond, Character.MinStaminaRegenPerSecond);
+
+            Character enemy = CreateUnit($"Enemy_{unitId}", CharacterFaction.Enemy, null, unitData.characterStat);
+            StubUnitController enemyCtrl = new StubUnitController(enemy);
+
+            // 1. 첫 턴(0 -> Max) 도달 시간 검증: 풀턴 플레이어(3.00s) 대비 ShadowStalker 제외 >= 3.00s
+            player.curStamina = 0f;
+            enemy.curStamina = 0f;
+            predictor.Predict(
+                new List<ICharacterController> { playerCtrl },
+                new List<ICharacterController> { enemyCtrl },
+                currentTurnController: null,
+                entries);
+
+            TimelineEntry playerEntry = entries.Find(e => ReferenceEquals(e.character, player));
+            TimelineEntry enemyEntry = entries.Find(e => ReferenceEquals(e.character, enemy));
+            Assert.AreEqual(3.0f, playerEntry.timeUntilTurn, 0.001f);
+
+            if (unitId == "ShadowStalker")
+            {
+                Assert.Less(enemyEntry.timeUntilTurn, playerEntry.timeUntilTurn, "ShadowStalker는 고기동 특화로 플레이어보다 먼저 도달해야 합니다.");
+            }
+            else
+            {
+                Assert.GreaterOrEqual(enemyEntry.timeUntilTurn, playerEntry.timeUntilTurn - 0.001f,
+                    $"{unitId} 첫 턴 도달 시간({enemyEntry.timeUntilTurn:F2}s)이 풀턴 플레이어(3.00s)보다 빨라서는 안 됩니다.");
+            }
+
+            // 2. 소속 적 카드 코스트(65%~90%, <= maxStamina) 및 50% 이월 다음 턴 회전 시간 검증
+            foreach (string cardId in kvp.Value.cards)
+            {
+                Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue(cardId, out CardData cardData), $"카드 '{cardId}' 누락");
+                float cost = cardData.stamina;
+                float ratio = cost / expMax;
+                Assert.LessOrEqual(cost, expMax, $"{unitId} 카드 '{cardId}' 코스트({cost})가 maxStamina({expMax})를 초과했습니다.");
+                Assert.GreaterOrEqual(ratio, 0.65f, $"{unitId} 카드 '{cardId}' 코스트 비율({ratio:P1})이 65% 미만입니다.");
+                Assert.LessOrEqual(ratio, 0.90f, $"{unitId} 카드 '{cardId}' 코스트 비율({ratio:P1})이 90% 초과입니다.");
+
+                enemy.curStamina = (expMax - cost) * 0.5f;
+                predictor.Predict(
+                    new List<ICharacterController> { playerCtrl },
+                    new List<ICharacterController> { enemyCtrl },
+                    currentTurnController: null,
+                    entries);
+                TimelineEntry afterCarry = entries.Find(e => ReferenceEquals(e.character, enemy));
+                if (unitId == "ShadowStalker")
+                {
+                    Assert.Less(afterCarry.timeUntilTurn, 2.50f, "ShadowStalker는 1장 시전 후에도 고기동 회전을 유지해야 합니다.");
+                }
+                else
+                {
+                    Assert.GreaterOrEqual(afterCarry.timeUntilTurn, 2.60f,
+                        $"{unitId} 카드 '{cardId}' 시전+50% 이월 후 회전 시간({afterCarry.timeUntilTurn:F2}s)이 지나치게 빠릅니다.");
+                }
+
+                verifiedCardCount++;
+            }
+        }
+
+        Assert.AreEqual(23, verifiedCardCount, "적 카드 23종 전수가 검증되어야 합니다.");
+    }
 }

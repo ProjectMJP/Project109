@@ -7,8 +7,8 @@ threatCost: 1
 displayName: "망각의 졸병"
 characterStat:
   maxHealth: 26
-  maxStamina: 120
-  staminaRegenPerSecond: 30
+  maxStamina: 60
+  staminaRegenPerSecond: 18
   moveRange: 3
 minDropGoldAmount: 8
 maxDropGoldAmount: 14

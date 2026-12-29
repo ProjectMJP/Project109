@@ -9,8 +9,8 @@ unitTags:
   - "Large"
 characterStat:
   maxHealth: 135
-  maxStamina: 120
-  staminaRegenPerSecond: 35
+  maxStamina: 100
+  staminaRegenPerSecond: 30
   moveRange: 2
 minDropGoldAmount: 35
 maxDropGoldAmount: 50

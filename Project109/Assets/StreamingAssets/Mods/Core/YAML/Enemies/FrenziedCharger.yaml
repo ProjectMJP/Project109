@@ -7,8 +7,8 @@ threatCost: 2
 displayName: "광기의 돌격병"
 characterStat:
   maxHealth: 58
-  maxStamina: 120
-  staminaRegenPerSecond: 40
+  maxStamina: 80
+  staminaRegenPerSecond: 26
   moveRange: 3
 minDropGoldAmount: 16
 maxDropGoldAmount: 24

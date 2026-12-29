@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 3
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 40
+stamina: 90
 description: "전방 직선 3칸 피해 {damage}. [effect.Stun] 1.5초. 버림 더미에 부상 1장 추가."
 baseValues:
   damage: 28

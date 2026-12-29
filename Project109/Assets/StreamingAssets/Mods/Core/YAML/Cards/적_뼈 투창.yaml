@@ -8,7 +8,7 @@ targetMinDistance: 2
 targetMaxDistance: 3
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 30
+stamina: 45
 description: "사거리 2~3 피해 {damage}."
 baseValues:
   damage: 8

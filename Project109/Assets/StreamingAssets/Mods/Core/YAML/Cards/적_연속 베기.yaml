@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 35
+stamina: 80
 description: "피해 {damage}×2. 버림 더미에 혼란 1장 추가."
 baseValues:
   damage: 8

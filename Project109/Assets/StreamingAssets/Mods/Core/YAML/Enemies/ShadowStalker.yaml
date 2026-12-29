@@ -8,7 +8,7 @@ displayName: "그림자 처형귀"
 characterStat:
   maxHealth: 105
   maxStamina: 100
-  staminaRegenPerSecond: 45
+  staminaRegenPerSecond: 40
   moveRange: 4
 minDropGoldAmount: 35
 maxDropGoldAmount: 50

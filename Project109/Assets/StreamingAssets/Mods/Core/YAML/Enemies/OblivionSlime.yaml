@@ -7,8 +7,8 @@ threatCost: 2
 displayName: "망각의 점액"
 characterStat:
   maxHealth: 28
-  maxStamina: 120
-  staminaRegenPerSecond: 25
+  maxStamina: 60
+  staminaRegenPerSecond: 15
   moveRange: 2
 minDropGoldAmount: 10
 maxDropGoldAmount: 16

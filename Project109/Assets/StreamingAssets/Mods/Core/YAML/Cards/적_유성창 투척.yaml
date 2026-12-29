@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 40
+stamina: 100
 intentType: "Attack"
 description: "무작위 3타일 피해 {damage}, 화염 장판 생성. 버림 더미에 화상 1장 추가."
 baseValues:
