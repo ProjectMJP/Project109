@@ -124,7 +124,7 @@ namespace Project109.ModContentEditor.Core.Workspace
                     maxHealth = 50f,
                     maxStamina = 8f,
                     staminaRegenPerSecond = 2.5f,
-                    moveRange = 2
+                    moveStaminaCost = 2
                 }
             };
         }

@@ -16,14 +16,20 @@ public class CustomStatEntry
 [Serializable]
 public class CharacterStat
 {
+    /// <summary>기본 유닛 1칸 이동 시 소모되는 스태미나 비용 (플레이어 기준 4).</summary>
+    public const int DefaultMoveStaminaCost = 4;
+
+    /// <summary>이동 1칸당 스태미나 비용의 전역 최소 하한 (할인 중첩 시 최소 1).</summary>
+    public const int MinMoveStaminaCost = 1;
+
     public float maxHealth;
     public float maxStamina;
     public float staminaRegenPerSecond;
 
     /// <summary>
-    /// 턴당 기본 이동 가능 칸수 (이동력).
+    /// 1칸 자발적 이동 시 소모되는 기본 스태미나 비용 (플레이어 기본 4, 적 체급별 차등).
     /// </summary>
-    public int moveRange;
+    public int moveStaminaCost = DefaultMoveStaminaCost;
 
     /// <summary>
     /// 세이브 JSON(JsonUtility) 및 인스펙터에 영속 저장되는 커스텀 스탯 목록(string 키 고정).
@@ -117,8 +123,8 @@ public class CharacterStat
                 return staminaRegenPerSecond;
             case StatTargetRegistry.MaxHealthId:
                 return maxHealth;
-            case StatTargetRegistry.MoveRangeId:
-                return moveRange;
+            case StatTargetRegistry.MoveStaminaCostId:
+                return moveStaminaCost > 0 ? moveStaminaCost : DefaultMoveStaminaCost;
         }
 
         if (statId < 0)
@@ -177,8 +183,8 @@ public class CharacterStat
             case StatTargetRegistry.MaxHealthId:
                 maxHealth = value;
                 return;
-            case StatTargetRegistry.MoveRangeId:
-                moveRange = Mathf.RoundToInt(value);
+            case StatTargetRegistry.MoveStaminaCostId:
+                moveStaminaCost = Mathf.Max(MinMoveStaminaCost, Mathf.RoundToInt(value));
                 return;
         }
 
@@ -286,7 +292,7 @@ public class CharacterStat
             maxHealth = maxHealth,
             maxStamina = maxStamina,
             staminaRegenPerSecond = staminaRegenPerSecond,
-            moveRange = moveRange,
+            moveStaminaCost = moveStaminaCost > 0 ? moveStaminaCost : DefaultMoveStaminaCost,
             customStatEntries = new List<CustomStatEntry>(customStatEntries != null ? customStatEntries.Count : 0)
         };
 
@@ -382,9 +388,9 @@ public class CharacterStat
             return true;
         }
 
-        if (string.Equals(canonicalKey, StatTargetRegistry.MoveRangeKey, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(canonicalKey, StatTargetRegistry.MoveStaminaCostKey, StringComparison.OrdinalIgnoreCase))
         {
-            moveRange = Mathf.RoundToInt(value);
+            moveStaminaCost = Mathf.Max(MinMoveStaminaCost, Mathf.RoundToInt(value));
             return true;
         }
 

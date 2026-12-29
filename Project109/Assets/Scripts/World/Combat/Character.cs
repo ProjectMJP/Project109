@@ -536,14 +536,17 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>기본 플레이어 초당 스태미나 회복 속도 (초당 4 회복).</summary>
     public const float DefaultStaminaRegenPerSecond = 4f;
 
+    /// <summary>기본 플레이어 1칸 이동 스태미나 비용 (12칸 정수 스케일 기준 4).</summary>
+    public const int DefaultMoveStaminaCost = CharacterStat.DefaultMoveStaminaCost;
+
+    /// <summary>이동 1칸당 스태미나 비용의 전역 최소 하한 (할인 중첩 시 최소 1).</summary>
+    public const int MinMoveStaminaCost = CharacterStat.MinMoveStaminaCost;
+
     /// <summary>전투 중 MaxStamina의 전역 최소 하한 (상한 없음).</summary>
     public const float MinMaxStamina = 4f;
 
     /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (초당 0.5 회복, 상한 없음).</summary>
     public const float MinStaminaRegenPerSecond = 0.5f;
-
-    /// <summary>플레이어 턴 종료 시 미사용 이동력 1칸당 지급되는 스태미나 보너스(0.5/칸, 2칸당 +1, floor 정수 정산).</summary>
-    public const float UnusedMoveRangeStaminaPerTile = 0.5f;
 
     /// <summary>정수 스태미나 FloorToInt 경계 보정용 Epsilon.</summary>
     public const float StaminaBoundaryEpsilon = 1e-4f;
@@ -761,7 +764,11 @@ public class Character : MonoBehaviour, IDamageable
         if (characterStat != null)
         {
             _baseCharacterStat = CloneStat(characterStat);
-            _characterStat = CloneStat(characterStat);
+            if (_baseCharacterStat.moveStaminaCost <= 0)
+            {
+                _baseCharacterStat.moveStaminaCost = DefaultMoveStaminaCost;
+            }
+            _characterStat = CloneStat(_baseCharacterStat);
             _statModifiers.Clear();
             _damageTypeImmunities.Clear();
             _manualCollisionWallDamageRatioBonus = 0f;
@@ -773,8 +780,6 @@ public class Character : MonoBehaviour, IDamageable
             curStamina = 0f;
             overflowStamina = 0f;
             _staminaChargeProgress = 0f;
-
-            curMoveRange = _characterStat.moveRange;
         }
     }
 
@@ -1187,26 +1192,14 @@ public class Character : MonoBehaviour, IDamageable
                 }
                 break;
 
-            case StatTargetRegistry.MoveRangeId:
-                int prevMoveRange = _characterStat.moveRange;
-                bool hasZeroLock = false;
-                for (int i = 0; i < _statModifiers.Count; i++)
-                {
-                    StatModifier mod = _statModifiers[i];
-                    if (mod.targetStatId == StatTargetRegistry.MoveRangeId && mod.op == StatModifierOp.Percent && mod.value <= -1f)
-                    {
-                        hasZeroLock = true;
-                        break;
-                    }
-                }
-                float minMove = (!hasZeroLock && _baseCharacterStat.moveRange > 0) ? 1f : 0f;
-                _characterStat.moveRange = Mathf.RoundToInt(StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.moveRange, StatTargetRegistry.MoveRangeId, _statModifiers, minClamp: minMove));
-                if (hasZeroLock)
-                {
-                    curMoveRange = 0;
-                }
-                if (notifyListeners && prevMoveRange != _characterStat.moveRange)
+            case StatTargetRegistry.MoveStaminaCostId:
+                int prevMoveCost = _characterStat.moveStaminaCost;
+                int baseMoveCost = _baseCharacterStat.moveStaminaCost > 0
+                    ? _baseCharacterStat.moveStaminaCost
+                    : DefaultMoveStaminaCost;
+                _characterStat.moveStaminaCost = Mathf.RoundToInt(StatModifierEvaluator.EvaluateStat(
+                    baseMoveCost, StatTargetRegistry.MoveStaminaCostId, _statModifiers, minClamp: MinMoveStaminaCost));
+                if (notifyListeners && prevMoveCost != _characterStat.moveStaminaCost)
                 {
                     OnCharacterStatChanged?.Invoke(this, targetStatId);
                 }
@@ -1304,7 +1297,6 @@ public class Character : MonoBehaviour, IDamageable
     public void NotifyLeftBattle() => OnCharacterLeftBattle?.Invoke(this);
 
     public event Action<Character, CharacterState> OnCharacterStateChanged;
-    public event Action<Character> OnCharacterMoveRangeChanged;
 
     // 적 AI 행동 실행 직전 인텐트 예고(Telegraphing) 연동 이벤트
     public event Action<Character, float> OnActionTelegraphStarted;
@@ -1323,22 +1315,62 @@ public class Character : MonoBehaviour, IDamageable
 
     #region CurrentStatValues
 
-    [SerializeField]
-    private int _curMoveRange;
     /// <summary>
-    /// 현재 턴 동안 남은 이동 가능 칸수 (이동 포인트)
+    /// 현재 1칸 자발적 이동 시 소모되는 정수 스태미나 비용입니다 (최소 MinMoveStaminaCost=1).
     /// </summary>
-    public int curMoveRange
+    public int CurrentMoveStaminaCost
     {
-        get { return _curMoveRange; }
-        set
+        get
         {
-            if (_curMoveRange != value)
+            if (curCharacterStat == null || curCharacterStat.moveStaminaCost <= 0)
             {
-                _curMoveRange = value;
-                OnCharacterMoveRangeChanged?.Invoke(this);
+                return DefaultMoveStaminaCost;
             }
+            return Mathf.Max(MinMoveStaminaCost, curCharacterStat.moveStaminaCost);
         }
+    }
+
+    /// <summary>
+    /// 지정한 칸수만큼 자발적 이동 시 필요한 총 스태미나 비용을 반환합니다.
+    /// </summary>
+    public int CalculateMoveStaminaCost(int tileSteps)
+    {
+        if (tileSteps <= 0) return 0;
+        return tileSteps * CurrentMoveStaminaCost;
+    }
+
+    /// <summary>
+    /// 현재 보유 스태미나로 자발적 이동 가능한 최대 타일 칸수를 반환합니다.
+    /// 속박(Root)·고정(Anchored)·폭주기관차(Juggernaut)·기절(Stun)·사망 상태에서는 0을 반환합니다.
+    /// </summary>
+    public int GetAffordableMoveTiles()
+    {
+        return GetAffordableMoveTilesForStamina(CurStaminaInt);
+    }
+
+    /// <summary>
+    /// 지정한 가용 스태미나 예산으로 자발적 이동 가능한 최대 타일 칸수를 반환합니다.
+    /// </summary>
+    public int GetAffordableMoveTilesForStamina(float availableStamina)
+    {
+        if (IsVoluntaryMoveBlocked())
+        {
+            return 0;
+        }
+
+        int staminaInt = Mathf.Max(0, Mathf.FloorToInt(availableStamina + StaminaBoundaryEpsilon));
+        int costPerTile = CurrentMoveStaminaCost;
+        return costPerTile > 0 ? (staminaInt / costPerTile) : 0;
+    }
+
+    /// <summary>
+    /// 현재 상태 및 보유 스태미나로 지정한 칸수만큼 자발적 이동이 가능한지 판정합니다.
+    /// </summary>
+    public bool CanAffordMoveSteps(int tileSteps)
+    {
+        if (tileSteps <= 0) return true;
+        if (IsVoluntaryMoveBlocked()) return false;
+        return CurStaminaInt >= CalculateMoveStaminaCost(tileSteps);
     }
 
     [SerializeField]
@@ -1526,13 +1558,6 @@ public class Character : MonoBehaviour, IDamageable
             maxStam,
             carryOverRatio);
 
-        // 플레이어 전용: 미사용 이동력 2칸당 +1 스태미나(0.5/칸, floor 정수 정산, PostResetBonus, Root/Anchored 등 이동 봉쇄 시 미적용)
-        if (faction == CharacterFaction.Player && curMoveRange > 0 && !IsRooted() && !IsAnchored())
-        {
-            int unusedMoveBonus = Mathf.FloorToInt((curMoveRange * UnusedMoveRangeStaminaPerTile) + StaminaBoundaryEpsilon);
-            info.postResetBonusStamina += unusedMoveBonus;
-        }
-
         if (eventBus != null)
         {
             CombatEventDispatcher.DispatchCalculateTurnEndStamina(eventBus, ref info);
@@ -1674,17 +1699,6 @@ public class Character : MonoBehaviour, IDamageable
 
         currentState = CharacterState.Idle;
         isDead = false;
-    }
-
-    /// <summary>
-    /// 턴 시작 시 호출하여 이동 관련 스탯 초기화
-    /// </summary>
-    public void ResetMoveStat()
-    {
-        if (curCharacterStat != null)
-        {
-            curMoveRange = curCharacterStat.moveRange;
-        }
     }
 
     #endregion
@@ -2492,6 +2506,16 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
+    /// 일반 자발적 이동(걷기)이 봉쇄된 상태인지 판정합니다.
+    /// 사망·기절(Stun)·속박(Root)·고정(Anchored)·폭주기관차(Juggernaut) 활성 시 true를 반환합니다.
+    /// (강제 이동·카드 돌진/순간이동과는 별도 경계로 유지됩니다.)
+    /// </summary>
+    public bool IsVoluntaryMoveBlocked()
+    {
+        return isDead || IsIncapacitated() || IsRooted() || IsAnchored() || isJuggernautActive;
+    }
+
+    /// <summary>
     /// 지정한 상태이상의 현재 스택 수를 반환합니다. 보유하지 않으면 0을 반환합니다.
     /// </summary>
     public int GetEffectStack(string effectName)
@@ -2794,7 +2818,7 @@ public class Character : MonoBehaviour, IDamageable
                         }
 
                         confirmedPath.Add(nextTile);
-                        bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Forced, triggerTileHazards: true, consumeMoveRange: false);
+                        bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Forced, triggerTileHazards: true, consumeMoveStamina: false);
                         currentCoord = nextCoord;
 
                         // 출혈·함정·장판 피격으로 이동 도중 사망한 경우 잔여 스텝 즉시 중단 (강제 이동은 Root에서도 계속 진행)
@@ -3155,7 +3179,7 @@ public class Character : MonoBehaviour, IDamageable
 
             if (nextTile == null) break;
 
-            bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: false);
+            bool canContinue = characterMove.StepToTile(nextTile, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: false);
             transform.position = nextTile.transform.position;
             currentCoord = nextTile.GetCoord();
             movedAny = true;

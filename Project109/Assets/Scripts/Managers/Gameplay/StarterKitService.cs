@@ -94,7 +94,7 @@ public static class StarterKitService
                 maxHealth = 100,
                 maxStamina = 12,
                 staminaRegenPerSecond = 4,
-                moveRange = 3,
+                moveStaminaCost = CharacterStat.DefaultMoveStaminaCost,
             };
         }
 
@@ -159,7 +159,7 @@ public static class StarterKitService
         // 시작 유물의 최대 체력 보너스가 적용된 최종 maxHealth 기준으로 체력을 최대치 회복
         player.character.curHealth = player.character.maxHealth;
 
-        Debug.Log($"[StarterKitService] 시작 키트 적용 완료 (키트: '{kitData.loadoutId}', 체력: {initialStat.maxHealth}, 스태미나: {initialStat.maxStamina}, 이동력: {initialStat.moveRange}).");
+        Debug.Log($"[StarterKitService] 시작 키트 적용 완료 (키트: '{kitData.loadoutId}', 체력: {initialStat.maxHealth}, 스태미나: {initialStat.maxStamina}, 이동 비용: {initialStat.moveStaminaCost}).");
         return true;
     }
 

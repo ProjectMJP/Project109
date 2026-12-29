@@ -711,7 +711,6 @@ public class BattleManager : IInitializable, IDisposable
         if (controller.controlledCharacter != null)
         {
             controller.controlledCharacter.UpdateShieldDuration(); // 턴 시작 시 실드 지속 시간 갱신 (만료 정산)
-            controller.controlledCharacter.ResetMoveStat();
         }
 
         if (CameraController.instance != null)

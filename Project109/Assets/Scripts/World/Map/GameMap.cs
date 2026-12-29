@@ -1543,7 +1543,7 @@ public class GameMap : MonoBehaviour
         HazardTargetFaction targetFaction,
         float damageAmount,
         float durationSeconds,
-        int moveRangePenalty = 0,
+        int moveStaminaCostPenalty = 0,
         string statusEffectId = null,
         int statusEffectStacks = 0,
         float statusEffectDuration = 0f)
@@ -1557,7 +1557,7 @@ public class GameMap : MonoBehaviour
             targetFaction,
             damageAmount,
             durationSeconds,
-            moveRangePenalty,
+            moveStaminaCostPenalty,
             statusEffectId,
             statusEffectStacks,
             statusEffectDuration);

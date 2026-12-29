@@ -30,20 +30,40 @@ public readonly struct TileHoverHintState
     public readonly TileHoverHintType HintType;
     public readonly Vector2 ScreenPosition;
     public readonly Tile HoveredTile;
+    public readonly int MoveStepCount;
+    public readonly int MoveStaminaCost;
+    public readonly int RemainingStaminaAfterMove;
+    public readonly int PredictedCarryStamina;
 
-    public TileHoverHintState(TileHoverHintType hintType, Vector2 screenPosition, Tile hoveredTile)
+    public TileHoverHintState(
+        TileHoverHintType hintType,
+        Vector2 screenPosition,
+        Tile hoveredTile,
+        int moveStepCount = 0,
+        int moveStaminaCost = 0,
+        int remainingStaminaAfterMove = 0,
+        int predictedCarryStamina = 0)
     {
         HintType = hintType;
         ScreenPosition = screenPosition;
         HoveredTile = hoveredTile;
+        MoveStepCount = moveStepCount;
+        MoveStaminaCost = moveStaminaCost;
+        RemainingStaminaAfterMove = remainingStaminaAfterMove;
+        PredictedCarryStamina = predictedCarryStamina;
     }
 
     public bool IsVisible => HintType != TileHoverHintType.None;
+    public bool HasMoveCostPreview => HintType == TileHoverHintType.MovableTile && MoveStaminaCost > 0;
 
     public bool EqualsState(TileHoverHintState other)
     {
         return HintType == other.HintType &&
                ReferenceEquals(HoveredTile, other.HoveredTile) &&
+               MoveStepCount == other.MoveStepCount &&
+               MoveStaminaCost == other.MoveStaminaCost &&
+               RemainingStaminaAfterMove == other.RemainingStaminaAfterMove &&
+               PredictedCarryStamina == other.PredictedCarryStamina &&
                (ScreenPosition - other.ScreenPosition).sqrMagnitude <= 0.25f;
     }
 }
@@ -141,6 +161,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
     private Card _lastNotifiedTargetingCard;
     private Card _keyboardSelectedCard;
     private bool _isBattleCameraZoomActive;
+    private bool _isTurnEnding;
 
     private Character _lockedFacingCharacter;
     private bool _hasLockedFacingCharacter;
@@ -488,6 +509,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     public void OnBattleStart(int? battleSeed = null)
     {
+        _isTurnEnding = false;
         int? deckSeed = null;
         if (battleSeed.HasValue)
         {
@@ -512,8 +534,10 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             _controlledCharacter.eventBus.Add<IOnBattleEnd>(this);
             _controlledCharacter.OnCharacterStateChanged -= HandleControlledCharacterStateChanged;
             _controlledCharacter.OnCharacterStateChanged += HandleControlledCharacterStateChanged;
-            _controlledCharacter.OnCharacterMoveRangeChanged -= HandleControlledCharacterMoveRangeChanged;
-            _controlledCharacter.OnCharacterMoveRangeChanged += HandleControlledCharacterMoveRangeChanged;
+            _controlledCharacter.OnCharacterStaminaChanged -= HandleControlledCharacterStaminaChanged;
+            _controlledCharacter.OnCharacterStaminaChanged += HandleControlledCharacterStaminaChanged;
+            _controlledCharacter.OnCharacterStatChanged -= HandleControlledCharacterStatChanged;
+            _controlledCharacter.OnCharacterStatChanged += HandleControlledCharacterStatChanged;
             if (_controlledCharacter.effectManager != null)
             {
                 _controlledCharacter.effectManager.OnEffectAdded -= HandleControlledCharacterEffectChanged;
@@ -529,6 +553,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     public void OnBattleEnd()
     {
+        _isTurnEnding = true;
         CancelCurrentState();
         if (GameMap.current != null)
         {
@@ -556,7 +581,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             _controlledCharacter.eventBus.Remove<IOnBattleEnd>(this);
             _controlledCharacter.OnCharacterStateChanged -= HandleControlledCharacterStateChanged;
-            _controlledCharacter.OnCharacterMoveRangeChanged -= HandleControlledCharacterMoveRangeChanged;
+            _controlledCharacter.OnCharacterStaminaChanged -= HandleControlledCharacterStaminaChanged;
+            _controlledCharacter.OnCharacterStatChanged -= HandleControlledCharacterStatChanged;
             if (_controlledCharacter.effectManager != null)
             {
                 _controlledCharacter.effectManager.OnEffectAdded -= HandleControlledCharacterEffectChanged;
@@ -600,6 +626,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     public void OnTurnStart()
     {
+        _isTurnEnding = false;
         _moveRequestToken++;
 
         // 1. 이벤트 버스 — 등록된 IOnTurnStart들 호출 (버프, 유물 등에서 AddBonusDrawThisTurn 호출 가능)
@@ -687,7 +714,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     /// <summary>
     /// 현재 플레이어가 내 턴 기본(Modeless) 상태에서 즉시 타일 좌클릭 이동을 수행할 수 있는지 판정합니다.
-    /// (Normal 상태, 턴 행동 가능, 잔여 이동력 > 0, 속박/고정 아님, 실제 이동 가능한 인접 타일 1개 이상 존재)
+    /// (Normal 상태, 턴 행동 가능, 1칸 이상 이동 가능한 스태미나 보유, 속박/고정/이동 봉쇄 아님, 실제 이동 가능한 인접 타일 1개 이상 존재)
     /// </summary>
     public bool CanMoveNow()
     {
@@ -696,9 +723,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return false;
         }
 
-        if (controlledCharacter.curMoveRange <= 0 ||
-            controlledCharacter.IsRooted() ||
-            controlledCharacter.IsAnchored())
+        if (controlledCharacter.IsVoluntaryMoveBlocked() ||
+            controlledCharacter.GetAffordableMoveTiles() <= 0)
         {
             return false;
         }
@@ -777,8 +803,28 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         }
     }
 
-    private void HandleControlledCharacterMoveRangeChanged(Character character)
+    private void HandleControlledCharacterStaminaChanged(Character character)
     {
+        if (_isTurnEnding || !IsPlayerTurnActive() || controlState != PlayerControlState.Normal)
+        {
+            return;
+        }
+
+        RefreshModelessMoveTiles();
+    }
+
+    private void HandleControlledCharacterStatChanged(Character character, int statId)
+    {
+        if (statId != StatTargetRegistry.MoveStaminaCostId && statId != StatTargetRegistry.MaxStaminaId)
+        {
+            return;
+        }
+
+        if (_isTurnEnding || !IsPlayerTurnActive() || controlState != PlayerControlState.Normal)
+        {
+            return;
+        }
+
         RefreshModelessMoveTiles();
     }
 
@@ -806,6 +852,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     public void OnTurnEnd()
     {
+        _isTurnEnding = true;
         _moveRequestToken++;
 
         // 1. 이벤트 버스 — 등록된 IOnTurnEnd들 호출
@@ -864,6 +911,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
             return;
         }
 
+        _isTurnEnding = true;
         _moveRequestToken++;
 
         if (controlState == PlayerControlState.TargetSelection)
@@ -1758,6 +1806,18 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         {
             ClearTileHoverHint();
         }
+        else if (hintType == TileHoverHintType.MovableTile)
+        {
+            int steps = (playerMove != null && playerMove.CurrentPreviewPath != null)
+                ? playerMove.CurrentPreviewPath.Count
+                : 0;
+            int moveCost = controlledCharacter.CalculateMoveStaminaCost(steps);
+            int remaining = Mathf.Max(0, controlledCharacter.CurStaminaInt - moveCost);
+            TurnEndStaminaInfo turnEndInfo = controlledCharacter.CalculateTurnEndStaminaForRemaining(remaining);
+            float carried = Character.ComputeCarriedStamina(remaining, controlledCharacter.overflowStamina, in turnEndInfo);
+            int carryInt = Mathf.FloorToInt(Mathf.Max(0f, carried) + Character.StaminaBoundaryEpsilon);
+            NotifyTileHoverHintChanged(new TileHoverHintState(hintType, screenPos, hoveredTile, steps, moveCost, remaining, carryInt));
+        }
         else
         {
             NotifyTileHoverHintChanged(new TileHoverHintState(hintType, screenPos, hoveredTile));
@@ -1766,7 +1826,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     /// <summary>
     /// 지정된 호버 타일에 표시할 조작 힌트 유형을 판정합니다.
-    /// - 이동 가능 타일: [L] 이동 · [R] 회전
+    /// - 이동 가능 타일: [L] 이동 (비용/잔여/이월) · [R] 회전
     /// - 적 타일: [L] 록온 · [R] 회전
     /// - 그 외 이동 불가 타일(본인 타일 제외): [R] 회전
     /// </summary>
@@ -1788,9 +1848,8 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
         if (playerMove != null &&
             playerMove.canMoveTiles != null &&
             playerMove.canMoveTiles.Contains(hoveredTile) &&
-            controlledCharacter.curMoveRange > 0 &&
-            !controlledCharacter.IsRooted() &&
-            !controlledCharacter.IsAnchored())
+            controlledCharacter.GetAffordableMoveTiles() > 0 &&
+            !controlledCharacter.IsVoluntaryMoveBlocked())
         {
             return TileHoverHintType.MovableTile;
         }

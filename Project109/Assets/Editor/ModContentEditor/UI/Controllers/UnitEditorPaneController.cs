@@ -422,9 +422,9 @@ namespace Project109.ModContentEditor.UI.Controllers
             regenField.RegisterValueChangedCallback(evt => { unit.characterStat.staminaRegenPerSecond = evt.newValue; NotifyModified(); });
             fold.Add(regenField);
 
-            var moveField = new IntegerField("moveRange") { value = unit.characterStat.moveRange };
+            var moveField = new IntegerField("moveStaminaCost (런타임 하한 1)") { value = unit.characterStat.moveStaminaCost };
             moveField.SetEnabled(!_isReadOnly);
-            moveField.RegisterValueChangedCallback(evt => { unit.characterStat.moveRange = evt.newValue; NotifyModified(); });
+            moveField.RegisterValueChangedCallback(evt => { unit.characterStat.moveStaminaCost = Math.Max(CharacterStat.MinMoveStaminaCost, evt.newValue); NotifyModified(); });
             fold.Add(moveField);
         }
 

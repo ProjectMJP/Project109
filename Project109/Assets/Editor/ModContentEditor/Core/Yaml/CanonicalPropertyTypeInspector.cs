@@ -83,7 +83,7 @@ namespace Project109.ModContentEditor.Core.Yaml
                         "maxHealth",
                         "maxStamina",
                         "staminaRegenPerSecond",
-                        "moveRange"
+                        "moveStaminaCost"
                     })
                 },
                 {

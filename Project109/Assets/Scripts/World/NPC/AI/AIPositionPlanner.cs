@@ -189,19 +189,24 @@ public static class AIPositionPlanner
     }
 
     /// <summary>
-    /// 적의 최대 이동력 범위에 맞춰 실제 이동할 수 있는 타일을 중간 지점으로 축소/선정합니다.
-    /// moveRangeOverride가 지정되면 현재 이동력 대신 해당 예산을 기준으로 계산합니다.
+    /// 가용 이동 스태미나 예산(또는 지정 스텝 예산)에 맞춰 실제 이동할 수 있는 타일을 중간 지점으로 축소/선정합니다.
+    /// moveStepBudgetOverride가 지정되면 현재 스태미나 기준 이동 가능 칸수 대신 해당 칸수 예산을 기준으로 계산합니다.
     /// </summary>
-    public static Tile GetClampedMoveTarget(Character caster, Tile finalDestination, GameMap gameMap, int? moveRangeOverride = null)
+    public static Tile GetClampedMoveTarget(
+        Character caster,
+        Tile finalDestination,
+        GameMap gameMap,
+        int? moveStepBudgetOverride = null,
+        bool consumeCache = true)
     {
         if (caster == null || finalDestination == null || gameMap == null) return null;
 
         Tile currentTile = (caster.characterMove != null) ? caster.characterMove.GetCurrentTile() : null;
         if (currentTile == null || currentTile == finalDestination) return currentTile;
 
-        // 이번 턴 남은 이동 가능 칸수 또는 지정 예산 확인 (0 이하이면 이동 불가)
-        int maxMoveRange = Mathf.Max(0, moveRangeOverride ?? caster.curMoveRange);
-        if (maxMoveRange <= 0) return currentTile;
+        // 가용 스태미나 기준 이동 가능 칸수 또는 지정 스텝 예산 확인 (0 이하이면 이동 불가)
+        int maxMoveSteps = Mathf.Max(0, moveStepBudgetOverride ?? caster.GetAffordableMoveTiles());
+        if (maxMoveSteps <= 0) return currentTile;
 
         List<List<Tile>> tileMap = gameMap.GetTileMap();
         RoutePathfinding pathfinder = RoutePathfinding.Shared;
@@ -216,14 +221,14 @@ public static class AIPositionPlanner
             caps,
             caster,
             DefaultHazardPenaltyCost,
-            consumeCache: true))
+            consumeCache: consumeCache))
         {
             pathfinder.TilePathfindingNonAlloc(currentTile, finalDestination, tileMap, _pathScratch, caps, caster, DefaultHazardPenaltyCost, out _);
         }
         if (_pathScratch.Count == 0) return currentTile;
 
-        // 이동 사거리 한도로 경로 자르기
-        int targetIndex = Mathf.Min(_pathScratch.Count - 1, maxMoveRange - 1);
+        // 가용 이동 칸수 한도로 경로 자르기
+        int targetIndex = Mathf.Min(_pathScratch.Count - 1, maxMoveSteps - 1);
 
         // 잘린 도착 지점이 다른 살아있는 유닛에 의해 점유되어 있다면, 역순으로 거슬러 올라가며 비어있는 타일 선택
         while (targetIndex >= 0)

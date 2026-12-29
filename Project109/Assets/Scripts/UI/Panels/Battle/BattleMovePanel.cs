@@ -62,18 +62,16 @@ public class BattleMovePanel : UIPanelBase
     }
 
     /// <summary>
-    /// 캐릭터의 현재 남은 이동 가능 칸수 및 최대 이동 거리를 받아 텍스트를 갱신합니다.
+    /// 캐릭터의 현재 보유 스태미나 기준 이동 가능 칸수 및 1칸 이동 비용을 받아 텍스트를 갱신합니다.
     /// </summary>
     public void RefreshMoveInfo(Character character)
     {
         if (character == null) return;
 
-        int remainingTiles = character.curMoveRange;
-        int maxTiles = (character.curCharacterStat != null)
-            ? character.curCharacterStat.moveRange
-            : character.curMoveRange;
+        int affordableTiles = character.GetAffordableMoveTiles();
+        int costPerTile = character.CurrentMoveStaminaCost;
 
-        RefreshMoveInfo(remainingTiles, maxTiles);
+        RefreshMoveInfo(affordableTiles, costPerTile);
     }
 
     /// <summary>

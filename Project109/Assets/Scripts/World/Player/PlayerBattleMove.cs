@@ -41,7 +41,7 @@ public class PlayerBattleMove
         if (characterMove == null) return false;
 
         Character ch = characterMove.character;
-        if (ch != null && (ch.isDead || ch.curMoveRange <= 0 || ch.IsRooted() || ch.IsAnchored()))
+        if (ch != null && (ch.IsVoluntaryMoveBlocked() || ch.GetAffordableMoveTiles() <= 0))
         {
             return false;
         }
@@ -84,7 +84,7 @@ public class PlayerBattleMove
         if (gameMap == null) return;
 
         int maxDistance = (characterMove.character != null)
-            ? characterMove.character.curMoveRange
+            ? characterMove.character.GetAffordableMoveTiles()
             : 0;
         if (canMoveTiles == null) canMoveTiles = new List<Tile>();
         gameMap.GetReachableTiles(currentTile, maxDistance, characterMove, canMoveTiles);
@@ -119,7 +119,7 @@ public class PlayerBattleMove
         if (characterMove.character != null &&
             (characterMove.character.isDead ||
              characterMove.character.currentState != CharacterState.Idle ||
-             characterMove.character.curMoveRange <= 0))
+             characterMove.character.GetAffordableMoveTiles() <= 0))
         {
             ClearMoveRoutePreviewVisualOnly();
             return;
@@ -141,7 +141,7 @@ public class PlayerBattleMove
 
         gameMap.FindPathNonAlloc(startTile, hoveredTile, _previewPathBuffer, characterMove.capabilities);
         if (_previewPathBuffer.Count == 0 ||
-            (characterMove.character != null && _previewPathBuffer.Count > characterMove.character.curMoveRange))
+            (characterMove.character != null && !characterMove.character.CanAffordMoveSteps(_previewPathBuffer.Count)))
         {
             ClearMoveRoutePreviewVisualOnly();
             return;
@@ -221,9 +221,10 @@ public class PlayerBattleMove
 
         if (canMoveTiles.Contains(targetTile))
         {
-            if (characterMove.character != null && (characterMove.character.curMoveRange <= 0 || characterMove.character.IsRooted() || characterMove.character.IsAnchored()))
+            if (characterMove.character != null &&
+                (characterMove.character.IsVoluntaryMoveBlocked() || characterMove.character.GetAffordableMoveTiles() <= 0))
             {
-                Debug.LogWarning("[PlayerBattleMove] 이동 가능 거리가 부족하거나 속박(Root)/고정(Anchored) 상태여서 이동할 수 없습니다.");
+                Debug.LogWarning("[PlayerBattleMove] 이동에 필요한 스태미나가 부족하거나 속박(Root)/고정(Anchored)/이동 봉쇄 상태여서 이동할 수 없습니다.");
                 return false;
             }
 
@@ -247,14 +248,15 @@ public class PlayerBattleMove
                 List<Tile> movePath = gameMap.FindPath(startTile, targetTile, caps);
                 if (movePath != null && movePath.Count > 0)
                 {
-                    if (characterMove.character != null && movePath.Count > characterMove.character.curMoveRange)
+                    if (characterMove.character != null && !characterMove.character.CanAffordMoveSteps(movePath.Count))
                     {
-                        Debug.LogWarning($"[PlayerBattleMove] 실제 경로 거리({movePath.Count})가 남은 이동력({characterMove.character.curMoveRange})을 초과하여 이동할 수 없습니다.");
+                        int requiredStamina = characterMove.character.CalculateMoveStaminaCost(movePath.Count);
+                        Debug.LogWarning($"[PlayerBattleMove] 실제 경로 비용({requiredStamina}, {movePath.Count}칸)이 보유 스태미나({characterMove.character.CurStaminaInt})를 초과하여 이동할 수 없습니다.");
                         return false;
                     }
 
-                    // 실제 이동한 스텝 단위로 curMoveRange 차감 (Root/Stun 중단 시 실제 이동 칸만 차감)
-                    characterMove.MoveAlongPath(movePath, targetTile, onComplete: onMoveCompleted, trackCamera: true, consumeMoveRange: true);
+                    // 실제 이동한 스텝 단위로 이동 스태미나 차감 (Root/Stun/AcidZone 중단 시 실제 이동 칸만 차감)
+                    characterMove.MoveAlongPath(movePath, targetTile, onComplete: onMoveCompleted, trackCamera: true, consumeMoveStamina: true);
                     return true;
                 }
             }

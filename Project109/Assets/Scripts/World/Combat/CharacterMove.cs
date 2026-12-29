@@ -106,9 +106,10 @@ public class CharacterMove
 
     /// <summary>
     /// 1칸 스텝 이동을 논리적으로 확정하고 출혈(기존 보유분) → 함정 → 장판(FIFO)을 정산합니다.
-    /// 이동력 차감이 활성화된 경우 실제 이동한 1칸만 차감하며, 사망·기절·속박(자발 이동)으로 중단해야 하면 false를 반환합니다.
+    /// 이동 스태미나 차감이 활성화된 경우 진입 직전 단가만큼 실제 이동한 1칸만 스태미나에서 차감하며,
+    /// 스태미나 부족·사망·기절·속박·고정(자발 이동)으로 중단해야 하면 false를 반환합니다.
     /// </summary>
-    public bool StepToTile(Tile nextTile, MoveFlag moveFlags = MoveFlag.Normal, bool triggerTileHazards = true, bool consumeMoveRange = false)
+    public bool StepToTile(Tile nextTile, MoveFlag moveFlags = MoveFlag.Normal, bool triggerTileHazards = true, bool consumeMoveStamina = false)
     {
         if (this.character == null || this.character.isDead || nextTile == null)
         {
@@ -117,12 +118,22 @@ public class CharacterMove
 
         bool isForced = moveFlags.HasFlag(MoveFlag.Forced);
         bool tileChanged = nextTile != currentTile;
+        int stepStaminaCost = 0;
+
+        if (consumeMoveStamina && tileChanged)
+        {
+            if (!isForced && (this.character.IsVoluntaryMoveBlocked() || !this.character.CanAffordMoveSteps(1)))
+            {
+                return false;
+            }
+            stepStaminaCost = this.character.CurrentMoveStaminaCost;
+        }
 
         SetCurrentTile(nextTile, triggerTileHazards: triggerTileHazards, moveFlags: moveFlags);
 
-        if (consumeMoveRange && tileChanged && this.character != null)
+        if (consumeMoveStamina && tileChanged && stepStaminaCost > 0 && this.character != null && !this.character.isDead)
         {
-            this.character.curMoveRange = Mathf.Max(0, this.character.curMoveRange - 1);
+            this.character.SpendStamina(this.character, stepStaminaCost, StaminaFlag.Normal);
         }
 
         if (this.character == null || this.character.isDead)
@@ -130,21 +141,27 @@ public class CharacterMove
             return false;
         }
 
-        if (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored()))
+        if (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored() ||
+            (consumeMoveStamina && this.character.isJuggernautActive)))
         {
-            // 아군 점유 타일을 통과하던 도중 CC(Root/Stun)로 중단되면 직전 비점유 안전 타일로 점유를 복구해 중복 점유를 방지한다.
-            if (currentTile != null && currentTile.occupyingCharacter != this.character &&
-                _lastUnoccupiedSafeTile != null && _lastUnoccupiedSafeTile.occupyingCharacter == null)
-            {
-                currentTile = _lastUnoccupiedSafeTile;
-                currentTile.occupyingCharacter = this.character;
-                Vector3 safePos = currentTile.transform.position;
-                this.character.transform.position = new Vector3(safePos.x, this.character.transform.position.y, safePos.z);
-            }
+            RestoreToLastUnoccupiedSafeTileIfPassingThroughAlly();
             return false;
         }
 
         return true;
+    }
+
+    private void RestoreToLastUnoccupiedSafeTileIfPassingThroughAlly()
+    {
+        // 아군 점유 타일을 통과하던 도중 CC(Root/Stun) 또는 스태미나 부족으로 중단되면 직전 비점유 안전 타일로 점유를 복구해 중복 점유를 방지한다.
+        if (currentTile != null && currentTile.occupyingCharacter != this.character &&
+            _lastUnoccupiedSafeTile != null && _lastUnoccupiedSafeTile.occupyingCharacter == null)
+        {
+            currentTile = _lastUnoccupiedSafeTile;
+            currentTile.occupyingCharacter = this.character;
+            Vector3 safePos = currentTile.transform.position;
+            this.character.transform.position = new Vector3(safePos.x, this.character.transform.position.y, safePos.z);
+        }
     }
 
     /// <summary>
@@ -643,7 +660,7 @@ public class CharacterMove
         CombatVFXServiceLocator.Play(in req);
     }
 
-    public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveRange = false)
+    public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false)
     {
         if (activeMoveCoroutine != null && this.character != null)
         {
@@ -680,7 +697,7 @@ public class CharacterMove
             return;
         }
 
-        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveRange));
+        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina));
     }
 
     /// <summary>
@@ -787,7 +804,7 @@ public class CharacterMove
         onComplete?.Invoke();
     }
 
-    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveRange = false)
+    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false)
     {
         // 1. 이동 직전 이벤트 (IOnBeforeMove / IOnBeforeForcedMove)
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
@@ -898,12 +915,14 @@ public class CharacterMove
         int currentIndex = 0;
         int lastSidestepTriggeredIndex = -1;
         int lastDustStepIndex = -1;
+        int lastStaminaCheckedIndex = -1;
         int moveDustPresetId = ResolveMoveDustPreset(moveFlags, speedMultiplier);
         bool interruptedMidPath = false;
         while (currentIndex < movePath.Count)
         {
             if (this.character == null || this.character.isDead ||
-                (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored())))
+                (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored() ||
+                 (consumeMoveStamina && this.character.isJuggernautActive))))
             {
                 interruptedMidPath = true;
                 break;
@@ -914,6 +933,17 @@ public class CharacterMove
             {
                 currentIndex++;
                 continue;
+            }
+
+            if (consumeMoveStamina && !isForced && currentIndex != lastStaminaCheckedIndex)
+            {
+                lastStaminaCheckedIndex = currentIndex;
+                if (stepTile != currentTile && !this.character.CanAffordMoveSteps(1))
+                {
+                    RestoreToLastUnoccupiedSafeTileIfPassingThroughAlly();
+                    interruptedMidPath = true;
+                    break;
+                }
             }
 
             if (currentIndex != lastDustStepIndex && moveDustPresetId != CombatVFXPresetRegistry.NoneId)
@@ -978,8 +1008,8 @@ public class CharacterMove
             if (Vector3.Distance(this.character.transform.position, targetPos) < 0.1f)
             {
                 this.character.transform.position = targetPos;
-                // 중간 타일 1칸 스텝 정산: 출혈(기존 보유분) → 함정 → 장판(FIFO) → 사망/Stun/Root 중단 + 실제 이동 칸만 차감
-                bool canContinue = StepToTile(stepTile, moveFlags, triggerTileHazards: true, consumeMoveRange: consumeMoveRange);
+                // 중간 타일 1칸 스텝 정산: 출혈(기존 보유분) → 함정 → 장판(FIFO) → 실제 이동 칸 스태미나 차감 → 사망/Stun/Root 중단
+                bool canContinue = StepToTile(stepTile, moveFlags, triggerTileHazards: true, consumeMoveStamina: consumeMoveStamina);
                 currentIndex++;
 
                 if (!canContinue)
@@ -1058,7 +1088,7 @@ public class CharacterMove
         }
         SetFacingDirection(_facingDirection, true);
 
-        StepToTile(destinationTile, moveFlags, triggerTileHazards: true, consumeMoveRange: consumeMoveRange);
+        StepToTile(destinationTile, moveFlags, triggerTileHazards: true, consumeMoveStamina: consumeMoveStamina);
 
         if (this.character == null || this.character.isDead)
         {

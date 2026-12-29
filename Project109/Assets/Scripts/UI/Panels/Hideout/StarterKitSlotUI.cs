@@ -354,17 +354,17 @@ public class StarterKitSlotUI : MonoBehaviour
         int maxHp = stat != null ? Mathf.RoundToInt(stat.maxHealth) : 100;
         int maxStamina = stat != null ? Mathf.RoundToInt(stat.maxStamina) : Mathf.RoundToInt(Character.DefaultMaxStamina);
         float regenRate = stat != null ? stat.staminaRegenPerSecond : Character.DefaultStaminaRegenPerSecond;
-        int moveRange = stat != null ? stat.moveRange : 3;
+        int moveCost = stat != null && stat.moveStaminaCost > 0 ? stat.moveStaminaCost : CharacterStat.DefaultMoveStaminaCost;
         int drawCount = _kitData.baseDrawCount > 0 ? _kitData.baseDrawCount : 5;
 
         string hpLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MaxHealthId);
         string staminaLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MaxStaminaId);
-        string moveLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MoveRangeId);
+        string moveLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MoveStaminaCostId);
 
         var sb = new System.Text.StringBuilder(128);
         sb.Append(hpLabel).Append(' ').Append(maxHp)
           .Append("  |  ").Append(staminaLabel).Append(' ').Append(maxStamina)
-          .Append("  |  ").Append(moveLabel).Append(' ').Append(moveRange);
+          .Append("  |  ").Append(moveLabel).Append(' ').Append(moveCost);
 
         if (stat != null && stat.CustomStatEntries != null && stat.CustomStatEntries.Count > 0)
         {

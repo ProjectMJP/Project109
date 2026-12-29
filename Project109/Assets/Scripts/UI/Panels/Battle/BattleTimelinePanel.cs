@@ -64,6 +64,7 @@ public class BattleTimelinePanel : UIPanelBase
 
     // 호버 및 미리보기 상태
     private bool _isEndTurnHovered;
+    private int _hoveredMoveStaminaCost;
     private Card _hoveredCard;
     private Card _targetingCard;
     private Character _targetingHoveredCharacter;
@@ -276,6 +277,27 @@ public class BattleTimelinePanel : UIPanelBase
     {
         if (_hoveredCard == null) return;
         _hoveredCard = null;
+        RefreshGhostPreview();
+    }
+
+    /// <summary>
+    /// 이동 가능 타일 호버 시 예상 이동 스태미나 소모량을 타임라인 고스트 슬롯으로 미리보기합니다.
+    /// </summary>
+    public void SetMoveHoverPreview(int moveStaminaCost)
+    {
+        int clamped = Mathf.Max(0, moveStaminaCost);
+        if (_hoveredMoveStaminaCost == clamped) return;
+        _hoveredMoveStaminaCost = clamped;
+        RefreshGhostPreview();
+    }
+
+    /// <summary>
+    /// 이동 타일 호버 이탈 시 이동 비용 미리보기 고스트 슬롯을 정리합니다.
+    /// </summary>
+    public void ClearMoveHoverPreview()
+    {
+        if (_hoveredMoveStaminaCost == 0) return;
+        _hoveredMoveStaminaCost = 0;
         RefreshGhostPreview();
     }
 
@@ -877,27 +899,40 @@ public class BattleTimelinePanel : UIPanelBase
     {
         Card activeCard = _hoveredCard != null ? _hoveredCard : _targetingCard;
         Character explicitTarget = _hoveredCard != null ? null : _targetingHoveredCharacter;
+        bool hasMovePreview = activeCard == null && _hoveredMoveStaminaCost > 0;
 
-        if (_battleManager == null || activeCard == null || slotContainer == null || slotPrefab == null || !IsPlayerTurnActive(out Character playerChar))
+        if (_battleManager == null || (activeCard == null && !hasMovePreview) || slotContainer == null || slotPrefab == null || !IsPlayerTurnActive(out Character playerChar))
         {
             _currentPreview = TimelinePreviewRequest.None;
             HideGhostSlots();
             return;
         }
 
-        _battleManager.FillAllCombatantsNonAlloc(_combatantsScratch);
-        try
+        if (activeCard != null)
         {
-            _currentPreview = _previewBuilder.BuildPreviewRequest(
-                activeCard,
-                playerChar,
-                explicitTarget,
-                _combatantsScratch);
+            _battleManager.FillAllCombatantsNonAlloc(_combatantsScratch);
+            try
+            {
+                _currentPreview = _previewBuilder.BuildPreviewRequest(
+                    activeCard,
+                    playerChar,
+                    explicitTarget,
+                    _combatantsScratch);
+            }
+            finally
+            {
+                _combatantsScratch.Clear();
+            }
         }
-        finally
+        else
         {
-            _combatantsScratch.Clear();
+            _currentPreview = new TimelinePreviewRequest
+            {
+                hasPreview = true,
+                casterStaminaSpent = _hoveredMoveStaminaCost
+            };
         }
+
         if (!_currentPreview.hasPreview)
         {
             HideGhostSlots();
@@ -1040,6 +1075,7 @@ public class BattleTimelinePanel : UIPanelBase
     private void ClearAllHoverState()
     {
         _isEndTurnHovered = false;
+        _hoveredMoveStaminaCost = 0;
         _hoveredCard = null;
         _targetingCard = null;
         _targetingHoveredCharacter = null;

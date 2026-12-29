@@ -46,7 +46,7 @@ public readonly struct StatTargetMetadata
 /// <summary>
 /// 캐릭터 스탯 대상(StatTarget)의 문자열 키와 정수 ID 간 양방향 매핑, 네임스페이스 정규화("modId:stat"),
 /// 다국어 표시 이름 조회("stat.&lt;key&gt;.name")를 관리하는 전역 레지스트리입니다.
-/// - 엔진 기본 4종 스탯(0=MaxStamina, 1=StaminaRegen, 2=MaxHealth, 3=MoveRange)을 불변 ID로 예약하며,
+/// - 엔진 기본 4종 스탯(0=MaxStamina, 1=StaminaRegen, 2=MaxHealth, 3=MoveStaminaCost)을 불변 ID로 예약하며,
 ///   Core 및 유저 모드 커스텀 스탯은 YAML/Stats/*.yaml에서 Core -> 유저 모드(폴더명 오름차순) 순으로 결정론적 등록됩니다.
 /// - 전투 핫패스(BattleTick, EvaluateStat)는 정수 ID로 무할당 인덱싱하며,
 ///   세이브 JSON 및 YAML 데이터에는 정수 ID가 아닌 정규 문자열 키만 기록합니다.
@@ -65,8 +65,8 @@ public static class StatTargetRegistry
     public const string MaxHealthKey = "MaxHealth";
     public const int MaxHealthId = 2;
 
-    public const string MoveRangeKey = "MoveRange";
-    public const int MoveRangeId = 3;
+    public const string MoveStaminaCostKey = "MoveStaminaCost";
+    public const int MoveStaminaCostId = 3;
 
     public const int BuiltInStatCount = 4;
 
@@ -146,10 +146,10 @@ public static class StatTargetRegistry
             allowOverrideBuiltInFormula: true);
 
         RegisterInternal(
-            MoveRangeKey,
-            displayName: "이동력",
-            defaultBaseValue: 0f,
-            minClamp: 0f,
+            MoveStaminaCostKey,
+            displayName: "이동 비용",
+            defaultBaseValue: 4f,
+            minClamp: 1f,
             hasMaxClamp: false,
             maxClamp: float.PositiveInfinity,
             isInteger: true,

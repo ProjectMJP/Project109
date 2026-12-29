@@ -42,7 +42,7 @@ namespace Project109.ModContentEditor.Core.Yaml
             (typeof(CharacterStat), "maxHealth"),
             (typeof(CharacterStat), "maxStamina"),
             (typeof(CharacterStat), "staminaRegenPerSecond"),
-            (typeof(CharacterStat), "moveRange"),
+            (typeof(CharacterStat), "moveStaminaCost"),
 
             // DialogueData / DialogueNode / ChoiceData 기본 출력 키
             (typeof(DialogueData), "dialogueID"),

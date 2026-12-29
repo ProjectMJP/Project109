@@ -17,7 +17,7 @@ public class TimedTileZone : ITileHazard
     public float DamageAmount { get; private set; }
     public float RemainingDuration { get; private set; }
     public bool IsPermanent => RemainingDuration < 0f;
-    public int MoveRangePenalty { get; private set; }
+    public int MoveStaminaCostPenalty { get; private set; }
     public string StatusEffectId { get; private set; }
     public int StatusEffectStacks { get; private set; }
     public float StatusEffectDuration { get; private set; }
@@ -29,7 +29,7 @@ public class TimedTileZone : ITileHazard
         HazardTargetFaction targetFaction,
         float damageAmount,
         float durationSeconds,
-        int moveRangePenalty = 0,
+        int moveStaminaCostPenalty = 0,
         string statusEffectId = null,
         int statusEffectStacks = 0,
         float statusEffectDuration = 0f)
@@ -39,7 +39,7 @@ public class TimedTileZone : ITileHazard
         TargetFaction = targetFaction;
         DamageAmount = Mathf.Max(0f, damageAmount);
         RemainingDuration = durationSeconds;
-        MoveRangePenalty = Mathf.Max(0, moveRangePenalty);
+        MoveStaminaCostPenalty = Mathf.Max(0, moveStaminaCostPenalty);
         StatusEffectId = statusEffectId ?? string.Empty;
         StatusEffectStacks = Mathf.Max(0, statusEffectStacks);
         StatusEffectDuration = statusEffectDuration;
@@ -82,17 +82,16 @@ public class TimedTileZone : ITileHazard
 
         if (unit.isDead) return;
 
-        if (MoveRangePenalty > 0)
+        if (MoveStaminaCostPenalty > 0)
         {
             unit.AddOrRefreshStatModifier(
                 _slowModifierId,
-                StatTargetRegistry.MoveRangeId,
+                StatTargetRegistry.MoveStaminaCostId,
                 StatModifierOp.Flat,
-                -MoveRangePenalty,
+                MoveStaminaCostPenalty,
                 StatModifierLifetime.UntilTurnEnd,
                 0,
                 isBattleScoped: true);
-            unit.curMoveRange = Mathf.Max(0, unit.curMoveRange - MoveRangePenalty);
         }
 
         if (!string.IsNullOrEmpty(StatusEffectId) && StatusEffectStacks > 0)
@@ -111,7 +110,7 @@ public class TimedTileZone : ITileHazard
         if (incoming is TimedTileZone other && !ReferenceEquals(other, this))
         {
             DamageAmount = Mathf.Max(DamageAmount, other.DamageAmount);
-            MoveRangePenalty = Mathf.Max(MoveRangePenalty, other.MoveRangePenalty);
+            MoveStaminaCostPenalty = Mathf.Max(MoveStaminaCostPenalty, other.MoveStaminaCostPenalty);
             if (other.IsPermanent || IsPermanent)
             {
                 RemainingDuration = -1f;

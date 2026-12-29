@@ -1198,7 +1198,7 @@ public static class SaveSystem
                 maxHealth = 100,
                 maxStamina = 12,
                 staminaRegenPerSecond = 4,
-                moveRange = 3,
+                moveStaminaCost = CharacterStat.DefaultMoveStaminaCost,
             };
 
         player.character.InitializeStat(fallbackStat);
@@ -1569,7 +1569,7 @@ public static class SaveSystem
                 maxHealth = 100f,
                 maxStamina = 12f,
                 staminaRegenPerSecond = 4f,
-                moveRange = 3,
+                moveStaminaCost = CharacterStat.DefaultMoveStaminaCost,
             };
         }
 

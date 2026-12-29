@@ -255,55 +255,19 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             ? controlledCharacter.characterMove.GetCurrentTile()
             : null;
 
-        bool requiresHostile = RequiresHostileTarget(plannedCard.cardData);
-        Tile moveTarget = null;
-
-        // [실시간 사거리 및 이동 계획 계산]
-        if (requiresHostile && hostileTarget != null && gameMap != null && currentTile != null)
-        {
-            Tile optimalDest = AIPositionPlanner.PlanOptimalPosition(
-                controlledCharacter,
-                hostileTarget,
-                plannedCard,
-                gameMap);
-
-            if (optimalDest != null)
-            {
-                moveTarget = AIPositionPlanner.GetClampedMoveTarget(
-                    controlledCharacter,
-                    optimalDest,
-                    gameMap,
-                    controlledCharacter.curMoveRange);
-            }
-        }
-        else if (!requiresHostile && _nextAdvanceBeforeCast && hostileTarget != null && gameMap != null && currentTile != null)
-        {
-            Tile approachDest = AIPositionPlanner.PlanApproachPosition(
-                controlledCharacter,
-                hostileTarget,
-                gameMap,
-                desiredMinDistance: 1);
-
-            if (approachDest != null)
-            {
-                moveTarget = AIPositionPlanner.GetClampedMoveTarget(
-                    controlledCharacter,
-                    approachDest,
-                    gameMap,
-                    controlledCharacter.curMoveRange);
-            }
-        }
+        // [실시간 이동 비용 + 카드 시전 잔여 스태미나 통합 예산 계산]
+        PlanMoveAndCastDecision(
+            plannedCard,
+            controlledCharacter != null ? controlledCharacter.CurStaminaInt : 0,
+            hostileTarget,
+            gameMap,
+            currentTile,
+            out Tile moveTarget,
+            out bool canPlayCardAfterMove,
+            out bool canReachTarget);
 
         bool shouldMove = (moveTarget != null && moveTarget != currentTile);
-        bool canPlayCard = plannedCard.CanPlay(controlledCharacter);
-        bool canUseCard = canPlayCard;
-
-        // 이동 후 도착 예정 타일 기준 타깃 사거리 만족 여부 최종 검증 (MoveOnly 예고와 실행 100% 일치 보장)
-        if (canUseCard && requiresHostile)
-        {
-            Tile finalTile = (moveTarget != null) ? moveTarget : currentTile;
-            canUseCard = IsHostileInCardRangeAndLoS(plannedCard, finalTile, hostileTarget, gameMap);
-        }
+        bool canUseCard = canPlayCardAfterMove && canReachTarget;
 
         if (!canUseCard)
         {
@@ -711,7 +675,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             Tile optimalDest = AIPositionPlanner.PlanOptimalPosition(controlledCharacter, hostileTarget, plannedCard, gameMap);
             if (optimalDest != null && optimalDest != currentTile)
             {
-                Tile nextStepTile = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, optimalDest, gameMap, moveRangeOverride: 1);
+                Tile nextStepTile = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, optimalDest, gameMap, moveStepBudgetOverride: 1);
                 if (nextStepTile != null && nextStepTile != currentTile)
                 {
                     lookTargetTile = nextStepTile;
@@ -1070,41 +1034,32 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             ? controlledCharacter.curStamina
             : (controlledCharacter.curCharacterStat != null ? controlledCharacter.curCharacterStat.maxStamina : controlledCharacter.curStamina);
 
-        int moveBudget = isTurnStart
-            ? controlledCharacter.curMoveRange
-            : (controlledCharacter.curCharacterStat != null ? controlledCharacter.curCharacterStat.moveRange : controlledCharacter.curMoveRange);
-
         Character hostileTarget = FindClosestHostile();
         GameMap gameMap = ResolveGameMap();
         Tile currentTile = (controlledCharacter.characterMove != null) ? controlledCharacter.characterMove.GetCurrentTile() : null;
-        bool requiresHostile = RequiresHostileTarget(cardData);
 
-        Tile moveTarget = null;
-        if (requiresHostile && hostileTarget != null && gameMap != null && currentTile != null)
-        {
-            Tile optimalDest = AIPositionPlanner.PlanOptimalPosition(controlledCharacter, hostileTarget, plannedCard, gameMap);
-            if (optimalDest != null)
-            {
-                moveTarget = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, optimalDest, gameMap, moveBudget);
-            }
-        }
-        else if (!requiresHostile && _nextAdvanceBeforeCast && hostileTarget != null && gameMap != null && currentTile != null)
-        {
-            Tile approachDest = AIPositionPlanner.PlanApproachPosition(controlledCharacter, hostileTarget, gameMap, desiredMinDistance: 1);
-            if (approachDest != null)
-            {
-                moveTarget = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, approachDest, gameMap, moveBudget);
-            }
-        }
+        PlanMoveAndCastDecision(
+            plannedCard,
+            expectedStamina,
+            hostileTarget,
+            gameMap,
+            currentTile,
+            out Tile moveTarget,
+            out bool canPlayCardAfterMove,
+            out bool canReachTarget);
 
         bool requiresMove = (moveTarget != null && moveTarget != currentTile);
 
-        // 3. 스태미나 및 무장해제(Disarm) 등 시전 가능 조건 평가
-        if (!plannedCard.CanPlayWithStamina(controlledCharacter, expectedStamina))
+        // 3. 스태미나(이동+시전 예산) 및 무장해제(Disarm) 등 시전 가능 조건 평가
+        if (!canPlayCardAfterMove)
         {
+            EnemyIntentType fallbackType = requiresMove
+                ? EnemyIntentType.MoveOnly
+                : (RequiresHostileTarget(cardData) && hostileTarget == null ? EnemyIntentType.None : EnemyIntentType.Stunned);
+
             _currentIntent = new EnemyIntentInfo
             {
-                intentType = requiresMove ? EnemyIntentType.MoveOnly : EnemyIntentType.Stunned,
+                intentType = fallbackType,
                 cardId = _nextPlannedCardId,
                 plannedCard = plannedCard,
                 targetCharacter = requiresMove ? hostileTarget : null,
@@ -1112,20 +1067,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                 requiresMove = requiresMove,
                 canReachTarget = false,
                 estimatedValue = 0,
-                isValid = true
+                isValid = (fallbackType != EnemyIntentType.None)
             };
             UpdateIntentHUD();
             return;
         }
 
         // 4. 이동 후 도착 예정 타일 기준 타깃 사거리 및 직사 사선 도달 가능 여부 판정
-        bool canReachTarget = true;
-        if (requiresHostile)
-        {
-            Tile finalTile = (moveTarget != null) ? moveTarget : currentTile;
-            canReachTarget = IsHostileInCardRangeAndLoS(plannedCard, finalTile, hostileTarget, gameMap);
-        }
-
         if (!canReachTarget)
         {
             EnemyIntentType resolvedFallback = requiresMove
@@ -1239,7 +1187,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         {
             resolvedType = EnemyIntentType.Buff;
         }
-        else if (requiresHostile || cardData.parsedTargetType == TargetType.AllEnemies)
+        else if (RequiresHostileTarget(cardData) || cardData.parsedTargetType == TargetType.AllEnemies)
         {
             resolvedType = EnemyIntentType.Debuff;
         }
@@ -1281,6 +1229,118 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             || targetType == TargetType.Directional
             || targetType == TargetType.RandomEnemy
             || targetType == TargetType.AreaGround;
+    }
+
+    /// <summary>
+    /// 가용 스태미나 풀(이동 비용 + 카드 시전 코스트 통합 예산)을 기준으로
+    /// 이동 목표 타일과 카드 시전 가능 여부를 계산합니다.
+    /// RefreshIntentState와 ExecutePlannedAction이 이 단일 헬퍼를 공유해 예고와 실행을 100% 일치시킵니다.
+    /// </summary>
+    private void PlanMoveAndCastDecision(
+        Card plannedCard,
+        float availableStamina,
+        Character hostileTarget,
+        GameMap gameMap,
+        Tile currentTile,
+        out Tile moveTarget,
+        out bool canPlayCardAfterMove,
+        out bool canReachTarget)
+    {
+        moveTarget = null;
+        canPlayCardAfterMove = false;
+        canReachTarget = true;
+
+        if (plannedCard == null || plannedCard.cardData == null || controlledCharacter == null)
+        {
+            canReachTarget = false;
+            return;
+        }
+
+        CardData cardData = plannedCard.cardData;
+        bool requiresHostile = RequiresHostileTarget(cardData);
+        bool canAffordCardAtStart = plannedCard.CanPlayWithStamina(controlledCharacter, availableStamina);
+        int cardCost = Mathf.Max(0, plannedCard.currentCost);
+        int castMoveBudget = canAffordCardAtStart
+            ? controlledCharacter.GetAffordableMoveTilesForStamina(Mathf.Max(0f, availableStamina - cardCost))
+            : 0;
+        int moveOnlyBudget = controlledCharacter.GetAffordableMoveTilesForStamina(availableStamina);
+
+        if (requiresHostile)
+        {
+            if (hostileTarget == null || gameMap == null || currentTile == null)
+            {
+                canPlayCardAfterMove = canAffordCardAtStart;
+                canReachTarget = hostileTarget != null && IsHostileInCardRangeAndLoS(plannedCard, currentTile, hostileTarget, gameMap);
+                return;
+            }
+
+            Tile optimalDest = AIPositionPlanner.PlanOptimalPosition(controlledCharacter, hostileTarget, plannedCard, gameMap);
+            if (optimalDest == null)
+            {
+                canPlayCardAfterMove = false;
+                canReachTarget = false;
+                return;
+            }
+
+            // 1. 이미 현재 타일에서 사거리/LoS를 만족하는 경우 (이동 불필요)
+            if (optimalDest == currentTile)
+            {
+                moveTarget = currentTile;
+                canPlayCardAfterMove = canAffordCardAtStart;
+                canReachTarget = IsHostileInCardRangeAndLoS(plannedCard, currentTile, hostileTarget, gameMap);
+                return;
+            }
+
+            // 2. 카드 코스트를 남긴 잔여 스태미나 예산(castMoveBudget)으로 사거리 진입이 가능한지 선검사
+            if (canAffordCardAtStart && castMoveBudget > 0)
+            {
+                Tile castCandidate = AIPositionPlanner.GetClampedMoveTarget(
+                    controlledCharacter, optimalDest, gameMap, castMoveBudget, consumeCache: false);
+                if (castCandidate != null && IsHostileInCardRangeAndLoS(plannedCard, castCandidate, hostileTarget, gameMap))
+                {
+                    moveTarget = castCandidate;
+                    canPlayCardAfterMove = true;
+                    canReachTarget = true;
+                    return;
+                }
+            }
+
+            // 3. 이동+시전 동시 불가 시 전체 가용 스태미나(moveOnlyBudget)로 최대한 접근하는 MoveOnly 폴백
+            moveTarget = moveOnlyBudget > 0
+                ? AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, optimalDest, gameMap, moveOnlyBudget, consumeCache: true)
+                : currentTile;
+            canPlayCardAfterMove = false;
+            canReachTarget = false;
+            return;
+        }
+
+        // Self / AllAllies 등 적대 대상 불필요 카드
+        canReachTarget = true;
+        if (_nextAdvanceBeforeCast && hostileTarget != null && gameMap != null && currentTile != null)
+        {
+            Tile approachDest = AIPositionPlanner.PlanApproachPosition(controlledCharacter, hostileTarget, gameMap, desiredMinDistance: 1);
+            if (approachDest != null && approachDest != currentTile)
+            {
+                if (canAffordCardAtStart)
+                {
+                    moveTarget = castMoveBudget > 0
+                        ? AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, approachDest, gameMap, castMoveBudget, consumeCache: true)
+                        : currentTile;
+                    canPlayCardAfterMove = true;
+                }
+                else
+                {
+                    moveTarget = moveOnlyBudget > 0
+                        ? AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, approachDest, gameMap, moveOnlyBudget, consumeCache: true)
+                        : currentTile;
+                    canPlayCardAfterMove = false;
+                }
+                return;
+            }
+        }
+
+        moveTarget = currentTile;
+        canPlayCardAfterMove = canAffordCardAtStart;
     }
 
     private bool IsHostileInCardRangeAndLoS(Card plannedCard, Tile originTile, Character hostileTarget, GameMap gameMap)

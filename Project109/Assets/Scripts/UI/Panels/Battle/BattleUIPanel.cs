@@ -59,6 +59,9 @@ public class BattleUIPanel : UIPanelBase
     private bool _isTurnActive = false;
     private bool _isTargetingActive = false;
     private bool _isEndTurnHovered = false;
+    private bool _isTileMoveHovered = false;
+    private int _tileMoveHoverCost = 0;
+    private int _tileMoveHoverRemaining = 0;
     private int _lastDisplayedStamina = int.MinValue;
     private int _lastDisplayedPreviewStamina = int.MinValue;
     private bool _lastDisplayedHoverState = false;
@@ -196,6 +199,9 @@ public class BattleUIPanel : UIPanelBase
         }
 
         _isEndTurnHovered = false;
+        _isTileMoveHovered = false;
+        _tileMoveHoverCost = 0;
+        _tileMoveHoverRemaining = 0;
         HandleTargetingStateChanged(null);
         HandleFacingLockStateChanged(default);
         HandleTileHoverHintChanged(default);
@@ -203,6 +209,7 @@ public class BattleUIPanel : UIPanelBase
         if (BattleTimelinePanel.Instance != null)
         {
             BattleTimelinePanel.Instance.SetEndTurnHoverPreview(false);
+            BattleTimelinePanel.Instance.ClearMoveHoverPreview();
         }
 
         base.OnClose();
@@ -232,6 +239,9 @@ public class BattleUIPanel : UIPanelBase
         }
 
         _isEndTurnHovered = false;
+        _isTileMoveHovered = false;
+        _tileMoveHoverCost = 0;
+        _tileMoveHoverRemaining = 0;
         HandleTargetingStateChanged(null);
         HandleFacingLockStateChanged(default);
         HandleTileHoverHintChanged(default);
@@ -239,6 +249,7 @@ public class BattleUIPanel : UIPanelBase
         if (BattleTimelinePanel.Instance != null)
         {
             BattleTimelinePanel.Instance.SetEndTurnHoverPreview(false);
+            BattleTimelinePanel.Instance.ClearMoveHoverPreview();
         }
     }
 
@@ -287,6 +298,33 @@ public class BattleUIPanel : UIPanelBase
 
     private void HandleTileHoverHintChanged(TileHoverHintState state)
     {
+        bool showTileMovePreview = state.IsVisible && _isTurnActive && !_isTargetingActive && state.HasMoveCostPreview;
+        bool previewStateChanged =
+            _isTileMoveHovered != showTileMovePreview ||
+            _tileMoveHoverCost != (showTileMovePreview ? state.MoveStaminaCost : 0) ||
+            _tileMoveHoverRemaining != (showTileMovePreview ? state.RemainingStaminaAfterMove : 0);
+
+        _isTileMoveHovered = showTileMovePreview;
+        _tileMoveHoverCost = showTileMovePreview ? state.MoveStaminaCost : 0;
+        _tileMoveHoverRemaining = showTileMovePreview ? state.RemainingStaminaAfterMove : 0;
+
+        if (BattleTimelinePanel.Instance != null)
+        {
+            if (showTileMovePreview)
+            {
+                BattleTimelinePanel.Instance.SetMoveHoverPreview(_tileMoveHoverCost);
+            }
+            else
+            {
+                BattleTimelinePanel.Instance.ClearMoveHoverPreview();
+            }
+        }
+
+        if (previewStateChanged)
+        {
+            RefreshPlayerStaminaDisplay(force: false);
+        }
+
         if (tileHoverHintUI == null)
         {
             return;
@@ -410,13 +448,22 @@ public class BattleUIPanel : UIPanelBase
         }
 
         int currentStaminaInt = _boundCharacter.CurStaminaInt;
-        bool showPreview = _isEndTurnHovered && _isTurnActive && endTurnButton != null && endTurnButton.interactable;
+        bool showEndTurnPreview = _isEndTurnHovered && _isTurnActive && endTurnButton != null && endTurnButton.interactable;
+        bool showTileMovePreview = !showEndTurnPreview && _isTileMoveHovered && _isTurnActive && !_isTargetingActive;
 
-        if (showPreview)
+        if (showEndTurnPreview || showTileMovePreview)
         {
-            EventStructs.TurnEndStaminaInfo turnEndInfo = _boundCharacter.CalculateTurnEndStamina();
-            float carriedStamina = Character.ComputeCarriedStamina(_boundCharacter.curStamina, _boundCharacter.overflowStamina, in turnEndInfo);
-            int previewStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, carriedStamina) + Character.StaminaBoundaryEpsilon);
+            int previewStaminaInt;
+            if (showEndTurnPreview)
+            {
+                EventStructs.TurnEndStaminaInfo turnEndInfo = _boundCharacter.CalculateTurnEndStamina();
+                float carriedStamina = Character.ComputeCarriedStamina(_boundCharacter.curStamina, _boundCharacter.overflowStamina, in turnEndInfo);
+                previewStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, carriedStamina) + Character.StaminaBoundaryEpsilon);
+            }
+            else
+            {
+                previewStaminaInt = Mathf.Max(0, _tileMoveHoverRemaining);
+            }
 
             if (!force &&
                 _lastDisplayedHoverState &&
