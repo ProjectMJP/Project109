@@ -1,23 +1,11 @@
 local effect = {}
 
-local MODIFIER_SOURCE_ID = "Effect_Juggernaut_MoveLock"
-
 function effect:OnInit(effectBase)
     self.base = effectBase
 end
 
 function effect:OnAdded(effectInstance, caster, target, stack, duration)
     if target ~= nil then
-        target:AddOrRefreshStatModifier(
-            MODIFIER_SOURCE_ID,
-            StatTargets.GetId("MoveRange"),
-            EventStructs.StatModifierOp.Percent,
-            -1,
-            EventStructs.StatModifierLifetime.Permanent,
-            0,
-            true
-        )
-        target.curMoveRange = 0
         target.isJuggernautActive = true
     end
 end
@@ -50,7 +38,6 @@ end
 
 function effect:OnRemoved()
     if self.base ~= nil and self.base.target ~= nil then
-        self.base.target:RemoveStatModifier(MODIFIER_SOURCE_ID)
         self.base.target.isJuggernautActive = false
     end
 end

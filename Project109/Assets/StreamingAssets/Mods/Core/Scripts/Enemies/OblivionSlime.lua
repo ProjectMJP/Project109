@@ -5,7 +5,7 @@ function enemy:OnInit(character, controller)
     self.controller = controller
 end
 
--- 사망 시 6초간 산성 장판 생성 (진입 피해 4 + 이동력 -1 감속)
+-- 사망 시 6초간 산성 장판 생성 (진입 피해 4 + 턴 종료까지 이동 비용 +1 감속)
 function enemy:OnDeath(fatalDamageInfo)
     if self.character == nil or GameMap.current == nil then return end
     local coord = self.character:GetGridPosition()

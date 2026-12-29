@@ -11,6 +11,6 @@ characterStat:
   maxHealth: 135
   maxStamina: 10
   staminaRegenPerSecond: 3
-  moveRange: 2
+  moveStaminaCost: 3
 minDropGoldAmount: 35
 maxDropGoldAmount: 50

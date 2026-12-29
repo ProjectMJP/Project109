@@ -8,5 +8,5 @@ targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
 stamina: 8
-description: "지속: 기본 이동력 -1(최소 1), 최대 스태미나 +4, 매 턴 시작 시 방어도 10."
+description: "지속: 이동 비용 +1, 최대 스태미나 +4, 매 턴 시작 시 방어도 10."
 baseValues: {}

@@ -1,0 +1,15 @@
+cardName: "전술 스텝"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "AreaGround"
+targetMinDistance: 1
+targetMaxDistance: 2
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 2
+description: "지정한 빈 타일(최대 2칸)로 [keyword.Charge] 이동. 방어도 {shield}."
+baseValues:
+  shield: 4
+additionalEffectAreaList:
+  - areaType: "Single"

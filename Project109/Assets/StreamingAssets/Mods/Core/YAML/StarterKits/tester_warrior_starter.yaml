@@ -10,7 +10,7 @@ characterStat:
   maxHealth: 100
   maxStamina: 12
   staminaRegenPerSecond: 4
-  moveRange: 3
+  moveStaminaCost: 4
 startCards:
   - "밀어내기"
   - "밀어내기"

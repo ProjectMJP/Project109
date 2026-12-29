@@ -1,0 +1,13 @@
+cardName: "측면 기동"
+weaponClasses:
+  - Common
+cardType: "Skill"
+targetType: "SingleEnemy"
+targetMinDistance: 1
+targetMaxDistance: 2
+rarity: "Common"
+obtainSource: "Standard"
+stamina: 3
+description: "대상 인접 배후·측면 빈 타일로 최대 2칸 이동하여 대상을 바라봅니다. 이번 턴 이동 비용 -{moveCostDiscount}(최소 1)."
+baseValues:
+  moveCostDiscount: 1

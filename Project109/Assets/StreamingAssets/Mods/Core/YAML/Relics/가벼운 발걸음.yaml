@@ -4,5 +4,5 @@ weaponClasses:
   - "Common"
 rarity: "Boss"
 obtainSource: "BossOnly"
-description: "최대 스태미나가 -2 감소하여 턴이 더 빠르게 순환합니다."
+description: "최대 스태미나 -2, 이동 비용 -1(최소 1). 더 빠르게 턴을 순환하며 가볍게 기동합니다."
 flavorText: "한 번에 쏟아낼 힘은 줄어들지만, 전장의 흐름을 먼저 낚아챕니다."

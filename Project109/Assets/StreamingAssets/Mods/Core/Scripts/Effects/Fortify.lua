@@ -8,9 +8,9 @@ local function applyModifiers(target, stacks)
     local count = math.max(1, stacks or 1)
     target:AddOrRefreshStatModifier(
         MOD_MOVE_ID,
-        StatTargets.GetId("MoveRange"),
+        StatTargets.GetId("MoveStaminaCost"),
         EventStructs.StatModifierOp.Flat,
-        -1 * count,
+        1 * count,
         EventStructs.StatModifierLifetime.Permanent,
         0,
         true
