@@ -100,6 +100,7 @@ public class ModelessMoveContinuousTests
         SetStaticAutoProperty<RunManager>("instance", null);
         SetStaticAutoProperty<GameSceneManager>("instance", null);
         SetStaticAutoProperty<UIManager>("instance", null);
+        SetStaticAutoProperty<BattleSideUnitHUDPanel>("Instance", null);
         SetStaticAutoProperty<GameMap>("current", null);
 
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
@@ -880,21 +881,24 @@ public class ModelessMoveContinuousTests
     }
 
     [Test]
-    public void TileHoverMoveCostPreview_E2E_UpdatesHoverHintAndStaminaBadge_AndClearsOnExitOrTurnEnd()
+    public void TileHoverMoveCostPreview_E2E_UpdatesHoverHintPathBadgesAndStaminaHUDs_AndClearsOnExitOrTurnEnd()
     {
         GameMap gameMap = CreateTestGameMap(6, 5);
+        Camera cam = CreateTestMainCamera(new Vector3(2.5f, 0f, 2f));
         Tile startTile = gameMap.GetTile(1, 2);
         Tile step1Tile = gameMap.GetTile(2, 2);
         Tile step2Tile = gameMap.GetTile(3, 2);
+        Tile altStep1Tile = gameMap.GetTile(0, 2);
         Tile wallTile = gameMap.GetTile(1, 4);
         wallTile.terrainType = TerrainType.Wall;
 
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
         var (player, controller) = CreateTestPlayerController(playerChar);
         var (battleUI, _, _) = CreateAndBindBattleUI(player, controller);
-        CreateTestBattleManager(controller, BattleState.TurnInProgress);
+        var (_, battleManager) = CreateTestBattleManager(controller, BattleState.TurnInProgress);
+        GetPrivateField<List<ICharacterController>>(battleManager, "playerTeam").Add(controller);
 
-        // BattleUIPanel에 staminaValueText와 BattleTileHoverHintUI 연결
+        // 1. 우측 하단 스태미나 배지 & 단축키 툴팁 연결
         GameObject staminaTextGo = Track(new GameObject("StaminaValueText", typeof(RectTransform), typeof(TextMeshProUGUI)));
         staminaTextGo.transform.SetParent(battleUI.transform, false);
         TextMeshProUGUI staminaText = staminaTextGo.GetComponent<TextMeshProUGUI>();
@@ -909,35 +913,129 @@ public class ModelessMoveContinuousTests
         InvokePrivateMethod(hintUI, "Awake");
         SetPrivateField(battleUI, "tileHoverHintUI", hintUI);
 
+        // 2. 타일 위 누적 비용 배지 오버레이 연결
+        GameObject overlayGo = Track(new GameObject("MovePathCostOverlay", typeof(RectTransform), typeof(CanvasGroup)));
+        overlayGo.transform.SetParent(battleUI.transform, false);
+        BattleMovePathCostOverlayUI pathCostOverlay = overlayGo.AddComponent<BattleMovePathCostOverlayUI>();
+        GameObject badgeTemplateGo = Track(new GameObject("BadgeTemplate", typeof(RectTransform), typeof(Image)));
+        badgeTemplateGo.transform.SetParent(overlayGo.transform, false);
+        GameObject badgeLabelGo = Track(new GameObject("CostLabel", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        badgeLabelGo.transform.SetParent(badgeTemplateGo.transform, false);
+        badgeTemplateGo.SetActive(false);
+        SetPrivateField(pathCostOverlay, "badgeContainer", overlayGo.GetComponent<RectTransform>());
+        SetPrivateField(pathCostOverlay, "badgeTemplate", badgeTemplateGo.GetComponent<RectTransform>());
+        SetPrivateField(pathCostOverlay, "canvasGroup", overlayGo.GetComponent<CanvasGroup>());
+        InvokePrivateMethod(pathCostOverlay, "Awake");
+        SetPrivateField(battleUI, "movePathCostOverlayUI", pathCostOverlay);
+
+        // 3. 좌측 사이드 유닛 카드 HUD + 스태미나 게이지/깎임 바 연결
+        GameObject sideHudGo = Track(new GameObject("SideUnitHUD", typeof(RectTransform)));
+        sideHudGo.transform.SetParent(battleUI.transform.parent, false);
+        BattleSideUnitHUDPanel sideHud = sideHudGo.AddComponent<BattleSideUnitHUDPanel>();
+        GameObject leftContainerGo = Track(new GameObject("LeftContainer", typeof(RectTransform)));
+        leftContainerGo.transform.SetParent(sideHudGo.transform, false);
+        GameObject rightContainerGo = Track(new GameObject("RightContainer", typeof(RectTransform)));
+        rightContainerGo.transform.SetParent(sideHudGo.transform, false);
+
+        GameObject cardPrefabGo = Track(new GameObject("SideCardTemplate", typeof(RectTransform)));
+        BattleSideUnitCardUI cardTemplate = cardPrefabGo.AddComponent<BattleSideUnitCardUI>();
+        GameObject stamFillGo = Track(new GameObject("StaminaFill", typeof(RectTransform), typeof(Image), typeof(GaugeUI)));
+        stamFillGo.transform.SetParent(cardPrefabGo.transform, false);
+        GaugeUI stamGauge = stamFillGo.GetComponent<GaugeUI>();
+        GameObject stamOverlayGo = Track(new GameObject("StaminaPreviewOverlay", typeof(RectTransform), typeof(Image)));
+        stamOverlayGo.transform.SetParent(stamFillGo.transform, false);
+        Image stamOverlayImg = stamOverlayGo.GetComponent<Image>();
+        GameObject stamGaugeTextGo = Track(new GameObject("StaminaGaugeText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        stamGaugeTextGo.transform.SetParent(cardPrefabGo.transform, false);
+        SetPrivateField(stamGauge, "gaugeImageFilled", stamFillGo.GetComponent<Image>());
+        SetPrivateField(stamGauge, "gaugeText", stamGaugeTextGo.GetComponent<TextMeshProUGUI>());
+        SetPrivateField(stamGauge, "damagePreviewOverlayImage", stamOverlayImg);
+        SetPrivateField(cardTemplate, "staminaGaugeUI", stamGauge);
+        cardPrefabGo.SetActive(false);
+
+        SetPrivateField(sideHud, "leftPlayerContainer", leftContainerGo.GetComponent<RectTransform>());
+        SetPrivateField(sideHud, "rightEnemyContainer", rightContainerGo.GetComponent<RectTransform>());
+        SetPrivateField(sideHud, "unitCardPrefab", cardTemplate);
+        InvokePrivateMethod(sideHud, "Awake");
+        sideHud.BindBattle(battleManager);
+
+        Assert.AreEqual(1, sideHud.ActiveLeftCards.Count);
+        BattleSideUnitCardUI playerSideCard = sideHud.ActiveLeftCards[0];
+        Assert.AreEqual("12 / 12", playerSideCard.StaminaDisplayText);
+        Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
+
         battleUI.SetTurnActive(true);
         controller.RefreshModelessMoveTiles();
         Assert.AreEqual("12", staminaText.text);
+        Assert.IsFalse(pathCostOverlay.IsVisible);
 
-        // 1. 1칸 타일 호버: -4, 잔여 8, 예상 이월 4
-        controller.HandleModelessHoverTile(step1Tile, new Vector2(300f, 300f));
+        // 1. 1칸 타일 호버: 단축키 툴팁은 컴팩트 유지, 타일 위 -4, 좌측·우하단 12 -> 8 (-4) + 좌측 깎임 바 활성화
+        controller.HandleModelessHoverTile(step1Tile, cam.WorldToScreenPoint(step1Tile.transform.position));
         Assert.IsTrue(hintUI.IsVisible);
-        Assert.AreEqual(4, hintUI.CurrentMoveStaminaCost);
-        Assert.AreEqual("[L] 이동 -4 (잔여 8 · 이월 4) · [R] 회전", hintUI.CurrentHintText);
-        Assert.AreEqual("12 → 8", staminaText.text, "이동 가능 타일 호버 시 스태미나 배지에 잔여 스태미나 프리뷰가 표시되어야 합니다.");
+        Assert.AreEqual("[L] 이동 · [R] 회전", hintUI.CurrentHintText, "단축키 툴팁에는 잔여/이월 없이 컴팩트 조작 안내만 표시되어야 합니다.");
+        Assert.IsTrue(pathCostOverlay.IsVisible);
+        Assert.AreEqual(1, pathCostOverlay.ActiveBadgeCount);
+        Assert.AreEqual("-4", pathCostOverlay.GetBadgeText(0));
+        Assert.AreSame(step1Tile, pathCostOverlay.GetBadgeTile(0));
+        Assert.AreEqual("12 → 8 (-4)", staminaText.text, "우측 하단 스태미나 배지에 소모량 포함 프리뷰가 표시되어야 합니다.");
+        Assert.AreEqual("12 → 8 (-4)", playerSideCard.StaminaDisplayText, "좌측 스태미나 창에도 소모량 포함 프리뷰가 표시되어야 합니다.");
+        Assert.IsTrue(playerSideCard.IsStaminaPreviewActive, "좌측 스태미나 게이지의 깎임 오버레이 바가 활성화되어야 합니다.");
 
-        // 2. 2칸 타일 호버: -8, 잔여 4, 예상 이월 2
-        controller.HandleModelessHoverTile(step2Tile, new Vector2(360f, 300f));
-        Assert.AreEqual(8, hintUI.CurrentMoveStaminaCost);
-        Assert.AreEqual("[L] 이동 -8 (잔여 4 · 이월 2) · [R] 회전", hintUI.CurrentHintText);
-        Assert.AreEqual("12 → 4", staminaText.text);
+        // 2. 2칸 타일 호버: 경로 각 칸 위에 누적 비용 -4, -8 표시, 좌측·우하단 12 -> 4 (-8)
+        controller.HandleModelessHoverTile(step2Tile, cam.WorldToScreenPoint(step2Tile.transform.position));
+        Assert.AreEqual("[L] 이동 · [R] 회전", hintUI.CurrentHintText);
+        Assert.AreEqual(2, pathCostOverlay.ActiveBadgeCount);
+        Assert.AreEqual("-4", pathCostOverlay.GetBadgeText(0));
+        Assert.AreEqual("-8", pathCostOverlay.GetBadgeText(1));
+        Assert.AreSame(step1Tile, pathCostOverlay.GetBadgeTile(0));
+        Assert.AreSame(step2Tile, pathCostOverlay.GetBadgeTile(1));
+        Assert.AreEqual("12 → 4 (-8)", staminaText.text);
+        Assert.AreEqual("12 → 4 (-8)", playerSideCard.StaminaDisplayText);
+        Assert.IsTrue(playerSideCard.IsStaminaPreviewActive);
 
-        // 3. 벽 타일 호버: 이동 비용 프리뷰 해제 및 스태미나 배지 원복
-        controller.HandleModelessHoverTile(wallTile, new Vector2(300f, 420f));
+        // 3. 동일 1칸 비용의 다른 타일(altStep1Tile)로 이동 호버 시 배지 대상 타일이 즉시 갱신되어야 함
+        controller.HandleModelessHoverTile(altStep1Tile, cam.WorldToScreenPoint(altStep1Tile.transform.position));
+        Assert.AreEqual(1, pathCostOverlay.ActiveBadgeCount);
+        Assert.AreEqual("-4", pathCostOverlay.GetBadgeText(0));
+        Assert.AreSame(altStep1Tile, pathCostOverlay.GetBadgeTile(0));
+        Assert.AreEqual("12 → 8 (-4)", staminaText.text);
+
+        // 4. 이동 비용 할인 모디파이어(-1 -> 칸당 3) 적용 시 2칸 호버가 -3, -6 및 12 -> 6 (-6)으로 반영
+        playerChar.AddOrRefreshStatModifier("HoverDiscount", StatTargetRegistry.MoveStaminaCostId, StatModifierOp.Flat, -1f, StatModifierLifetime.UntilTurnEnd, 0f, true);
+        controller.HandleModelessHoverTile(step2Tile, cam.WorldToScreenPoint(step2Tile.transform.position));
+        Assert.AreEqual(2, pathCostOverlay.ActiveBadgeCount);
+        Assert.AreEqual("-3", pathCostOverlay.GetBadgeText(0));
+        Assert.AreEqual("-6", pathCostOverlay.GetBadgeText(1));
+        Assert.AreEqual("12 → 6 (-6)", staminaText.text);
+        Assert.AreEqual("12 → 6 (-6)", playerSideCard.StaminaDisplayText);
+        playerChar.RemoveStatModifier("HoverDiscount");
+
+        // 5. 벽 타일 호버: 칸 위 배지 숨김, 좌측·우하단 스태미나 표시 원복
+        controller.HandleModelessHoverTile(wallTile, cam.WorldToScreenPoint(wallTile.transform.position));
         Assert.IsTrue(hintUI.IsVisible);
         Assert.AreEqual(TileHoverHintType.UnmovableTile, hintUI.CurrentHintType);
-        Assert.AreEqual(0, hintUI.CurrentMoveStaminaCost);
+        Assert.IsFalse(pathCostOverlay.IsVisible);
+        Assert.AreEqual(0, pathCostOverlay.ActiveBadgeCount);
         Assert.AreEqual("12", staminaText.text);
+        Assert.AreEqual("12 / 12", playerSideCard.StaminaDisplayText);
+        Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
 
-        // 4. 다시 이동 타일 호버 후 턴 종료 -> 힌트 숨김 및 배지 원복
-        controller.HandleModelessHoverTile(step1Tile, new Vector2(300f, 300f));
-        Assert.AreEqual("12 → 8", staminaText.text);
+        // 6. 다시 이동 타일 호버 후 턴 종료 -> 힌트·배지·양쪽 스태미나 프리뷰 일괄 해제
+        controller.HandleModelessHoverTile(step1Tile, cam.WorldToScreenPoint(step1Tile.transform.position));
+        Assert.IsTrue(pathCostOverlay.IsVisible);
+        Assert.AreEqual("12 → 8 (-4)", staminaText.text);
+        Assert.IsTrue(playerSideCard.IsStaminaPreviewActive);
         controller.OnTurnEnd();
         Assert.IsFalse(hintUI.IsVisible);
+        Assert.IsFalse(pathCostOverlay.IsVisible);
         Assert.AreEqual("12", staminaText.text);
+        Assert.AreEqual("12 / 12", playerSideCard.StaminaDisplayText);
+        Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
+
+        // 7. 좌측 카드 Unbind 풀 반환 시 스태미나 프리뷰 상태도 깨끗이 초기화
+        playerSideCard.SetStaminaCostPreview(4);
+        Assert.IsTrue(playerSideCard.IsStaminaPreviewActive);
+        playerSideCard.Unbind();
+        Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
     }
 }

@@ -438,12 +438,12 @@ public class ModelessMoveAndRightClickRotateTests
         InvokePrivateMethod(hintUI, "Awake");
         controller.OnTileHoverHintChanged += hintUI.ApplyState;
 
-        // 1. 이동 가능 타일 -> [L] 이동 -4 (잔여 0 · 이월 0) · [R] 회전
+        // 1. 이동 가능 타일 -> [L] 이동 · [R] 회전 (잔여/이월 없이 컴팩트 조작 안내 유지)
         controller.HandleModelessHoverTile(movableTile, new Vector2(400f, 400f));
         Assert.IsTrue(hintUI.IsVisible);
         Assert.AreEqual(TileHoverHintType.MovableTile, hintUI.CurrentHintType);
-        Assert.AreEqual(4, hintUI.CurrentMoveStaminaCost);
-        Assert.AreEqual("[L] 이동 -4 (잔여 0 · 이월 0) · [R] 회전", hintUI.CurrentHintText);
+        Assert.AreEqual(4, controller.CurrentTileHoverHintState.MoveStaminaCost);
+        Assert.AreEqual("[L] 이동 · [R] 회전", hintUI.CurrentHintText);
 
         // 2. 적 타일 -> [L] 록온 · [R] 회전
         controller.HandleModelessHoverTile(enemyTile, new Vector2(500f, 400f));
