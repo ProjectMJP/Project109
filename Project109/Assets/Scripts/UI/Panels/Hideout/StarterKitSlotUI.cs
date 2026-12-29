@@ -352,7 +352,8 @@ public class StarterKitSlotUI : MonoBehaviour
 
         CharacterStat stat = _kitData.characterStat;
         int maxHp = stat != null ? Mathf.RoundToInt(stat.maxHealth) : 100;
-        int maxStamina = stat != null ? Mathf.RoundToInt(stat.maxStamina) : 120;
+        int maxStamina = stat != null ? Mathf.RoundToInt(stat.maxStamina) : Mathf.RoundToInt(Character.DefaultMaxStamina);
+        float regenRate = stat != null ? stat.staminaRegenPerSecond : Character.DefaultStaminaRegenPerSecond;
         int moveRange = stat != null ? stat.moveRange : 3;
         int drawCount = _kitData.baseDrawCount > 0 ? _kitData.baseDrawCount : 5;
 
@@ -360,7 +361,7 @@ public class StarterKitSlotUI : MonoBehaviour
         string staminaLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MaxStaminaId);
         string moveLabel = StatTargetRegistry.GetDisplayName(StatTargetRegistry.MoveRangeId);
 
-        var sb = new System.Text.StringBuilder(96);
+        var sb = new System.Text.StringBuilder(128);
         sb.Append(hpLabel).Append(' ').Append(maxHp)
           .Append("  |  ").Append(staminaLabel).Append(' ').Append(maxStamina)
           .Append("  |  ").Append(moveLabel).Append(' ').Append(moveRange);
@@ -380,7 +381,9 @@ public class StarterKitSlotUI : MonoBehaviour
         }
 
         sb.Append('\n')
-          .Append("기본 드로우 ").Append(drawCount).Append("장  |  시작 골드 ").Append(_kitData.startGold).Append('G');
+          .Append(StaminaDisplayFormatter.FormatRegenIntervalLabel()).Append(' ')
+          .Append(StaminaDisplayFormatter.FormatRegenIntervalText(regenRate))
+          .Append("  |  기본 드로우 ").Append(drawCount).Append("장  |  시작 골드 ").Append(_kitData.startGold).Append('G');
 
         statsSummaryText.text = sb.ToString();
     }

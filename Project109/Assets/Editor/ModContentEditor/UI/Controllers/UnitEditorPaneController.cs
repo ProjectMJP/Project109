@@ -412,12 +412,12 @@ namespace Project109.ModContentEditor.UI.Controllers
             hpField.RegisterValueChangedCallback(evt => { unit.characterStat.maxHealth = evt.newValue; NotifyModified(); });
             fold.Add(hpField);
 
-            var stamField = new FloatField("maxStamina (런타임 하한 40)") { value = unit.characterStat.maxStamina };
+            var stamField = new FloatField("maxStamina (런타임 하한 4)") { value = unit.characterStat.maxStamina };
             stamField.SetEnabled(!_isReadOnly);
             stamField.RegisterValueChangedCallback(evt => { unit.characterStat.maxStamina = evt.newValue; NotifyModified(); });
             fold.Add(stamField);
 
-            var regenField = new FloatField("staminaRegenPerSecond (런타임 하한 5)") { value = unit.characterStat.staminaRegenPerSecond };
+            var regenField = new FloatField("staminaRegenPerSecond (런타임 하한 0.5)") { value = unit.characterStat.staminaRegenPerSecond };
             regenField.SetEnabled(!_isReadOnly);
             regenField.RegisterValueChangedCallback(evt => { unit.characterStat.staminaRegenPerSecond = evt.newValue; NotifyModified(); });
             fold.Add(regenField);

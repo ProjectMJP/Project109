@@ -59,18 +59,30 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Character
   faction: 2
+  hasATBTurn: 1
+  isTaunt: 0
+  isFreeFrenzyThisTurn: 0
+  isBerserkerUnleashed: 0
+  isShockwaveBacklashActive: 0
+  isJuggernautActive: 0
+  pendingJuggernautChargeInjection: 0
+  isTrackingCardDamage: 0
+  nextAttackFlatDamageBonusThisTurn: 0
+  unitMonsterType: 
+  isBossUnit: 0
   _characterStat:
     maxHealth: 100
-    maxStamina: 120
-    staminaRegenPerSecond: 40
+    maxStamina: 12
+    staminaRegenPerSecond: 4
     moveRange: 3
+    customStatEntries: []
   _curMoveRange: 0
   _currentState: 0
   isDead: 0
   _curHealth: 0
   _curStamina: 0
   _shield: 0
-  shieldDurationTurns: 1
+  retainShieldNextTurn: 0
   currentTurn: 0
 --- !u!1 &7884158658616933349
 GameObject:

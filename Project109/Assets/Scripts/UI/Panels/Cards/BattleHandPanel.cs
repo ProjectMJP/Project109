@@ -460,7 +460,7 @@ public class BattleHandPanel : UIPanelBase
         }
 
         bool isTurnActive = _boundController != null && _boundController.IsPlayerTurnActive();
-        int staminaInt = character != null ? Mathf.FloorToInt(character.curStamina) : 0;
+        int staminaInt = character != null ? character.CurStaminaInt : 0;
 
         // ATB 충전 중 턴 비활성 상태에서 정수 스태미나가 변하지 않았다면 불필요한 재평가 생략
         if (!isTurnActive && !_lastEvaluatedTurnActive && staminaInt == _lastEvaluatedStaminaInt)
@@ -538,7 +538,7 @@ public class BattleHandPanel : UIPanelBase
         }
 
         _lastEvaluatedTurnActive = _boundController != null && _boundController.IsPlayerTurnActive();
-        _lastEvaluatedStaminaInt = _boundCharacter != null ? Mathf.FloorToInt(_boundCharacter.curStamina) : int.MinValue;
+        _lastEvaluatedStaminaInt = _boundCharacter != null ? _boundCharacter.CurStaminaInt : int.MinValue;
 
         for (int i = 0; i < activeCardUIs.Count; i++)
         {

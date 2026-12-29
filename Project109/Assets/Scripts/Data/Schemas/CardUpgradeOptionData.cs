@@ -79,7 +79,7 @@ public class CardUpgradeOptionData : IIdentifiable
     public float costDiscountPercentMin { get; set; } = 0f;
     public float costDiscountPercentMax { get; set; } = 0f;
     public float costDiscountPercentStep { get; set; } = 0.05f;
-    public int costDiscountSnapUnit { get; set; } = 5;
+    public int costDiscountSnapUnit { get; set; } = 1;
 
     // 동적 % 수치 강화 및 고정 수치/오버라이드 정의
     public float dynamicPercentMin { get; set; } = 0f;

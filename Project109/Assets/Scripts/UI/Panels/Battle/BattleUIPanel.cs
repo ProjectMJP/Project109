@@ -409,14 +409,14 @@ public class BattleUIPanel : UIPanelBase
             return;
         }
 
-        int currentStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, _boundCharacter.curStamina));
+        int currentStaminaInt = _boundCharacter.CurStaminaInt;
         bool showPreview = _isEndTurnHovered && _isTurnActive && endTurnButton != null && endTurnButton.interactable;
 
         if (showPreview)
         {
             EventStructs.TurnEndStaminaInfo turnEndInfo = _boundCharacter.CalculateTurnEndStamina();
             float carriedStamina = Character.ComputeCarriedStamina(_boundCharacter.curStamina, _boundCharacter.overflowStamina, in turnEndInfo);
-            int previewStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, carriedStamina));
+            int previewStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, carriedStamina) + Character.StaminaBoundaryEpsilon);
 
             if (!force &&
                 _lastDisplayedHoverState &&

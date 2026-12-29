@@ -1196,8 +1196,8 @@ public static class SaveSystem
             : new CharacterStat
             {
                 maxHealth = 100,
-                maxStamina = 120,
-                staminaRegenPerSecond = 40,
+                maxStamina = 12,
+                staminaRegenPerSecond = 4,
                 moveRange = 3,
             };
 
@@ -1567,8 +1567,8 @@ public static class SaveSystem
             return new CharacterStat
             {
                 maxHealth = 100f,
-                maxStamina = 100f,
-                staminaRegenPerSecond = 10f,
+                maxStamina = 12f,
+                staminaRegenPerSecond = 4f,
                 moveRange = 3,
             };
         }

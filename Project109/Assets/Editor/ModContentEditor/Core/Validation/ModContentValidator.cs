@@ -346,16 +346,16 @@ namespace Project109.ModContentEditor.Core.Validation
                         "maxHealth는 0보다 커야 합니다."));
                 }
 
-                if (unit.characterStat.maxStamina < 40f)
+                if (unit.characterStat.maxStamina < Character.MinMaxStamina)
                 {
                     issues.Add(new ValidationIssue(ValidationSeverity.Info, "characterStat.maxStamina", "STAMINA_FLOOR_CLAMP",
-                        $"maxStamina({unit.characterStat.maxStamina})는 런타임에 최소 40으로 클램핑됩니다."));
+                        $"maxStamina({unit.characterStat.maxStamina})는 런타임에 최소 4로 클램핑됩니다."));
                 }
 
-                if (unit.characterStat.staminaRegenPerSecond < 5f)
+                if (unit.characterStat.staminaRegenPerSecond < Character.MinStaminaRegenPerSecond)
                 {
                     issues.Add(new ValidationIssue(ValidationSeverity.Info, "characterStat.staminaRegenPerSecond", "REGEN_FLOOR_CLAMP",
-                        $"staminaRegenPerSecond({unit.characterStat.staminaRegenPerSecond})는 런타임에 최소 5로 클램핑됩니다."));
+                        $"staminaRegenPerSecond({unit.characterStat.staminaRegenPerSecond})는 런타임에 최소 0.5로 클램핑됩니다."));
                 }
             }
 

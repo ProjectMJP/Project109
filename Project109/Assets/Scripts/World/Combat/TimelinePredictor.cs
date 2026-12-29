@@ -127,7 +127,7 @@ public class TimelinePredictor
             CharacterStat baseStat = c.baseCharacterStat ?? c.curCharacterStat;
             if (baseStat == null) continue;
 
-            float previewStamina = c.curStamina;
+            float previewStamina = c.EffectiveChargedStamina;
             float previewOverflow = c.overflowStamina;
             float regenFlat = 0f;
             float regenPercent = 0f;

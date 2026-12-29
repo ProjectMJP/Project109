@@ -74,11 +74,11 @@ public class Card : IDescribable, ILuaOwnedResource
         float costMod = GetEffectiveValue("cost");
         int baseCost = UnityEngine.Mathf.Max(0, cost + (int)costMod);
 
-        // 광전사의 해방(BerserkerUnleash): 광분 1 이상 보유 시 광분 미소모 카드 코스트 -20 (최소 10, 원가 0이면 0 유지)
+        // 광전사의 해방(BerserkerUnleash): 광분 1 이상 보유 시 광분 미소모 카드 코스트 -2 (최소 1, 원가 0이면 0 유지)
         if (owner != null && owner.isBerserkerUnleashed && !ConsumesFrenzy && owner.GetEffectStack("Frenzy") >= 1 && baseCost > 0)
         {
-            int minCost = Math.Min(10, baseCost);
-            return UnityEngine.Mathf.Max(minCost, baseCost - 20);
+            int minCost = Math.Min(1, baseCost);
+            return UnityEngine.Mathf.Max(minCost, baseCost - 2);
         }
 
         return baseCost;

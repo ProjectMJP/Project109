@@ -69,18 +69,30 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Character
   faction: 2
+  hasATBTurn: 1
+  isTaunt: 0
+  isFreeFrenzyThisTurn: 0
+  isBerserkerUnleashed: 0
+  isShockwaveBacklashActive: 0
+  isJuggernautActive: 0
+  pendingJuggernautChargeInjection: 0
+  isTrackingCardDamage: 0
+  nextAttackFlatDamageBonusThisTurn: 0
+  unitMonsterType: 
+  isBossUnit: 0
   _characterStat:
     maxHealth: 45
-    maxStamina: 100
-    staminaRegenPerSecond: 30
+    maxStamina: 6
+    staminaRegenPerSecond: 1.8
     moveRange: 3
+    customStatEntries: []
   _curMoveRange: 3
   _currentState: 0
   isDead: 0
   _curHealth: 45
   _curStamina: 0
   _shield: 0
-  shieldDurationTurns: 1
+  retainShieldNextTurn: 0
   currentTurn: 0
 --- !u!114 &706290872075051035
 MonoBehaviour:
@@ -98,6 +110,7 @@ MonoBehaviour:
   statusBarOffset: {x: 0, y: -0.14, z: 0}
   effectListOffset: {x: 0, y: -0.3, z: 0}
   intentOffset: {x: 0, y: 1.72, z: 0}
+  targetingHighlightRingObj: {fileID: 0}
 --- !u!1001 &1698584417711080134
 PrefabInstance:
   m_ObjectHideFlags: 0

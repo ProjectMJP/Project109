@@ -210,18 +210,21 @@ public class CharacterStatusBarUI : MonoBehaviour, IWorldFollowUI, IWorldUIPoola
     }
 
     /// <summary>
-    /// 스태미나 게이지의 채우기 비율 및 (옵션) 수치 텍스트를 갱신합니다.
+    /// 스태미나 게이지의 채우기 비율(정수 잔량 + 충전 진행률) 및 (옵션) 정수 수치 텍스트를 갱신합니다.
     /// </summary>
-    public void UpdateStamina(float curStamina, float maxStamina)
+    public void UpdateStamina(float curStamina, float maxStamina, float chargeProgress = 0f)
     {
         if (staminaGaugeUI == null) return;
 
-        float rate = (maxStamina > 0f) ? Mathf.Clamp01(curStamina / maxStamina) : 0f;
+        int displayStamina = Mathf.Max(0, Mathf.FloorToInt(curStamina + Character.StaminaBoundaryEpsilon));
+        int displayMaxStamina = Mathf.Max(0, Mathf.RoundToInt(maxStamina));
+        float effectiveStamina = chargeProgress > 0f
+            ? (displayStamina + Mathf.Clamp01(chargeProgress))
+            : Mathf.Max(0f, curStamina);
+        float rate = (displayMaxStamina > 0) ? Mathf.Clamp01(effectiveStamina / displayMaxStamina) : 0f;
 
         if (showValueText)
         {
-            int displayStamina = (curStamina >= maxStamina) ? Mathf.RoundToInt(curStamina) : Mathf.CeilToInt(curStamina);
-            int displayMaxStamina = Mathf.RoundToInt(maxStamina);
             staminaGaugeUI.RefreshNumeric(rate, displayStamina, displayMaxStamina);
         }
         else

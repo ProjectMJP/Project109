@@ -124,7 +124,7 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>이번 턴 동안 원래 광분을 소모하는 카드의 광분 소모를 0으로 만드는 플래그 (끝없는 광기).</summary>
     public bool isFreeFrenzyThisTurn = false;
 
-    /// <summary>광전사의 해방 파워 활성화 여부 (광분 미소모 카드 코스트 -20, 광분 1 소모).</summary>
+    /// <summary>광전사의 해방 파워 활성화 여부 (광분 미소모 카드 코스트 -2, 광분 1 소모).</summary>
     public bool isBerserkerUnleashed = false;
 
     /// <summary>충격 역류 파워 활성화 여부 (밀치지 않고 모든 공격이 벽 충돌 강제 발동 + 충돌 피해 50% 자가 피해).</summary>
@@ -530,14 +530,25 @@ public class Character : MonoBehaviour, IDamageable
 
     #region CharacterStat
 
+    /// <summary>기본 플레이어 최대 스태미나 (12칸 정수 스케일).</summary>
+    public const float DefaultMaxStamina = 12f;
+
+    /// <summary>기본 플레이어 초당 스태미나 회복 속도 (0.25초마다 1 회복).</summary>
+    public const float DefaultStaminaRegenPerSecond = 4f;
+
     /// <summary>전투 중 MaxStamina의 전역 최소 하한 (상한 없음).</summary>
-    public const float MinMaxStamina = 40f;
+    public const float MinMaxStamina = 4f;
 
-    /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (상한 없음).</summary>
-    public const float MinStaminaRegenPerSecond = 5f;
+    /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (2초마다 1 회복, 상한 없음).</summary>
+    public const float MinStaminaRegenPerSecond = 0.5f;
 
-    /// <summary>플레이어 턴 종료 시 미사용 이동력 1칸당 지급되는 스태미나 보너스(PostResetBonus).</summary>
-    public const float UnusedMoveRangeStaminaPerTile = 5f;
+    /// <summary>플레이어 턴 종료 시 미사용 이동력 1칸당 지급되는 스태미나 보너스(0.5/칸, 2칸당 +1, floor 정수 정산).</summary>
+    public const float UnusedMoveRangeStaminaPerTile = 0.5f;
+
+    /// <summary>정수 스태미나 FloorToInt 경계 보정용 Epsilon.</summary>
+    public const float StaminaBoundaryEpsilon = 1e-4f;
+
+    private const double StaminaChargeDoubleEpsilon = 1e-5;
 
     /// <summary>
     /// 시간 기반 상태이상 감쇠 주기 비율(%) 변조 항목입니다.
@@ -760,6 +771,8 @@ public class Character : MonoBehaviour, IDamageable
 
             curHealth = _characterStat.maxHealth;
             curStamina = 0f;
+            overflowStamina = 0f;
+            _staminaChargeProgress = 0f;
 
             curMoveRange = _characterStat.moveRange;
         }
@@ -1116,19 +1129,29 @@ public class Character : MonoBehaviour, IDamageable
         {
             case StatTargetRegistry.MaxStaminaId:
                 float prevMaxStam = _characterStat.maxStamina;
-                _characterStat.maxStamina = StatModifierEvaluator.EvaluateStat(
-                    _baseCharacterStat.maxStamina, StatTargetRegistry.MaxStaminaId, _statModifiers, minClamp: MinMaxStamina);
+                float newMaxStam = Mathf.Round(StatModifierEvaluator.EvaluateStat(
+                    _baseCharacterStat.maxStamina, StatTargetRegistry.MaxStaminaId, _statModifiers, minClamp: MinMaxStamina));
+                _characterStat.maxStamina = newMaxStam;
                 // Combat 중 디버프 등으로 MaxStamina가 감소한 경우 curStamina = newMaxStamina 클램프(공짜 overflowStamina 미생성)
                 bool clampedCurStamina = false;
-                if (_characterStat.maxStamina < prevMaxStam && _curStamina > _characterStat.maxStamina)
+                if (newMaxStam < prevMaxStam)
                 {
-                    _curStamina = _characterStat.maxStamina;
-                    clampedCurStamina = true;
+                    if (_curStamina > newMaxStam)
+                    {
+                        _curStamina = newMaxStam;
+                        _staminaChargeProgress = 0f;
+                        clampedCurStamina = true;
+                    }
+                    else if (_curStamina >= newMaxStam && _staminaChargeProgress > 0f)
+                    {
+                        _staminaChargeProgress = 0f;
+                        clampedCurStamina = true;
+                    }
                 }
-                if (notifyListeners && (!Mathf.Approximately(prevMaxStam, _characterStat.maxStamina) || clampedCurStamina))
+                if (notifyListeners && (!Mathf.Approximately(prevMaxStam, newMaxStam) || clampedCurStamina))
                 {
                     OnCharacterStaminaChanged?.Invoke(this);
-                    if (!Mathf.Approximately(prevMaxStam, _characterStat.maxStamina))
+                    if (!Mathf.Approximately(prevMaxStam, newMaxStam))
                     {
                         OnCharacterStatChanged?.Invoke(this, targetStatId);
                     }
@@ -1345,8 +1368,64 @@ public class Character : MonoBehaviour, IDamageable
 
     [SerializeField]
     private float _curStamina;
-    public float curStamina { get { return _curStamina; } set { _curStamina = value; OnCharacterStaminaChanged?.Invoke(this); } }
-    public float curStaminaRate { get { return (_curStamina == 0) ? 0 : _curStamina / curCharacterStat.maxStamina; } }
+
+    [NonSerialized]
+    private float _staminaChargeProgress;
+
+    /// <summary>다음 정수 스태미나 +1 회복까지의 소수 진행률 [0, 1) 입니다.</summary>
+    public float staminaChargeProgress => _staminaChargeProgress;
+
+    /// <summary>현재 정수 스태미나 슬롯 수(내림 보정)입니다.</summary>
+    public int CurStaminaInt => Mathf.Max(0, Mathf.FloorToInt(_curStamina + StaminaBoundaryEpsilon));
+
+    /// <summary>현재 최대 정수 스태미나 슬롯 수입니다.</summary>
+    public int MaxStaminaInt => curCharacterStat != null ? Mathf.Max(0, Mathf.RoundToInt(curCharacterStat.maxStamina)) : 0;
+
+    /// <summary>타임라인 예측 및 연속 게이지 표시용 누적 스태미나(정수 잔량 + 충전 진행률)입니다.</summary>
+    public float EffectiveChargedStamina => Mathf.Max(0f, _curStamina + _staminaChargeProgress);
+
+    /// <summary>
+    /// 스태미나 회복 속도(초당)를 "X초마다 1 회복" 표기 주기(초)로 환산합니다.
+    /// </summary>
+    public static float ComputeRegenIntervalSeconds(float regenPerSecond)
+    {
+        if (regenPerSecond <= StaminaBoundaryEpsilon || float.IsNaN(regenPerSecond) || float.IsInfinity(regenPerSecond))
+        {
+            return float.PositiveInfinity;
+        }
+
+        return 1f / regenPerSecond;
+    }
+
+    /// <summary>
+    /// 현재 캐릭터의 스태미나 1 회복 소요 시간(초)을 반환합니다.
+    /// </summary>
+    public float GetStaminaRegenIntervalSeconds()
+    {
+        float regenPerSec = curCharacterStat != null ? curCharacterStat.staminaRegenPerSecond : 0f;
+        return ComputeRegenIntervalSeconds(regenPerSec);
+    }
+
+    public float curStamina
+    {
+        get { return _curStamina; }
+        set
+        {
+            _curStamina = Mathf.Max(0, Mathf.FloorToInt(value + StaminaBoundaryEpsilon));
+            _staminaChargeProgress = 0f;
+            OnCharacterStaminaChanged?.Invoke(this);
+        }
+    }
+
+    public float curStaminaRate
+    {
+        get
+        {
+            if (curCharacterStat == null || curCharacterStat.maxStamina <= 0f) return 0f;
+            float charged = EffectiveChargedStamina;
+            return charged <= 0f ? 0f : charged / curCharacterStat.maxStamina;
+        }
+    }
 
     /// <summary>
     /// 턴 도달 시 maxStamina를 초과했던 잉여 스태미나 (프레임 틱 오버플로우 보존용).
@@ -1399,23 +1478,48 @@ public class Character : MonoBehaviour, IDamageable
         if (IsIncapacitated()) return false;
 
         // 기절 잔여 시간 동안은 ATB 스태미나 충전을 완전 정지하고, 기절 해제 이후 잔여 dt만 충전한다.
-        float chargeDt = Mathf.Max(0f, dt - stunRemainingBeforeTick);
-        float regen = regenPerSec * chargeDt;
+        double chargeDt = Math.Max(0.0, (double)dt - (double)stunRemainingBeforeTick);
+        if (chargeDt <= 0.0 || regenPerSec <= 0f) return false;
 
-        if (curStamina >= curCharacterStat.maxStamina)
+        double regen = (double)regenPerSec * chargeDt;
+        double maxStam = Math.Max(0.0, Math.Round((double)curCharacterStat.maxStamina));
+        double curInt = Math.Max(0.0, Math.Floor((double)_curStamina + StaminaChargeDoubleEpsilon));
+
+        if (curInt >= maxStam)
         {
             // 이미 완충되어 턴 대기 중인 상태: 잉여 스태미나 누적
-            overflowStamina += regen;
+            _curStamina = (float)maxStam;
+            _staminaChargeProgress = 0f;
+            overflowStamina += (float)regen;
             return true;
         }
 
-        curStamina += regen;
-        if (curStamina >= curCharacterStat.maxStamina)
+        double prevProgress = Math.Max(0.0, (double)_staminaChargeProgress);
+        double total = curInt + prevProgress + regen;
+        if (total + StaminaChargeDoubleEpsilon >= maxStam)
         {
             // 이번 프레임에 maxStamina에 도달하여 초과한 잉여분을 overflowStamina에 누적하고 curStamina는 max로 고정
-            overflowStamina += (curStamina - curCharacterStat.maxStamina);
-            curStamina = curCharacterStat.maxStamina;
+            overflowStamina += (float)Math.Max(0.0, total - maxStam);
+            _curStamina = (float)maxStam;
+            _staminaChargeProgress = 0f;
+            OnCharacterStaminaChanged?.Invoke(this);
             return true;
+        }
+
+        double nextInt = Math.Floor(total + StaminaChargeDoubleEpsilon);
+        double nextProgress = Math.Max(0.0, total - nextInt);
+        if (nextProgress >= 1.0 - StaminaChargeDoubleEpsilon)
+        {
+            nextInt += 1.0;
+            nextProgress = 0.0;
+        }
+
+        bool changed = Math.Abs(nextInt - (double)_curStamina) > 0.5 || Math.Abs(nextProgress - prevProgress) > 1e-6;
+        _curStamina = (float)nextInt;
+        _staminaChargeProgress = (float)nextProgress;
+        if (changed)
+        {
+            OnCharacterStaminaChanged?.Invoke(this);
         }
 
         return false;
@@ -1435,18 +1539,20 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public TurnEndStaminaInfo CalculateTurnEndStaminaForRemaining(float remainingStamina, float carryOverRatio = 0.5f)
     {
-        float maxStam = curCharacterStat != null ? curCharacterStat.maxStamina : 0f;
+        int remainingInt = Mathf.Max(0, Mathf.FloorToInt(remainingStamina + StaminaBoundaryEpsilon));
+        float maxStam = curCharacterStat != null ? Mathf.Round(curCharacterStat.maxStamina) : 0f;
         TurnEndStaminaInfo info = new TurnEndStaminaInfo(
             this,
-            Mathf.Max(0f, remainingStamina),
+            remainingInt,
             overflowStamina,
             maxStam,
             carryOverRatio);
 
-        // 플레이어 전용: 미사용 이동력 1칸당 +5 스태미나 보상 (PostResetBonus, Root/Anchored 등 이동 봉쇄 시 미적용)
+        // 플레이어 전용: 미사용 이동력 2칸당 +1 스태미나(0.5/칸, floor 정수 정산, PostResetBonus, Root/Anchored 등 이동 봉쇄 시 미적용)
         if (faction == CharacterFaction.Player && curMoveRange > 0 && !IsRooted() && !IsAnchored())
         {
-            info.postResetBonusStamina += curMoveRange * UnusedMoveRangeStaminaPerTile;
+            int unusedMoveBonus = Mathf.FloorToInt((curMoveRange * UnusedMoveRangeStaminaPerTile) + StaminaBoundaryEpsilon);
+            info.postResetBonusStamina += unusedMoveBonus;
         }
 
         if (eventBus != null)
@@ -1458,14 +1564,38 @@ public class Character : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 선계산 결과(TurnEndStaminaInfo)로부터 다음 턴 시작 스태미나를 계산하는 단일 공식 헬퍼입니다.
-    /// NextStamina = Max(0, RemainingStamina + OverflowStamina + PreResetBonus) * carryOverRatio + PostResetBonus
+    /// 턴 종료 시 이월 비율이 적용되는 기본 정수 스태미나(floor((remaining + overflow + preReset) * ratio))를 계산합니다.
+    /// </summary>
+    public static int ComputeTurnEndBaseCarryInt(float currentRemainingStamina, float currentOverflow, in TurnEndStaminaInfo info)
+    {
+        double remaining = Math.Max(0.0, Math.Floor((double)currentRemainingStamina + StaminaChargeDoubleEpsilon));
+        double preCarry = Math.Max(0.0, remaining + Math.Max(0.0, (double)currentOverflow) + (double)info.preResetBonusStamina);
+        double ratio = Math.Max(0.0, (double)info.carryOverRatio);
+        return Math.Max(0, (int)Math.Floor((preCarry * ratio) + StaminaChargeDoubleEpsilon));
+    }
+
+    /// <summary>
+    /// 턴 종료 시 이월 이후 적용되는 PostResetBonus 정수 변동량을 계산합니다.
+    /// </summary>
+    public static int ComputeTurnEndPostResetDeltaInt(in TurnEndStaminaInfo info)
+    {
+        double post = (double)info.postResetBonusStamina;
+        if (post >= 0.0)
+        {
+            return (int)Math.Floor(post + StaminaChargeDoubleEpsilon);
+        }
+        return -(int)Math.Floor((-post) + StaminaChargeDoubleEpsilon);
+    }
+
+    /// <summary>
+    /// 선계산 결과(TurnEndStaminaInfo)로부터 다음 턴 시작 정수 스태미나를 계산하는 단일 공식 헬퍼입니다.
+    /// NextStamina = Max(0, floor((RemainingInt + Overflow + PreResetBonus) * carryOverRatio) + PostResetBonusInt)
     /// </summary>
     public static float ComputeCarriedStamina(float currentRemainingStamina, float currentOverflow, in TurnEndStaminaInfo info)
     {
-        float preCarry = Mathf.Max(0f, currentRemainingStamina + currentOverflow + info.preResetBonusStamina);
-        float carried = (preCarry * Mathf.Max(0f, info.carryOverRatio)) + info.postResetBonusStamina;
-        return Mathf.Max(0f, carried);
+        int baseCarry = ComputeTurnEndBaseCarryInt(currentRemainingStamina, currentOverflow, in info);
+        int postDelta = ComputeTurnEndPostResetDeltaInt(in info);
+        return Mathf.Max(0, baseCarry + postDelta);
     }
 
     /// <summary>
@@ -1473,15 +1603,16 @@ public class Character : MonoBehaviour, IDamageable
     /// </summary>
     public void CommitTurnEndStamina(in TurnEndStaminaInfo info)
     {
-        float remainingBeforeExpire = curStamina;
+        float remainingBeforeExpire = CurStaminaInt;
         float overflowBeforeExpire = overflowStamina;
 
         ExpireTurnEndModifiers();
 
-        float preCarry = Mathf.Max(0f, remainingBeforeExpire + overflowBeforeExpire + info.preResetBonusStamina);
-        float baseCarry = preCarry * Mathf.Max(0f, info.carryOverRatio);
+        int baseCarry = ComputeTurnEndBaseCarryInt(remainingBeforeExpire, overflowBeforeExpire, in info);
         overflowStamina = 0f;
-        curStamina = Mathf.Max(0f, baseCarry);
+        _staminaChargeProgress = 0f;
+        _curStamina = baseCarry;
+        OnCharacterStaminaChanged?.Invoke(this);
 
         if (info.postResetBonusStamina > 0f)
         {
@@ -1489,13 +1620,21 @@ public class Character : MonoBehaviour, IDamageable
         }
         else if (info.postResetBonusStamina < 0f)
         {
-            curStamina = Mathf.Max(0f, curStamina + info.postResetBonusStamina);
+            int penalty = Mathf.FloorToInt((-info.postResetBonusStamina) + StaminaBoundaryEpsilon);
+            _curStamina = Mathf.Max(0, CurStaminaInt - penalty);
+            OnCharacterStaminaChanged?.Invoke(this);
         }
 
-        if (curCharacterStat != null && curStamina > curCharacterStat.maxStamina)
+        if (curCharacterStat != null)
         {
-            overflowStamina += (curStamina - curCharacterStat.maxStamina);
-            curStamina = curCharacterStat.maxStamina;
+            float maxStam = Mathf.Round(curCharacterStat.maxStamina);
+            if (_curStamina > maxStam)
+            {
+                overflowStamina += (_curStamina - maxStam);
+                _curStamina = maxStam;
+                _staminaChargeProgress = 0f;
+                OnCharacterStaminaChanged?.Invoke(this);
+            }
         }
     }
 
@@ -1515,6 +1654,7 @@ public class Character : MonoBehaviour, IDamageable
     {
         curStamina = initialStamina;
         overflowStamina = 0f;
+        _staminaChargeProgress = 0f;
     }
 
     /// <summary>
@@ -1524,6 +1664,7 @@ public class Character : MonoBehaviour, IDamageable
     {
         curStamina = 0f;
         overflowStamina = 0f;
+        _staminaChargeProgress = 0f;
         shield = 0f;
         retainShieldNextTurn = false;
         isFreeFrenzyThisTurn = false;
@@ -2117,16 +2258,29 @@ public class Character : MonoBehaviour, IDamageable
                 CombatEventDispatcher.DispatchBeforeGiveStamina(info.caster.eventBus, ref info);
             CombatEventDispatcher.DispatchBeforeTakeStamina(this.eventBus, ref info);
 
-            float gainAmount = info.baseStaminaAmount * info.staminaMultiplier;
+            int gainInt = Mathf.Max(0, Mathf.FloorToInt((info.baseStaminaAmount * info.staminaMultiplier) + StaminaBoundaryEpsilon));
+            info.finalStaminaAmount = gainInt;
+            int curInt = CurStaminaInt;
+            int maxInt = MaxStaminaInt;
 
             if ((info.staminaFlags & StaminaFlag.OverStamina) != 0)
             {
-                curStamina += gainAmount;
+                _curStamina = curInt + gainInt;
+                if (maxInt > 0 && _curStamina >= maxInt)
+                {
+                    _staminaChargeProgress = 0f;
+                }
             }
             else
             {
-                curStamina = Mathf.Min(curCharacterStat.maxStamina, curStamina + gainAmount);
+                int nextInt = Mathf.Min(maxInt, curInt + gainInt);
+                _curStamina = nextInt;
+                if (nextInt >= maxInt)
+                {
+                    _staminaChargeProgress = 0f;
+                }
             }
+            OnCharacterStaminaChanged?.Invoke(this);
 
             if (info.caster != null)
                 CombatEventDispatcher.DispatchAfterGiveStamina(info.caster.eventBus, info);
@@ -2147,8 +2301,16 @@ public class Character : MonoBehaviour, IDamageable
         {
             CombatEventDispatcher.DispatchBeforeSpendStamina(this.eventBus, ref info);
 
-            float spendAmount = info.baseStaminaAmount * info.staminaMultiplier;
-            curStamina = Mathf.Max(0f, curStamina - spendAmount);
+            int spendInt = Mathf.Max(0, Mathf.FloorToInt((info.baseStaminaAmount * info.staminaMultiplier) + StaminaBoundaryEpsilon));
+            info.finalStaminaAmount = spendInt;
+            int curInt = CurStaminaInt;
+            int nextInt = Mathf.Max(0, curInt - spendInt);
+            _curStamina = nextInt;
+            if (nextInt == 0)
+            {
+                _staminaChargeProgress = 0f;
+            }
+            OnCharacterStaminaChanged?.Invoke(this);
 
             CombatEventDispatcher.DispatchAfterSpendStamina(this.eventBus, info);
         }

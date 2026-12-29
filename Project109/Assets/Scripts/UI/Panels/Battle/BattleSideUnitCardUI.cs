@@ -536,13 +536,11 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         staminaGaugeUI.SetTextVisible(true);
 
         float maxStamina = (_boundCharacter.curCharacterStat != null && _boundCharacter.curCharacterStat.maxStamina > 0f)
-            ? _boundCharacter.curCharacterStat.maxStamina
-            : Mathf.Max(1f, _boundCharacter.curStamina);
-        float rate = maxStamina > 0f ? Mathf.Clamp01(_boundCharacter.curStamina / maxStamina) : 0f;
+            ? Mathf.Round(_boundCharacter.curCharacterStat.maxStamina)
+            : Mathf.Max(1f, _boundCharacter.CurStaminaInt);
+        float rate = maxStamina > 0f ? Mathf.Clamp01(_boundCharacter.EffectiveChargedStamina / maxStamina) : 0f;
 
-        int curStam = (_boundCharacter.curStamina >= maxStamina)
-            ? Mathf.RoundToInt(_boundCharacter.curStamina)
-            : Mathf.CeilToInt(_boundCharacter.curStamina);
+        int curStam = _boundCharacter.CurStaminaInt;
         int maxStamInt = Mathf.RoundToInt(maxStamina);
 
         staminaGaugeUI.SetGaugeColor(UIConstants.COLOR_STAMINA);

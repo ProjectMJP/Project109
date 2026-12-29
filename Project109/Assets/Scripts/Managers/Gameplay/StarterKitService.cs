@@ -92,8 +92,8 @@ public static class StarterKitService
             initialStat = new CharacterStat
             {
                 maxHealth = 100,
-                maxStamina = 120,
-                staminaRegenPerSecond = 40,
+                maxStamina = 12,
+                staminaRegenPerSecond = 4,
                 moveRange = 3,
             };
         }

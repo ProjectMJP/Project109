@@ -609,7 +609,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             ? c.curCharacterStat.maxStamina
             : Mathf.Max(1f, c.curStamina);
 
-        statusBarUI.UpdateStamina(c.curStamina, maxStamina);
+        statusBarUI.UpdateStamina(c.curStamina, maxStamina, c.staminaChargeProgress);
     }
 
     private void OnCharacterDied(Character c)
@@ -750,7 +750,7 @@ public class CharacterUIController : MonoBehaviour, IOnBattleStart, IOnBattleEnd
             float maxStamina = (character.curCharacterStat != null && character.curCharacterStat.maxStamina > 0f)
                 ? character.curCharacterStat.maxStamina
                 : Mathf.Max(1f, character.curStamina);
-            statusBarUI.UpdateStamina(character.curStamina, maxStamina);
+            statusBarUI.UpdateStamina(character.curStamina, maxStamina, character.staminaChargeProgress);
             statusBarUI.SetPreviewWorldOffsets(new Vector3(0f, 0.92f, 0f), intentOffset + new Vector3(0f, -0.34f, 0f));
 
             _hasDamagePreview = _isBattleActive && character.CurrentDamagePreview.isValid;

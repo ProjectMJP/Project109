@@ -471,8 +471,11 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
         // 2. 현재 또는 예상 이월 스태미나 수치 및 %
         Character unit = _boundEntry.character;
         float maxStamina = ResolveEffectiveMaxStamina(unit, _boundEntry.isPredictedNextTurn);
-        float staminaVal = _boundEntry.isPredictedNextTurn ? _boundEntry.predictedStartStamina : unit.curStamina;
-        int pct = Mathf.RoundToInt((staminaVal / Mathf.Max(1f, maxStamina)) * 100f);
+        int maxStaminaInt = Mathf.Max(0, Mathf.RoundToInt(maxStamina));
+        float rawStaminaVal = _boundEntry.isPredictedNextTurn ? _boundEntry.predictedStartStamina : unit.curStamina;
+        int staminaValInt = Mathf.Max(0, Mathf.FloorToInt(rawStaminaVal + Character.StaminaBoundaryEpsilon));
+        float fillVal = _boundEntry.isPredictedNextTurn ? rawStaminaVal : unit.EffectiveChargedStamina;
+        int pct = Mathf.RoundToInt((fillVal / Mathf.Max(1f, maxStaminaInt)) * 100f);
 
         _tooltipBuilder.Append('\n');
         if (_boundEntry.isPredictedNextTurn)
@@ -484,9 +487,9 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
             _tooltipBuilder.Append("현재 스태미나: ");
         }
 
-        _tooltipBuilder.Append(staminaVal.ToString("0.#"))
+        _tooltipBuilder.Append(staminaValInt)
             .Append(" / ")
-            .Append(maxStamina.ToString("0.#"))
+            .Append(maxStaminaInt)
             .Append(" (")
             .Append(pct)
             .Append("%)");
@@ -497,6 +500,14 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
                 .Append(_boundEntry.overflowStamina.ToString("0.#"))
                 .Append(" 초과)");
         }
+
+        float regenRate = ResolveEffectiveRegenRate(unit, _boundEntry.isPredictedNextTurn);
+        _tooltipBuilder.Append('\n')
+            .Append(StaminaDisplayFormatter.FormatRegenIntervalLabel())
+            .Append(": ")
+            .Append(_boundEntry.isStunned
+                ? StaminaDisplayFormatter.FormatRegenIntervalText(0f)
+                : StaminaDisplayFormatter.FormatRegenIntervalText(regenRate));
 
         // 3. 기절 여부
         _tooltipBuilder.Append('\n');
@@ -650,24 +661,47 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
     private static float ResolveEffectiveMaxStamina(Character unit, bool excludeUntilTurnEnd)
     {
-        if (unit == null) return 100f;
+        if (unit == null) return Character.DefaultMaxStamina;
 
         if (excludeUntilTurnEnd && unit.baseCharacterStat != null)
         {
-            return StatModifierEvaluator.EvaluateStat(
+            return Mathf.Round(StatModifierEvaluator.EvaluateStat(
                 unit.baseCharacterStat.maxStamina,
                 StatTargetRegistry.MaxStaminaId,
                 unit.StatModifiers,
                 atFutureTime: 0f,
                 excludeUntilTurnEnd: true,
-                minClamp: Character.MinMaxStamina);
+                minClamp: Character.MinMaxStamina));
         }
 
         if (unit.curCharacterStat != null && unit.curCharacterStat.maxStamina > 0f)
         {
-            return unit.curCharacterStat.maxStamina;
+            return Mathf.Round(unit.curCharacterStat.maxStamina);
         }
 
-        return 100f;
+        return Character.DefaultMaxStamina;
+    }
+
+    private static float ResolveEffectiveRegenRate(Character unit, bool excludeUntilTurnEnd)
+    {
+        if (unit == null) return Character.DefaultStaminaRegenPerSecond;
+
+        if (excludeUntilTurnEnd && unit.baseCharacterStat != null)
+        {
+            return StatModifierEvaluator.EvaluateStat(
+                unit.baseCharacterStat.staminaRegenPerSecond,
+                StatTargetRegistry.StaminaRegenId,
+                unit.StatModifiers,
+                atFutureTime: 0f,
+                excludeUntilTurnEnd: true,
+                minClamp: Character.MinStaminaRegenPerSecond);
+        }
+
+        if (unit.curCharacterStat != null && unit.curCharacterStat.staminaRegenPerSecond > 0f)
+        {
+            return unit.curCharacterStat.staminaRegenPerSecond;
+        }
+
+        return Character.DefaultStaminaRegenPerSecond;
     }
 }

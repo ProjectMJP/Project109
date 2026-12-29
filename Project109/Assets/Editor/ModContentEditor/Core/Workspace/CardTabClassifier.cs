@@ -68,7 +68,7 @@ namespace Project109.ModContentEditor.Core.Workspace
                 allowDuplicateTarget = true,
                 rarity = CardRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
-                stamina = 30,
+                stamina = 3,
                 description = string.Empty,
                 weaponClasses = new List<string>(),
                 defaultTags = new List<string>(),
@@ -98,7 +98,7 @@ namespace Project109.ModContentEditor.Core.Workspace
                 allowDuplicateTarget = true,
                 rarity = CardRarity.Common,
                 obtainSource = ItemObtainSource.TestOnly,
-                stamina = 30,
+                stamina = 6,
                 description = string.Empty,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey },
                 defaultTags = new List<string>(),
@@ -122,8 +122,8 @@ namespace Project109.ModContentEditor.Core.Workspace
                 characterStat = new CharacterStat
                 {
                     maxHealth = 50f,
-                    maxStamina = 100f,
-                    staminaRegenPerSecond = 30f,
+                    maxStamina = 8f,
+                    staminaRegenPerSecond = 2.5f,
                     moveRange = 2
                 }
             };
