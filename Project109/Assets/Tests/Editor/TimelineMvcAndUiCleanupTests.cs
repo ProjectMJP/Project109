@@ -625,6 +625,103 @@ public class TimelineMvcAndUiCleanupTests
         Assert.AreEqual(0.5f, healthFill.fillAmount, 0.0001f);
     }
 
+    [Test]
+    public void UIObjectCleanupUtility_DestroyOrImmediate_HandlesNullAndDoubleDestroySafely()
+    {
+        Assert.DoesNotThrow(() => UIObjectCleanupUtility.DestroyOrImmediate(null));
+
+        GameObject target = Track(new GameObject("DestroyOrImmediate_Target"));
+        Assert.IsTrue(target != null);
+
+        UIObjectCleanupUtility.DestroyOrImmediate(target);
+        Assert.IsTrue(target == null, "EditMode에서 DestroyOrImmediate 호출 시 즉시 파괴되어야 합니다.");
+
+        // 이미 파괴된 Fake Null 객체에 대한 중복 파괴 호출도 예외 없이 무시되어야 함
+        Assert.DoesNotThrow(() => UIObjectCleanupUtility.DestroyOrImmediate(target));
+    }
+
+    [Test]
+    public void UIObjectCleanupUtility_ReturnOrDestroyCardUI_RespectsAllowPoolReturn_OwnerGuard_AndFallback()
+    {
+        GameObject ownerGo = Track(new GameObject("CleanupOwner"));
+        int overrideCount = 0;
+
+        // 1. null 대상 방어
+        Assert.DoesNotThrow(() => UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            null,
+            allowPoolReturn: true,
+            owner: ownerGo,
+            returnOverrideForTest: _ => overrideCount++));
+        Assert.AreEqual(0, overrideCount);
+
+        // 2. allowPoolReturn: true + 테스트 반환 오버라이드 -> ResetForPool 후 파괴 대신 오버라이드 호출
+        GameObject poolReturnObj = Track(new GameObject("CardUI_PoolReturn"));
+        CardUI poolReturnCardUI = poolReturnObj.AddComponent<CardUI>();
+        poolReturnCardUI.bIsCardHighlight = true;
+        poolReturnCardUI.enableZoom = true;
+
+        GameObject capturedObj = null;
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            poolReturnObj,
+            allowPoolReturn: true,
+            owner: ownerGo,
+            cachedCardUI: poolReturnCardUI,
+            returnOverrideForTest: obj =>
+            {
+                overrideCount++;
+                capturedObj = obj;
+            });
+
+        Assert.AreEqual(1, overrideCount, "allowPoolReturn: true 경로에서는 풀 반환 오버라이드가 1회 호출되어야 합니다.");
+        Assert.AreSame(poolReturnObj, capturedObj);
+        Assert.IsTrue(poolReturnObj != null, "풀 반환 경로에서는 오브젝트를 파괴하면 안 됩니다.");
+        Assert.IsFalse(poolReturnCardUI.bIsCardHighlight, "풀 반환 전 ResetForPool()로 하이라이트 상태가 초기화되어야 합니다.");
+        Assert.IsFalse(poolReturnCardUI.enableZoom, "풀 반환 전 ResetForPool()로 줌 상태가 초기화되어야 합니다.");
+
+        // 3. allowPoolReturn: false -> 오버라이드가 있어도 풀 반환을 건너뛰고 ResetForPool + 즉시 파괴
+        GameObject directDestroyObj = Track(new GameObject("CardUI_DirectDestroy"));
+        directDestroyObj.AddComponent<CardUI>();
+
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            directDestroyObj,
+            allowPoolReturn: false,
+            owner: ownerGo,
+            returnOverrideForTest: _ => overrideCount++);
+
+        Assert.AreEqual(1, overrideCount, "allowPoolReturn: false 경로에서는 풀 반환 콜백이 호출되면 안 됩니다.");
+        Assert.IsTrue(directDestroyObj == null, "allowPoolReturn: false 경로에서는 즉시 파괴되어야 합니다.");
+
+        // 중복 호출(이미 파괴된 Fake Null 대상)도 안전하게 무시
+        Assert.DoesNotThrow(() => UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            directDestroyObj,
+            allowPoolReturn: false,
+            owner: ownerGo));
+
+        // 4. ObjectPoolManager 미존재 시 allowPoolReturn: true여도 파괴 폴백으로 안전 정리
+        EditorTestResetUtility.ResetTransientSingletons();
+        Assert.IsFalse(ObjectPoolManager.HasInstance);
+
+        GameObject fallbackNoPoolObj = Track(new GameObject("CardUI_NoPoolFallback"));
+        fallbackNoPoolObj.AddComponent<CardUI>();
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(fallbackNoPoolObj, allowPoolReturn: true, owner: ownerGo);
+        Assert.IsTrue(fallbackNoPoolObj == null, "ObjectPoolManager가 없으면 파괴 폴백으로 정리되어야 합니다.");
+
+        // 5. 파괴된 Fake Null 오너 또는 isOwnerSceneLoaded: false 시 파괴 폴백으로 안전 정리
+        GameObject destroyedOwner = Track(new GameObject("DestroyedOwner"));
+        Object.DestroyImmediate(destroyedOwner);
+        Assert.IsTrue(destroyedOwner == null);
+
+        GameObject fakeNullOwnerCard = Track(new GameObject("CardUI_FakeNullOwner"));
+        fakeNullOwnerCard.AddComponent<CardUI>();
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(fakeNullOwnerCard, allowPoolReturn: true, owner: destroyedOwner);
+        Assert.IsTrue(fakeNullOwnerCard == null, "오너가 파괴된(Fake Null) 경우 풀 반환 대신 직접 파괴되어야 합니다.");
+
+        GameObject unloadedSceneCard = Track(new GameObject("CardUI_UnloadedScene"));
+        unloadedSceneCard.AddComponent<CardUI>();
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(unloadedSceneCard, allowPoolReturn: true, isOwnerSceneLoaded: false);
+        Assert.IsTrue(unloadedSceneCard == null, "isOwnerSceneLoaded: false인 경우 풀 반환 대신 직접 파괴되어야 합니다.");
+    }
+
     private static void AssertAllChildrenHaveLayer(Transform root, int expectedLayer)
     {
         Assert.AreEqual(expectedLayer, root.gameObject.layer, $"{root.name}의 레이어가 {expectedLayer}이어야 합니다.");
