@@ -608,28 +608,62 @@ public class ReloadLifecycleTests
         EditorTestResetUtility.InvokeStaticMethod<CharacterUIController>("ResetStaticState");
         Assert.AreEqual(0, controllersDict.Count, "ResetStaticState 이후 _controllersByCharacter가 비워져야 합니다.");
 
-        // 4. CardUI (_activeDraggingCards, _activeCardDragCount, _activeEffectAreaPreviewOwner)
+        // 4. CardUI (_activeDraggingCards, _activeCardDragCount) 및 CardHoverPreviewBridge (4종 정적 소유자)
         AssertHasSubsystemRegistrationAttribute(typeof(CardUI), "ResetStaticState");
+        AssertHasSubsystemRegistrationAttribute(typeof(CardHoverPreviewBridge), "ResetStaticState");
         GameObject cardGo = Track(new GameObject("TestDomainReloadCardUI", typeof(RectTransform)));
         CardUI cardUI = cardGo.AddComponent<CardUI>();
         FieldInfo draggingListField = typeof(CardUI).GetField("_activeDraggingCards", BindingFlags.Static | BindingFlags.NonPublic);
         FieldInfo dragCountField = typeof(CardUI).GetField("_activeCardDragCount", BindingFlags.Static | BindingFlags.NonPublic);
-        FieldInfo previewOwnerField = typeof(CardUI).GetField("_activeEffectAreaPreviewOwner", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo effectAreaOwnerField = typeof(CardHoverPreviewBridge).GetField("_activeEffectAreaOwner", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo tooltipOwnerField = typeof(CardHoverPreviewBridge).GetField("_activeTooltipOwner", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo timelineOwnerField = typeof(CardHoverPreviewBridge).GetField("_activeTimelinePreviewOwner", BindingFlags.Static | BindingFlags.NonPublic);
+        FieldInfo immediateOwnerField = typeof(CardHoverPreviewBridge).GetField("_activeImmediateDamagePreviewOwner", BindingFlags.Static | BindingFlags.NonPublic);
         Assert.IsNotNull(draggingListField);
         Assert.IsNotNull(dragCountField);
-        Assert.IsNotNull(previewOwnerField);
+        Assert.IsNotNull(effectAreaOwnerField);
+        Assert.IsNotNull(tooltipOwnerField);
+        Assert.IsNotNull(timelineOwnerField);
+        Assert.IsNotNull(immediateOwnerField);
 
+        CardHoverPreviewBridge previewBridge = new CardHoverPreviewBridge();
         List<CardUI> draggingList = (List<CardUI>)draggingListField.GetValue(null);
         draggingList.Add(cardUI);
         dragCountField.SetValue(null, 1);
-        previewOwnerField.SetValue(null, cardUI);
+        effectAreaOwnerField.SetValue(null, previewBridge);
+        tooltipOwnerField.SetValue(null, previewBridge);
+        timelineOwnerField.SetValue(null, previewBridge);
+        immediateOwnerField.SetValue(null, previewBridge);
         Assert.IsTrue(CardUI.IsAnyCardDragging);
+        Assert.IsTrue(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        Assert.IsTrue(CardHoverPreviewBridge.HasAnyStaticOwner);
+        Assert.IsTrue(previewBridge.IsEffectAreaPreviewOwner);
+        Assert.IsTrue(previewBridge.IsShowingTooltip);
+        Assert.IsTrue(previewBridge.IsShowingTimelinePreview);
+        Assert.IsTrue(previewBridge.IsShowingImmediateDamagePreview);
 
         EditorTestResetUtility.InvokeStaticMethod<CardUI>("ResetStaticState");
         Assert.IsFalse(CardUI.IsAnyCardDragging);
         Assert.AreEqual(0, draggingList.Count);
         Assert.AreEqual(0, (int)dragCountField.GetValue(null));
-        Assert.IsNull(previewOwnerField.GetValue(null));
+        Assert.IsNull(effectAreaOwnerField.GetValue(null));
+        Assert.IsNull(tooltipOwnerField.GetValue(null));
+        Assert.IsNull(timelineOwnerField.GetValue(null));
+        Assert.IsNull(immediateOwnerField.GetValue(null));
+        Assert.IsFalse(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        Assert.IsFalse(CardHoverPreviewBridge.HasAnyStaticOwner);
+
+        effectAreaOwnerField.SetValue(null, previewBridge);
+        tooltipOwnerField.SetValue(null, previewBridge);
+        timelineOwnerField.SetValue(null, previewBridge);
+        immediateOwnerField.SetValue(null, previewBridge);
+        Assert.IsTrue(CardHoverPreviewBridge.HasAnyStaticOwner);
+        EditorTestResetUtility.InvokeStaticMethod<CardHoverPreviewBridge>("ResetStaticState");
+        Assert.IsNull(effectAreaOwnerField.GetValue(null));
+        Assert.IsNull(tooltipOwnerField.GetValue(null));
+        Assert.IsNull(timelineOwnerField.GetValue(null));
+        Assert.IsNull(immediateOwnerField.GetValue(null));
+        Assert.IsFalse(CardHoverPreviewBridge.HasAnyStaticOwner);
     }
 
     [Test]

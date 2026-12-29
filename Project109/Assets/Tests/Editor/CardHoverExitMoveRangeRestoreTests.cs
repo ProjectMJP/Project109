@@ -48,7 +48,7 @@ public class CardHoverExitMoveRangeRestoreTests
     public void TearDown()
     {
         UIDragInputGuard.ClearAll();
-        SetStaticField<CardUI>("_activeEffectAreaPreviewOwner", null);
+        CardHoverPreviewBridge.ResetStaticState();
 
         if (ActionQueueManager.HasInstance)
         {
@@ -639,5 +639,289 @@ public class CardHoverExitMoveRangeRestoreTests
         Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
         Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "타깃팅 상태에서 CardDetailPanel 닫기 시 이동 가능 칸이 오복원되면 안 됩니다.");
         Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 닫기 시 상세 카드의 범위 타일이 해제되어야 합니다.");
+    }
+
+    [Test]
+    public void CardHoverPreviewBridge_ClearAll_TooltipOwnership_TimelineAndEffectAreaGuard_WorksStandalone()
+    {
+        BattleHoverFixture fx = CreateFixture(playerMoveRange: 1);
+        TooltipManager.SetTooltipEnabled(true);
+
+        GameObject canvasGo = Track(new GameObject("BridgeTooltipCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler)));
+        canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+        TooltipManager.Instance.transform.SetParent(canvasGo.transform, false);
+
+        GameObject timelineGo = Track(new GameObject("BridgeTimelinePanel", typeof(RectTransform)));
+        timelineGo.transform.SetParent(canvasGo.transform, false);
+        GameObject slotContainerGo = Track(new GameObject("SlotContainer", typeof(RectTransform)));
+        slotContainerGo.transform.SetParent(timelineGo.transform, false);
+        GameObject slotPrefabGo = Track(new GameObject("SlotPrefabStub", typeof(RectTransform), typeof(BattleTimelineSlotUI)));
+        slotPrefabGo.SetActive(false);
+
+        BattleTimelinePanel timelinePanel = timelineGo.AddComponent<BattleTimelinePanel>();
+        SetPrivateField(timelinePanel, "slotContainer", slotContainerGo.GetComponent<RectTransform>());
+        SetPrivateField(timelinePanel, "slotPrefab", slotPrefabGo.GetComponent<BattleTimelineSlotUI>());
+        InvokePrivateMethod(timelinePanel, "Awake");
+        FieldInfo hoveredCardField = typeof(BattleTimelinePanel).GetField("_hoveredCard", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(hoveredCardField);
+
+        Card snipeCard = CreateCard("BridgeSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        Card selfCard = CreateCard("BridgeGuard", "Self", fx.PlayerChar, minDist: 0, maxDist: 0);
+
+        CardHoverPreviewBridge bridgeA = new CardHoverPreviewBridge();
+        CardHoverPreviewBridge bridgeB = new CardHoverPreviewBridge();
+
+        // 1. 비소유 브리지의 Hide/ClearAll은 외부 활성 툴팁을 가로채지 않아야 함
+        TooltipManager.Instance.ShowTooltip("외부 툴팁", "타 UI가 표시 중인 툴팁");
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf);
+        Assert.IsFalse(bridgeA.IsShowingTooltip);
+
+        bridgeA.HideKeywordTooltips();
+        bridgeA.ClearAll(includeEffectArea: false);
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "비소유 브리지는 타 UI의 활성 툴팁을 닫으면 안 됩니다.");
+
+        // 2. 브리지 A 표시(툴팁 + 타임라인 + 즉시 피해 + 전장 효과 범위) 후 브리지 B로 소유권 이전 시,
+        //    브리지 A의 뒤늦은 ClearAll은 브리지 B의 4종 프리뷰를 모두 보존해야 함
+        CardHoverPreviewContext ctxA = new CardHoverPreviewContext(selfCard, selfCard.cardData, null, true);
+        CardHoverPreviewContext ctxB = new CardHoverPreviewContext(snipeCard, snipeCard.cardData, null, true);
+
+        bridgeA.ShowEffectArea(in ctxA);
+        bridgeA.ShowKeywordTooltips(in ctxA);
+        bridgeA.ShowTimelinePreview(in ctxA);
+        Assert.IsTrue(bridgeA.IsEffectAreaPreviewOwner);
+        Assert.IsTrue(bridgeA.IsShowingTooltip);
+        Assert.IsTrue(bridgeA.IsShowingTimelinePreview);
+        Assert.IsTrue(bridgeA.IsShowingImmediateDamagePreview);
+        Assert.AreSame(selfCard, hoveredCardField.GetValue(timelinePanel));
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        bridgeB.ShowEffectArea(in ctxB);
+        bridgeB.ShowKeywordTooltips(in ctxB);
+        bridgeB.ShowTimelinePreview(in ctxB);
+        Assert.IsFalse(bridgeA.HasAnyActivePreview, "소유권이 브리지 B로 이전되면 브리지 A의 4종 소유권이 모두 무효화되어야 합니다.");
+        Assert.IsTrue(bridgeB.IsEffectAreaPreviewOwner);
+        Assert.IsTrue(bridgeB.IsShowingTooltip);
+        Assert.IsTrue(bridgeB.IsShowingTimelinePreview);
+        Assert.IsTrue(bridgeB.IsShowingImmediateDamagePreview);
+        Assert.AreSame(snipeCard, hoveredCardField.GetValue(timelinePanel));
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        bridgeA.ClearAll(includeEffectArea: true);
+        Assert.IsFalse(bridgeA.HasAnyActivePreview);
+        Assert.IsTrue(bridgeB.IsEffectAreaPreviewOwner, "비소유 브리지 A의 ClearAll이 브리지 B의 전장 범위 소유권을 해제하면 안 됩니다.");
+        Assert.IsTrue(bridgeB.IsShowingTooltip, "비소유 브리지 A의 ClearAll이 브리지 B의 툴팁 소유권을 해제하면 안 됩니다.");
+        Assert.IsTrue(bridgeB.IsShowingTimelinePreview, "비소유 브리지 A의 ClearAll이 브리지 B의 타임라인 소유권을 해제하면 안 됩니다.");
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "비소유 브리지 A의 ClearAll이 브리지 B의 활성 툴팁을 닫으면 안 됩니다.");
+        Assert.AreSame(snipeCard, hoveredCardField.GetValue(timelinePanel), "비소유 브리지 A의 ClearAll이 브리지 B의 타임라인 호버 카드를 지우면 안 됩니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "비소유 브리지 A의 ClearAll이 브리지 B의 전장 범위를 지우면 안 됩니다.");
+
+        // 2-1. 빈 툴팁 결과(사용 불가 + 설명 없음 -> ShowCardTooltips가 HideTooltip 호출해 activeSelf == false) 시
+        //      기존 툴팁 소유자(bridgeB)도 무효화되어 이후 외부 툴팁을 건드리지 않아야 함
+        CardData emptyTooltipData = new CardData
+        {
+            cardName = "EmptyCard",
+            displayName = "EmptyCard",
+            description = string.Empty,
+            defaultTags = new List<string> { "Unplayable" }
+        };
+        CardHoverPreviewContext emptyCtx = new CardHoverPreviewContext(null, emptyTooltipData, null, false);
+        bridgeA.ShowKeywordTooltips(in emptyCtx);
+        Assert.IsFalse(bridgeA.IsShowingTooltip);
+        Assert.IsFalse(bridgeB.IsShowingTooltip, "빈 툴팁으로 HideTooltip이 수행되면 이전 소유자 B의 툴팁 소유권도 무효화되어야 합니다.");
+        TooltipManager.Instance.ShowTooltip("외부 UI 툴팁", "빈 툴팁 이후 표시된 외부 툴팁");
+        bridgeB.HideKeywordTooltips();
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "무효화된 이전 소유자 B가 외부 UI 툴팁을 닫으면 안 됩니다.");
+        TooltipManager.Instance.HideTooltip();
+
+        // 3. includeEffectArea == false라도 현재 소유자(bridgeB)이면 소유권 정리 및 범위 타일 해제·이동 복원이 수행되어야 함
+        bridgeB.ClearAll(includeEffectArea: false);
+        Assert.IsFalse(bridgeB.HasAnyActivePreview);
+        Assert.IsFalse(CardHoverPreviewBridge.HasAnyStaticOwner);
+        Assert.IsNull(hoveredCardField.GetValue(timelinePanel));
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        // 4. 비소유 상태에서 includeEffectArea == false 호출 시 외부 타일 상태에 간섭하지 않음
+        bridgeB.ShowEffectArea(in ctxB);
+        bridgeA.ClearAll(includeEffectArea: false);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        // 5. ReleaseAllOwnership은 타일·툴팁·타임라인 싱글턴을 건드리지 않고 본인 소유권만 해제함
+        bridgeB.ShowKeywordTooltips(in ctxB);
+        bridgeB.ShowTimelinePreview(in ctxB);
+        bridgeA.ReleaseAllOwnership();
+        Assert.IsTrue(bridgeB.IsEffectAreaPreviewOwner);
+        Assert.IsTrue(bridgeB.IsShowingTooltip);
+        Assert.IsTrue(bridgeB.IsShowingTimelinePreview);
+        bridgeB.ReleaseAllOwnership();
+        Assert.IsFalse(bridgeB.HasAnyActivePreview);
+        Assert.IsFalse(CardHoverPreviewBridge.HasAnyStaticOwner);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        TooltipManager.Instance.HideTooltip();
+        timelinePanel.ClearCardHoverPreview();
+
+        // 6. TargetSelection 진행 중에는 ClearAll이 소유권과 툴팁·타임라인만 해제하고 타깃팅 타일은 보존함
+        fx.Controller.TryUseCard(snipeCard);
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.IsTrue(CardHoverPreviewBridge.IsPlayerTargetSelectionActive());
+
+        // 타깃팅 중 skipIfTargetSelectionActive=true(기본)는 전장 범위를 덮어쓰지 않아야 함
+        bridgeA.ShowEffectArea(in ctxA, skipIfTargetSelectionActive: true);
+        Assert.IsFalse(bridgeA.IsEffectAreaPreviewOwner);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        bridgeA.ShowKeywordTooltips(in ctxA);
+        bridgeA.ShowTimelinePreview(in ctxA);
+        Assert.IsTrue(bridgeA.IsShowingTooltip);
+        Assert.IsTrue(bridgeA.IsShowingTimelinePreview);
+        Assert.IsFalse(bridgeA.IsShowingImmediateDamagePreview, "타깃팅 모드에서는 즉시 피해 미리보기가 활성화되면 안 됩니다.");
+
+        bridgeA.ClearAll(includeEffectArea: true);
+        Assert.IsFalse(bridgeA.HasAnyActivePreview);
+        Assert.IsNull(hoveredCardField.GetValue(timelinePanel));
+        Assert.IsFalse(TooltipManager.Instance.gameObject.activeSelf);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "타깃팅 중 ClearAll이 타깃팅 범위 타일을 지우면 안 됩니다.");
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "타깃팅 중 ClearAll이 이동 가능 칸을 오복원하면 안 됩니다.");
+    }
+
+    [Test]
+    public void CardUI_OnDisable_TargetSelection_PoolReturn_OnDestroy_And_TooltipOwnership_PreserveInvariants()
+    {
+        BattleHoverFixture fx = CreateFixture(playerMoveRange: 1);
+        TooltipManager.SetTooltipEnabled(true);
+
+        GameObject canvasGo = Track(new GameObject("CardUIBridgeCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler)));
+        canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+        TooltipManager.Instance.transform.SetParent(canvasGo.transform, false);
+
+        Card snipeCard = CreateCard("FacadeSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        Card otherCard = CreateCard("FacadeGuard", "Self", fx.PlayerChar, minDist: 0, maxDist: 0);
+
+        // 1. 비소유 CardUI의 Exit / SetInteractable(false) / OnDisable / ResetForPool은 외부 툴팁을 닫지 않아야 함
+        CardUI nonOwnerCardUI = CreateHandCardUI(otherCard, "NonOwnerCardUI");
+        nonOwnerCardUI.transform.SetParent(canvasGo.transform, false);
+        TooltipManager.Instance.ShowTooltip("외부 UI 툴팁", "보존되어야 하는 툴팁");
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf);
+
+        nonOwnerCardUI.OnPointerExit(null);
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "비소유 CardUI.OnPointerExit가 외부 툴팁을 닫으면 안 됩니다.");
+        nonOwnerCardUI.SetInteractable(false);
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "비소유 CardUI.SetInteractable(false)가 외부 툴팁을 닫으면 안 됩니다.");
+        nonOwnerCardUI.gameObject.SetActive(false);
+        InvokePrivateMethod(nonOwnerCardUI, "OnDisable");
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "비소유 CardUI.OnDisable이 외부 툴팁을 닫으면 안 됩니다.");
+        nonOwnerCardUI.ResetForPool();
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf, "비소유 CardUI.ResetForPool이 외부 툴팁을 닫으면 안 됩니다.");
+        TooltipManager.Instance.HideTooltip();
+
+        // 2. 호버로 전장 범위 + 툴팁을 소유한 상태에서 bShowEffectAreaUI=false 선행 대입 후 비정상 OnDisable 발생 시에도
+        //    소유권과 전장 범위 타일·이동 가능 칸·툴팁이 모두 누수 없이 정리되어야 함
+        CardUI ownerCardUI = CreateHandCardUI(snipeCard, "OwnerDisableCardUI");
+        ownerCardUI.transform.SetParent(canvasGo.transform, false);
+        ownerCardUI.OnPointerEnter(null);
+        Assert.IsTrue(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        Assert.IsTrue(TooltipManager.Instance.gameObject.activeSelf);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        ownerCardUI.bShowEffectAreaUI = false;
+        ownerCardUI.gameObject.SetActive(false);
+        InvokePrivateMethod(ownerCardUI, "OnDisable");
+        Assert.IsFalse(CardHoverPreviewBridge.HasActiveEffectAreaOwner, "비정상 OnDisable 시 소유권이 해제되어야 합니다.");
+        Assert.IsFalse(TooltipManager.Instance.gameObject.activeSelf, "본인 소유 툴팁은 OnDisable 시 닫혀야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "bShowEffectAreaUI=false 선행 후 OnDisable되어도 소유 중이던 전장 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "비타깃팅 비정상 OnDisable 후 이동 가능 칸이 복원되어야 합니다.");
+
+        // 3. 호버 소유 상태에서 TargetSelection 진입 후 OnDisable 및 ResetForPool이 호출되어도 타깃팅 타일은 보존되고,
+        //    소유권은 누수 없이 정리되며, 타깃팅 취소 시 이동 가능 칸이 정상 복원되어야 함
+        ownerCardUI.gameObject.SetActive(true);
+        InvokePrivateMethod(ownerCardUI, "OnEnable");
+        ownerCardUI.bShowEffectAreaUI = true;
+        ownerCardUI.OnPointerEnter(null);
+        Assert.IsTrue(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+
+        fx.Controller.TryUseCard(snipeCard);
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        ownerCardUI.gameObject.SetActive(false);
+        InvokePrivateMethod(ownerCardUI, "OnDisable");
+        ownerCardUI.ResetForPool();
+        Assert.IsFalse(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "타깃팅 중 OnDisable/ResetForPool이 타깃팅 타일을 지우면 안 됩니다.");
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count);
+
+        fx.Controller.CancelCurrentState();
+        Assert.AreEqual(PlayerControlState.Normal, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        // 4. 호버 소유 중인 CardUI가 OnDestroy()될 때 정적 소유권 참조가 누수되지 않고, 이후 새 카드 호버/이탈이 정상 동작해야 함
+        CardUI destroyedCardUI = CreateHandCardUI(snipeCard, "DestroyedOwnerCardUI");
+        destroyedCardUI.transform.SetParent(canvasGo.transform, false);
+        destroyedCardUI.OnPointerEnter(null);
+        Assert.IsTrue(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+
+        InvokePrivateMethod(destroyedCardUI, "OnDestroy");
+        Assert.IsFalse(CardHoverPreviewBridge.HasActiveEffectAreaOwner, "OnDestroy 시 정적 전장 범위 소유권이 해제되어야 합니다.");
+
+        CardUI reentryCardUI = CreateHandCardUI(otherCard, "ReentryCardUI");
+        reentryCardUI.transform.SetParent(canvasGo.transform, false);
+        reentryCardUI.OnPointerEnter(null);
+        Assert.IsTrue(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        reentryCardUI.OnPointerExit(null);
+        Assert.IsFalse(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "파괴 후 재진입 카드 호버 이탈 시 이동 가능 칸이 정상 복원되어야 합니다.");
+
+        // 5. OnEndDrag 임계치 초과 시 OnCardClick이 TargetSelection 진입을 유발하면 직후 ClearEffectArea가 타깃팅 타일을 보존해야 함
+        CardUI dragCardUI = CreateHandCardUI(snipeCard, "DragTargetingCardUI");
+        dragCardUI.transform.SetParent(canvasGo.transform, false);
+        dragCardUI.playDragThresholdY = 140f;
+        dragCardUI.SetHandSlot(Vector2.zero, Vector3.one, 0);
+        dragCardUI.OnCardClick.AddListener(() => fx.Controller.TryUseCard(snipeCard));
+
+        dragCardUI.OnBeginDrag(null);
+        Assert.IsTrue(dragCardUI.IsDragging);
+        dragCardUI.CachedRectTransform.anchoredPosition = new Vector2(0f, 180f);
+        dragCardUI.OnEndDrag(null);
+
+        Assert.IsFalse(dragCardUI.IsDragging);
+        Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.IsFalse(CardHoverPreviewBridge.HasActiveEffectAreaOwner);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "OnEndDrag 시전 직후 진입한 TargetSelection 범위 타일이 유지되어야 합니다.");
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count);
+
+        fx.Controller.CancelCurrentState();
+        Assert.AreEqual(PlayerControlState.Normal, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        // 6. 드래그 중(UIDragInputGuard 활성 상태) SetDiscarding(true) / ResetForPool() 호출 시
+        //    드래그 가드가 선행 해제되어 이동 가능 칸 표시가 누락 없이 즉시 복원되어야 함
+        CardUI dragDiscardUI = CreateHandCardUI(snipeCard, "DragDiscardCardUI");
+        dragDiscardUI.transform.SetParent(canvasGo.transform, false);
+        dragDiscardUI.OnBeginDrag(null);
+        Assert.IsTrue(dragDiscardUI.IsDragging);
+        Assert.IsTrue(UIDragInputGuard.IsAnyUIDragging);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        dragDiscardUI.SetDiscarding(true);
+        Assert.IsFalse(dragDiscardUI.IsDragging);
+        Assert.IsFalse(UIDragInputGuard.IsAnyUIDragging);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "드래그 중 SetDiscarding(true) 시 전장 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "드래그 중 SetDiscarding(true) 시 드래그 가드 선행 해제로 이동 가능 칸이 복원되어야 합니다.");
+
+        CardUI dragResetUI = CreateHandCardUI(snipeCard, "DragResetCardUI");
+        dragResetUI.transform.SetParent(canvasGo.transform, false);
+        dragResetUI.OnBeginDrag(null);
+        Assert.IsTrue(dragResetUI.IsDragging);
+        Assert.IsTrue(UIDragInputGuard.IsAnyUIDragging);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+
+        dragResetUI.ResetForPool();
+        Assert.IsFalse(dragResetUI.IsDragging);
+        Assert.IsFalse(UIDragInputGuard.IsAnyUIDragging);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "드래그 중 ResetForPool() 시 전장 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "드래그 중 ResetForPool() 시 드래그 가드 선행 해제로 이동 가능 칸이 복원되어야 합니다.");
     }
 }
