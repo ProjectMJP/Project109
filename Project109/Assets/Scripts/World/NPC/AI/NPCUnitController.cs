@@ -11,10 +11,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     private NPCUnitData _unitData;
     public NPCUnitData unitData => _unitData;
     private string _nextPlannedCardId; // 다음 턴에 실행 예정인 고정 카드 ID (의도 노출용)
+    private bool _nextAdvanceBeforeCast; // Self/AllAllies 카드의 전진 후 시전 여부
     private bool _hasLockedCard;
     private bool _isDisposed;
     public bool IsDisposed => _isDisposed;
     public int CachedCardPoolCount => _cardPool.Count;
+    public int ExecutedCardCount { get; private set; }
+    public int SkippedActionCount { get; private set; }
 
     private EnemyIntentInfo _currentIntent;
     public EnemyIntentInfo CurrentIntent => _currentIntent;
@@ -33,6 +36,24 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     public void SetRandomSeed(int seed)
     {
         _targetQuery?.SetRandomSeed(seed);
+    }
+
+    /// <summary>
+    /// Lua 적 AI 전용 결정론 시드 RNG로 [minInclusive, maxExclusive) 범위 정수를 반환합니다.
+    /// </summary>
+    public int NextRandomRange(int minInclusive, int maxExclusive)
+    {
+        return _targetQuery != null ? _targetQuery.NextRandomRange(minInclusive, maxExclusive) : minInclusive;
+    }
+
+    /// <summary>
+    /// 최우선 적대 유닛까지의 육각 격자 거리를 반환합니다. (대상 부재 시 int.MaxValue)
+    /// </summary>
+    public int GetDistanceToPriorityHostile()
+    {
+        Character hostile = FindClosestHostile();
+        if (hostile == null || controlledCharacter == null) return int.MaxValue;
+        return GetDistance(controlledCharacter, hostile);
     }
     private Func<int, string> _phaseCardSelector;
     private XLua.LuaTable _luaTable;
@@ -215,7 +236,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         else
         {
             // 폴백 행동: 턴 종료
-            EndNPCTurn();
+            EndNPCTurn(didExecuteCard: false, executedCardId: null);
         }
     }
 
@@ -224,7 +245,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         Card plannedCard = GetOrLoadCard(cardId);
         if (plannedCard == null || plannedCard.cardData == null)
         {
-            EndNPCTurn();
+            EndNPCTurn(didExecuteCard: false, executedCardId: cardId);
             return;
         }
 
@@ -255,6 +276,23 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     controlledCharacter.curMoveRange);
             }
         }
+        else if (!requiresHostile && _nextAdvanceBeforeCast && hostileTarget != null && gameMap != null && currentTile != null)
+        {
+            Tile approachDest = AIPositionPlanner.PlanApproachPosition(
+                controlledCharacter,
+                hostileTarget,
+                gameMap,
+                desiredMinDistance: 1);
+
+            if (approachDest != null)
+            {
+                moveTarget = AIPositionPlanner.GetClampedMoveTarget(
+                    controlledCharacter,
+                    approachDest,
+                    gameMap,
+                    controlledCharacter.curMoveRange);
+            }
+        }
 
         bool shouldMove = (moveTarget != null && moveTarget != currentTile);
         bool canPlayCard = plannedCard.CanPlay(controlledCharacter);
@@ -278,16 +316,16 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     callback: () =>
                     {
                         OrientForMoveOnlyEarlyEnd(plannedCard);
-                        EndNPCTurn();
+                        EndNPCTurn(didExecuteCard: false, executedCardId: cardId);
                     },
-                    onCanceled: () => EndNPCTurn()
+                    onCanceled: () => EndNPCTurn(didExecuteCard: false, executedCardId: cardId)
                 ), forceEnqueue: true);
             }
             else
             {
                 Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 카드 '{cardId}'의 사용 조건 또는 사거리를 만족하지 못해 행동 없이 턴을 조기 종료합니다.");
                 OrientForMoveOnlyEarlyEnd(plannedCard);
-                EndNPCTurn();
+                EndNPCTurn(didExecuteCard: false, executedCardId: cardId);
             }
             return;
         }
@@ -300,7 +338,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             ActionQueueManager.Instance.EnqueueAction(new CustomCallbackAction(
                 controlledCharacter,
                 callback: () => HandlePostMoveDecision(plannedCard),
-                onCanceled: () => EndNPCTurn()
+                onCanceled: () => EndNPCTurn(didExecuteCard: false, executedCardId: cardId)
             ), forceEnqueue: true);
             return;
         }
@@ -314,9 +352,10 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     /// </summary>
     private void HandlePostMoveDecision(Card plannedCard)
     {
+        string plannedCardId = plannedCard != null ? plannedCard.cardName : null;
         if (_isDisposed || controlledCharacter == null || controlledCharacter.isDead || IsBattleEnded())
         {
-            EndNPCTurn();
+            EndNPCTurn(didExecuteCard: false, executedCardId: plannedCardId);
             return;
         }
 
@@ -324,7 +363,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         {
             Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 이동 후 카드 '{plannedCard?.cardName}' 사용 조건을 만족하지 못해 턴을 조기 종료합니다.");
             OrientForMoveOnlyEarlyEnd(plannedCard);
-            EndNPCTurn();
+            EndNPCTurn(didExecuteCard: false, executedCardId: plannedCardId);
             return;
         }
 
@@ -337,7 +376,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         {
             Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 이동 완료 후 사거리 내 적이 없어 턴을 조기 종료합니다.");
             OrientForMoveOnlyEarlyEnd(plannedCard);
-            EndNPCTurn();
+            EndNPCTurn(didExecuteCard: false, executedCardId: plannedCardId);
             return;
         }
 
@@ -356,7 +395,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         {
             Debug.Log($"[NPCAI] '{controlledCharacter.name}'이 카드 '{plannedCard.cardName}'의 유효 타깃이 없어(사선 차단 등) 헛시전을 취소하고 턴을 조기 종료합니다.");
             OrientForMoveOnlyEarlyEnd(plannedCard);
-            EndNPCTurn();
+            EndNPCTurn(didExecuteCard: false, executedCardId: plannedCard.cardName);
             return;
         }
 
@@ -364,11 +403,12 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         CardPlayAction playAction = new CardPlayAction(controlledCharacter, plannedCard, targets, targetPos, preCastFacing);
         ActionQueueManager.Instance.EnqueueAction(playAction, forceEnqueue: true);
 
-        // 액션 완료 후 턴을 마치는 콜백 액션을 큐에 추가
+        // 액션 완료 후 턴을 마치는 콜백 액션을 큐에 추가 (실제 시전 커밋 여부 전달)
+        string executedCardId = plannedCard.cardName;
         ActionQueueManager.Instance.EnqueueAction(new CustomCallbackAction(
             controlledCharacter,
-            callback: () => EndNPCTurn(),
-            onCanceled: () => EndNPCTurn()
+            callback: () => EndNPCTurn(didExecuteCard: playAction.HasCommittedCost, executedCardId: executedCardId),
+            onCanceled: () => EndNPCTurn(didExecuteCard: playAction.HasCommittedCost, executedCardId: executedCardId)
         ), forceEnqueue: true);
     }
 
@@ -694,8 +734,22 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         }
     }
 
-    private void EndNPCTurn()
+    private void EndNPCTurn(bool didExecuteCard = false, string executedCardId = null)
     {
+        if (!_isDisposed && controlledCharacter != null && !controlledCharacter.isDead && !IsBattleEnded())
+        {
+            if (didExecuteCard)
+            {
+                ExecutedCardCount++;
+                InvokeLuaLifecycleCallback("OnCardExecuted", executedCardId);
+            }
+            else
+            {
+                SkippedActionCount++;
+                InvokeLuaLifecycleCallback("OnActionSkipped", executedCardId);
+            }
+        }
+
         bool hasBattleEnded = false;
 
         // 턴 종료 처리
@@ -710,6 +764,24 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (!_isDisposed && !hasBattleEnded && controlledCharacter != null && !controlledCharacter.isDead)
         {
             EvaluateNextIntent();
+        }
+    }
+
+    private void InvokeLuaLifecycleCallback(string callbackName, string cardId)
+    {
+        if (_luaTable == null || LuaManager.IsShuttingDown || LuaManager.IsDisposing)
+        {
+            return;
+        }
+
+        try
+        {
+            var luaCallback = _luaTable.Get<Action<XLua.LuaTable, Character, string>>(callbackName);
+            luaCallback?.Invoke(_luaTable, controlledCharacter, cardId);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[NPCUnitController] Lua {callbackName} 실행 오류: {e.Message}");
         }
     }
 
@@ -743,6 +815,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
         if (_isDisposed) return;
         _isDisposed = true;
         _nextPlannedCardId = null;
+        _nextAdvanceBeforeCast = false;
         _hasLockedCard = false;
 
         if (controlledCharacter != null)
@@ -850,6 +923,7 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
     public void EvaluateNextIntent()
     {
         _nextPlannedCardId = null;
+        _nextAdvanceBeforeCast = false;
         _hasLockedCard = false;
 
         if (_isDisposed)
@@ -877,10 +951,13 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
                     if (decision != null)
                     {
                         string cardId = decision.Get<string>("cardId");
+                        object advObj = decision.Get<object>("advanceBeforeCast");
+                        bool advanceBeforeCast = advObj is bool b && b;
                         decision.Dispose();
                         if (!string.IsNullOrEmpty(cardId))
                         {
                             _nextPlannedCardId = cardId;
+                            _nextAdvanceBeforeCast = advanceBeforeCast;
                             _hasLockedCard = true;
                             RefreshIntentState(isTurnStart: false);
                             return;
@@ -1009,6 +1086,14 @@ public class NPCUnitController : ICharacterController, IDisposable, ILuaOwnedRes
             if (optimalDest != null)
             {
                 moveTarget = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, optimalDest, gameMap, moveBudget);
+            }
+        }
+        else if (!requiresHostile && _nextAdvanceBeforeCast && hostileTarget != null && gameMap != null && currentTile != null)
+        {
+            Tile approachDest = AIPositionPlanner.PlanApproachPosition(controlledCharacter, hostileTarget, gameMap, desiredMinDistance: 1);
+            if (approachDest != null)
+            {
+                moveTarget = AIPositionPlanner.GetClampedMoveTarget(controlledCharacter, approachDest, gameMap, moveBudget);
             }
         }
 

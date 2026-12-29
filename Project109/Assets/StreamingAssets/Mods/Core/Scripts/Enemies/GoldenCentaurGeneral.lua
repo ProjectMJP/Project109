@@ -31,15 +31,24 @@ function enemy:OnPhaseChange(character, newPhase)
     end
 end
 
-function enemy:ChooseCard(character)
+function enemy:OnCardExecuted(character, cardId)
     self.stepIndex = (self.stepIndex or 0) + 1
-    local pattern = (self.phase >= 2) and PHASE2_PATTERN or PHASE1_PATTERN
-    local idx = ((self.stepIndex - 1) % #pattern) + 1
-    return pattern[idx]
 end
 
 function enemy:Evaluate(character)
-    return { cardId = self:ChooseCard(character) }
+    local pattern = (self.phase >= 2) and PHASE2_PATTERN or PHASE1_PATTERN
+    local idx = ((self.stepIndex or 0) % #pattern) + 1
+    local cardId = pattern[idx]
+    local advanceBeforeCast = false
+    if self.phase < 2 and cardId == "적_황금 진영" then
+        local dist = self.controller ~= nil and self.controller:GetDistanceToPriorityHostile() or 99
+        advanceBeforeCast = (dist > 4)
+    end
+    return { cardId = cardId, advanceBeforeCast = advanceBeforeCast }
+end
+
+function enemy:ChooseCard(character)
+    return self:Evaluate(character).cardId
 end
 
 return enemy

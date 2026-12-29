@@ -27,6 +27,7 @@ public class CardPlayAction : BattleAction
     private int _castSessionId;
     private bool _hasResolutionScope;
     private bool _hasCommittedCost;
+    public bool HasCommittedCost => _hasCommittedCost;
     private bool _hasStartedPlayCard;
     private bool _hasCommittedCardZone;
     private bool _hasStartedActionTelegraph;

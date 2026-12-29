@@ -110,6 +110,85 @@ public static class AIPositionPlanner
     }
 
     /// <summary>
+    /// Self/AllAllies 버프·방어 카드의 전진 후 시전(advanceBeforeCast)을 위해
+    /// 목표와 최소 desiredMinDistance를 유지하면서 도달 가능한 최근접 타일을 계산합니다.
+    /// </summary>
+    public static Tile PlanApproachPosition(Character caster, Character target, GameMap gameMap, int desiredMinDistance = 1)
+    {
+        if (caster == null || target == null || gameMap == null) return null;
+
+        Tile casterTile = (caster.characterMove != null) ? caster.characterMove.GetCurrentTile() : null;
+        Tile targetTile = (target.characterMove != null) ? target.characterMove.GetCurrentTile() : null;
+        if (casterTile == null || targetTile == null) return null;
+
+        int minDist = Mathf.Max(1, desiredMinDistance);
+        int currentDist = Tile.GetDistance(casterTile, targetTile);
+        if (currentDist <= minDist)
+        {
+            return casterTile;
+        }
+
+        List<List<Tile>> tileMap = gameMap.GetTileMap();
+        if (tileMap == null || tileMap.Count == 0 || tileMap[0].Count == 0) return casterTile;
+
+        int cols = tileMap.Count;
+        int rows = tileMap[0].Count;
+        CharacterMove mover = caster.characterMove;
+        RoutePathfinding pathfinder = RoutePathfinding.Shared;
+        MoverCapability caps = mover != null ? mover.capabilities : MoverCapability.None;
+
+        if (!pathfinder.ComputeReachableCosts(casterTile, tileMap, caps, caster, DefaultHazardPenaltyCost))
+        {
+            return casterTile;
+        }
+
+        Tile bestTile = casterTile;
+        int bestDist = currentDist;
+        int bestCost = 0;
+        int bestSteps = 0;
+
+        for (int c = 0; c < cols; c++)
+        {
+            List<Tile> col = tileMap[c];
+            if (col == null) continue;
+            int colCount = Mathf.Min(rows, col.Count);
+            for (int r = 0; r < colCount; r++)
+            {
+                Tile tile = col[r];
+                if (tile == null) continue;
+
+                if (tile != casterTile && !tile.CanEnter(mover))
+                {
+                    continue;
+                }
+
+                if (!pathfinder.TryGetReachableNodeInfo(c, r, out int pathCost, out int stepCount))
+                {
+                    continue;
+                }
+
+                int distToTarget = Tile.GetDistance(tile, targetTile);
+                if (distToTarget < minDist)
+                {
+                    continue;
+                }
+
+                if (distToTarget < bestDist ||
+                    (distToTarget == bestDist && pathCost < bestCost) ||
+                    (distToTarget == bestDist && pathCost == bestCost && stepCount < bestSteps))
+                {
+                    bestDist = distToTarget;
+                    bestCost = pathCost;
+                    bestSteps = stepCount;
+                    bestTile = tile;
+                }
+            }
+        }
+
+        return bestTile;
+    }
+
+    /// <summary>
     /// 적의 최대 이동력 범위에 맞춰 실제 이동할 수 있는 타일을 중간 지점으로 축소/선정합니다.
     /// moveRangeOverride가 지정되면 현재 이동력 대신 해당 예산을 기준으로 계산합니다.
     /// </summary>

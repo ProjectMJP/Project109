@@ -451,4 +451,171 @@ public class Act1EnemiesAndEncounterPoolTests
             roarCard.Dispose();
         }
     }
+
+    // =========================================================================
+    // 6. [197-2] 위협 거리 기반 방어/버프 플랜 개편 및 결정론 RNG 검증
+    // =========================================================================
+    private sealed class StubUnitController : ICharacterController
+    {
+        public Character controlledCharacter { get; }
+        public StubUnitController(Character character) => controlledCharacter = character;
+        public void OnTurnStart() { }
+        public void OnTurnEnd() { }
+    }
+
+    [Test]
+    public void OutOfThreatRange_DefendAndBuffPlans_AdvanceOrAttackInsteadOfStationaryShield()
+    {
+        GameMap map = CreateGridMap(10, 5);
+        Character player = CreateUnit("Player", CharacterFaction.Player, map.GetTile(new Vector2Int(8, 2)));
+        StubUnitController playerCtrl = new StubUnitController(player);
+
+        GameObject runGo = Track(new GameObject("RunManager_197_2"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        BattleManager bm = new BattleManager();
+        typeof(RunManager).GetProperty("battleManager", BindingFlags.Instance | BindingFlags.Public)?.SetValue(runManager, bm);
+        SetStaticAutoProperty<RunManager>("instance", runManager);
+
+        try
+        {
+            // 6-1. OblivionMinion: 원거리(dist > 3)에서 시드 100회 모두 "적_녹슨 검격", 근접(dist <= 3)에서 시드 결정론적 방어 발동
+            NPCUnitData minionData = ModLoader.Instance.NPCUnitDatabase["OblivionMinion"];
+            Tile minionStart = map.GetTile(new Vector2Int(0, 2));
+            Character minion = CreateUnit("Minion", CharacterFaction.Enemy, minionStart, minionData.characterStat);
+            NPCUnitController minionCtrl = new NPCUnitController(minion, minionData);
+            _disposables.Add(minionCtrl);
+
+            bm.InitBattle(new List<ICharacterController> { playerCtrl }, new List<ICharacterController> { minionCtrl });
+            bm.StartCombat();
+
+            minionCtrl.SetRandomSeed(42);
+            for (int i = 0; i < 100; i++)
+            {
+                minionCtrl.EvaluateNextIntent();
+                Assert.AreEqual("적_녹슨 검격", minionCtrl.CurrentIntent.cardId, "교전 거리 밖에서는 적_허술한 방어를 선택하면 안 됩니다.");
+            }
+
+            minion.characterMove.SetCurrentTile(map.GetTile(new Vector2Int(6, 2))); // dist = 2 <= 3
+            minionCtrl.SetRandomSeed(12345);
+            List<string> seq1 = new List<string>();
+            bool sawDefend = false;
+            for (int i = 0; i < 40; i++)
+            {
+                minionCtrl.EvaluateNextIntent();
+                seq1.Add(minionCtrl.CurrentIntent.cardId);
+                if (minionCtrl.CurrentIntent.cardId == "적_허술한 방어") sawDefend = true;
+            }
+            Assert.IsTrue(sawDefend, "근접 교전 거리(dist <= 3)에서는 결정론 시드 RNG로 적_허술한 방어가 발동해야 합니다.");
+
+            minionCtrl.SetRandomSeed(12345);
+            for (int i = 0; i < 40; i++)
+            {
+                minionCtrl.EvaluateNextIntent();
+                Assert.AreEqual(seq1[i], minionCtrl.CurrentIntent.cardId, "동일 시드 재실행 시 OblivionMinion 행동 결정이 동일해야 합니다.");
+            }
+
+            bm.ClearBattle();
+            Tile minionCurTile = minion.characterMove.GetCurrentTile();
+            if (minionCurTile != null && ReferenceEquals(minionCurTile.occupyingCharacter, minion))
+            {
+                minionCurTile.occupyingCharacter = null;
+            }
+
+            // 6-2. OblivionWarden: 1턴에 적_위압의 태세가 아닌 적_거인의 휩쓸기, 태세 차례 중거리 전진 시전 / 초원거리 유예
+            NPCUnitData wardenData = ModLoader.Instance.NPCUnitDatabase["OblivionWarden"];
+            Character warden = CreateUnit("Warden", CharacterFaction.Enemy, map.GetTile(new Vector2Int(0, 2)), wardenData.characterStat);
+            NPCUnitController wardenCtrl = new NPCUnitController(warden, wardenData);
+            _disposables.Add(wardenCtrl);
+
+            bm.InitBattle(new List<ICharacterController> { playerCtrl }, new List<ICharacterController> { wardenCtrl });
+            bm.StartCombat();
+
+            wardenCtrl.EvaluateNextIntent();
+            Assert.AreEqual("적_거인의 휩쓸기", wardenCtrl.CurrentIntent.cardId, "OblivionWarden 1턴은 적_위압의 태세가 아니라 적_거인의 휩쓸기여야 합니다.");
+
+            InvokePrivateMethod(wardenCtrl, "InvokeLuaLifecycleCallback", "OnCardExecuted", "적_거인의 휩쓸기");
+            // dist = 8 > 5 -> 초원거리에서는 방어 유예 후 접근 공격
+            wardenCtrl.EvaluateNextIntent();
+            Assert.AreEqual("적_거인의 휩쓸기", wardenCtrl.CurrentIntent.cardId, "초원거리(dist > 5)에서는 적_위압의 태세를 유예하고 접근해야 합니다.");
+
+            // dist = 4 (4~5) -> 전진 이동 후 시전(advanceBeforeCast = true)
+            warden.characterMove.SetCurrentTile(map.GetTile(new Vector2Int(4, 2)));
+            wardenCtrl.EvaluateNextIntent();
+            Assert.AreEqual("적_위압의 태세", wardenCtrl.CurrentIntent.cardId);
+            Assert.IsTrue(wardenCtrl.CurrentIntent.requiresMove, "중거리(dist=4~5)의 적_위압의 태세는 전진 후 시전이어야 합니다.");
+            Assert.AreNotEqual(map.GetTile(new Vector2Int(4, 2)), wardenCtrl.CurrentIntent.plannedMoveTile);
+
+            bm.ClearBattle();
+            Tile wardenCurTile = warden.characterMove.GetCurrentTile();
+            if (wardenCurTile != null && ReferenceEquals(wardenCurTile.occupyingCharacter, warden))
+            {
+                wardenCurTile.occupyingCharacter = null;
+            }
+
+            // 6-3. FrenziedCharger: 적_전투 포효 원거리 시 전진 이동(EnemyMoveAction) 선적재 후 시전
+            NPCUnitData chargerData = ModLoader.Instance.NPCUnitDatabase["FrenziedCharger"];
+            Character charger = CreateUnit("Charger", CharacterFaction.Enemy, map.GetTile(new Vector2Int(2, 2)), chargerData.characterStat);
+            NPCUnitController chargerCtrl = new NPCUnitController(charger, chargerData);
+            _disposables.Add(chargerCtrl);
+
+            bm.InitBattle(new List<ICharacterController> { playerCtrl }, new List<ICharacterController> { chargerCtrl });
+            bm.StartCombat();
+
+            InvokePrivateMethod(chargerCtrl, "InvokeLuaLifecycleCallback", "OnCardExecuted", "적_무모한 돌진");
+            InvokePrivateMethod(chargerCtrl, "InvokeLuaLifecycleCallback", "OnCardExecuted", "적_무모한 돌진");
+            chargerCtrl.EvaluateNextIntent();
+            Assert.AreEqual("적_전투 포효", chargerCtrl.CurrentIntent.cardId);
+            Assert.IsTrue(chargerCtrl.CurrentIntent.requiresMove, "원거리(dist > 3)의 적_전투 포효는 전진 이동을 동반해야 합니다.");
+
+            charger.curStamina = charger.curCharacterStat.maxStamina;
+            bm.RequestTurnStart(charger);
+            ActionQueueManager aqm = ActionQueueManager.Instance;
+            BattleAction currentAct = typeof(ActionQueueManager).GetField("_currentAction", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(aqm) as BattleAction;
+            Assert.IsInstanceOf<EnemyMoveAction>(currentAct, "원거리 적_전투 포효 시 EnemyMoveAction이 선적재되어야 합니다.");
+            aqm.ClearQueue(invokeCanceled: true);
+
+            bm.ClearBattle();
+            Tile chargerCurTile = charger.characterMove.GetCurrentTile();
+            if (chargerCurTile != null && ReferenceEquals(chargerCurTile.occupyingCharacter, charger))
+            {
+                chargerCurTile.occupyingCharacter = null;
+            }
+
+            // 6-4. GoldenCentaurGeneral: 1페이즈 적_황금 진영 원거리 전진, 2페이즈 적_유성창 투척 무이동 유지
+            NPCUnitData bossData = ModLoader.Instance.NPCUnitDatabase["GoldenCentaurGeneral"];
+            Character boss = CreateUnit("Centaur", CharacterFaction.Enemy, map.GetTile(new Vector2Int(1, 2)), bossData.characterStat);
+            NPCUnitController bossCtrl = new NPCUnitController(boss, bossData);
+            _disposables.Add(bossCtrl);
+
+            bm.InitBattle(new List<ICharacterController> { playerCtrl }, new List<ICharacterController> { bossCtrl });
+            bm.StartCombat();
+
+            InvokePrivateMethod(bossCtrl, "InvokeLuaLifecycleCallback", "OnCardExecuted", "적_기마 돌진");
+            InvokePrivateMethod(bossCtrl, "InvokeLuaLifecycleCallback", "OnCardExecuted", "적_황금 창 찌르기");
+            bossCtrl.EvaluateNextIntent();
+            Assert.AreEqual("적_황금 진영", bossCtrl.CurrentIntent.cardId);
+            Assert.IsTrue(bossCtrl.CurrentIntent.requiresMove, "1페이즈 원거리(dist > 4)의 적_황금 진영은 전진 후 시전이어야 합니다.");
+
+            // 2페이즈 전환 -> 적_유성창 투척은 원거리에서도 무이동 유지
+            boss.TakeDamage(new DamageInfo(player, boss, 130f, DamageFlag.HPLoss));
+            Assert.AreEqual(2, bossCtrl.CurrentPhase);
+            Assert.AreEqual("적_유성창 투척", bossCtrl.CurrentIntent.cardId);
+            Assert.IsFalse(bossCtrl.CurrentIntent.requiresMove, "보스 2페이즈 적_유성창 투척은 원거리 무이동 폭격 의도를 유지해야 합니다.");
+
+            bm.ClearBattle();
+            Tile bossCurTile = boss.characterMove.GetCurrentTile();
+            if (bossCurTile != null && ReferenceEquals(bossCurTile.occupyingCharacter, boss))
+            {
+                bossCurTile.occupyingCharacter = null;
+            }
+        }
+        finally
+        {
+            bm.Dispose();
+            if (ActionQueueManager.HasInstance)
+            {
+                UnityEngine.Object.DestroyImmediate(ActionQueueManager.Instance.gameObject);
+            }
+        }
+    }
 }

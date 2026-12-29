@@ -869,4 +869,67 @@ public class EnemyIntentTests
             "공격형 AreaSelf 카드도 이동 후 사거리 내 적이 없으면 MoveOnly로 판정되어 조기 종료해야 합니다.");
         Assert.IsFalse(guard.CurrentIntent.canReachTarget);
     }
+
+    [Test]
+    public void MoveOnly_DoesNotAdvanceLuaPatternCounter_ForAmnesiacShieldbearer()
+    {
+        LoadCardIntoLookup("적_방패 밀어내기");
+        LoadCardIntoLookup("적_진형 수호");
+
+        var (gameMap, _, battleManager) = CreateBattleEnvironment(width: 8, height: 5);
+        List<List<Tile>> tileMap = gameMap.GetTileMap();
+
+        NPCUnitData shieldData = LoadEnemyData("AmnesiacShieldbearer"); // moveRange = 2
+        Character player = CreateCombatCharacter("Player", CharacterFaction.Player, new CharacterStat
+        {
+            maxHealth = 100f,
+            maxStamina = 120f,
+            staminaRegenPerSecond = 40f,
+            moveRange = 3
+        }, tileMap[6][2]);
+
+        Character shield = CreateCombatCharacter("AmnesiacShieldbearer", CharacterFaction.Enemy, shieldData.characterStat, tileMap[0][2]);
+        player.characterMove.SetFacingDirection(LookDirection.West, updateRotation: false);
+
+        var playerCtrl = new StubPlayerController(player);
+        var shieldCtrl = new NPCUnitController(shield, shieldData, LookupCard);
+        _createdNpcControllers.Add(shieldCtrl);
+
+        battleManager.InitBattle(
+            new List<ICharacterController> { playerCtrl },
+            new List<ICharacterController> { shieldCtrl });
+        battleManager.StartCombat();
+        shieldCtrl.EvaluateNextIntent();
+
+        Assert.AreEqual("적_방패 밀어내기", shield.CurrentIntent.cardId);
+        Assert.AreEqual(EnemyIntentType.MoveOnly, shield.CurrentIntent.intentType);
+
+        // 1턴: MoveOnly 조기 종료 -> 50% 스태미나 이월(정책 A) 유지 & 패턴 카운터 미증가(다음 의도 여전히 "적_방패 밀어내기")
+        shield.curStamina = shield.curCharacterStat.maxStamina;
+        battleManager.RequestTurnStart(shield);
+        ActionQueueManager aqm = ActionQueueManager.Instance;
+        Assert.IsInstanceOf<EnemyMoveAction>(GetPrivateField<BattleAction>(aqm, "_currentAction"));
+
+        aqm.ClearQueue(invokeCanceled: true);
+        Assert.AreEqual(0, shieldCtrl.ExecutedCardCount, "MoveOnly 종료 시 ExecutedCardCount는 증가하면 안 됩니다.");
+        Assert.AreEqual(1, shieldCtrl.SkippedActionCount, "MoveOnly 종료 시 SkippedActionCount가 증가해야 합니다.");
+        Assert.AreEqual(shield.curCharacterStat.maxStamina * 0.5f, shield.curStamina, 0.001f, "MoveOnly 50% 스태미나 이월(정책 A)은 유지되어야 합니다.");
+        Assert.AreEqual("적_방패 밀어내기", shield.CurrentIntent.cardId, "MoveOnly 종료 후 AmnesiacShieldbearer의 패턴 카운터가 헛돌아 적_진형 수호로 넘어가면 안 됩니다.");
+
+        // 2턴: 플레이어가 근접 사거리로 진입 -> 실제 "적_방패 밀어내기" 시전 커밋 후 다음 의도가 "적_진형 수호"로 전환되어야 함
+        shield.characterMove.SetCurrentTile(tileMap[2][2]);
+        player.characterMove.SetCurrentTile(tileMap[3][2]);
+        shieldCtrl.RefreshIntentState();
+        Assert.AreEqual(EnemyIntentType.Attack, shield.CurrentIntent.intentType);
+
+        shield.curStamina = shield.curCharacterStat.maxStamina;
+        battleManager.RequestTurnStart(shield);
+        CardPlayAction playAction = GetPrivateField<BattleAction>(aqm, "_currentAction") as CardPlayAction;
+        Assert.IsNotNull(playAction, "근접 사거리 진입 시 CardPlayAction이 실행되어야 합니다.");
+        Assert.IsTrue(playAction.HasCommittedCost, "실제 시전 커밋 여부가 true여야 합니다.");
+
+        aqm.ClearQueue(invokeCanceled: true);
+        Assert.AreEqual(1, shieldCtrl.ExecutedCardCount, "실제 카드 시전 완료 후 ExecutedCardCount가 증가해야 합니다.");
+        Assert.AreEqual("적_진형 수호", shield.CurrentIntent.cardId, "1회 시전 완료 후 다음 패턴인 적_진형 수호로 정상 진행되어야 합니다.");
+    }
 }

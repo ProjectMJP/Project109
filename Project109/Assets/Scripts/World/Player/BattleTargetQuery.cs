@@ -356,6 +356,16 @@ public class BattleTargetQuery
     }
 
     /// <summary>
+    /// 전용 시드 RNG로 [minInclusive, maxExclusive) 범위의 정수를 반환합니다. (전역 UnityEngine.Random 미오염)
+    /// </summary>
+    public int NextRandomRange(int minInclusive, int maxExclusive)
+    {
+        if (maxExclusive <= minInclusive) return minInclusive;
+        System.Random rng = _targetRng ?? (_targetRng = new System.Random());
+        return rng.Next(minInclusive, maxExclusive);
+    }
+
+    /// <summary>
     /// 후보 리스트 중 지정된 수량만큼 대상을 전용 시드 RNG로 무작위 추첨합니다. (중복 허용 여부 옵션 반영)
     /// </summary>
     public List<Character> PickRandomTargets(List<Character> candidates, int count, bool allowDuplicate, System.Random rngOverride = null)

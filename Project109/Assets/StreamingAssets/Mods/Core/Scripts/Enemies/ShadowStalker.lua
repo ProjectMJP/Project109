@@ -25,16 +25,19 @@ function enemy:OnTurnStart()
     end
 end
 
-function enemy:ChooseCard(character)
+function enemy:OnCardExecuted(character, cardId)
     self.attackStep = (self.attackStep or 0) + 1
-    if self.attackStep % 2 == 1 then
+end
+
+function enemy:ChooseCard(character)
+    if ((self.attackStep or 0) + 1) % 2 == 1 then
         return "적_배후 일섬"
     end
     return "적_연속 베기"
 end
 
 function enemy:Evaluate(character)
-    return { cardId = self:ChooseCard(character) }
+    return { cardId = self:ChooseCard(character), advanceBeforeCast = false }
 end
 
 return enemy
