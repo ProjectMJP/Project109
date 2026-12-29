@@ -52,6 +52,7 @@ public static class EditorTestResetUtility
         InvokeStaticMethod<CharacterUIController>("ResetStaticState");
         InvokeStaticMethod<CardUI>("ResetStaticState");
         CardHoverPreviewBridge.ResetStaticState();
+        InvokeStaticMethod<CombatVFXManager>("ResetStaticState");
         InvokeStaticMethod<Character>("ResetStaticState");
         TimeScaleCoordinator.ResetAll();
     }

@@ -25,6 +25,9 @@ public class CombatHotpathZeroAllocAndGuardrailTests
         _savedAuditLogFlag = Character.EnableCombatDamageAuditLog;
         FrameRateGuardrail.SetProfilingUncapped(false, applyImmediately: false);
         Character.EnableCombatDamageAuditLog = false;
+        // Play Mode 종료 직후(도메인 리로드 미발생) 잔류 _isShuttingDown=true 오염 방지
+        CombatVFXServiceLocator.ClearAllActive();
+        EditorTestResetUtility.InvokeStaticMethod<CombatVFXManager>("ResetStaticState");
     }
 
     [TearDown]
@@ -42,9 +45,7 @@ public class CombatHotpathZeroAllocAndGuardrailTests
         BattleUnitPortraitProvider.ReleaseProceduralEmblems();
 
         CombatVFXServiceLocator.ClearAllActive();
-        CombatVFXServiceLocator.Register(null);
-        MethodInfo resetVfx = typeof(CombatVFXManager).GetMethod("ResetStaticState", BindingFlags.Static | BindingFlags.NonPublic);
-        resetVfx?.Invoke(null, null);
+        EditorTestResetUtility.InvokeStaticMethod<CombatVFXManager>("ResetStaticState");
 
         for (int i = _createdObjects.Count - 1; i >= 0; i--)
         {
