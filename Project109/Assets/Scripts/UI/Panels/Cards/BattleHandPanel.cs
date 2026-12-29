@@ -276,19 +276,14 @@ public class BattleHandPanel : UIPanelBase
         ApplyCardLayout(null);
     }
 
-    private float GetTargetCardY(HandCardEntry entry)
+    private BattleHandLayoutConfig CreateLayoutConfig()
     {
-        if (_targetingCard == null)
-        {
-            return restingCardYOffset;
-        }
-
-        if (entry != null && ReferenceEquals(entry.card, _targetingCard))
-        {
-            return restingCardYOffset - (targetingSlideDownOffset + targetingSelectedCardExtraOffset);
-        }
-
-        return restingCardYOffset - targetingSlideDownOffset;
+        return new BattleHandLayoutConfig(
+            maxPanelWidth,
+            defaultCardSpacing,
+            restingCardYOffset,
+            targetingSlideDownOffset,
+            targetingSelectedCardExtraOffset);
     }
 
     /// <summary>
@@ -879,18 +874,10 @@ public class BattleHandPanel : UIPanelBase
         int count = activeCardUIs.Count;
         if (count == 0) return;
 
-        float spacing = defaultCardSpacing;
-        if (count > 1)
-        {
-            float requiredWidth = (count - 1) * defaultCardSpacing;
-            if (requiredWidth > maxPanelWidth)
-            {
-                // 최대 가로 폭을 초과할 경우 겹치도록 간격을 축소
-                spacing = maxPanelWidth / (count - 1);
-            }
-        }
+        BattleHandLayoutConfig layoutConfig = CreateLayoutConfig();
+        BattleHandRowMetrics rowMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(count, in layoutConfig);
+        bool isTargetingMode = _targetingCard != null;
 
-        float startX = -((count - 1) * spacing) / 2f;
         int drawStaggerIndex = 0;
         HandCardEntry zoomedEntry = null;
         HandCardEntry draggingEntry = null;
@@ -907,12 +894,18 @@ public class BattleHandPanel : UIPanelBase
             HandCardEntry entry = activeCardUIs[i];
             if (entry == null || entry.cardObj == null || entry.isDiscarding) continue;
 
-            Vector2 targetPos = new Vector2(startX + (i * spacing), GetTargetCardY(entry));
+            bool isSelectedTargetingCard = isTargetingMode && ReferenceEquals(entry.card, _targetingCard);
+            BattleHandCardPose targetPose = BattleHandLayoutCalculator.ComputeSlotPose(
+                in rowMetrics,
+                i,
+                in layoutConfig,
+                isTargetingMode,
+                isSelectedTargetingCard);
             RectTransform rect = entry.rectTransform;
 
             if (entry.cardUI != null)
             {
-                entry.cardUI.SetHandSlot(targetPos, Vector3.one, i);
+                entry.cardUI.SetHandSlot(targetPose.AnchoredPosition, targetPose.LocalScale, i);
                 entry.cardUI.SetHotkeyHint(HotkeyHintSettings.ShowHotkeyHints && i < HotkeyLabels.Length ? HotkeyLabels[i] : null);
             }
 
@@ -949,7 +942,7 @@ public class BattleHandPanel : UIPanelBase
             {
                 CancelEntryHandles(entry);
 
-                float delay = drawStaggerIndex * drawStaggerInterval;
+                float delay = BattleHandLayoutCalculator.ComputeDrawStaggerDelay(drawStaggerIndex, drawStaggerInterval);
                 drawStaggerIndex++;
 
                 if (!Application.isPlaying || !isPanelActive || drawDuration <= 0f)
@@ -964,9 +957,9 @@ public class BattleHandPanel : UIPanelBase
                         PlayStaggeredDrawSfx();
                     }
 
-                    rect.anchoredPosition = targetPos;
-                    rect.localScale = Vector3.one;
-                    rect.localRotation = Quaternion.identity;
+                    rect.anchoredPosition = targetPose.AnchoredPosition;
+                    rect.localScale = targetPose.LocalScale;
+                    rect.localRotation = targetPose.LocalRotation;
                     CompleteDrawEntry(entry);
                     continue;
                 }
@@ -996,13 +989,13 @@ public class BattleHandPanel : UIPanelBase
                 Vector3 fromScale = rect.localScale;
                 Quaternion fromRot = rect.localRotation;
 
-                var posBuilder = LMotion.Create(fromPos, targetPos, drawDuration)
+                var posBuilder = LMotion.Create(fromPos, targetPose.AnchoredPosition, drawDuration)
                     .WithEase(Ease.OutCubic)
                     .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
-                var scaleBuilder = LMotion.Create(fromScale, Vector3.one, drawDuration)
+                var scaleBuilder = LMotion.Create(fromScale, targetPose.LocalScale, drawDuration)
                     .WithEase(Ease.OutBack)
                     .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
-                var rotBuilder = LMotion.Create(fromRot, Quaternion.identity, drawDuration)
+                var rotBuilder = LMotion.Create(fromRot, targetPose.LocalRotation, drawDuration)
                     .WithEase(Ease.OutCubic)
                     .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
@@ -1034,15 +1027,17 @@ public class BattleHandPanel : UIPanelBase
                     entry.cardUI.CancelHoverMotions();
                 }
 
-                bool needsMove = (rect.anchoredPosition - targetPos).sqrMagnitude > 0.25f;
-                bool needsScale = (rect.localScale - Vector3.one).sqrMagnitude > 0.0001f;
-                bool needsRot = Quaternion.Angle(rect.localRotation, Quaternion.identity) > 0.1f;
+                BattleHandPoseDelta poseDelta = BattleHandLayoutCalculator.EvaluatePoseDelta(
+                    rect.anchoredPosition,
+                    rect.localScale,
+                    rect.localRotation,
+                    in targetPose);
 
-                if (!needsMove && !needsScale && !needsRot)
+                if (!poseDelta.NeedsAnyChange)
                 {
-                    rect.anchoredPosition = targetPos;
-                    rect.localScale = Vector3.one;
-                    rect.localRotation = Quaternion.identity;
+                    rect.anchoredPosition = targetPose.AnchoredPosition;
+                    rect.localScale = targetPose.LocalScale;
+                    rect.localRotation = targetPose.LocalRotation;
                     if (isEntering)
                     {
                         CompleteDrawEntry(entry);
@@ -1050,12 +1045,17 @@ public class BattleHandPanel : UIPanelBase
                     continue;
                 }
 
-                float moveDuration = isEntering ? drawDuration : (IsTargetingMode ? targetingSlideDuration : layoutDuration);
+                float moveDuration = BattleHandLayoutCalculator.ComputeLayoutMoveDuration(
+                    isEntering,
+                    isTargetingMode,
+                    drawDuration,
+                    targetingSlideDuration,
+                    layoutDuration);
                 if (!Application.isPlaying || !isPanelActive || moveDuration <= 0f)
                 {
-                    rect.anchoredPosition = targetPos;
-                    rect.localScale = Vector3.one;
-                    rect.localRotation = Quaternion.identity;
+                    rect.anchoredPosition = targetPose.AnchoredPosition;
+                    rect.localScale = targetPose.LocalScale;
+                    rect.localRotation = targetPose.LocalRotation;
                     if (isEntering)
                     {
                         CompleteDrawEntry(entry);
@@ -1063,9 +1063,9 @@ public class BattleHandPanel : UIPanelBase
                     continue;
                 }
 
-                if (needsMove || isEntering)
+                if (poseDelta.NeedsMove || isEntering)
                 {
-                    var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, moveDuration)
+                    var posBuilder = LMotion.Create(rect.anchoredPosition, targetPose.AnchoredPosition, moveDuration)
                         .WithEase(Ease.OutCubic)
                         .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
@@ -1081,17 +1081,17 @@ public class BattleHandPanel : UIPanelBase
                     }
                 }
 
-                if (needsScale)
+                if (poseDelta.NeedsScale)
                 {
-                    entry.scaleHandle = LMotion.Create(rect.localScale, Vector3.one, moveDuration)
+                    entry.scaleHandle = LMotion.Create(rect.localScale, targetPose.LocalScale, moveDuration)
                         .WithEase(Ease.OutCubic)
                         .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
                         .BindToLocalScale(rect);
                 }
 
-                if (needsRot)
+                if (poseDelta.NeedsRotation)
                 {
-                    entry.rotHandle = LMotion.Create(rect.localRotation, Quaternion.identity, moveDuration)
+                    entry.rotHandle = LMotion.Create(rect.localRotation, targetPose.LocalRotation, moveDuration)
                         .WithEase(Ease.OutCubic)
                         .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
                         .BindToLocalRotation(rect);
@@ -1147,13 +1147,18 @@ public class BattleHandPanel : UIPanelBase
 
         if (entry.rectTransform != null)
         {
-            Vector2 centerAnchor = new Vector2(0.5f, 0.5f);
+            Vector2 centerAnchor = BattleHandLayoutCalculator.CenterAnchor;
             entry.rectTransform.anchorMin = centerAnchor;
             entry.rectTransform.anchorMax = centerAnchor;
             entry.rectTransform.pivot = centerAnchor;
-            entry.rectTransform.anchoredPosition = GetPileAnchoredPosition(drawPileButton, entry.rectTransform, fallbackDrawOffset);
-            entry.rectTransform.localScale = new Vector3(drawStartScale, drawStartScale, 1f);
-            entry.rectTransform.localRotation = Quaternion.Euler(0f, 0f, drawStartRotationZ);
+            Vector2 pilePos = GetPileAnchoredPosition(drawPileButton, entry.rectTransform, fallbackDrawOffset);
+            BattleHandCardPose drawStartPose = BattleHandLayoutCalculator.ComputeDrawStartPose(
+                pilePos,
+                drawStartScale,
+                drawStartRotationZ);
+            entry.rectTransform.anchoredPosition = drawStartPose.AnchoredPosition;
+            entry.rectTransform.localScale = drawStartPose.LocalScale;
+            entry.rectTransform.localRotation = drawStartPose.LocalRotation;
         }
 
         return entry;
@@ -1175,9 +1180,9 @@ public class BattleHandPanel : UIPanelBase
     /// </summary>
     public void ComputeCastTargetPose(Vector2 startPos, out Vector2 targetPos, out Vector3 targetScale)
     {
-        targetPos = new Vector2(startPos.x, startPos.y + castRiseOffsetY);
-        float popScale = Mathf.Max(1f, castPopScale);
-        targetScale = new Vector3(popScale, popScale, 1f);
+        BattleHandCardPose castPose = BattleHandLayoutCalculator.ComputeCastTargetPose(startPos, castRiseOffsetY, castPopScale);
+        targetPos = castPose.AnchoredPosition;
+        targetScale = castPose.LocalScale;
     }
 
     private void StartCastAnimation(HandCardEntry entry)
@@ -1219,10 +1224,10 @@ public class BattleHandPanel : UIPanelBase
             return;
         }
 
-        ComputeCastTargetPose(rect.anchoredPosition, out Vector2 targetPos, out Vector3 targetScale);
+        BattleHandCardPose castPose = BattleHandLayoutCalculator.ComputeCastTargetPose(rect.anchoredPosition, castRiseOffsetY, castPopScale);
         CanvasGroup canvasGroup = entry.cardUI != null ? entry.cardUI.CachedCanvasGroup : entry.cardObj.GetComponent<CanvasGroup>();
 
-        var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, duration)
+        var posBuilder = LMotion.Create(rect.anchoredPosition, castPose.AnchoredPosition, duration)
             .WithEase(Ease.OutCubic)
             .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
@@ -1234,20 +1239,19 @@ public class BattleHandPanel : UIPanelBase
 
         entry.posHandle = posBuilder.BindToAnchoredPosition(rect);
 
-        entry.scaleHandle = LMotion.Create(rect.localScale, targetScale, duration)
+        entry.scaleHandle = LMotion.Create(rect.localScale, castPose.LocalScale, duration)
             .WithEase(Ease.OutBack)
             .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
             .BindToLocalScale(rect);
 
-        entry.rotHandle = LMotion.Create(rect.localRotation, Quaternion.identity, duration)
+        entry.rotHandle = LMotion.Create(rect.localRotation, castPose.LocalRotation, duration)
             .WithEase(Ease.OutCubic)
             .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
             .BindToLocalRotation(rect);
 
         if (canvasGroup != null)
         {
-            float fadeDelay = duration * 0.25f;
-            float fadeDuration = Mathf.Max(0.04f, duration - fadeDelay);
+            BattleHandLayoutCalculator.ComputeCastFadeTiming(duration, out float fadeDelay, out float fadeDuration);
             entry.alphaHandle = LMotion.Create(canvasGroup.alpha, 0f, fadeDuration)
                 .WithDelay(fadeDelay, DelayType.FirstLoop, skipValuesDuringDelay: false)
                 .WithEase(Ease.InQuad)
@@ -1295,18 +1299,23 @@ public class BattleHandPanel : UIPanelBase
             return;
         }
 
-        Vector2 targetPos = GetPileAnchoredPosition(usedPileButton, rect, fallbackDiscardOffset);
-        Vector3 targetScale = new Vector3(discardEndScale, discardEndScale, 1f);
-        Quaternion targetRot = Quaternion.Euler(0f, 0f, discardEndRotationZ);
-        float delay = Mathf.Min(discardIndex * discardStaggerInterval, maxDiscardStagger);
+        Vector2 pilePos = GetPileAnchoredPosition(usedPileButton, rect, fallbackDiscardOffset);
+        BattleHandCardPose discardEndPose = BattleHandLayoutCalculator.ComputeDiscardEndPose(
+            pilePos,
+            discardEndScale,
+            discardEndRotationZ);
+        float delay = BattleHandLayoutCalculator.ComputeDiscardStaggerDelay(
+            discardIndex,
+            discardStaggerInterval,
+            maxDiscardStagger);
 
-        var posBuilder = LMotion.Create(rect.anchoredPosition, targetPos, discardDuration)
+        var posBuilder = LMotion.Create(rect.anchoredPosition, discardEndPose.AnchoredPosition, discardDuration)
             .WithEase(Ease.OutCubic)
             .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
-        var scaleBuilder = LMotion.Create(rect.localScale, targetScale, discardDuration)
+        var scaleBuilder = LMotion.Create(rect.localScale, discardEndPose.LocalScale, discardDuration)
             .WithEase(Ease.OutCubic)
             .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
-        var rotBuilder = LMotion.Create(rect.localRotation, targetRot, discardDuration)
+        var rotBuilder = LMotion.Create(rect.localRotation, discardEndPose.LocalRotation, discardDuration)
             .WithEase(Ease.OutCubic)
             .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale);
 
@@ -1449,11 +1458,11 @@ public class BattleHandPanel : UIPanelBase
         // contentTransform의 pivot과 cardRect의 anchor 기준 좌표 차이를 보정
         if (cardRect != null)
         {
-            Rect parentBounds = contentRect.rect;
-            float anchorCenterX = Mathf.Lerp(parentBounds.xMin, parentBounds.xMax, (cardRect.anchorMin.x + cardRect.anchorMax.x) * 0.5f);
-            float anchorCenterY = Mathf.Lerp(parentBounds.yMin, parentBounds.yMax, (cardRect.anchorMin.y + cardRect.anchorMax.y) * 0.5f);
-            localPoint.x -= anchorCenterX;
-            localPoint.y -= anchorCenterY;
+            localPoint = BattleHandLayoutCalculator.ConvertParentLocalToAnchoredPosition(
+                localPoint,
+                contentRect.rect,
+                cardRect.anchorMin,
+                cardRect.anchorMax);
         }
 
         return localPoint;
