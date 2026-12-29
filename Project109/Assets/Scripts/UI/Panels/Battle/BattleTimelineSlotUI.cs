@@ -503,11 +503,11 @@ public class BattleTimelineSlotUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
         float regenRate = ResolveEffectiveRegenRate(unit, _boundEntry.isPredictedNextTurn);
         _tooltipBuilder.Append('\n')
-            .Append(StaminaDisplayFormatter.FormatRegenIntervalLabel())
+            .Append(StaminaDisplayFormatter.FormatRegenRateLabel())
             .Append(": ")
             .Append(_boundEntry.isStunned
-                ? StaminaDisplayFormatter.FormatRegenIntervalText(0f)
-                : StaminaDisplayFormatter.FormatRegenIntervalText(regenRate));
+                ? StaminaDisplayFormatter.FormatRegenRateText(0f)
+                : StaminaDisplayFormatter.FormatRegenRateText(regenRate));
 
         // 3. 기절 여부
         _tooltipBuilder.Append('\n');

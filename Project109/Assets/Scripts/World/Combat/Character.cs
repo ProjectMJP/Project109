@@ -533,13 +533,13 @@ public class Character : MonoBehaviour, IDamageable
     /// <summary>기본 플레이어 최대 스태미나 (12칸 정수 스케일).</summary>
     public const float DefaultMaxStamina = 12f;
 
-    /// <summary>기본 플레이어 초당 스태미나 회복 속도 (0.25초마다 1 회복).</summary>
+    /// <summary>기본 플레이어 초당 스태미나 회복 속도 (초당 4 회복).</summary>
     public const float DefaultStaminaRegenPerSecond = 4f;
 
     /// <summary>전투 중 MaxStamina의 전역 최소 하한 (상한 없음).</summary>
     public const float MinMaxStamina = 4f;
 
-    /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (2초마다 1 회복, 상한 없음).</summary>
+    /// <summary>전투 중 StaminaRegenPerSecond의 전역 최소 하한 (초당 0.5 회복, 상한 없음).</summary>
     public const float MinStaminaRegenPerSecond = 0.5f;
 
     /// <summary>플레이어 턴 종료 시 미사용 이동력 1칸당 지급되는 스태미나 보너스(0.5/칸, 2칸당 +1, floor 정수 정산).</summary>
@@ -1383,28 +1383,6 @@ public class Character : MonoBehaviour, IDamageable
 
     /// <summary>타임라인 예측 및 연속 게이지 표시용 누적 스태미나(정수 잔량 + 충전 진행률)입니다.</summary>
     public float EffectiveChargedStamina => Mathf.Max(0f, _curStamina + _staminaChargeProgress);
-
-    /// <summary>
-    /// 스태미나 회복 속도(초당)를 "X초마다 1 회복" 표기 주기(초)로 환산합니다.
-    /// </summary>
-    public static float ComputeRegenIntervalSeconds(float regenPerSecond)
-    {
-        if (regenPerSecond <= StaminaBoundaryEpsilon || float.IsNaN(regenPerSecond) || float.IsInfinity(regenPerSecond))
-        {
-            return float.PositiveInfinity;
-        }
-
-        return 1f / regenPerSecond;
-    }
-
-    /// <summary>
-    /// 현재 캐릭터의 스태미나 1 회복 소요 시간(초)을 반환합니다.
-    /// </summary>
-    public float GetStaminaRegenIntervalSeconds()
-    {
-        float regenPerSec = curCharacterStat != null ? curCharacterStat.staminaRegenPerSecond : 0f;
-        return ComputeRegenIntervalSeconds(regenPerSec);
-    }
 
     public float curStamina
     {

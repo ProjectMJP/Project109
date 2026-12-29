@@ -1109,22 +1109,28 @@ sortOrder: 20
     }
 
     [Test]
-    public void StaminaDisplayFormatter_FormatsRegenIntervalAndLocalization()
+    public void StaminaDisplayFormatter_FormatsRegenRateAndLocalization()
     {
         string koPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core");
         LocalizationManager.Clear();
         LocalizationManager.LoadFromModDirectory(koPath);
 
         LocalizationManager.CurrentLanguage = "ko";
-        Assert.AreEqual("회복 주기", StaminaDisplayFormatter.FormatRegenIntervalLabel());
-        Assert.AreEqual("0.25초마다 1 회복", StaminaDisplayFormatter.FormatRegenIntervalText(4f));
-        Assert.AreEqual("0.4초마다 1 회복", StaminaDisplayFormatter.FormatRegenIntervalText(2.5f));
-        Assert.AreEqual("2초마다 1 회복", StaminaDisplayFormatter.FormatRegenIntervalText(0.5f));
-        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenIntervalText(0f));
+        Assert.AreEqual("회복 속도", StaminaDisplayFormatter.FormatRegenRateLabel());
+        Assert.AreEqual("초당 4 회복", StaminaDisplayFormatter.FormatRegenRateText(4f));
+        Assert.AreEqual("초당 2.5 회복", StaminaDisplayFormatter.FormatRegenRateText(2.5f));
+        Assert.AreEqual("초당 0.5 회복", StaminaDisplayFormatter.FormatRegenRateText(0.5f));
+        Assert.AreEqual("초당 4.25 회복", StaminaDisplayFormatter.FormatRegenRateText(4.25f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(0f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(-1f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(float.NaN));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(float.PositiveInfinity));
 
         LocalizationManager.CurrentLanguage = "en";
-        Assert.AreEqual("Regen Interval", StaminaDisplayFormatter.FormatRegenIntervalLabel());
-        Assert.AreEqual("+1 every 0.25s", StaminaDisplayFormatter.FormatRegenIntervalText(4f));
-        Assert.AreEqual("Stopped", StaminaDisplayFormatter.FormatRegenIntervalText(0f));
+        Assert.AreEqual("Regen Rate", StaminaDisplayFormatter.FormatRegenRateLabel());
+        Assert.AreEqual("+4/s", StaminaDisplayFormatter.FormatRegenRateText(4f));
+        Assert.AreEqual("+2.5/s", StaminaDisplayFormatter.FormatRegenRateText(2.5f));
+        Assert.AreEqual("+0.5/s", StaminaDisplayFormatter.FormatRegenRateText(0.5f));
+        Assert.AreEqual("Stopped", StaminaDisplayFormatter.FormatRegenRateText(0f));
     }
 }

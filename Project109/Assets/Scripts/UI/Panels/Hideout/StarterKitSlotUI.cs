@@ -381,8 +381,8 @@ public class StarterKitSlotUI : MonoBehaviour
         }
 
         sb.Append('\n')
-          .Append(StaminaDisplayFormatter.FormatRegenIntervalLabel()).Append(' ')
-          .Append(StaminaDisplayFormatter.FormatRegenIntervalText(regenRate))
+          .Append(StaminaDisplayFormatter.FormatRegenRateLabel()).Append(' ')
+          .Append(StaminaDisplayFormatter.FormatRegenRateText(regenRate))
           .Append("  |  기본 드로우 ").Append(drawCount).Append("장  |  시작 골드 ").Append(_kitData.startGold).Append('G');
 
         statsSummaryText.text = sb.ToString();
