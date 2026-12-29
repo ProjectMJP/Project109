@@ -260,7 +260,7 @@ public class RelicCatalog27AndRewardPipelineTests
     [Test]
     public void Relics_CoreCombatTriggers_WorkAsSpecified()
     {
-        Player player = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
         Character pChar = player.character;
 
         // R-04 광기의 뿔피리 + R-06 가시 덩굴 망토: 전투 시작 시 광분 1, 가시 3
@@ -343,23 +343,23 @@ public class RelicCatalog27AndRewardPipelineTests
         Assert.AreEqual(75f, healPlayer.character.curHealth, 0.01f);
 
         // R-25/26/27 보스 유물 3종 스탯 증감 및 제거 복구
-        Player bossRelicPlayer = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        Player bossRelicPlayer = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
         bossRelicPlayer.AddRelic("무거운 갑옷");
-        Assert.AreEqual(140f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
-        Assert.AreEqual(46f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
+        Assert.AreEqual(14f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(4.6f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
         Assert.AreEqual(2, bossRelicPlayer.character.curCharacterStat.moveRange);
         bossRelicPlayer.relicManager.RemoveRelic("무거운 갑옷");
-        Assert.AreEqual(120f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
-        Assert.AreEqual(40f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
+        Assert.AreEqual(12f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(4f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
         Assert.AreEqual(3, bossRelicPlayer.character.curCharacterStat.moveRange);
 
         bossRelicPlayer.AddRelic("가벼운 발걸음");
-        Assert.AreEqual(100f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(10f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
         bossRelicPlayer.relicManager.RemoveRelic("가벼운 발걸음");
 
         bossRelicPlayer.AddRelic("무거운 왕관");
-        Assert.AreEqual(160f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
-        Assert.AreEqual(34f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
+        Assert.AreEqual(16f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(3.4f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
         Assert.AreEqual(6, bossRelicPlayer.playerStat.BaseDrawCount);
         bossRelicPlayer.relicManager.RemoveRelic("무거운 왕관");
         Assert.AreEqual(5, bossRelicPlayer.playerStat.BaseDrawCount);
@@ -463,7 +463,7 @@ public class RelicCatalog27AndRewardPipelineTests
         allRelicIds.Sort(StringComparer.Ordinal);
         Assert.GreaterOrEqual(allRelicIds.Count, 27, "Core 모드의 모든 유물이 로드되어야 합니다.");
 
-        Player player = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
         RelicRoundtripSnapshot baseline = RelicRoundtripSnapshot.Capture(player);
 
         // 1. 개별 유물 1종씩 장착 -> 해제 원복 불변식 전수 검증
@@ -497,7 +497,7 @@ public class RelicCatalog27AndRewardPipelineTests
     [Test]
     public void DirectMutationSixRelics_AsymmetricRemoveAndClampingAccumulation_HaveZeroDrift()
     {
-        Player player = CreateTestPlayer(hp: 100f, maxStam: 120f, regen: 40f, move: 3);
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
         Character ch = player.character;
         PlayerStat ps = player.playerStat;
         RelicRoundtripSnapshot baseline = RelicRoundtripSnapshot.Capture(player);

@@ -171,24 +171,24 @@ public class TimelineAndStaminaModifierTests
     [Test]
     public void Adrenaline_TimeLimitedModifier_PredictionMatchesActualBattleTick()
     {
-        Character unit = CreateCharacter("Unit", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
+        Character unit = CreateCharacter("Unit", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
         AttachEffectFromCore(unit, "Adrenaline", 1, 1.0f);
 
-        // Adrenaline +50% (Percent 통일): 20 * 1.5 = 30/s
-        Assert.AreEqual(30f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        // Adrenaline +50% (Percent 통일): 2 * 1.5 = 3/s
+        Assert.AreEqual(3f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
 
         var breakpoints = new List<float>(4);
         float predictedTime = StatModifierEvaluator.CalculateTimeUntilTurn(
             unit.baseCharacterStat,
             unit.StatModifiers,
-            unit.curStamina,
+            unit.EffectiveChargedStamina,
             unit.overflowStamina,
             excludeUntilTurnEnd: false,
             breakpoints,
             out _,
             out _);
 
-        // 1초 동안 30/s = 30 누적 후, 나머지 70을 20/s로 채워 총 4.5초 도달
+        // 1초 동안 3/s = 3 누적 후, 나머지 7을 2/s로 채워 총 4.5초 도달
         Assert.AreEqual(4.5f, predictedTime, 0.001f);
 
         // 실제 BattleTick으로 0.1초씩 시뮬레이션하여 동일 시점 도달 검증
@@ -203,33 +203,33 @@ public class TimelineAndStaminaModifierTests
 
         Assert.IsTrue(reached);
         Assert.AreEqual(predictedTime, elapsed, 0.11f);
-        Assert.AreEqual(20f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        Assert.AreEqual(2f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
     }
 
     [Test]
     public void BaseCharacterStat_IsolatedFromTemporaryModifiers()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 120f, regenPerSec: 40f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
         playerChar.AddOrRefreshStatModifier(
             "TempBoost",
             StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
-            30f,
+            3f,
             StatModifierLifetime.UntilTurnEnd,
             isBattleScoped: true);
 
-        Assert.AreEqual(150f, playerChar.curCharacterStat.maxStamina, 0.001f);
-        Assert.AreEqual(120f, playerChar.baseCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(15f, playerChar.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(12f, playerChar.baseCharacterStat.maxStamina, 0.001f);
 
         playerChar.ExpireTurnEndModifiers();
-        Assert.AreEqual(120f, playerChar.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(12f, playerChar.curCharacterStat.maxStamina, 0.001f);
     }
 
     [Test]
     public void TurnEnd_CalculateAndCommit_VigorAndSuspiciousDrug_MatchTimelinePrediction()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 120f, regenPerSec: 40f);
-        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 25f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
+        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2.5f);
 
         Player player = new Player(playerChar);
         // 구 수상한 약물 Clean Cut 이후에도 PreResetBonus + UntilTurnEnd MaxStamina 파이프라인을 동일 검증하기 위한 인메모리 Mock 유물
@@ -243,12 +243,12 @@ public class TimelineAndStaminaModifierTests
             function relic:OnBattleStart()
                 self.used = true
                 local c = self.owner.character
-                c:AddOrRefreshStatModifier('MockDrug', StatTargets.GetId('MaxStamina'), EventStructs.StatModifierOp.Flat, 20, EventStructs.StatModifierLifetime.UntilTurnEnd, 0, true)
-                c:TakeStamina(c, 20, EventStructs.StaminaFlag.Normal)
+                c:AddOrRefreshStatModifier('MockDrug', StatTargets.GetId('MaxStamina'), EventStructs.StatModifierOp.Flat, 2, EventStructs.StatModifierLifetime.UntilTurnEnd, 0, true)
+                c:TakeStamina(c, 2, EventStructs.StaminaFlag.Normal)
             end
             function relic:OnCalculateTurnEndStamina(info)
                 if self.used then
-                    info.preResetBonusStamina = info.preResetBonusStamina - 20
+                    info.preResetBonusStamina = info.preResetBonusStamina - 2
                 end
                 return info
             end
@@ -270,24 +270,24 @@ public class TimelineAndStaminaModifierTests
             new List<ICharacterController> { enemyCtrl });
         battleManager.StartCombat();
 
-        // 전투 시작 시 Mock 유물 발동 -> maxStamina 140, curStamina 20
-        Assert.AreEqual(140f, playerChar.curCharacterStat.maxStamina, 0.001f);
-        Assert.AreEqual(20f, playerChar.curStamina, 0.001f);
+        // 전투 시작 시 Mock 유물 발동 -> maxStamina 14, curStamina 2
+        Assert.AreEqual(14f, playerChar.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(2f, playerChar.curStamina, 0.001f);
 
-        // 플레이어가 턴을 획득하고 이동력 모두 소비(0), 스태미나 80 사용 -> 잔여 60, Vigor 2스택(+20 후속 회복) 보유
-        playerChar.curStamina = 140f;
+        // 플레이어가 턴을 획득하고 이동력 모두 소비(0), 스태미나 8 사용 -> 잔여 6, Vigor 2스택(+2 후속 회복) 보유
+        playerChar.curStamina = 14f;
         battleManager.RequestTurnStart(playerChar);
         playerChar.curMoveRange = 0;
-        playerChar.curStamina = 60f;
+        playerChar.curStamina = 6f;
         AttachEffectFromCore(playerChar, "Vigor", 2, 1f);
 
-        enemyChar.curStamina = 25f; // 도달까지 3.0초 ((100-25)/25)
+        enemyChar.curStamina = 2f; // 도달까지 3.2초 ((10-2)/2.5)
 
         var timeline = new List<TimelineEntry>();
         battleManager.PredictTimeline(timeline);
 
-        // 예측: 수상한 약물(-20 preReset) -> (60-20)*0.5 = 20 -> + Vigor 20 postReset = 40
-        // 턴 종료 후 maxStamina는 120으로 복귀 -> 다음 차례까지 (120-40)/40 = 2.0초 (적 3.0초보다 앞!)
+        // 예측: 수상한 약물(-2 preReset) -> floor((6-2)*0.5) = 2 -> + Vigor 2 postReset = 4
+        // 턴 종료 후 maxStamina는 12로 복귀 -> 다음 차례까지 (12-4)/4 = 2.0초 (적 3.2초보다 앞!)
         TimelineEntry predictedEntry = default;
         bool foundPredicted = false;
         for (int i = 0; i < timeline.Count; i++)
@@ -301,14 +301,14 @@ public class TimelineAndStaminaModifierTests
         }
 
         Assert.IsTrue(foundPredicted);
-        Assert.AreEqual(40f, predictedEntry.predictedStartStamina, 0.001f);
+        Assert.AreEqual(4f, predictedEntry.predictedStartStamina, 0.001f);
         Assert.AreEqual(2.0f, predictedEntry.timeUntilTurn, 0.001f);
-        Assert.IsTrue(timeline[1].isPredictedNextTurn, "이월+활력으로 적(3.0초)보다 앞(1번 슬롯)에 예측되어야 함");
+        Assert.IsTrue(timeline[1].isPredictedNextTurn, "이월+활력으로 적(3.2초)보다 앞(1번 슬롯)에 예측되어야 함");
 
         // 실제 EndTurn 실행 후 예측과 100% 일치하는지 검증
         battleManager.EndTurn(playerCtrl);
-        Assert.AreEqual(40f, playerChar.curStamina, 0.001f);
-        Assert.AreEqual(120f, playerChar.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(4f, playerChar.curStamina, 0.001f);
+        Assert.AreEqual(12f, playerChar.curCharacterStat.maxStamina, 0.001f);
         Assert.AreEqual(0, playerChar.effectManager.GetEffects().Count);
 
         battleManager.Dispose();
@@ -318,9 +318,9 @@ public class TimelineAndStaminaModifierTests
     [Test]
     public void TimelinePredictor_PlayerTurnHoverPreview_AndEnemyTurnOmitsNextTurn()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 120f, regenPerSec: 40f);
-        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 40f);
-        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 25f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
+        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 4f);
+        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2.5f);
 
         var playerCtrl = new StubCharacterController(playerChar);
         var enemyACtrl = new StubCharacterController(enemyA);
@@ -332,46 +332,49 @@ public class TimelineAndStaminaModifierTests
             new List<ICharacterController> { enemyACtrl, enemyBCtrl });
         battleManager.StartCombat();
 
-        playerChar.curStamina = 120f;
+        playerChar.curStamina = 12f;
         battleManager.RequestTurnStart(playerChar);
         playerChar.curMoveRange = 0;
-        playerChar.curStamina = 80f; // 이월 시 40 -> (120-40)/40 = 2.0초
-        enemyA.curStamina = 60f;     // (100-60)/40 = 1.0초
-        enemyB.curStamina = 25f;     // (100-25)/25 = 3.0초
+        playerChar.curStamina = 8f; // 이월 시 4 -> (12-4)/4 = 2.0초
+        enemyA.curStamina = 6f;     // (10-6)/4 = 1.0초
+        enemyB.curStamina = 2f;     // (10-2)/2.5 = 3.2초
 
         var timeline = new List<TimelineEntry>();
         battleManager.PredictTimeline(timeline);
 
-        // 순서: [나(현재)] - [EnemyA(1.0s)] - [내 다음 턴(2.0s)] - [EnemyB(3.0s)]
+        // 순서: [나(현재)] - [EnemyA(1.0s)] - [내 다음 턴(2.0s)] - [EnemyB(3.2s)]
         Assert.AreEqual(4, timeline.Count);
         Assert.IsTrue(timeline[0].isCurrentTurn && timeline[0].character == playerChar);
         Assert.AreEqual(enemyA, timeline[1].character);
         Assert.IsTrue(timeline[2].isPredictedNextTurn && timeline[2].character == playerChar);
         Assert.AreEqual(enemyB, timeline[3].character);
 
-        // 80코스트 카드 마우스 오버: 잔여 0 -> 이월 0 -> (120-0)/40 = 3.0s
+        // 8코스트 카드 마우스 오버: 잔여 0 -> 이월 0 -> (12-0)/4 = 3.0s
         // EnemyB도 3.0s 동률일 경우 BattleManager.TickTeamCombatants와 동일하게 플레이어 팀이 우선 배치됨
-        var cost80Preview = new TimelinePreviewRequest
+        enemyB.curCharacterStat.staminaRegenPerSecond = 2f;
+        enemyB.baseCharacterStat.staminaRegenPerSecond = 2f;
+        enemyB.curStamina = 4f; // (10-4)/2 = 3.0초
+        var cost8Preview = new TimelinePreviewRequest
         {
             hasPreview = true,
-            casterStaminaSpent = 80f,
+            casterStaminaSpent = 8f,
         };
-        battleManager.PredictTimeline(timeline, in cost80Preview);
+        battleManager.PredictTimeline(timeline, in cost8Preview);
         Assert.AreEqual(0f, timeline[2].predictedStartStamina, 0.001f);
         Assert.IsTrue(timeline[2].isPredictedNextTurn, "도달 시간·오버플로우 동률 시 플레이어 팀이 우선 정렬되어야 함");
 
-        // EnemyB가 2.8s로 더 빠를 때는 80코스트 사용 시 EnemyB 뒤로 밀려야 함
-        enemyB.curStamina = 30f; // (100-30)/25 = 2.8초
-        battleManager.PredictTimeline(timeline, in cost80Preview);
+        // EnemyB가 2.5s로 더 빠를 때는 8코스트 사용 시 EnemyB 뒤로 밀려야 함
+        enemyB.curStamina = 5f; // (10-5)/2 = 2.5초
+        battleManager.PredictTimeline(timeline, in cost8Preview);
         Assert.AreEqual(enemyB, timeline[2].character);
-        Assert.IsTrue(timeline[3].isPredictedNextTurn, "80코스트 사용 시 EnemyB(2.8s) 뒤로 밀려야 함");
+        Assert.IsTrue(timeline[3].isPredictedNextTurn, "8코스트 사용 시 EnemyB(2.5s) 뒤로 밀려야 함");
 
         // 실제 플레이어 스태미나는 호버로 변경되지 않았어야 함
-        Assert.AreEqual(80f, playerChar.curStamina, 0.001f);
+        Assert.AreEqual(8f, playerChar.curStamina, 0.001f);
 
         // 적 턴일 때는 적의 다음 턴 예측 슬롯이 추가되지 않아야 함
         battleManager.EndTurn(playerCtrl);
-        enemyA.curStamina = 100f;
+        enemyA.curStamina = 10f;
         battleManager.RequestTurnStart(enemyA);
         battleManager.PredictTimeline(timeline);
 
@@ -387,8 +390,8 @@ public class TimelineAndStaminaModifierTests
     [Test]
     public void TimelinePredictor_MarksStunnedUnits_AndSupportsPreviewStun()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 120f, regenPerSec: 40f);
-        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 25f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
+        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2.5f);
 
         var playerCtrl = new StubCharacterController(playerChar);
         var enemyCtrl = new StubCharacterController(enemyChar);
@@ -398,7 +401,7 @@ public class TimelineAndStaminaModifierTests
             new List<ICharacterController> { enemyCtrl });
         battleManager.StartCombat();
 
-        playerChar.curStamina = 120f;
+        playerChar.curStamina = 12f;
         battleManager.RequestTurnStart(playerChar);
 
         var timeline = new List<TimelineEntry>();
@@ -407,7 +410,7 @@ public class TimelineAndStaminaModifierTests
         var stunPreview = new TimelinePreviewRequest
         {
             hasPreview = true,
-            casterStaminaSpent = 30f,
+            casterStaminaSpent = 3f,
             targetCharacter = enemyChar,
             targetGrantsStun = true,
         };
@@ -432,23 +435,23 @@ public class TimelineAndStaminaModifierTests
     }
 
     [Test]
-    public void StaminaLowerBounds_Max40AndRegen5_AndDebuffDecreaseClampsWithoutFreeOverflow()
+    public void StaminaLowerBounds_Max4AndRegen05_AndDebuffDecreaseClampsWithoutFreeOverflow()
     {
-        Character unit = CreateCharacter("GuardedUnit", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
-        unit.curStamina = 90f;
+        Character unit = CreateCharacter("GuardedUnit", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
+        unit.curStamina = 9f;
 
-        // Combat 중 디버프로 MaxStamina 감소 (100 -> 70): curStamina(90)는 70으로 클램프, 공짜 overflowStamina 미생성
+        // Combat 중 디버프로 MaxStamina 감소 (10 -> 7): curStamina(9)는 7로 클램프, 공짜 overflowStamina 미생성
         unit.AddOrRefreshStatModifier(
             "Debuff_MaxStam_Drop",
             StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
-            -30f,
+            -3f,
             StatModifierLifetime.Permanent);
-        Assert.AreEqual(70f, unit.curCharacterStat.maxStamina, 0.001f);
-        Assert.AreEqual(70f, unit.curStamina, 0.001f);
+        Assert.AreEqual(7f, unit.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(7f, unit.curStamina, 0.001f);
         Assert.AreEqual(0f, unit.overflowStamina, 0.001f);
 
-        // 극단적 디버프에도 MaxStamina 하한 40f, StaminaRegen 하한 5f/s 유지
+        // 극단적 디버프에도 MaxStamina 하한 4f, StaminaRegen 하한 0.5f/s 유지
         unit.AddOrRefreshStatModifier(
             "Debuff_MaxStam_Extreme",
             StatTargetRegistry.MaxStaminaId,
@@ -462,11 +465,11 @@ public class TimelineAndStaminaModifierTests
             -999f,
             StatModifierLifetime.Permanent);
         Assert.AreEqual(Character.MinMaxStamina, unit.curCharacterStat.maxStamina, 0.001f);
-        Assert.AreEqual(40f, unit.curCharacterStat.maxStamina, 0.001f);
-        Assert.AreEqual(40f, unit.curStamina, 0.001f);
+        Assert.AreEqual(4f, unit.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(4f, unit.curStamina, 0.001f);
         Assert.AreEqual(0f, unit.overflowStamina, 0.001f);
         Assert.AreEqual(Character.MinStaminaRegenPerSecond, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
-        Assert.AreEqual(5f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        Assert.AreEqual(0.5f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
 
         // 상한 없음 확인
         unit.RemoveStatModifier("Debuff_MaxStam_Drop");
@@ -475,54 +478,54 @@ public class TimelineAndStaminaModifierTests
             "Buff_MaxStam_Huge",
             StatTargetRegistry.MaxStaminaId,
             StatModifierOp.Flat,
-            250f,
+            25f,
             StatModifierLifetime.Permanent);
-        Assert.AreEqual(350f, unit.curCharacterStat.maxStamina, 0.001f);
+        Assert.AreEqual(35f, unit.curCharacterStat.maxStamina, 0.001f);
     }
 
     [Test]
     public void TurnEndCarryOver_DecaysOverflowByHalf_AndPreservesExcessInOverflow()
     {
-        Character unit = CreateCharacter("CarryUnit", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
-        unit.curStamina = 100f;
-        // 1초 틱으로 overflowStamina = 20f 누적
+        Character unit = CreateCharacter("CarryUnit", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
+        unit.curStamina = 10f;
+        // 1초 틱으로 overflowStamina = 2f 누적
         unit.BattleTick(1.0f);
-        Assert.AreEqual(20f, unit.overflowStamina, 0.001f);
+        Assert.AreEqual(2f, unit.overflowStamina, 0.001f);
 
-        // 잔여 60 + overflow 20 = 80 -> * 0.5 = 40 + Vigor(1스택, +10) = 50 (순수 이월 검증: 이동력 0)
+        // 잔여 6 + overflow 2 = 8 -> floor(8 * 0.5) = 4 + Vigor(1스택, +1) = 5 (순수 이월 검증: 이동력 0)
         unit.curMoveRange = 0;
-        unit.curStamina = 60f;
+        unit.curStamina = 6f;
         AttachEffectFromCore(unit, "Vigor", 1, 1f);
 
         TurnEndStaminaInfo info = unit.CalculateTurnEndStamina();
         float predicted = Character.ComputeCarriedStamina(unit.curStamina, unit.overflowStamina, in info);
-        Assert.AreEqual(50f, predicted, 0.001f);
+        Assert.AreEqual(5f, predicted, 0.001f);
 
         unit.CommitTurnEndStamina(in info);
-        Assert.AreEqual(50f, unit.curStamina, 0.001f);
+        Assert.AreEqual(5f, unit.curStamina, 0.001f);
         Assert.AreEqual(0f, unit.overflowStamina, 0.001f);
 
         // 이전 Vigor 1스택 정리 후 2차 검증
         unit.effectManager.ClearAllEffects(true);
 
-        // 이월 결과가 maxStamina(100)를 초과하면 초과분은 overflowStamina에 보존
-        unit.curStamina = 100f;
-        unit.BattleTick(2.0f); // overflow = 40f
-        AttachEffectFromCore(unit, "Vigor", 5, 1f); // +50 postResetBonus -> (100+40)*0.5 + 50 = 120
+        // 이월 결과가 maxStamina(10)를 초과하면 초과분은 overflowStamina에 보존
+        unit.curStamina = 10f;
+        unit.BattleTick(2.0f); // overflow = 4f
+        AttachEffectFromCore(unit, "Vigor", 5, 1f); // +5 postResetBonus -> floor((10+4)*0.5) + 5 = 12
         TurnEndStaminaInfo overInfo = unit.CalculateTurnEndStamina();
         float overPredicted = Character.ComputeCarriedStamina(unit.curStamina, unit.overflowStamina, in overInfo);
-        Assert.AreEqual(120f, overPredicted, 0.001f);
+        Assert.AreEqual(12f, overPredicted, 0.001f);
 
         unit.CommitTurnEndStamina(in overInfo);
-        Assert.AreEqual(100f, unit.curStamina, 0.001f);
-        Assert.AreEqual(20f, unit.overflowStamina, 0.001f);
+        Assert.AreEqual(10f, unit.curStamina, 0.001f);
+        Assert.AreEqual(2f, unit.overflowStamina, 0.001f);
     }
 
     [Test]
     public void Stun_TimeClock_FreezesATB_MaxRefreshOnly_AndMatchesTimelinePrediction()
     {
-        Character unit = CreateCharacter("StunnedUnit", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 20f);
-        unit.curStamina = 40f;
+        Character unit = CreateCharacter("StunnedUnit", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2f);
+        unit.curStamina = 4f;
 
         // 기절 2.0초 부여
         Effect stun = AttachEffectFromCore(unit, "Stun", 1, 2.0f);
@@ -539,12 +542,12 @@ public class TimelineAndStaminaModifierTests
         Assert.AreEqual(1, stun.currentStack);
         Assert.AreEqual(3.0f, stun.currentDuration, 0.001f);
 
-        // TimelinePredictor 예측: 기절 3.0s 충전 정지 + (100-40)/20 = 3.0s -> 총 6.0초
+        // TimelinePredictor 예측: 기절 3.0s 충전 정지 + (10-4)/2 = 3.0s -> 총 6.0초
         var breakpoints = new List<float>(4);
         float predicted = StatModifierEvaluator.CalculateTimeUntilTurn(
             unit.baseCharacterStat,
             unit.StatModifiers,
-            unit.curStamina,
+            unit.EffectiveChargedStamina,
             unit.overflowStamina,
             excludeUntilTurnEnd: false,
             breakpoints,
@@ -553,24 +556,24 @@ public class TimelineAndStaminaModifierTests
             stunFreezeDuration: unit.GetRemainingStunDuration());
         Assert.AreEqual(6.0f, predicted, 0.001f);
 
-        // 기절 중 BattleTick(2.0f): EffectManager.Tick은 정상 진행(3.0 -> 1.0), 스태미나 충전은 완전 정지(40 유지)
+        // 기절 중 BattleTick(2.0f): EffectManager.Tick은 정상 진행(3.0 -> 1.0), 스태미나 충전은 완전 정지(4 유지)
         bool readyDuringStun = unit.BattleTick(2.0f);
         Assert.IsFalse(readyDuringStun);
-        Assert.AreEqual(40f, unit.curStamina, 0.001f);
+        Assert.AreEqual(4f, unit.curStamina, 0.001f);
         Assert.AreEqual(1.0f, unit.GetRemainingStunDuration(), 0.001f);
 
-        // 기절 잔여 1.0s를 넘는 BattleTick(1.5f): 1.0s 시점 기절 해제 + 잔여 0.5s * 20/s = 10 충전 -> 50f
+        // 기절 잔여 1.0s를 넘는 BattleTick(1.5f): 1.0s 시점 기절 해제 + 잔여 0.5s * 2/s = 1 충전 -> 5f
         bool readyAfterUnlock = unit.BattleTick(1.5f);
         Assert.IsFalse(readyAfterUnlock);
         Assert.IsFalse(unit.IsIncapacitated());
-        Assert.AreEqual(50f, unit.curStamina, 0.001f);
+        Assert.AreEqual(5f, unit.curStamina, 0.001f);
     }
 
     [Test]
     public void Stun_AppliedMidTurn_EndsCurrentTurnImmediately_InsideAndOutsideBarrier()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
-        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 20f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
+        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2f);
 
         var playerCtrl = new StubCharacterController(playerChar);
         var enemyCtrl = new StubCharacterController(enemyChar);
@@ -581,7 +584,7 @@ public class TimelineAndStaminaModifierTests
         battleManager.StartCombat();
 
         // 1. 배리어 외부에서 턴 도중 기절 피격 -> 즉시 현재 턴 종료
-        playerChar.curStamina = 100f;
+        playerChar.curStamina = 10f;
         battleManager.RequestTurnStart(playerChar);
         Assert.AreEqual(BattleState.TurnInProgress, battleManager.battleState);
         Assert.AreSame(playerCtrl, battleManager.currentTurnController);
@@ -592,7 +595,7 @@ public class TimelineAndStaminaModifierTests
         Assert.AreEqual(1, playerCtrl.TurnEndCount);
 
         // 2. 배리어 내부에서 턴 도중 기절 피격 -> 배리어 종료 시점에 턴 즉시 종료
-        enemyChar.curStamina = 100f;
+        enemyChar.curStamina = 10f;
         battleManager.RequestTurnStart(enemyChar);
         Assert.AreEqual(BattleState.TurnInProgress, battleManager.battleState);
 
@@ -611,9 +614,9 @@ public class TimelineAndStaminaModifierTests
     [Test]
     public void TurnReadyQueue_HandsOffWithoutExtraWorldTick_AndRespectsOverflowAndPlayerTiebreak()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
-        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 20f);
-        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 20f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
+        Character enemyA = CreateCharacter("EnemyA", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2f);
+        Character enemyB = CreateCharacter("EnemyB", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2f);
 
         var playerCtrl = new StubCharacterController(playerChar);
         var enemyACtrl = new StubCharacterController(enemyA);
@@ -625,16 +628,16 @@ public class TimelineAndStaminaModifierTests
             new List<ICharacterController> { enemyACtrl, enemyBCtrl });
         battleManager.StartCombat();
 
-        // Player와 EnemyA가 동일 틱에 정확히 동률 overflow(10)로 도달, EnemyB는 아직 20
-        playerChar.curStamina = 90f;
-        enemyA.curStamina = 90f;
-        enemyB.curStamina = 20f;
+        // Player와 EnemyA가 동일 틱에 정확히 동률 overflow(1)로 도달, EnemyB는 아직 2
+        playerChar.curStamina = 9f;
+        enemyA.curStamina = 9f;
+        enemyB.curStamina = 2f;
 
-        battleManager.Update(1.0f); // +20 -> Player(100, ov 10), EnemyA(100, ov 10), EnemyB(40)
+        battleManager.Update(1.0f); // +2 -> Player(10, ov 1), EnemyA(10, ov 1), EnemyB(4)
         Assert.AreEqual(BattleState.TurnInProgress, battleManager.battleState);
         Assert.AreSame(playerCtrl, battleManager.currentTurnController, "동률 overflow 시 플레이어 우선");
         Assert.AreEqual(1, battleManager.TurnReadyQueueCount, "EnemyA는 대기 큐에 보존되어야 함");
-        Assert.AreEqual(40f, enemyB.curStamina, 0.001f);
+        Assert.AreEqual(4f, enemyB.curStamina, 0.001f);
 
         // 플레이어 턴 종료 (잔여 0으로 이월 0)
         playerChar.curStamina = 0f;
@@ -646,7 +649,7 @@ public class TimelineAndStaminaModifierTests
         Assert.AreEqual(BattleState.TurnInProgress, battleManager.battleState);
         Assert.AreSame(enemyACtrl, battleManager.currentTurnController);
         Assert.AreEqual(0, battleManager.TurnReadyQueueCount);
-        Assert.AreEqual(40f, enemyB.curStamina, 0.001f, "대기 큐 승계 프레임에서는 추가 월드 틱이 진행되지 않아야 함");
+        Assert.AreEqual(4f, enemyB.curStamina, 0.001f, "대기 큐 승계 프레임에서는 추가 월드 틱이 진행되지 않아야 함");
 
         battleManager.Dispose();
     }
@@ -654,8 +657,8 @@ public class TimelineAndStaminaModifierTests
     [Test]
     public void TurnReadyQueue_ConsecutiveTurnFromCarryOver_NonRecursiveAndUnlimitedPriority()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
-        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 100f, regenPerSec: 20f);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 3f);
+        Character enemyChar = CreateCharacter("Enemy", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2f);
 
         var playerCtrl = new StubCharacterController(playerChar);
         var enemyCtrl = new StubCharacterController(enemyChar);
@@ -666,14 +669,14 @@ public class TimelineAndStaminaModifierTests
             new List<ICharacterController> { enemyCtrl });
         battleManager.StartCombat();
 
-        // Player와 Enemy 모두 같은 틱에 도달하되, Player가 먼저 턴을 얻고 Enemy는 높은 overflow로 대기 큐에 존재
-        playerChar.curStamina = 95f;
-        enemyChar.curStamina = 90f;
-        battleManager.Update(1.0f); // Player(ov 15) 턴 시작, Enemy(ov 10) 대기 큐
+        // Player와 Enemy 모두 같은 틱에 도달하되, Player(ov 2)가 먼저 턴을 얻고 Enemy(ov 1)는 대기 큐에 존재
+        playerChar.curStamina = 9f;
+        enemyChar.curStamina = 9f;
+        battleManager.Update(1.0f); // Player(ov 2) 턴 시작, Enemy(ov 1) 대기 큐
         Assert.AreSame(playerCtrl, battleManager.currentTurnController);
         Assert.AreEqual(1, battleManager.TurnReadyQueueCount);
 
-        // 1차 연속 턴: Player가 잔여 100 + ov 15 + Vigor 5(+50) = 107.5 >= 100으로 EndTurn
+        // 1차 연속 턴: Player가 잔여 10 + ov 2 + Vigor 5(+5) = floor(12*0.5)+5 = 11 >= 10으로 EndTurn
         AttachEffectFromCore(playerChar, "Vigor", 5, 1f);
         battleManager.EndTurn(playerCtrl);
 
@@ -689,7 +692,7 @@ public class TimelineAndStaminaModifierTests
         Assert.AreEqual(2, playerCtrl.TurnStartCount);
         Assert.AreEqual(0, enemyCtrl.TurnStartCount);
 
-        // 2차 연속 턴(무제한 우선권 검증): 다시 이월 >= 100 달성 시 재차 Player 우선
+        // 2차 연속 턴(무제한 우선권 검증): 잔여 10 + ov 1 + Vigor 5(+5) = floor(11*0.5)+5 = 10 >= 10
         AttachEffectFromCore(playerChar, "Vigor", 5, 1f);
         battleManager.EndTurn(playerCtrl);
         Assert.AreEqual(BattleState.Combat, battleManager.battleState);
@@ -898,7 +901,7 @@ sortOrder: 20
         Assert.AreEqual(64, idAt64);
         Assert.AreEqual(72, idOver64);
 
-        Character unit = CreateCharacter("HighIdUnit", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
+        Character unit = CreateCharacter("HighIdUnit", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
         unit.AddOrRefreshStatModifier("SharedHighSource", idOver32, StatModifierOp.Flat, 5f, StatModifierLifetime.Permanent, 0f, false);
         unit.AddOrRefreshStatModifier("SharedHighSource", idAt63, StatModifierOp.Flat, 7f, StatModifierLifetime.Permanent, 0f, false);
         unit.AddOrRefreshStatModifier("SharedHighSource", idAt64, StatModifierOp.Flat, 11f, StatModifierLifetime.Permanent, 0f, false);
@@ -908,7 +911,7 @@ sortOrder: 20
         Assert.AreEqual(17f, unit.GetStat(idAt63), 0.0001f);
         Assert.AreEqual(21f, unit.GetStat(idAt64), 0.0001f);
         Assert.AreEqual(29f, unit.GetStat(idOver64), 0.0001f);
-        Assert.AreEqual(100f, unit.curCharacterStat.maxStamina, 0.0001f, "고번호 스탯 모디파이어가 기본 4종 스탯에 비트 래핑 오염을 일으키지 않아야 합니다.");
+        Assert.AreEqual(10f, unit.curCharacterStat.maxStamina, 0.0001f, "고번호 스탯 모디파이어가 기본 4종 스탯에 비트 래핑 오염을 일으키지 않아야 합니다.");
 
         // 1. 64 초과 스탯의 시간 만료 재계산 및 원복
         unit.TickStatModifiers(2.5f);
@@ -919,7 +922,7 @@ sortOrder: 20
         Assert.AreEqual(10f, unit.GetStat(idOver32), 0.0001f);
         Assert.AreEqual(10f, unit.GetStat(idAt63), 0.0001f);
         Assert.AreEqual(10f, unit.GetStat(idAt64), 0.0001f);
-        Assert.AreEqual(100f, unit.curCharacterStat.maxStamina, 0.0001f);
+        Assert.AreEqual(10f, unit.curCharacterStat.maxStamina, 0.0001f);
     }
 
     [Test]
@@ -933,8 +936,8 @@ sortOrder: 20
         var originalStat = new CharacterStat
         {
             maxHealth = 110f,
-            maxStamina = 130f,
-            staminaRegenPerSecond = 35f,
+            maxStamina = 13f,
+            staminaRegenPerSecond = 3.5f,
             moveRange = 4,
             customStats = new Dictionary<string, float>
             {
@@ -968,12 +971,12 @@ sortOrder: 20
         RunSaveData loaded = JsonUtility.FromJson<RunSaveData>(json);
         Assert.IsNotNull(loaded?.playerCharacterStat);
 
-        Character restoredUnit = CreateCharacter("RestoredHero", CharacterFaction.Player, maxStamina: 100f, regenPerSec: 20f);
+        Character restoredUnit = CreateCharacter("RestoredHero", CharacterFaction.Player, maxStamina: 10f, regenPerSec: 2f);
         restoredUnit.InitializeStat(SaveSystem.CloneCharacterStat(loaded.playerCharacterStat));
 
         Assert.AreEqual(110f, restoredUnit.GetStat(StatTargetRegistry.MaxHealthId), 0.0001f);
-        Assert.AreEqual(130f, restoredUnit.GetStat(StatTargetRegistry.MaxStaminaId), 0.0001f);
-        Assert.AreEqual(35f, restoredUnit.GetStat(StatTargetRegistry.StaminaRegenId), 0.0001f);
+        Assert.AreEqual(13f, restoredUnit.GetStat(StatTargetRegistry.MaxStaminaId), 0.0001f);
+        Assert.AreEqual(3.5f, restoredUnit.GetStat(StatTargetRegistry.StaminaRegenId), 0.0001f);
         Assert.AreEqual(4f, restoredUnit.GetStat(StatTargetRegistry.MoveRangeId), 0.0001f);
         Assert.AreEqual(0.25f, restoredUnit.GetStat(reorderedCritId), 0.0001f);
         Assert.AreEqual(12f, restoredUnit.GetStat(reorderedArmorId), 0.0001f);
@@ -1043,5 +1046,85 @@ sortOrder: 20
         Assert.IsTrue(StatTargetRegistry.TryGetMetadata(customId, out StatTargetMetadata afterLookup));
         Assert.AreEqual(0.15f, afterLookup.DefaultBaseValue, 0.0001f);
         Assert.AreEqual(0.85f, afterLookup.MaxClamp, 0.0001f);
+    }
+
+    [Test]
+    public void BattleTick_IntegerSlotAndFractionalProgress_HandlesBuffDebuffStackingAndBoundaryEpsilon()
+    {
+        Character unit = CreateCharacter("TickUnit", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
+        int notifyCount = 0;
+        unit.OnCharacterStaminaChanged += _ => notifyCount++;
+
+        // 0.1s * 4/s = 0.4 진행률 누적, 정수 슬롯은 0 유지
+        Assert.IsFalse(unit.BattleTick(0.1f));
+        Assert.AreEqual(0, unit.CurStaminaInt);
+        Assert.AreEqual(0.4f, unit.staminaChargeProgress, 0.0001f);
+        Assert.AreEqual(0.4f, unit.EffectiveChargedStamina, 0.0001f);
+
+        // 0.15s * 4/s = 0.6 추가 -> 경계 1.0000 정확 승급(정수 1, 진행률 0)
+        Assert.IsFalse(unit.BattleTick(0.15f));
+        Assert.AreEqual(1, unit.CurStaminaInt);
+        Assert.AreEqual(0f, unit.staminaChargeProgress, 0.0001f);
+        Assert.GreaterOrEqual(notifyCount, 2);
+
+        // 버프(+50%)와 디버프(-40%) 합연산 중첩(A안): 4 * max(0, 1 + 0.5 - 0.4) = 4.4/s
+        AttachEffectFromCore(unit, "Adrenaline", 1, 2f);
+        AttachEffectFromCore(unit, "Slow", 1, 2f);
+        Assert.AreEqual(4.4f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+
+        // 0.5s * 4.4/s = 2.2 -> 정수 3, 진행률 0.2
+        Assert.IsFalse(unit.BattleTick(0.5f));
+        Assert.AreEqual(3, unit.CurStaminaInt);
+        Assert.AreEqual(0.2f, unit.staminaChargeProgress, 0.001f);
+
+        // 카드 시전(SpendStamina 2) 시 정수만 차감되고 중간 충전 진행률 0.2는 보존
+        unit.SpendStamina(unit, 2f, StaminaFlag.Normal);
+        Assert.AreEqual(1, unit.CurStaminaInt);
+        Assert.AreEqual(0.2f, unit.staminaChargeProgress, 0.001f);
+
+        // 0까지 소모하면 충전 진행률도 0으로 초기화
+        unit.SpendStamina(unit, 1f, StaminaFlag.Normal);
+        Assert.AreEqual(0, unit.CurStaminaInt);
+        Assert.AreEqual(0f, unit.staminaChargeProgress, 0.0001f);
+    }
+
+    [Test]
+    public void TurnEndCarryOver_OddRemainingFloorsDown_AndMatchesCommit()
+    {
+        Character unit = CreateCharacter("OddUnit", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
+        unit.curStamina = 5f;
+        unit.curMoveRange = 3; // 3 * 0.5 = 1.5 -> floor = +1 PostResetBonus
+
+        TurnEndStaminaInfo info = unit.CalculateTurnEndStamina();
+        Assert.AreEqual(1f, info.postResetBonusStamina, 0.001f, "미사용 이동력 3칸 -> floor(1.5) = +1 PostResetBonus");
+
+        // floor(5 * 0.5) + 1 = 2 + 1 = 3
+        float predicted = Character.ComputeCarriedStamina(unit.curStamina, unit.overflowStamina, in info);
+        Assert.AreEqual(3f, predicted, 0.001f);
+
+        unit.CommitTurnEndStamina(in info);
+        Assert.AreEqual(3, unit.CurStaminaInt);
+        Assert.AreEqual(0f, unit.staminaChargeProgress, 0.0001f);
+        Assert.AreEqual(predicted, unit.curStamina, 0.001f);
+    }
+
+    [Test]
+    public void StaminaDisplayFormatter_FormatsRegenIntervalAndLocalization()
+    {
+        string koPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core");
+        LocalizationManager.Clear();
+        LocalizationManager.LoadFromModDirectory(koPath);
+
+        LocalizationManager.CurrentLanguage = "ko";
+        Assert.AreEqual("회복 주기", StaminaDisplayFormatter.FormatRegenIntervalLabel());
+        Assert.AreEqual("0.25초마다 1 회복", StaminaDisplayFormatter.FormatRegenIntervalText(4f));
+        Assert.AreEqual("0.4초마다 1 회복", StaminaDisplayFormatter.FormatRegenIntervalText(2.5f));
+        Assert.AreEqual("2초마다 1 회복", StaminaDisplayFormatter.FormatRegenIntervalText(0.5f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenIntervalText(0f));
+
+        LocalizationManager.CurrentLanguage = "en";
+        Assert.AreEqual("Regen Interval", StaminaDisplayFormatter.FormatRegenIntervalLabel());
+        Assert.AreEqual("+1 every 0.25s", StaminaDisplayFormatter.FormatRegenIntervalText(4f));
+        Assert.AreEqual("Stopped", StaminaDisplayFormatter.FormatRegenIntervalText(0f));
     }
 }

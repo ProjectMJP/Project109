@@ -123,8 +123,8 @@ public class CardGrowthSystemTests
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 100f,
-            staminaRegenPerSecond = 10f,
+            maxStamina = 12f,
+            staminaRegenPerSecond = 4f,
             moveRange = 3
         });
 
@@ -168,11 +168,11 @@ public class CardGrowthSystemTests
             {
                 upgradeId = "generic_cost_minus_10",
                 displayName = "경량화",
-                description = "코스트 -10",
+                description = "코스트 -1",
                 tier = CardUpgradeTier.Common,
                 allowedCardTypes = new List<string> { "Attack", "Skill", "Power" },
-                minCost = 60,
-                costDelta = -10
+                minCost = 3,
+                costDelta = -1
             },
             ["generic_tactical_guard"] = new CardUpgradeOptionData
             {
@@ -1160,5 +1160,49 @@ public class CardGrowthSystemTests
             Assert.AreEqual(beforeChoices[i].option.upgradeId, afterChoices[i].option.upgradeId);
             Assert.AreEqual(beforeChoices[i].rolledRatio, afterChoices[i].rolledRatio, 0.0001f);
         }
+    }
+
+    [Test]
+    public void CoreCardUpgrades_CostReductionAndLowCostFlowRecovery_MatchTwelveScaleRules()
+    {
+        string upgradeDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "CardUpgrades");
+        IDeserializer deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+
+        CardUpgradeOptionData light = deserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "generic_cost_minus_10.yaml")));
+        CardUpgradeOptionData extremeLight = deserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "rare_cost_minus_20.yaml")));
+        CardUpgradeOptionData flowRecovery = deserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "generic_flow_recovery.yaml")));
+
+        Assert.IsNotNull(light);
+        Assert.IsNotNull(extremeLight);
+        Assert.IsNotNull(flowRecovery);
+
+        Assert.AreEqual(-1, light.costDelta);
+        Assert.AreEqual(3, light.minCost);
+        Assert.IsFalse(light.UsesDynamicCostDiscount);
+
+        Assert.AreEqual(-2, extremeLight.costDelta);
+        Assert.AreEqual(4, extremeLight.minCost);
+        Assert.IsFalse(extremeLight.UsesDynamicCostDiscount);
+
+        Assert.AreEqual(2, flowRecovery.maxCost);
+        Assert.AreEqual(1, flowRecovery.extraStamina);
+
+        CardData cost2Card = new CardData { cardName = "TestCost2", cardType = "Attack", stamina = 2 };
+        CardData cost3Card = new CardData { cardName = "TestCost3", cardType = "Attack", stamina = 3 };
+        CardData cost4Card = new CardData { cardName = "TestCost4", cardType = "Attack", stamina = 4 };
+
+        Assert.IsFalse(light.MatchesCard(cost2Card));
+        Assert.IsTrue(light.MatchesCard(cost3Card));
+        Assert.AreEqual(2, light.ComputeEffectiveBaseCost(cost3Card));
+
+        Assert.IsFalse(extremeLight.MatchesCard(cost3Card));
+        Assert.IsTrue(extremeLight.MatchesCard(cost4Card));
+        Assert.AreEqual(2, extremeLight.ComputeEffectiveBaseCost(cost4Card));
+
+        Assert.IsTrue(flowRecovery.MatchesCard(cost2Card));
+        Assert.IsFalse(flowRecovery.MatchesCard(cost3Card));
     }
 }

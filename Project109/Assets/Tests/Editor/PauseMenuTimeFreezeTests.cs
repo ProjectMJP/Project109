@@ -407,7 +407,9 @@ public class PauseMenuTimeFreezeTests
             // 일시정지 전: 0.5초 경과 시 스태미나·이펙트·모디파이어 정상 진행 확인
             battleManager.Update(0.5f);
             Assert.AreEqual(10f, playerChar.curStamina, 0.001f);
-            Assert.AreEqual(7.5f, enemyChar.curStamina, 0.001f);
+            Assert.AreEqual(7f, enemyChar.curStamina, 0.001f);
+            Assert.AreEqual(0.5f, enemyChar.staminaChargeProgress, 0.001f);
+            Assert.AreEqual(7.5f, enemyChar.EffectiveChargedStamina, 0.001f);
             Assert.AreEqual(1.5f, timedEffect.currentDuration, 0.001f);
             Assert.AreEqual(1.5f, playerChar.StatModifiers[0].remainingDuration, 0.001f);
 
@@ -418,7 +420,9 @@ public class PauseMenuTimeFreezeTests
             battleManager.Update(0.5f);
             battleManager.Update(2.0f);
             Assert.AreEqual(10f, playerChar.curStamina, 0.001f);
-            Assert.AreEqual(7.5f, enemyChar.curStamina, 0.001f);
+            Assert.AreEqual(7f, enemyChar.curStamina, 0.001f);
+            Assert.AreEqual(0.5f, enemyChar.staminaChargeProgress, 0.001f);
+            Assert.AreEqual(7.5f, enemyChar.EffectiveChargedStamina, 0.001f);
             Assert.AreEqual(0f, playerChar.overflowStamina, 0.001f);
             Assert.AreEqual(1.5f, timedEffect.currentDuration, 0.001f);
             Assert.AreEqual(1.5f, playerChar.StatModifiers[0].remainingDuration, 0.001f);

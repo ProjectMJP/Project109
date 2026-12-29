@@ -620,29 +620,29 @@ public class Act1EnemiesAndEncounterPoolTests
     }
 
     // =========================================================================
-    // 7. [197-3] 적 체급별 maxStamina/regen 차등 밸런싱 및 카드 코스트 정합성 검증
+    // 7. [197-3 / 198] 적 체급별 정수 maxStamina(6/8/10/12)·regen 차등 밸런싱 및 카드 코스트 정합성 검증
     // =========================================================================
     [Test]
     public void Act1Enemies_TieredStaminaAndCardCosts_PreventExcessiveCarryoverAndMatchTimeline()
     {
         var expectedEnemies = new Dictionary<string, (float maxStam, float regen, string[] cards)>
         {
-            ["OblivionMinion"]       = (60f,  18f, new[] { "적_녹슨 검격", "적_허술한 방어" }),
-            ["OblivionThrower"]      = (60f,  18f, new[] { "적_뼈 투창", "적_출혈 뼈 투창", "적_후퇴 투척" }),
-            ["OblivionSlime"]        = (60f,  15f, new[] { "적_점액 뿌리기" }),
-            ["AmnesiacShieldbearer"] = (80f,  25f, new[] { "적_방패 밀어내기", "적_진형 수호" }),
-            ["DesertRaiderSpearman"] = (80f,  26f, new[] { "적_관통 투창", "적_창대 후퇴격" }),
-            ["FrenziedCharger"]      = (80f,  26f, new[] { "적_무모한 돌진", "적_전투 포효" }),
-            ["OblivionWarden"]       = (100f, 30f, new[] { "적_위압의 태세", "적_거인의 휩쓸기", "적_대지 분쇄" }),
-            ["ShadowStalker"]        = (100f, 40f, new[] { "적_배후 일섬", "적_연속 베기" }),
-            ["GoldenCentaurGeneral"] = (120f, 38f, new[] { "적_황금 진영", "적_황금 창 찌르기", "적_기마 돌진", "적_유성창 투척", "적_폭주 회전 베기", "적_강화 기마 돌진" })
+            ["OblivionMinion"]       = (6f,  1.8f, new[] { "적_녹슨 검격", "적_허술한 방어" }),
+            ["OblivionThrower"]      = (6f,  1.8f, new[] { "적_뼈 투창", "적_출혈 뼈 투창", "적_후퇴 투척" }),
+            ["OblivionSlime"]        = (6f,  1.5f, new[] { "적_점액 뿌리기" }),
+            ["AmnesiacShieldbearer"] = (8f,  2.5f, new[] { "적_방패 밀어내기", "적_진형 수호" }),
+            ["DesertRaiderSpearman"] = (8f,  2.6f, new[] { "적_관통 투창", "적_창대 후퇴격" }),
+            ["FrenziedCharger"]      = (8f,  2.6f, new[] { "적_무모한 돌진", "적_전투 포효" }),
+            ["OblivionWarden"]       = (10f, 3f,   new[] { "적_위압의 태세", "적_거인의 휩쓸기", "적_대지 분쇄" }),
+            ["ShadowStalker"]        = (10f, 4f,   new[] { "적_배후 일섬", "적_연속 베기" }),
+            ["GoldenCentaurGeneral"] = (12f, 3.8f, new[] { "적_황금 진영", "적_황금 창 찌르기", "적_기마 돌진", "적_유성창 투척", "적_폭주 회전 베기", "적_강화 기마 돌진" })
         };
 
         Character player = CreateUnit("Player_Balance", CharacterFaction.Player, null, new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 120f,
-            staminaRegenPerSecond = 40f,
+            maxStamina = 12f,
+            staminaRegenPerSecond = 4f,
             moveRange = 3
         });
         StubUnitController playerCtrl = new StubUnitController(player);
@@ -698,7 +698,7 @@ public class Act1EnemiesAndEncounterPoolTests
                 Assert.GreaterOrEqual(ratio, 0.65f, $"{unitId} 카드 '{cardId}' 코스트 비율({ratio:P1})이 65% 미만입니다.");
                 Assert.LessOrEqual(ratio, 0.90f, $"{unitId} 카드 '{cardId}' 코스트 비율({ratio:P1})이 90% 초과입니다.");
 
-                enemy.curStamina = (expMax - cost) * 0.5f;
+                enemy.curStamina = Mathf.FloorToInt((expMax - cost) * 0.5f);
                 predictor.Predict(
                     new List<ICharacterController> { playerCtrl },
                     new List<ICharacterController> { enemyCtrl },

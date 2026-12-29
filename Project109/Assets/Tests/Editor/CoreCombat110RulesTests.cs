@@ -220,17 +220,17 @@ public class CoreCombat110RulesTests
         Assert.AreEqual(0, giant.AttachedUnitTags.Count);
     }
 
-    // 4. 플레이어 미사용 이동력 +5/칸 PostResetBonus (Root/Anchored/적 AI 미적용)
+    // 4. 플레이어 미사용 이동력 2칸당 +1(0.5/칸, floor) PostResetBonus (Root/Anchored/적 AI 미적용)
     [Test]
     public void UnusedMoveRangeStaminaBonus_AppliesToPlayerOnly_AndSkipsWhenRootedOrAnchored()
     {
-        Character player = CreateCharacter("Player", CharacterFaction.Player, 100f, 120f, 40f, 3);
-        player.curStamina = 40f;
+        Character player = CreateCharacter("Player", CharacterFaction.Player, 100f, 12f, 4f, 3);
+        player.curStamina = 4f;
         player.curMoveRange = 3;
 
         TurnEndStaminaInfo normalInfo = player.CalculateTurnEndStamina();
-        Assert.AreEqual(15f, normalInfo.postResetBonusStamina, 0.001f, "남은 이동력 3칸 -> +15 PostResetBonus");
-        Assert.AreEqual(35f, Character.ComputeCarriedStamina(40f, 0f, in normalInfo), 0.001f);
+        Assert.AreEqual(1f, normalInfo.postResetBonusStamina, 0.001f, "남은 이동력 3칸 -> floor(1.5) = +1 PostResetBonus");
+        Assert.AreEqual(3f, Character.ComputeCarriedStamina(4f, 0f, in normalInfo), 0.001f);
 
         // Root 상태에서는 미적용
         AttachCoreEffect(player, player, "Root", 1, 2f);
@@ -245,19 +245,19 @@ public class CoreCombat110RulesTests
         player.effectManager.ClearAllEffects(true);
 
         // 적 AI에는 미적용
-        Character enemy = CreateCharacter("Enemy", CharacterFaction.Enemy, 100f, 120f, 40f, 3);
-        enemy.curStamina = 40f;
+        Character enemy = CreateCharacter("Enemy", CharacterFaction.Enemy, 100f, 12f, 4f, 3);
+        enemy.curStamina = 4f;
         enemy.curMoveRange = 3;
         TurnEndStaminaInfo enemyInfo = enemy.CalculateTurnEndStamina();
         Assert.AreEqual(0f, enemyInfo.postResetBonusStamina, 0.001f);
     }
 
-    // 5. 신규/개정 상태이상: Frenzy(영구), Adrenaline(+50%), Rebound(실드 방어 +10), Anchored(다음 턴 시작 해제), 시간 감쇠 % 변조
+    // 5. 신규/개정 상태이상: Frenzy(영구), Adrenaline(+50%), Rebound(실드 방어 +1), Anchored(다음 턴 시작 해제), 시간 감쇠 % 변조
     [Test]
     public void StatusEffects_FrenzyAdrenalineReboundAnchored_AndPercentDecayRate_WorkAsSpecified()
     {
-        Character unit = CreateCharacter("Unit", CharacterFaction.Player, 100f, 120f, 40f, 3);
-        Character attacker = CreateCharacter("Attacker", CharacterFaction.Enemy, 100f, 120f, 40f, 3);
+        Character unit = CreateCharacter("Unit", CharacterFaction.Player, 100f, 12f, 4f, 3);
+        Character attacker = CreateCharacter("Attacker", CharacterFaction.Enemy, 100f, 12f, 4f, 3);
 
         // Frenzy: 전투 영구 순수 자원 스택
         AttachCoreEffect(unit, unit, "Frenzy", 2, 0f);
@@ -266,19 +266,19 @@ public class CoreCombat110RulesTests
         Assert.AreEqual(2, unit.ConsumeEffectStack("Frenzy", 2));
         Assert.AreEqual(3, unit.GetEffectStack("Frenzy"));
 
-        // Adrenaline: +50% (40 -> 60/s)
+        // Adrenaline: +50% (4 -> 6/s)
         AttachCoreEffect(unit, unit, "Adrenaline", 1, 4f);
-        Assert.AreEqual(60f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        Assert.AreEqual(6f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
         unit.effectManager.Tick(4.1f);
         unit.TickStatModifiers(4.1f);
-        Assert.AreEqual(40f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        Assert.AreEqual(4f, unit.curCharacterStat.staminaRegenPerSecond, 0.001f);
 
-        // Rebound: 실드로 피격 방어 시 1스택 소모 + 즉시 스태미나 +10
-        unit.curStamina = 20f;
+        // Rebound: 실드로 피격 방어 시 1스택 소모 + 즉시 스태미나 +1
+        unit.curStamina = 2f;
         unit.TakeShield(new ShieldInfo(unit, unit, 20f, 1));
         AttachCoreEffect(unit, unit, "Rebound", 2, 0f);
         unit.TakeDamage(new DamageInfo(attacker, unit, 10f, DamageFlag.Normal));
-        Assert.AreEqual(30f, unit.curStamina, 0.001f);
+        Assert.AreEqual(3f, unit.curStamina, 0.001f);
         Assert.AreEqual(1, unit.GetEffectStack("Rebound"));
 
         // Anchored: 이동력 0, 다음 내 턴 시작 시 해제 및 이동력 복원
@@ -302,14 +302,14 @@ public class CoreCombat110RulesTests
     [Test]
     public void ActionCardTags_UnplayableEtherealPreserve_BehaveDeterministically()
     {
-        Character player = CreateCharacter("Player", CharacterFaction.Player, 100f, 120f, 40f, 3);
-        player.curStamina = 120f;
+        Character player = CreateCharacter("Player", CharacterFaction.Player, 100f, 12f, 4f, 3);
+        player.curStamina = 12f;
 
         var deck = new BattleDeck(player);
 
         var unplayableData = new CardData { cardName = "MockUnplayable", cardType = "Curse", stamina = 0, defaultTags = new List<string> { "Unplayable" } };
         var etherealData = new CardData { cardName = "MockEthereal", cardType = "Status", stamina = 0, defaultTags = new List<string> { "Ethereal" } };
-        var preserveData = new CardData { cardName = "MockPreserve", cardType = "Skill", stamina = 40, defaultTags = new List<string> { "Preserve" } };
+        var preserveData = new CardData { cardName = "MockPreserve", cardType = "Skill", stamina = 4, defaultTags = new List<string> { "Preserve" } };
 
         Card unplayableCard = new Card(unplayableData, player, null, 1);
         Card etherealCard = new Card(etherealData, player, null, 2);

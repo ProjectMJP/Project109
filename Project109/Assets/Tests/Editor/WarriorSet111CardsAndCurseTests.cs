@@ -12,7 +12,7 @@ using UnityEngine;
 [TestFixture]
 public class WarriorSet111CardsAndCurseTests
 {
-    private static readonly HashSet<int> AllowedWarriorCosts = new HashSet<int> { 20, 30, 40, 60, 80, 90, 100, 120 };
+    private static readonly HashSet<int> AllowedWarriorCosts = new HashSet<int> { 2, 3, 4, 6, 8, 9, 10, 12 };
 
     private static readonly string[] Warrior53CardIds =
     {
@@ -92,7 +92,7 @@ public class WarriorSet111CardsAndCurseTests
         }
     }
 
-    private Character CreateCharacter(string name, CharacterFaction faction, float maxHp = 100f, float maxStamina = 120f, float regen = 40f, int moveRange = 3)
+    private Character CreateCharacter(string name, CharacterFaction faction, float maxHp = 100f, float maxStamina = 12f, float regen = 4f, int moveRange = 3)
     {
         GameObject go = new GameObject(name);
         _createdObjects.Add(go);
@@ -159,7 +159,7 @@ public class WarriorSet111CardsAndCurseTests
         foreach (string id in Warrior53CardIds)
         {
             Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue(id, out CardData data), $"워리어 카드 누락: {id}");
-            Assert.IsTrue(AllowedWarriorCosts.Contains(data.stamina), $"카드 '{id}'의 코스트({data.stamina})가 8단계(20/30/40/60/80/90/100/120)에 속하지 않습니다.");
+            Assert.IsTrue(AllowedWarriorCosts.Contains(data.stamina), $"카드 '{id}'의 코스트({data.stamina})가 8단계(2/3/4/6/8/9/10/12)에 속하지 않습니다.");
             Assert.IsNotNull(data.luaPrototype, $"카드 '{id}'의 Lua 프로토타입 누락");
         }
 
@@ -187,13 +187,13 @@ public class WarriorSet111CardsAndCurseTests
     [Test]
     public void BerserkerUnleash_And_EndlessMadness_ApplyDisjointly()
     {
-        Character player = CreateCharacter("Player", CharacterFaction.Player, 100f, 120f, 40f);
-        Character enemy = CreateCharacter("Enemy", CharacterFaction.Enemy, 200f, 120f, 40f);
+        Character player = CreateCharacter("Player", CharacterFaction.Player, 100f, 12f, 4f);
+        Character enemy = CreateCharacter("Enemy", CharacterFaction.Enemy, 200f, 12f, 4f);
 
         Card unleash = CreateCoreCard("광전사의 해방", player, 1);
         Card endless = CreateCoreCard("끝없는 광기", player, 2);
-        Card strike = CreateCoreCard("검격", player, 3);           // 광분 미소모 (40코)
-        Card frenzySlash = CreateCoreCard("광란의 베기", player, 4); // 광분 소모 (40코, consumesFrenzy=true)
+        Card strike = CreateCoreCard("검격", player, 3);           // 광분 미소모 (4코)
+        Card frenzySlash = CreateCoreCard("광란의 베기", player, 4); // 광분 소모 (4코, consumesFrenzy=true)
 
         // 파워 및 스킬 활성화 + 광분 2 부여
         unleash.Execute(new CardInfo(player, null, Vector2Int.zero, unleash, CardFlag.Normal));
@@ -203,17 +203,17 @@ public class WarriorSet111CardsAndCurseTests
         Assert.IsTrue(player.isBerserkerUnleashed);
         Assert.IsTrue(player.isFreeFrenzyThisTurn);
 
-        // 광분 미소모 카드(검격): 해방 적용 -> 코스트 40 -> 20, 시전 비용 차감 시 광분 1 소모 (2 -> 1)
-        Assert.AreEqual(20, strike.currentCost);
+        // 광분 미소모 카드(검격): 해방 적용 -> 코스트 4 -> 2, 시전 비용 차감 시 광분 1 소모 (2 -> 1)
+        Assert.AreEqual(2, strike.currentCost);
         strike.SpendCosts(player);
-        Assert.AreEqual(100f, player.curStamina, 0.001f);
+        Assert.AreEqual(10f, player.curStamina, 0.001f);
         Assert.AreEqual(1, player.GetEffectStack("Frenzy"));
 
-        // 광분 소모 카드(광란의 베기): 해방 미적용(코스트 40 유지), 끝없는 광기 적용(광분 소모 0, 추가 타격 2회 정상 발동)
-        Assert.AreEqual(40, frenzySlash.currentCost);
+        // 광분 소모 카드(광란의 베기): 해방 미적용(코스트 4 유지), 끝없는 광기 적용(광분 소모 0, 추가 타격 2회 정상 발동)
+        Assert.AreEqual(4, frenzySlash.currentCost);
         frenzySlash.SpendCosts(player);
         frenzySlash.Execute(new CardInfo(player, new List<Character> { enemy }, Vector2Int.zero, frenzySlash, CardFlag.Normal));
-        Assert.AreEqual(60f, player.curStamina, 0.001f);
+        Assert.AreEqual(6f, player.curStamina, 0.001f);
         Assert.AreEqual(1, player.GetEffectStack("Frenzy"), "끝없는 광기 활성 시 광란의 베기는 광분을 소모하지 않아야 합니다.");
         Assert.AreEqual(174f, enemy.curHealth, 0.001f, "13 * 2회 = 26 피해가 정상 적용되어야 합니다.");
     }
@@ -347,21 +347,21 @@ public class WarriorSet111CardsAndCurseTests
     [Test]
     public void Curses_Statuses_AndBattleSpiritRelic_WorkAsSpecified()
     {
-        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, 100f, 120f, 40f, 3);
+        Character playerChar = CreateCharacter("Player", CharacterFaction.Player, 100f, 12f, 4f, 3);
         Character enemy1 = CreateCharacter("Enemy1", CharacterFaction.Enemy, 10f);
         Character enemy2 = CreateCharacter("Enemy2", CharacterFaction.Enemy, 10f);
         Player player = new Player(playerChar);
         _createdPlayers.Add(player);
 
-        // 시작 유물 전장의 기백: 매 전투 첫 처치 시 스태미나 +30 (2회째 미발동)
+        // 시작 유물 전장의 기백: 매 전투 첫 처치 시 스태미나 +3 (2회째 미발동)
         Relic spirit = player.AddRelic("전장의 기백");
         Assert.IsNotNull(spirit);
         CombatEventDispatcher.DispatchBattleStart(playerChar.eventBus);
-        playerChar.curStamina = 50f;
+        playerChar.curStamina = 5f;
         enemy1.TakeDamage(new DamageInfo(playerChar, enemy1, 20f, DamageFlag.Normal));
-        Assert.AreEqual(80f, playerChar.curStamina, 0.001f);
+        Assert.AreEqual(8f, playerChar.curStamina, 0.001f);
         enemy2.TakeDamage(new DamageInfo(playerChar, enemy2, 20f, DamageFlag.Normal));
-        Assert.AreEqual(80f, playerChar.curStamina, 0.001f, "첫 처치 1회만 발동해야 합니다.");
+        Assert.AreEqual(8f, playerChar.curStamina, 0.001f, "첫 처치 1회만 발동해야 합니다.");
 
         // 저주 3종 + 방해 3종 손패 테스트
         player.InitBattleDeck();
@@ -378,7 +378,7 @@ public class WarriorSet111CardsAndCurseTests
         Assert.AreEqual(0.8f, player.GetBattleGoldRewardMultiplier(), 0.001f);
 
         // 망각의 족쇄 손패 보유 -> 스태미나 이월 비율 0
-        playerChar.curStamina = 60f;
+        playerChar.curStamina = 6f;
         playerChar.curMoveRange = 0;
         TurnEndStaminaInfo turnEndInfo = playerChar.CalculateTurnEndStamina();
         Assert.AreEqual(0f, turnEndInfo.carryOverRatio, 0.001f);
