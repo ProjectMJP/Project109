@@ -1,13 +1,10 @@
 upgradeId: "generic_cost_minus_10"
 displayName: "경량화"
-description: "스태미나 소모량이 {percent}% 감소합니다 (5 단위 버림)."
+description: "스태미나 소모량이 1 감소합니다."
 tier: "Common"
 allowedCardTypes:
   - "Attack"
   - "Skill"
   - "Power"
-minCost: 25
-costDiscountPercentMin: 0.15
-costDiscountPercentMax: 0.25
-costDiscountPercentStep: 0.05
-costDiscountSnapUnit: 5
+minCost: 3
+costDelta: -1

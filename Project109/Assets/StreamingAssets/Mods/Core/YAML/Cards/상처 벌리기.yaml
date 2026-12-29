@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 description: "피해 {damage}. 대상 [effect.Bleeding] 상태면 [effect.Bleeding] +{bleed} 후 즉시 1회 발동."
 baseValues:
   damage: 12

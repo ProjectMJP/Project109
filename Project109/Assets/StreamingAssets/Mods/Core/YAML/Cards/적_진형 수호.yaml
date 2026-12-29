@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 10
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 65
+stamina: 7
 intentType: "Defend"
 description: "방어도 {shield}. 모든 아군 방어도 {allyShield}."
 baseValues:

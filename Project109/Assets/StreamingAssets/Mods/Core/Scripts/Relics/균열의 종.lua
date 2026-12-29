@@ -12,7 +12,7 @@ end
 
 function relic:OnTurnEnd()
     if self.owner == nil or self.owner.character == nil then return end
-    self.bonusDrawNextTurn = self.owner.character.curStamina >= 40
+    self.bonusDrawNextTurn = self.owner.character.curStamina >= 4
 end
 
 function relic:OnTurnStart()

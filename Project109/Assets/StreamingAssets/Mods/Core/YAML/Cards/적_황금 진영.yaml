@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 90
+stamina: 9
 intentType: "Defend"
 description: "방어도 {shield}. [effect.Strength] +2."
 baseValues:

@@ -17,7 +17,7 @@ function relic:OnKill(info)
 
     self.triggered = true
     local ownerChar = self.owner.character
-    ownerChar:TakeStamina(ownerChar, 30, EventStructs.StaminaFlag.OverStamina)
+    ownerChar:TakeStamina(ownerChar, 3, EventStructs.StaminaFlag.OverStamina)
 end
 
 function relic:GetDescription(relicBase, template)

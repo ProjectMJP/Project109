@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 description: "방어도 {shield}. 다음 내 턴까지 전방 3방향 피해 -30%. [effect.Anchored]."
 baseValues:
   shield: 14

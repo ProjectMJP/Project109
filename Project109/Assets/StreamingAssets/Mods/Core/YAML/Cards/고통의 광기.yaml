@@ -7,6 +7,6 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 60
+stamina: 6
 description: "지속: 실제 체력 피해 시 [effect.Frenzy] 1. (1회 12 이상 피해 시 +1)"
 baseValues: {}

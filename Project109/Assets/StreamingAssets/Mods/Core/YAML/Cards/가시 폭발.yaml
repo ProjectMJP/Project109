@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
-stamina: 80
+stamina: 8
 description: "방어도 {shield}. 주변 6칸 피해 {damage} + ([effect.Thorns]×{thornsMult})."
 baseValues:
   shield: 12

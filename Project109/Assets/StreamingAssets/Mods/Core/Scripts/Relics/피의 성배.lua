@@ -22,7 +22,7 @@ function relic:OnAfterTakeDamage(info)
     if ownerChar.activeBattleDeck ~= nil then
         ownerChar.activeBattleDeck:DrawCards(1)
     end
-    ownerChar:TakeStamina(ownerChar, 20, EventStructs.StaminaFlag.OverStamina)
+    ownerChar:TakeStamina(ownerChar, 2, EventStructs.StaminaFlag.OverStamina)
 end
 
 function relic:GetDescription(relicBase, template)

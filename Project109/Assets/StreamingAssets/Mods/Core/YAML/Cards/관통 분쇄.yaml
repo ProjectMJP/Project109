@@ -8,7 +8,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 description: "피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 시 [effect.Vulnerable] {duration}초."
 baseValues:
   damage: 12

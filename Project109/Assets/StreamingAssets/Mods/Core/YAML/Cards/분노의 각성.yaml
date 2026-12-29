@@ -9,7 +9,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 consumesFrenzy: true
 description: "[effect.Frenzy] 전부 소모. 소모 1당 영구 [effect.Strength] +{strengthPerStack}."
 baseValues:

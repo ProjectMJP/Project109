@@ -9,7 +9,7 @@ targetMinDistance: 2
 targetMaxDistance: 3
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 50
+stamina: 5
 description: "사거리 2~3 피해 {damage}. [effect.Bleeding] 1."
 baseValues:
   damage: 8

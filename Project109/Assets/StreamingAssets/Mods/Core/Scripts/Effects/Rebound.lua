@@ -19,7 +19,7 @@ function effect:OnAfterTakeDamage(damageInfo)
     if damageInfo.shieldDamageAmount <= 0 then return end
 
     self.base.currentStack = self.base.currentStack - 1
-    target:TakeStamina(target, 10, EventStructs.StaminaFlag.OverStamina)
+    target:TakeStamina(target, 1, EventStructs.StaminaFlag.OverStamina)
 
     if self.base.currentStack <= 0 then
         if target.effectManager ~= nil then

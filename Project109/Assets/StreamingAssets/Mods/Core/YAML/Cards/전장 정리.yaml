@@ -7,13 +7,13 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 60
+stamina: 6
 description: "전방 3칸 부채꼴 피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 처치당 드로우 {draw}, 스태미나 +{stamina}."
 baseValues:
   damage: 14
   knockback: 1
   draw: 1
-  stamina: 20
+  stamina: 2
 additionalEffectAreaList:
   - areaType: "HexCone"
     distance: 1

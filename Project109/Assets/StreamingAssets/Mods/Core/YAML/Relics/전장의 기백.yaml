@@ -4,4 +4,4 @@ weaponClasses:
   - "Sword"
 rarity: "Starter"
 obtainSource: "Starter"
-description: "매 전투에서 처음으로 적을 처치할 때 스태미나를 30 회복합니다."
+description: "매 전투에서 처음으로 적을 처치할 때 스태미나를 3 회복합니다."

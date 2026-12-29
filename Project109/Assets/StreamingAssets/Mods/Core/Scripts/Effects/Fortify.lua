@@ -19,7 +19,7 @@ local function applyModifiers(target, stacks)
         MOD_STAM_ID,
         StatTargets.GetId("MaxStamina"),
         EventStructs.StatModifierOp.Flat,
-        40 * count,
+        4 * count,
         EventStructs.StatModifierLifetime.Permanent,
         0,
         true

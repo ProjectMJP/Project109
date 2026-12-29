@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 80
+stamina: 8
 description: "피해 {damage}. 대상 디버프 종류당 피해 +{bonusPerDebuff}."
 baseValues:
   damage: 18

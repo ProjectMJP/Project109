@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 defaultTags:
   - "Exhaust"
 description: "[cardtag.Exhaust]. 이번 턴 카드의 [effect.Frenzy] 소모 0."

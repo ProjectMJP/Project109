@@ -14,7 +14,7 @@ function relic:OnInit(relicBase, owner)
     self.sourceId = resolveSourceId(self, relicBase)
     if owner ~= nil and owner.character ~= nil then
         local ch = owner.character
-        ch:AddOrRefreshStatModifier(self.sourceId .. "_MaxStam", StatTargets.GetId("MaxStamina"), EventStructs.StatModifierOp.Flat, 20, EventStructs.StatModifierLifetime.Permanent, 0, false)
+        ch:AddOrRefreshStatModifier(self.sourceId .. "_MaxStam", StatTargets.GetId("MaxStamina"), EventStructs.StatModifierOp.Flat, 2, EventStructs.StatModifierLifetime.Permanent, 0, false)
         ch:AddOrRefreshStatModifier(self.sourceId .. "_Regen", StatTargets.GetId("StaminaRegen"), EventStructs.StatModifierOp.Percent, 0.15, EventStructs.StatModifierLifetime.Permanent, 0, false)
         ch:AddOrRefreshStatModifier(self.sourceId .. "_Move", StatTargets.GetId("MoveRange"), EventStructs.StatModifierOp.Flat, -1, EventStructs.StatModifierLifetime.Permanent, 0, false)
     end

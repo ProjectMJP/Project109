@@ -30,7 +30,7 @@ function relic:OnKill(info)
         if ownerChar.activeBattleDeck ~= nil then
             ownerChar.activeBattleDeck:DrawCards(1)
         end
-        ownerChar:TakeStamina(ownerChar, 30, EventStructs.StaminaFlag.OverStamina)
+        ownerChar:TakeStamina(ownerChar, 3, EventStructs.StaminaFlag.OverStamina)
     end
 end
 

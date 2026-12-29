@@ -4,6 +4,7 @@
 entries:
   - statId: "MaxStamina"
     displayName: "스태미나"
+    isInteger: true
     showInUI: true
     sortOrder: 0
   - statId: "StaminaRegen"

@@ -7,7 +7,7 @@ targetMinDistance: 2
 targetMaxDistance: 3
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 70
+stamina: 7
 description: "직선 사거리 2~3 피해 {damage}. [effect.Bleeding] 2, [effect.Root] 2초."
 baseValues:
   damage: 14

@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "Standard"
-stamina: 30
+stamina: 3
 description: "방어도 {shield}. [effect.Vigor] {vigor}."
 baseValues:
   shield: 6

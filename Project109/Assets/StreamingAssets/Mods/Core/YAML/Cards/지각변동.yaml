@@ -9,7 +9,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Rare"
 obtainSource: "Standard"
-stamina: 80
+stamina: 8
 defaultTags:
   - "Exhaust"
 description: "[cardtag.Exhaust]. 전방 넓은 부채꼴 피해 {damage}, [keyword.Knockback] {knockback}칸. 외곽 빈 타일에 바위 기둥(HP {pillarHp}) 최대 {pillarCount}개 생성."

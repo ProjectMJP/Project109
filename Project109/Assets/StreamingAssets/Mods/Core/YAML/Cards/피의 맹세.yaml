@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 20
+stamina: 2
 description: "체력 -{hpLoss}. [effect.Frenzy] {frenzy}. 이번 턴 부여 [effect.Bleeding] +2."
 baseValues:
   hpLoss: 8

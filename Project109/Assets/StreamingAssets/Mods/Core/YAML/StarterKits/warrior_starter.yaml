@@ -8,8 +8,8 @@ unlockShardCost: 0
 sortOrder: 0
 characterStat:
   maxHealth: 100
-  maxStamina: 120
-  staminaRegenPerSecond: 40
+  maxStamina: 12
+  staminaRegenPerSecond: 4
   moveRange: 3
 startCards:
   - "검격"

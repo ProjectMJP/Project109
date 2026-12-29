@@ -8,7 +8,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 60
+stamina: 6
 intentType: "Buff"
 description: "[effect.Strength] +2. 방어도 {shield}. 다음 턴 이동력 +1."
 baseValues:

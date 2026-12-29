@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 75
+stamina: 7
 intentType: "Defend"
 description: "방어도 {shield}. 다음 턴 직선 강공격 예고."
 baseValues:

@@ -7,6 +7,6 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 60
+stamina: 6
 description: "지속: [effect.Thorns] 반사 적중 시 공격자에게 [effect.Bleeding] 2."
 baseValues: {}

@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 80
+stamina: 8
 description: "피해 {damage}. 대상 체력 50% 이하 또는 [effect.Bleeding] 시 피해 +50%. 처치 시 체력 +{heal}."
 baseValues:
   damage: 26

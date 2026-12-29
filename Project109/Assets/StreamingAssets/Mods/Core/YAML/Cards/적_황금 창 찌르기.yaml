@@ -9,7 +9,7 @@ targetMinDistance: 1
 targetMaxDistance: 2
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 95
+stamina: 9
 description: "전방 2칸 직선 피해 {damage}. [effect.Bleeding] 3."
 baseValues:
   damage: 16

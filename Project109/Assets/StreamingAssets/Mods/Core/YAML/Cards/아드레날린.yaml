@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 30
+stamina: 3
 defaultTags:
   - "Exhaust"
 description: "[cardtag.Exhaust]. {duration}초간 스태미나 회복 속도 +50%. 드로우 {draw}."

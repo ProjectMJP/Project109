@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Common"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 description: "방어도 {shield}. {duration}초간 스태미나 회복 속도 +25%."
 baseValues:
   shield: 10

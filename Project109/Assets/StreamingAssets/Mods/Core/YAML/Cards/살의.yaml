@@ -7,7 +7,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 40
+stamina: 4
 description: "이번 턴 공격 피해 적중 시 [effect.Bleeding] +{bleed}."
 baseValues:
   bleed: 1

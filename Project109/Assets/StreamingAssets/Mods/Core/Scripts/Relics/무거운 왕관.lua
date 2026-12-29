@@ -17,7 +17,7 @@ function relic:OnInit(relicBase, owner)
     if owner ~= nil then
         if owner.character ~= nil then
             local ch = owner.character
-            ch:AddOrRefreshStatModifier(modMaxStam, StatTargets.GetId("MaxStamina"), EventStructs.StatModifierOp.Flat, 40, EventStructs.StatModifierLifetime.Permanent, 0, false)
+            ch:AddOrRefreshStatModifier(modMaxStam, StatTargets.GetId("MaxStamina"), EventStructs.StatModifierOp.Flat, 4, EventStructs.StatModifierLifetime.Permanent, 0, false)
             ch:AddOrRefreshStatModifier(modRegen, StatTargets.GetId("StaminaRegen"), EventStructs.StatModifierOp.Percent, -0.15, EventStructs.StatModifierLifetime.Permanent, 0, false)
         end
         if owner.playerStat ~= nil then

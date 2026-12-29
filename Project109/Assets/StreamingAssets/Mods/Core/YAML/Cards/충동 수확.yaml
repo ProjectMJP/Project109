@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 2
 rarity: "Common"
 obtainSource: "Standard"
-stamina: 30
+stamina: 3
 description: "대상 [effect.Bleeding] 최대 {maxConsume} 소모. 소모 2당 [effect.Frenzy] 1, 드로우 {draw}."
 baseValues:
   maxConsume: 4

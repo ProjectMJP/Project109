@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 65
+stamina: 6
 description: "피해 {damage}. [keyword.Knockback] 1칸."
 baseValues:
   damage: 14

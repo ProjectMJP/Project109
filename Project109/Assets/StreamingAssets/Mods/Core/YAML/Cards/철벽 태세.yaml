@@ -9,7 +9,7 @@ targetMinDistance: 0
 targetMaxDistance: 0
 rarity: "Uncommon"
 obtainSource: "Standard"
-stamina: 60
+stamina: 6
 description: "방어도 {shield}. [effect.Fortress] {fortress}."
 baseValues:
   shield: 18

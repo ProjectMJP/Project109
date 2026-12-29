@@ -7,7 +7,7 @@ targetMinDistance: 1
 targetMaxDistance: 1
 rarity: "Common"
 obtainSource: "TestOnly"
-stamina: 75
+stamina: 7
 description: "피해 {damage}. [effect.Poison] 2."
 baseValues:
   damage: 14

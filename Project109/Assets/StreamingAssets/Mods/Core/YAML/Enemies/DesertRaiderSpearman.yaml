@@ -7,8 +7,8 @@ threatCost: 2
 displayName: "사막 약탈자 투창병"
 characterStat:
   maxHealth: 52
-  maxStamina: 80
-  staminaRegenPerSecond: 26
+  maxStamina: 8
+  staminaRegenPerSecond: 2.6
   moveRange: 3
 minDropGoldAmount: 16
 maxDropGoldAmount: 24
