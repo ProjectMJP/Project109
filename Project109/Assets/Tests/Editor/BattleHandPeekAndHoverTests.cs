@@ -677,4 +677,276 @@ public class BattleHandPeekAndHoverTests
         cardUI.UpdateCardData(cardWithoutSprite);
         Assert.AreSame(initialSprite, cardUI.cardImage.sprite, "cardSprite가 null인 카드 재사용 시 기본 스프라이트가 유지되어야 합니다.");
     }
+
+    [Test]
+    public void BattleHandLayoutCalculator_RowMetricsAndSlotPoses_HandlesZeroSingleMultiAndClampedWidthBoundaries()
+    {
+        BattleHandLayoutConfig config = new BattleHandLayoutConfig(
+            maxPanelWidth: 900f,
+            defaultCardSpacing: 160f,
+            restingCardYOffset: -105f,
+            targetingSlideDownOffset: 175f,
+            targetingSelectedCardExtraOffset: 90f);
+
+        // 1. 0장 및 음수 장 경계: 예외 없이 빈 메트릭 반환 및 중앙 폴백 포즈
+        BattleHandRowMetrics zeroMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(0, in config);
+        Assert.IsFalse(zeroMetrics.HasCards);
+        Assert.AreEqual(0, zeroMetrics.CardCount);
+        Assert.AreEqual(0f, zeroMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(0f, zeroMetrics.StartX, 0.0001f);
+
+        BattleHandRowMetrics negativeMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(-3, in config);
+        Assert.IsFalse(negativeMetrics.HasCards);
+        Assert.AreEqual(0, negativeMetrics.CardCount);
+
+        BattleHandCardPose zeroPose = BattleHandLayoutCalculator.ComputeSlotPose(in zeroMetrics, 0, in config, false, false);
+        Assert.AreEqual(0f, zeroPose.AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(-105f, zeroPose.AnchoredPosition.y, 0.0001f);
+        Assert.AreEqual(Vector3.one, zeroPose.LocalScale);
+        Assert.AreEqual(Quaternion.identity, zeroPose.LocalRotation);
+
+        // 2. 1장 경계: 정중앙(X = 0) 배치
+        BattleHandRowMetrics singleMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(1, in config);
+        Assert.IsTrue(singleMetrics.HasCards);
+        Assert.AreEqual(1, singleMetrics.CardCount);
+        Assert.AreEqual(160f, singleMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(0f, singleMetrics.StartX, 0.0001f);
+        BattleHandCardPose singlePose = BattleHandLayoutCalculator.ComputeSlotPose(in singleMetrics, 0, in config, false, false);
+        Assert.AreEqual(0f, singlePose.AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(-105f, singlePose.AnchoredPosition.y, 0.0001f);
+
+        // 3. 최대 폭 이내 다수 장(6장: 필요 폭 800 <= 900) -> 기본 간격 160 유지 및 대칭 배치
+        BattleHandRowMetrics sixMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(6, in config);
+        Assert.AreEqual(160f, sixMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(-400f, sixMetrics.StartX, 0.0001f);
+        Assert.AreEqual(-400f, BattleHandLayoutCalculator.ComputeSlotPose(in sixMetrics, 0, in config, false, false).AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(400f, BattleHandLayoutCalculator.ComputeSlotPose(in sixMetrics, 5, in config, false, false).AnchoredPosition.x, 0.0001f);
+
+        // 4. 최대 폭 초과 다수 장(7장: 960 > 900 / 10장: 1440 > 900) -> 최대 폭 900 내 압축 및 대칭 배치
+        BattleHandRowMetrics sevenMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(7, in config);
+        Assert.AreEqual(150f, sevenMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(-450f, sevenMetrics.StartX, 0.0001f);
+        Assert.AreEqual(-450f, BattleHandLayoutCalculator.ComputeSlotPose(in sevenMetrics, 0, in config, false, false).AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeSlotPose(in sevenMetrics, 3, in config, false, false).AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(450f, BattleHandLayoutCalculator.ComputeSlotPose(in sevenMetrics, 6, in config, false, false).AnchoredPosition.x, 0.0001f);
+
+        BattleHandRowMetrics tenMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(10, in config);
+        Assert.AreEqual(100f, tenMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(-450f, tenMetrics.StartX, 0.0001f);
+        Assert.AreEqual(450f, BattleHandLayoutCalculator.ComputeSlotPose(in tenMetrics, 9, in config, false, false).AnchoredPosition.x, 0.0001f);
+
+        // 5. 범위 밖 슬롯 인덱스 및 음수/0 폭 방어 검증
+        Assert.AreEqual(-450f, BattleHandLayoutCalculator.ComputeSlotPose(in tenMetrics, -5, in config, false, false).AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(450f, BattleHandLayoutCalculator.ComputeSlotPose(in tenMetrics, 99, in config, false, false).AnchoredPosition.x, 0.0001f);
+
+        BattleHandRowMetrics zeroWidthMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(4, 160f, 0f);
+        Assert.AreEqual(0f, zeroWidthMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(0f, zeroWidthMetrics.StartX, 0.0001f);
+
+        BattleHandRowMetrics negativeWidthMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(4, -50f, -200f);
+        Assert.AreEqual(0f, negativeWidthMetrics.Spacing, 0.0001f);
+        Assert.AreEqual(0f, negativeWidthMetrics.StartX, 0.0001f);
+    }
+
+    [Test]
+    public void BattleHandLayoutCalculator_TargetingYCastDrawDiscardAndDelta_MatchExpectedFormulas()
+    {
+        BattleHandLayoutConfig config = new BattleHandLayoutConfig(
+            maxPanelWidth: 900f,
+            defaultCardSpacing: 160f,
+            restingCardYOffset: -105f,
+            targetingSlideDownOffset: 175f,
+            targetingSelectedCardExtraOffset: 90f);
+
+        // 1. 타깃팅 Y 오프셋 경계 (비타깃팅 우선, 비선택, 선택)
+        Assert.AreEqual(-105f, BattleHandLayoutCalculator.ComputeTargetCardY(in config, isTargetingMode: false, isSelectedTargetingCard: false), 0.0001f);
+        Assert.AreEqual(-105f, BattleHandLayoutCalculator.ComputeTargetCardY(in config, isTargetingMode: false, isSelectedTargetingCard: true), 0.0001f);
+        Assert.AreEqual(-280f, BattleHandLayoutCalculator.ComputeTargetCardY(in config, isTargetingMode: true, isSelectedTargetingCard: false), 0.0001f);
+        Assert.AreEqual(-370f, BattleHandLayoutCalculator.ComputeTargetCardY(in config, isTargetingMode: true, isSelectedTargetingCard: true), 0.0001f);
+
+        // 2. 시전 목표 포즈 및 팝 스케일 하한(1.0) 클램핑·페이드 타이밍
+        BattleHandCardPose normalCast = BattleHandLayoutCalculator.ComputeCastTargetPose(new Vector2(35f, -105f), 185f, 1.16f);
+        Assert.AreEqual(35f, normalCast.AnchoredPosition.x, 0.0001f);
+        Assert.AreEqual(80f, normalCast.AnchoredPosition.y, 0.0001f);
+        Assert.AreEqual(new Vector3(1.16f, 1.16f, 1f), normalCast.LocalScale);
+        Assert.AreEqual(Quaternion.identity, normalCast.LocalRotation);
+
+        BattleHandCardPose clampedCast = BattleHandLayoutCalculator.ComputeCastTargetPose(new Vector2(-10f, 0f), 100f, 0.4f);
+        Assert.AreEqual(Vector3.one, clampedCast.LocalScale, "castPopScale이 1 미만이면 1.0으로 하한 클램핑되어야 합니다.");
+
+        BattleHandCardPose nanCast = BattleHandLayoutCalculator.ComputeCastTargetPose(new Vector2(5f, 10f), float.NaN, float.NaN);
+        Assert.AreEqual(new Vector2(5f, 10f), nanCast.AnchoredPosition);
+        Assert.AreEqual(Vector3.one, nanCast.LocalScale, "비유한 castPopScale(NaN)은 1.0으로 안전 폴백되어야 합니다.");
+
+        BattleHandCardPose infCast = BattleHandLayoutCalculator.ComputeCastTargetPose(new Vector2(5f, 10f), 10f, float.PositiveInfinity);
+        Assert.AreEqual(Vector3.one, infCast.LocalScale, "비유한 castPopScale(Infinity)은 1.0으로 안전 폴백되어야 합니다.");
+
+        BattleHandLayoutCalculator.ComputeCastFadeTiming(0.24f, out float fadeDelay, out float fadeDuration);
+        Assert.AreEqual(0.06f, fadeDelay, 0.0001f);
+        Assert.AreEqual(0.18f, fadeDuration, 0.0001f);
+
+        BattleHandLayoutCalculator.ComputeCastFadeTiming(0.02f, out float tinyFadeDelay, out float tinyFadeDuration);
+        Assert.AreEqual(0.005f, tinyFadeDelay, 0.0001f);
+        Assert.AreEqual(0.04f, tinyFadeDuration, 0.0001f);
+
+        BattleHandLayoutCalculator.ComputeCastFadeTiming(-1f, out float negFadeDelay, out float negFadeDuration);
+        Assert.AreEqual(0f, negFadeDelay, 0.0001f);
+        Assert.AreEqual(0.04f, negFadeDuration, 0.0001f);
+
+        // 3. 드로우 시작/버림 종료 포즈 및 스태거 딜레이 상한·음수 방어
+        BattleHandCardPose drawStart = BattleHandLayoutCalculator.ComputeDrawStartPose(new Vector2(-450f, -120f), 0.2f, 15f);
+        Assert.AreEqual(new Vector2(-450f, -120f), drawStart.AnchoredPosition);
+        Assert.AreEqual(new Vector3(0.2f, 0.2f, 1f), drawStart.LocalScale);
+        Assert.AreEqual(0f, Quaternion.Angle(Quaternion.Euler(0f, 0f, 15f), drawStart.LocalRotation), 0.001f);
+
+        BattleHandCardPose discardEnd = BattleHandLayoutCalculator.ComputeDiscardEndPose(new Vector2(450f, -120f), 0.2f, -15f);
+        Assert.AreEqual(new Vector2(450f, -120f), discardEnd.AnchoredPosition);
+        Assert.AreEqual(new Vector3(0.2f, 0.2f, 1f), discardEnd.LocalScale);
+        Assert.AreEqual(0f, Quaternion.Angle(Quaternion.Euler(0f, 0f, -15f), discardEnd.LocalRotation), 0.001f);
+
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeDrawStaggerDelay(0, 0.05f), 0.0001f);
+        Assert.AreEqual(0.10f, BattleHandLayoutCalculator.ComputeDrawStaggerDelay(2, 0.05f), 0.0001f);
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeDrawStaggerDelay(-1, 0.05f), 0.0001f);
+
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeDiscardStaggerDelay(0, 0.03f, 0.15f), 0.0001f);
+        Assert.AreEqual(0.09f, BattleHandLayoutCalculator.ComputeDiscardStaggerDelay(3, 0.03f, 0.15f), 0.0001f);
+        Assert.AreEqual(0.15f, BattleHandLayoutCalculator.ComputeDiscardStaggerDelay(10, 0.03f, 0.15f), 0.0001f);
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeDiscardStaggerDelay(-2, 0.03f, 0.15f), 0.0001f);
+
+        // 4. 포즈 델타 임계값 및 이동 지속 시간 분기
+        BattleHandCardPose target = BattleHandCardPose.IdentityAt(new Vector2(100f, -105f));
+        BattleHandPoseDelta withinTolerance = BattleHandLayoutCalculator.EvaluatePoseDelta(
+            new Vector2(100.4f, -105f),
+            new Vector3(1.005f, 1f, 1f),
+            Quaternion.Euler(0f, 0f, 0.05f),
+            in target);
+        Assert.IsFalse(withinTolerance.NeedsAnyChange);
+
+        BattleHandPoseDelta overTolerance = BattleHandLayoutCalculator.EvaluatePoseDelta(
+            new Vector2(101f, -105f),
+            new Vector3(1.02f, 1f, 1f),
+            Quaternion.Euler(0f, 0f, 1f),
+            in target);
+        Assert.IsTrue(overTolerance.NeedsMove);
+        Assert.IsTrue(overTolerance.NeedsScale);
+        Assert.IsTrue(overTolerance.NeedsRotation);
+        Assert.IsTrue(overTolerance.NeedsAnyChange);
+
+        Assert.AreEqual(0.28f, BattleHandLayoutCalculator.ComputeLayoutMoveDuration(true, true, 0.28f, 0.18f, 0.20f), 0.0001f);
+        Assert.AreEqual(0.18f, BattleHandLayoutCalculator.ComputeLayoutMoveDuration(false, true, 0.28f, 0.18f, 0.20f), 0.0001f);
+        Assert.AreEqual(0.20f, BattleHandLayoutCalculator.ComputeLayoutMoveDuration(false, false, 0.28f, 0.18f, 0.20f), 0.0001f);
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeLayoutMoveDuration(true, false, float.NaN, 0.18f, 0.20f), 0.0001f);
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeLayoutMoveDuration(false, true, 0.28f, float.PositiveInfinity, 0.20f), 0.0001f);
+        Assert.AreEqual(0f, BattleHandLayoutCalculator.ComputeLayoutMoveDuration(false, false, 0.28f, 0.18f, -0.5f), 0.0001f);
+
+        // 5. 부모 로컬 좌표 -> 자식 앵커 기준 좌표 보정 (pivot (0.5, 0) 부모 영역: x=[-500..500], y=[0..220])
+        Rect parentBounds = new Rect(-500f, 0f, 1000f, 220f);
+        Vector2 anchored = BattleHandLayoutCalculator.ConvertParentLocalToAnchoredPosition(
+            new Vector2(50f, 150f),
+            parentBounds,
+            new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f));
+        Assert.AreEqual(50f, anchored.x, 0.0001f);
+        Assert.AreEqual(40f, anchored.y, 0.0001f);
+    }
+
+    [Test]
+    public void BattleHandPanel_LayoutIntegration_EmptySingleManyAndTargetingReentry_MatchesCalculatorExactPoses()
+    {
+        var (canvas, _) = CreateTestCanvas("HandLayoutIntegrationCanvas");
+        BattleUIPanel battleUI = InstantiateBattleUIPanel(canvas);
+        BattleHandPanel handPanel = battleUI.HandPanel;
+        handPanel.CardUIFactoryOverrideForTest = parent => InstantiateActionCardUI(parent, "DynamicHandCard").gameObject;
+
+        BattleHandLayoutConfig config = new BattleHandLayoutConfig(
+            handPanel.maxPanelWidth,
+            handPanel.defaultCardSpacing,
+            handPanel.RestingCardYOffset,
+            GetPrivateField<float>(handPanel, "targetingSlideDownOffset"),
+            GetPrivateField<float>(handPanel, "targetingSelectedCardExtraOffset"));
+
+        // 1. 0장 경계: 빈 손패 갱신·레이아웃 재호출·타깃팅 전환 및 해제 시 예외 없이 안전 동작
+        Card dummyCard = CreateTestCard("더미", 1);
+        Assert.DoesNotThrow(() =>
+        {
+            handPanel.RefreshHand(new List<Card>());
+            handPanel.UpdateCardLayout();
+            handPanel.SetTargetingState(dummyCard);
+            handPanel.UpdateCardLayout();
+            handPanel.SetTargetingState(null);
+        });
+        Assert.IsFalse(handPanel.IsTargetingMode);
+
+        // 2. 1장 배치 검증
+        Card card0 = CreateTestCard("단일카드", 1);
+        handPanel.RefreshHand(new List<Card> { card0 });
+        CardUI singleUI = handPanel.GetHandCardUI(0);
+        Assert.IsNotNull(singleUI);
+        BattleHandCardPose expectedSingle = BattleHandLayoutCalculator.ComputeSlotPose(1, 0, in config, false, false);
+        Assert.AreEqual(expectedSingle.AnchoredPosition.x, singleUI.CachedRectTransform.anchoredPosition.x, 0.01f);
+        Assert.AreEqual(expectedSingle.AnchoredPosition.y, singleUI.CachedRectTransform.anchoredPosition.y, 0.01f);
+
+        // 3. 다수 장(7장: 최대 폭 900 초과 압축 구간) 배치 검증
+        List<Card> sevenCards = new List<Card> { card0 };
+        for (int i = 1; i < 7; i++)
+        {
+            sevenCards.Add(CreateTestCard($"카드{i}", 1));
+        }
+        handPanel.RefreshHand(sevenCards);
+
+        BattleHandRowMetrics expectedSevenMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(7, in config);
+        for (int i = 0; i < 7; i++)
+        {
+            CardUI ui = handPanel.GetHandCardUI(i);
+            Assert.IsNotNull(ui);
+            BattleHandCardPose expectedPose = BattleHandLayoutCalculator.ComputeSlotPose(in expectedSevenMetrics, i, in config, false, false);
+            Assert.AreEqual(expectedPose.AnchoredPosition.x, ui.CachedRectTransform.anchoredPosition.x, 0.01f);
+            Assert.AreEqual(expectedPose.AnchoredPosition.y, ui.CachedRectTransform.anchoredPosition.y, 0.01f);
+        }
+
+        // 4. 타깃팅 전환 및 선택 카드 재진입(card0 -> card3 -> null) 위치 정합성 검증
+        handPanel.SetTargetingState(sevenCards[0]);
+        Assert.AreEqual(
+            BattleHandLayoutCalculator.ComputeTargetCardY(in config, true, true),
+            handPanel.GetHandCardUI(0).CachedRectTransform.anchoredPosition.y,
+            0.01f);
+        Assert.AreEqual(
+            BattleHandLayoutCalculator.ComputeTargetCardY(in config, true, false),
+            handPanel.GetHandCardUI(3).CachedRectTransform.anchoredPosition.y,
+            0.01f);
+
+        handPanel.SetTargetingState(sevenCards[3]);
+        Assert.AreEqual(
+            BattleHandLayoutCalculator.ComputeTargetCardY(in config, true, false),
+            handPanel.GetHandCardUI(0).CachedRectTransform.anchoredPosition.y,
+            0.01f);
+        Assert.AreEqual(
+            BattleHandLayoutCalculator.ComputeTargetCardY(in config, true, true),
+            handPanel.GetHandCardUI(3).CachedRectTransform.anchoredPosition.y,
+            0.01f);
+
+        handPanel.SetTargetingState(null);
+        for (int i = 0; i < 7; i++)
+        {
+            Assert.AreEqual(handPanel.RestingCardYOffset, handPanel.GetHandCardUI(i).CachedRectTransform.anchoredPosition.y, 0.01f);
+        }
+
+        // 5. 0장 전환 후 재드로우(2장) 및 ComputeCastTargetPose 공개 API 일치 검증
+        handPanel.RefreshHand(new List<Card>());
+        Assert.IsNull(handPanel.GetHandCardUI(0));
+
+        handPanel.RefreshHand(new List<Card> { sevenCards[0], sevenCards[1] });
+        BattleHandRowMetrics expectedTwoMetrics = BattleHandLayoutCalculator.ComputeRowMetrics(2, in config);
+        for (int i = 0; i < 2; i++)
+        {
+            BattleHandCardPose expectedPose = BattleHandLayoutCalculator.ComputeSlotPose(in expectedTwoMetrics, i, in config, false, false);
+            Assert.AreEqual(expectedPose.AnchoredPosition.x, handPanel.GetHandCardUI(i).CachedRectTransform.anchoredPosition.x, 0.01f);
+            Assert.AreEqual(expectedPose.AnchoredPosition.y, handPanel.GetHandCardUI(i).CachedRectTransform.anchoredPosition.y, 0.01f);
+        }
+
+        handPanel.ComputeCastTargetPose(new Vector2(15f, -105f), out Vector2 facadeCastPos, out Vector3 facadeCastScale);
+        BattleHandCardPose calcCastPose = BattleHandLayoutCalculator.ComputeCastTargetPose(new Vector2(15f, -105f), handPanel.CastRiseOffsetY, handPanel.CastPopScale);
+        Assert.AreEqual(calcCastPose.AnchoredPosition, facadeCastPos);
+        Assert.AreEqual(calcCastPose.LocalScale, facadeCastScale);
+    }
 }
