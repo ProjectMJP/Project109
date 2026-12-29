@@ -78,9 +78,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
     private MotionHandle _hoverPosHandle;
     private MotionHandle _hoverScaleHandle;
-    private bool _isShowingTooltip = false;
-    private bool _isShowingTimelinePreview = false;
-    private bool _isShowingImmediateDamagePreview = false;
+    private readonly CardHoverPreviewBridge _hoverPreviewBridge = new CardHoverPreviewBridge();
 
     private bool _isDragging = false;
     private bool _dragCanceled = false;
@@ -114,14 +112,13 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     private static readonly Vector2 CenterAnchorPivot = new Vector2(0.5f, 0.5f);
     private static readonly List<CardUI> _activeDraggingCards = new List<CardUI>();
     private static int _activeCardDragCount = 0;
-    private static CardUI _activeEffectAreaPreviewOwner;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
         _activeDraggingCards.Clear();
         _activeCardDragCount = 0;
-        _activeEffectAreaPreviewOwner = null;
+        CardHoverPreviewBridge.ResetStaticState();
     }
 
     /// <summary>
@@ -335,8 +332,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         _dragCanceled = false;
         _lastClickUnscaledTime = -10f;
 
-        HideCardKeywordTooltips();
-        ClearTimelineCardPreview();
+        _hoverPreviewBridge.ClearAll(bShowEffectAreaUI);
         bool hadActiveHoverMotion = _hoverPosHandle.IsActive() || _hoverScaleHandle.IsActive();
         CancelHoverMotions();
         ApplyHoverRaycastBridge(false);
@@ -344,11 +340,6 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (bIsCardHighlight)
         {
             OffSelectHighlight();
-        }
-
-        if (bShowEffectAreaUI)
-        {
-            ClearCardHoverEffectAreaAndRestoreMoveRange();
         }
 
         if (!_isDiscarding && (isZoomed || wasDragging || hadActiveHoverMotion))
@@ -384,10 +375,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
     private void OnDestroy()
     {
-        if (ReferenceEquals(_activeEffectAreaPreviewOwner, this))
-        {
-            _activeEffectAreaPreviewOwner = null;
-        }
+        _hoverPreviewBridge.ReleaseAllOwnership();
         SetDraggingState(false);
         CancelHoverMotions();
         ApplyHoverRaycastBridge(false);
@@ -547,8 +535,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             _dragCanceled = false;
             _lastClickUnscaledTime = -10f;
 
-            HideCardKeywordTooltips();
-            ClearTimelineCardPreview();
+            bool shouldClearEffectArea = (isZoomed || wasDragging) && bShowEffectAreaUI;
+            _hoverPreviewBridge.ClearAll(shouldClearEffectArea);
             CancelHoverMotions();
             ApplyHoverRaycastBridge(false);
 
@@ -557,20 +545,12 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                 OffSelectHighlight();
             }
 
-            if (isZoomed || wasDragging || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+            if (isZoomed || wasDragging)
             {
-                if (bShowEffectAreaUI || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
+                isZoomed = false;
+                if (!_isDiscarding)
                 {
-                    ClearCardHoverEffectAreaAndRestoreMoveRange();
-                }
-
-                if (isZoomed || wasDragging)
-                {
-                    isZoomed = false;
-                    if (!_isDiscarding)
-                    {
-                        RestoreRestingTransformImmediate();
-                    }
+                    RestoreRestingTransformImmediate();
                 }
             }
         }
@@ -601,17 +581,15 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         _isDiscarding = discarding;
         if (discarding)
         {
-            // bShowEffectAreaUI 플래그 해제 전 전장 공격 범위 타일 정리 및 이동 범위 복원 선행 평가
-            if (bShowEffectAreaUI || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
-            {
-                ClearCardHoverEffectAreaAndRestoreMoveRange();
-            }
-
             _isKeyboardSelected = false;
             _isEntering = false;
+            // 드래그 가드가 남아 있으면 이동 범위 복원이 차단되므로 프리뷰 정리보다 먼저 해제
             SetDraggingState(false);
             _dragCanceled = false;
             _lastClickUnscaledTime = -10f;
+
+            // bShowEffectAreaUI 플래그 해제 전 전장 공격 범위 타일·툴팁·타임라인 프리뷰 일괄 정리 선행 평가
+            _hoverPreviewBridge.ClearAll(bShowEffectAreaUI);
             ApplyHoverRaycastBridge(false);
             SetInteractable(false);
         }
@@ -658,14 +636,12 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     {
         EnsureCachedComponents();
 
-        // bShowEffectAreaUI 플래그를 내리기 전에 전장 공격 범위 타일을 먼저 정리하고 필요 시 이동 범위를 복원
-        if (bShowEffectAreaUI || ReferenceEquals(_activeEffectAreaPreviewOwner, this))
-        {
-            ClearCardHoverEffectAreaAndRestoreMoveRange();
-        }
+        // 드래그 가드가 남아 있으면 이동 범위 복원이 차단되므로 풀 반납 프리뷰 정리보다 먼저 해제
+        SetDraggingState(false);
+        _dragCanceled = false;
 
-        HideCardKeywordTooltips();
-        ClearTimelineCardPreview();
+        // bShowEffectAreaUI 플래그를 내리기 전에 전장 공격 범위 타일·툴팁·타임라인 프리뷰를 일괄 정리
+        _hoverPreviewBridge.ClearAll(bShowEffectAreaUI);
         CancelHoverMotions();
         ApplyHoverRaycastBridge(false);
 
@@ -697,8 +673,6 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         _isDiscarding = false;
         _isCasting = false;
         _hasHandSlot = false;
-        SetDraggingState(false);
-        _dragCanceled = false;
         _lastClickUnscaledTime = -10f;
         _cachedRootCanvas = null;
 
@@ -747,8 +721,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         isZoomed = false;
         ApplyHoverRaycastBridge(false);
-        HideCardKeywordTooltips();
-        ClearTimelineCardPreview();
+        _hoverPreviewBridge.ClearTooltipAndTimelinePreview();
 
         if (bIsCardHighlight)
         {
@@ -1177,153 +1150,16 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         }
     }
 
+    private CardHoverPreviewContext CreateHoverPreviewContext()
+    {
+        EnsureCachedComponents();
+        return new CardHoverPreviewContext(cardInstance, cardData, _rectTransform, bShowEffectAreaUI);
+    }
+
     private void ShowCardKeywordTooltips()
     {
-        if (TooltipManager.Instance == null) return;
-
-        CardData targetCardData = cardInstance != null ? cardInstance.cardData : cardData;
-        string rawDescription = string.Empty;
-        System.Collections.Generic.IReadOnlyList<EffectArea> effectAreaOverride = null;
-        bool? isUnplayableOverride = null;
-        int? minDistanceOverride = null;
-        int? maxDistanceOverride = null;
-        int? targetCountOverride = null;
-
-        if (cardInstance != null)
-        {
-            rawDescription = cardInstance.GetDescription();
-            effectAreaOverride = cardInstance.GetEffectiveEffectAreaList();
-            isUnplayableOverride = cardInstance.IsUnplayable;
-            minDistanceOverride = cardInstance.GetEffectiveMinDistance();
-            maxDistanceOverride = cardInstance.GetEffectiveMaxDistance();
-            targetCountOverride = cardInstance.GetEffectiveTargetCount();
-        }
-        else if (cardData != null)
-        {
-            rawDescription = ModObjectFactory.GetCardDescription(cardData);
-            effectAreaOverride = cardData.additionalEffectAreaList;
-        }
-
-        if (targetCardData != null || !string.IsNullOrEmpty(rawDescription))
-        {
-            EnsureCachedComponents();
-            TooltipManager.Instance.ShowCardTooltips(
-                targetCardData,
-                rawDescription,
-                effectAreaOverride,
-                isUnplayableOverride,
-                _rectTransform,
-                minDistanceOverride: minDistanceOverride,
-                maxDistanceOverride: maxDistanceOverride,
-                targetCountOverride: targetCountOverride);
-            _isShowingTooltip = TooltipManager.Instance.gameObject.activeSelf;
-        }
-    }
-
-    private void HideCardKeywordTooltips()
-    {
-        if (!_isShowingTooltip) return;
-        _isShowingTooltip = false;
-
-        if (TooltipManager.HasInstance)
-        {
-            TooltipManager.Instance.HideTooltip();
-        }
-    }
-
-    private void ShowTimelineCardPreview()
-    {
-        if (!bShowEffectAreaUI || cardInstance == null)
-        {
-            return;
-        }
-
-        if (BattleTimelinePanel.Instance != null)
-        {
-            _isShowingTimelinePreview = true;
-            BattleTimelinePanel.Instance.SetCardHoverPreview(cardInstance);
-        }
-
-        if (!IsPlayerTargetSelectionActive()
-            && RunManager.instance != null
-            && RunManager.instance.playerBattleController != null)
-        {
-            _isShowingImmediateDamagePreview = true;
-            RunManager.instance.playerBattleController.PreviewImmediateCardHover(cardInstance);
-        }
-    }
-
-    private void ClearTimelineCardPreview()
-    {
-        if (_isShowingTimelinePreview)
-        {
-            _isShowingTimelinePreview = false;
-            if (BattleTimelinePanel.Instance != null)
-            {
-                BattleTimelinePanel.Instance.ClearCardHoverPreview();
-            }
-        }
-
-        if (_isShowingImmediateDamagePreview)
-        {
-            _isShowingImmediateDamagePreview = false;
-            if (!IsPlayerTargetSelectionActive()
-                && RunManager.instance != null
-                && RunManager.instance.playerBattleController != null)
-            {
-                RunManager.instance.playerBattleController.ClearImmediateCardHoverPreview();
-            }
-        }
-    }
-
-    private bool IsPlayerTargetSelectionActive()
-    {
-        return RunManager.instance != null &&
-               RunManager.instance.playerBattleController != null &&
-               RunManager.instance.playerBattleController.controlState == PlayerControlState.TargetSelection;
-    }
-
-    private void ShowCardHoverEffectArea()
-    {
-        if (!bShowEffectAreaUI || cardData == null || UIManager.instance == null)
-        {
-            return;
-        }
-
-        _activeEffectAreaPreviewOwner = this;
-        UIManager.instance.UpdateEffectAreaUI(cardData);
-    }
-
-    private void ClearCardHoverEffectAreaAndRestoreMoveRange()
-    {
-        if (_activeEffectAreaPreviewOwner != null && !ReferenceEquals(_activeEffectAreaPreviewOwner, this))
-        {
-            return;
-        }
-
-        if (ReferenceEquals(_activeEffectAreaPreviewOwner, this))
-        {
-            _activeEffectAreaPreviewOwner = null;
-        }
-
-        if (IsPlayerTargetSelectionActive())
-        {
-            return;
-        }
-
-        if (UIManager.instance != null)
-        {
-            UIManager.instance.ClearEffectAreaTiles();
-        }
-        else if (GameMap.current != null)
-        {
-            GameMap.current.ClearEffectAreaTiles();
-        }
-
-        if (RunManager.instance != null && RunManager.instance.playerBattleController != null)
-        {
-            RunManager.instance.playerBattleController.RestoreModelessMoveTilesIfApplicable();
-        }
+        CardHoverPreviewContext previewContext = CreateHoverPreviewContext();
+        _hoverPreviewBridge.ShowKeywordTooltips(in previewContext);
     }
 
     private void RefreshCachedRootCanvas()
@@ -1362,8 +1198,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         if (!usePlayGesture)
         {
-            HideCardKeywordTooltips();
-            ClearTimelineCardPreview();
+            _hoverPreviewBridge.ClearTooltipAndTimelinePreview();
             OnCardClick?.Invoke();
             return;
         }
@@ -1375,8 +1210,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         if (isDoubleClick)
         {
             _lastClickUnscaledTime = -10f;
-            HideCardKeywordTooltips();
-            ClearTimelineCardPreview();
+            _hoverPreviewBridge.ClearTooltipAndTimelinePreview();
             OnCardClick?.Invoke();
         }
         else
@@ -1384,11 +1218,9 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             _lastClickUnscaledTime = Time.unscaledTime;
             OnSelectHighlight();
 
-            if (!IsPlayerTargetSelectionActive())
-            {
-                ShowCardHoverEffectArea();
-            }
-            ShowTimelineCardPreview();
+            CardHoverPreviewContext previewContext = CreateHoverPreviewContext();
+            _hoverPreviewBridge.ShowEffectArea(in previewContext, skipIfTargetSelectionActive: true);
+            _hoverPreviewBridge.ShowTimelinePreview(in previewContext);
         }
     }
 
@@ -1415,13 +1247,14 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         isZoomed = false;
         ApplyHoverRaycastBridge(false);
         CancelHoverMotions();
-        HideCardKeywordTooltips();
+        _hoverPreviewBridge.HideKeywordTooltips();
 
         transform.SetAsLastSibling();
         transform.localRotation = Quaternion.identity;
 
-        ShowCardHoverEffectArea();
-        ShowTimelineCardPreview();
+        CardHoverPreviewContext previewContext = CreateHoverPreviewContext();
+        _hoverPreviewBridge.ShowEffectArea(in previewContext, skipIfTargetSelectionActive: false);
+        _hoverPreviewBridge.ShowTimelinePreview(in previewContext);
     }
 
     public void OnDrag(PointerEventData eventData)
@@ -1490,14 +1323,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         _dragCanceled = true;
         isZoomed = false;
 
-        HideCardKeywordTooltips();
-        ClearTimelineCardPreview();
+        _hoverPreviewBridge.ClearAll(bShowEffectAreaUI);
         OffSelectHighlight();
-
-        if (bShowEffectAreaUI)
-        {
-            ClearCardHoverEffectAreaAndRestoreMoveRange();
-        }
 
         ReturnToHandSlotAfterDrag();
     }
@@ -1513,8 +1340,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         float dragDeltaY = _rectTransform != null ? _rectTransform.anchoredPosition.y - basePos.y : 0f;
         bool shouldPlayCard = !_dragCanceled && dragDeltaY >= playDragThresholdY;
 
-        HideCardKeywordTooltips();
-        ClearTimelineCardPreview();
+        _hoverPreviewBridge.ClearTooltipAndTimelinePreview();
         OffSelectHighlight();
         ReturnToHandSlotAfterDrag();
 
@@ -1523,10 +1349,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             OnCardClick?.Invoke();
         }
 
-        if (bShowEffectAreaUI)
-        {
-            ClearCardHoverEffectAreaAndRestoreMoveRange();
-        }
+        _hoverPreviewBridge.ClearEffectAreaAndRestoreMoveRange(bShowEffectAreaUI);
     }
 
     private void ReturnToHandSlotAfterDrag()
@@ -1580,10 +1403,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             OnSelectHighlight();       //카드 하이라이트on
 
         // 타깃팅 모드(TargetSelection) 진행 중이 아닐 때만 호버 범위 세팅 진행
-        if (!IsPlayerTargetSelectionActive())
-        {
-            ShowCardHoverEffectArea();
-        }
+        CardHoverPreviewContext enterPreviewContext = CreateHoverPreviewContext();
+        _hoverPreviewBridge.ShowEffectArea(in enterPreviewContext, skipIfTargetSelectionActive: true);
 
         if (enableZoom)
         {
@@ -1615,7 +1436,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
 
         // 호버 확대 상태(회전 초기화, 형제 순서, 줌 모션 시작)가 반영된 직후 툴팁 기준 사분면/경계를 잡도록 후속 배치
         ShowCardKeywordTooltips();
-        ShowTimelineCardPreview();
+        CardHoverPreviewContext timelinePreviewContext = CreateHoverPreviewContext();
+        _hoverPreviewBridge.ShowTimelinePreview(in timelinePreviewContext);
     }
 
     public void OnPointerExit(PointerEventData eventData)
@@ -1625,8 +1447,7 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             return;
         }
 
-        HideCardKeywordTooltips();
-        ClearTimelineCardPreview();
+        _hoverPreviewBridge.ClearTooltipAndTimelinePreview();
         ApplyHoverRaycastBridge(false);
 
         if (bIsCardHighlight && !_isKeyboardSelected)
@@ -1637,11 +1458,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
             return;
         }
 
-        if (bShowEffectAreaUI)
-        {
-            // 타깃팅 모드(TargetSelection) 진행 중일 때는 마우스가 손패를 벗어나도 사거리/AoE 프리뷰 유지
-            ClearCardHoverEffectAreaAndRestoreMoveRange();
-        }
+        // 타깃팅 모드(TargetSelection) 진행 중일 때는 마우스가 손패를 벗어나도 사거리/AoE 프리뷰 유지
+        _hoverPreviewBridge.ClearEffectAreaAndRestoreMoveRange(bShowEffectAreaUI);
 
         if (enableZoom && isZoomed)
         {
