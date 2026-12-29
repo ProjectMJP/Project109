@@ -81,7 +81,7 @@ public class RelicCatalog27AndRewardPipelineTests
         ModLoader.Instance.LoadAllMods();
     }
 
-    private Player CreateTestPlayer(float hp = 100f, float maxStam = 120f, float regen = 40f, int move = 3)
+    private Player CreateTestPlayer(float hp = 100f, float maxStam = 120f, float regen = 40f, int moveCost = 4)
     {
         GameObject playerGo = Track(new GameObject("TestPlayer_Relic27"));
         Character ch = playerGo.AddComponent<Character>();
@@ -92,7 +92,7 @@ public class RelicCatalog27AndRewardPipelineTests
             maxHealth = hp,
             maxStamina = maxStam,
             staminaRegenPerSecond = regen,
-            moveRange = move
+            moveStaminaCost = moveCost
         });
 
         Player player = new Player(ch);
@@ -113,7 +113,7 @@ public class RelicCatalog27AndRewardPipelineTests
             maxHealth = hp,
             maxStamina = 120f,
             staminaRegenPerSecond = 30f,
-            moveRange = 3
+            moveStaminaCost = 2
         });
         return ch;
     }
@@ -260,7 +260,7 @@ public class RelicCatalog27AndRewardPipelineTests
     [Test]
     public void Relics_CoreCombatTriggers_WorkAsSpecified()
     {
-        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, moveCost: 3);
         Character pChar = player.character;
 
         // R-04 광기의 뿔피리 + R-06 가시 덩굴 망토: 전투 시작 시 광분 1, 가시 3
@@ -343,19 +343,21 @@ public class RelicCatalog27AndRewardPipelineTests
         Assert.AreEqual(75f, healPlayer.character.curHealth, 0.01f);
 
         // R-25/26/27 보스 유물 3종 스탯 증감 및 제거 복구
-        Player bossRelicPlayer = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
+        Player bossRelicPlayer = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, moveCost: 4);
         bossRelicPlayer.AddRelic("무거운 갑옷");
         Assert.AreEqual(14f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
         Assert.AreEqual(4.6f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
-        Assert.AreEqual(2, bossRelicPlayer.character.curCharacterStat.moveRange);
+        Assert.AreEqual(5, bossRelicPlayer.character.CurrentMoveStaminaCost);
         bossRelicPlayer.relicManager.RemoveRelic("무거운 갑옷");
         Assert.AreEqual(12f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
         Assert.AreEqual(4f, bossRelicPlayer.character.curCharacterStat.staminaRegenPerSecond, 0.01f);
-        Assert.AreEqual(3, bossRelicPlayer.character.curCharacterStat.moveRange);
+        Assert.AreEqual(4, bossRelicPlayer.character.CurrentMoveStaminaCost);
 
         bossRelicPlayer.AddRelic("가벼운 발걸음");
         Assert.AreEqual(10f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
+        Assert.AreEqual(3, bossRelicPlayer.character.CurrentMoveStaminaCost);
         bossRelicPlayer.relicManager.RemoveRelic("가벼운 발걸음");
+        Assert.AreEqual(4, bossRelicPlayer.character.CurrentMoveStaminaCost);
 
         bossRelicPlayer.AddRelic("무거운 왕관");
         Assert.AreEqual(16f, bossRelicPlayer.character.curCharacterStat.maxStamina, 0.01f);
@@ -390,7 +392,7 @@ public class RelicCatalog27AndRewardPipelineTests
         public float maxHealth;
         public float maxStamina;
         public float staminaRegen;
-        public int moveRange;
+        public int moveStaminaCost;
         public int statModifierCount;
         public int immunityCount;
         public float collisionWallBonus;
@@ -415,7 +417,7 @@ public class RelicCatalog27AndRewardPipelineTests
                 maxHealth = ch.curCharacterStat.maxHealth,
                 maxStamina = ch.curCharacterStat.maxStamina,
                 staminaRegen = ch.curCharacterStat.staminaRegenPerSecond,
-                moveRange = ch.curCharacterStat.moveRange,
+                moveStaminaCost = ch.curCharacterStat.moveStaminaCost,
                 statModifierCount = ch.StatModifiers.Count,
                 immunityCount = ch.DamageTypeImmunities.Count,
                 collisionWallBonus = ch.collisionWallDamageRatioBonus,
@@ -438,7 +440,7 @@ public class RelicCatalog27AndRewardPipelineTests
             Assert.AreEqual(maxHealth, actual.maxHealth, 0.001f, $"{context}: maxHealth 원복 불일치");
             Assert.AreEqual(maxStamina, actual.maxStamina, 0.001f, $"{context}: maxStamina 원복 불일치");
             Assert.AreEqual(staminaRegen, actual.staminaRegen, 0.001f, $"{context}: staminaRegen 원복 불일치");
-            Assert.AreEqual(moveRange, actual.moveRange, $"{context}: moveRange 원복 불일치");
+            Assert.AreEqual(moveStaminaCost, actual.moveStaminaCost, $"{context}: moveStaminaCost 원복 불일치");
             Assert.AreEqual(statModifierCount, actual.statModifierCount, $"{context}: StatModifiers 잔존 누수");
             Assert.AreEqual(immunityCount, actual.immunityCount, $"{context}: DamageTypeImmunities 잔존 누수");
             Assert.AreEqual(collisionWallBonus, actual.collisionWallBonus, 0.0001f, $"{context}: collisionWallDamageRatioBonus 원복 불일치");
@@ -463,7 +465,7 @@ public class RelicCatalog27AndRewardPipelineTests
         allRelicIds.Sort(StringComparer.Ordinal);
         Assert.GreaterOrEqual(allRelicIds.Count, 27, "Core 모드의 모든 유물이 로드되어야 합니다.");
 
-        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, moveCost: 3);
         RelicRoundtripSnapshot baseline = RelicRoundtripSnapshot.Capture(player);
 
         // 1. 개별 유물 1종씩 장착 -> 해제 원복 불변식 전수 검증
@@ -497,7 +499,7 @@ public class RelicCatalog27AndRewardPipelineTests
     [Test]
     public void DirectMutationSixRelics_AsymmetricRemoveAndClampingAccumulation_HaveZeroDrift()
     {
-        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, move: 3);
+        Player player = CreateTestPlayer(hp: 100f, maxStam: 12f, regen: 4f, moveCost: 3);
         Character ch = player.character;
         PlayerStat ps = player.playerStat;
         RelicRoundtripSnapshot baseline = RelicRoundtripSnapshot.Capture(player);

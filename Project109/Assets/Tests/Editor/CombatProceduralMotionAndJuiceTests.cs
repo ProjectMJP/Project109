@@ -1527,7 +1527,7 @@ public class CombatProceduralMotionAndJuiceTests
             maxHealth = maxHp,
             maxStamina = 100f,
             staminaRegenPerSecond = 10f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         InvokePrivateMethod(unit, "Awake");
         unit.curHealth = maxHp;

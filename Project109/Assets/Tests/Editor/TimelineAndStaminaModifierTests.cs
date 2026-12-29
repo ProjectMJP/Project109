@@ -130,7 +130,7 @@ public class TimelineAndStaminaModifierTests
             maxHealth = 100f,
             maxStamina = maxStamina,
             staminaRegenPerSecond = regenPerSec,
-            moveRange = 3,
+            moveStaminaCost = 4,
         });
         c.effectManager = new EffectManager(c);
         return c;
@@ -277,7 +277,6 @@ public class TimelineAndStaminaModifierTests
         // 플레이어가 턴을 획득하고 이동력 모두 소비(0), 스태미나 8 사용 -> 잔여 6, Vigor 2스택(+2 후속 회복) 보유
         playerChar.curStamina = 14f;
         battleManager.RequestTurnStart(playerChar);
-        playerChar.curMoveRange = 0;
         playerChar.curStamina = 6f;
         AttachEffectFromCore(playerChar, "Vigor", 2, 1f);
 
@@ -334,7 +333,6 @@ public class TimelineAndStaminaModifierTests
 
         playerChar.curStamina = 12f;
         battleManager.RequestTurnStart(playerChar);
-        playerChar.curMoveRange = 0;
         playerChar.curStamina = 8f; // 이월 시 4 -> (12-4)/4 = 2.0초
         enemyA.curStamina = 6f;     // (10-6)/4 = 1.0초
         enemyB.curStamina = 2f;     // (10-2)/2.5 = 3.2초
@@ -492,8 +490,7 @@ public class TimelineAndStaminaModifierTests
         unit.BattleTick(1.0f);
         Assert.AreEqual(2f, unit.overflowStamina, 0.001f);
 
-        // 잔여 6 + overflow 2 = 8 -> floor(8 * 0.5) = 4 + Vigor(1스택, +1) = 5 (순수 이월 검증: 이동력 0)
-        unit.curMoveRange = 0;
+        // 잔여 6 + overflow 2 = 8 -> floor(8 * 0.5) = 4 + Vigor(1스택, +1) = 5
         unit.curStamina = 6f;
         AttachEffectFromCore(unit, "Vigor", 1, 1f);
 
@@ -725,9 +722,9 @@ public class TimelineAndStaminaModifierTests
         Assert.AreEqual(StatTargetRegistry.MaxStaminaId, StatTargetRegistry.GetId("Core:MaxStamina"));
         Assert.AreEqual(StatTargetRegistry.StaminaRegenId, StatTargetRegistry.GetId("StaminaRegen"));
         Assert.AreEqual(StatTargetRegistry.MaxHealthId, StatTargetRegistry.GetId("MaxHealth"));
-        Assert.AreEqual(StatTargetRegistry.MoveRangeId, StatTargetRegistry.GetId("MoveRange"));
+        Assert.AreEqual(StatTargetRegistry.MoveStaminaCostId, StatTargetRegistry.GetId("MoveStaminaCost"));
         Assert.AreEqual("MaxStamina", StatTargetRegistry.GetName(StatTargetRegistry.MaxStaminaId));
-        Assert.AreEqual("MoveRange", StatTargetRegistry.GetName(StatTargetRegistry.MoveRangeId));
+        Assert.AreEqual("MoveStaminaCost", StatTargetRegistry.GetName(StatTargetRegistry.MoveStaminaCostId));
 
         // 2. 임시 유저 모드 2개(alpha_mod, zeta_mod) YAML/Stats + Localization 오름차순 적재 검증
         string tempRoot = Path.Combine(Path.GetTempPath(), "p109_stat_registry_" + Guid.NewGuid().ToString("N"));
@@ -938,7 +935,7 @@ sortOrder: 20
             maxHealth = 110f,
             maxStamina = 13f,
             staminaRegenPerSecond = 3.5f,
-            moveRange = 4,
+            moveStaminaCost = 3,
             customStats = new Dictionary<string, float>
             {
                 ["critRate"] = 0.25f,
@@ -977,7 +974,7 @@ sortOrder: 20
         Assert.AreEqual(110f, restoredUnit.GetStat(StatTargetRegistry.MaxHealthId), 0.0001f);
         Assert.AreEqual(13f, restoredUnit.GetStat(StatTargetRegistry.MaxStaminaId), 0.0001f);
         Assert.AreEqual(3.5f, restoredUnit.GetStat(StatTargetRegistry.StaminaRegenId), 0.0001f);
-        Assert.AreEqual(4f, restoredUnit.GetStat(StatTargetRegistry.MoveRangeId), 0.0001f);
+        Assert.AreEqual(3f, restoredUnit.GetStat(StatTargetRegistry.MoveStaminaCostId), 0.0001f);
         Assert.AreEqual(0.25f, restoredUnit.GetStat(reorderedCritId), 0.0001f);
         Assert.AreEqual(12f, restoredUnit.GetStat(reorderedArmorId), 0.0001f);
     }
@@ -1093,17 +1090,16 @@ sortOrder: 20
     {
         Character unit = CreateCharacter("OddUnit", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
         unit.curStamina = 5f;
-        unit.curMoveRange = 3; // 3 * 0.5 = 1.5 -> floor = +1 PostResetBonus
 
         TurnEndStaminaInfo info = unit.CalculateTurnEndStamina();
-        Assert.AreEqual(1f, info.postResetBonusStamina, 0.001f, "미사용 이동력 3칸 -> floor(1.5) = +1 PostResetBonus");
+        Assert.AreEqual(0f, info.postResetBonusStamina, 0.001f, "이동 스태미나 통합 전환 후 구 미사용 이동력 PostResetBonus는 없어야 합니다.");
 
-        // floor(5 * 0.5) + 1 = 2 + 1 = 3
+        // floor(5 * 0.5) = 2
         float predicted = Character.ComputeCarriedStamina(unit.curStamina, unit.overflowStamina, in info);
-        Assert.AreEqual(3f, predicted, 0.001f);
+        Assert.AreEqual(2f, predicted, 0.001f);
 
         unit.CommitTurnEndStamina(in info);
-        Assert.AreEqual(3, unit.CurStaminaInt);
+        Assert.AreEqual(2, unit.CurStaminaInt);
         Assert.AreEqual(0f, unit.staminaChargeProgress, 0.0001f);
         Assert.AreEqual(predicted, unit.curStamina, 0.001f);
     }

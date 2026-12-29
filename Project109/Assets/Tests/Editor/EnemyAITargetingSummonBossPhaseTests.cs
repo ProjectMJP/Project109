@@ -95,7 +95,7 @@ public class EnemyAITargetingSummonBossPhaseTests
             maxHealth = maxHp,
             maxStamina = maxStamina,
             staminaRegenPerSecond = regen,
-            moveRange = 4
+            moveStaminaCost = 4
         });
         return c;
     }
@@ -469,7 +469,8 @@ public class EnemyAITargetingSummonBossPhaseTests
         Assert.Less(destDist, startDist, "접근 폴백 타일은 시작 타일보다 목표에 더 가까워야 합니다.");
         Assert.AreEqual(2, destDist, "사거리 1이 모두 벽이면 도달 가능한 최근접 거리는 2여야 합니다.");
 
-        Tile clamped = AIPositionPlanner.GetClampedMoveTarget(enemyChar, optimal, map, enemyChar.curMoveRange);
+        enemyChar.curStamina = enemyChar.curCharacterStat.maxStamina;
+        Tile clamped = AIPositionPlanner.GetClampedMoveTarget(enemyChar, optimal, map, enemyChar.GetAffordableMoveTiles());
         Assert.IsNotNull(clamped);
         Assert.AreNotEqual(map.GetTile(0, 2), clamped, "이동력 예산 내에서 실제로 전진해야 합니다.");
         Assert.Less(Tile.GetDistance(clamped, map.GetTile(5, 2)), startDist);
@@ -628,8 +629,8 @@ public class EnemyAITargetingSummonBossPhaseTests
     {
         GameMap map = CreateHexMap(7, 5);
         Character shooter = CreateCharacter("RangedShooter", CharacterFaction.Enemy, maxHp: 50f, maxStamina: 60f, regen: 20f);
-        shooter.curCharacterStat.moveRange = 2;
-        shooter.curMoveRange = 2;
+        shooter.InitializeStat(new CharacterStat { maxHealth = 50f, maxStamina = 60f, staminaRegenPerSecond = 20f, moveStaminaCost = 7 });
+        shooter.curStamina = 60f;
         Character player = CreateCharacter("PlayerTarget", CharacterFaction.Player, maxHp: 100f);
 
         PlaceOnTile(shooter, map.GetTile(1, 2));
@@ -679,9 +680,8 @@ public class EnemyAITargetingSummonBossPhaseTests
         Assert.IsTrue(shooter.CurrentIntent.requiresMove);
         Assert.IsTrue(shooter.CurrentIntent.canReachTarget);
 
-        // 3. 이동력 0으로 사선 확보 불가 시 Stunned 예고 및 0타깃 헛시전 차단
-        shooter.curCharacterStat.moveRange = 0;
-        shooter.curMoveRange = 0;
+        // 3. 이동 비용 과다(가용 이동 0칸)로 사선 확보 불가 시 Stunned 예고 및 0타깃 헛시전 차단
+        shooter.curCharacterStat.moveStaminaCost = 100;
         shooterCtrl.RefreshIntentState();
         Assert.AreEqual(EnemyIntentType.Stunned, shooter.CurrentIntent.intentType, "이동 불가+사선 차단 시 Attack 예고 대신 Stunned여야 합니다.");
         Assert.IsFalse(shooter.CurrentIntent.canReachTarget);
@@ -692,8 +692,7 @@ public class EnemyAITargetingSummonBossPhaseTests
         Assert.AreEqual(100f, player.curHealth, 0.001f);
 
         // 4. 사거리·사선 타일이 모두 벽으로 봉쇄되면 접근 폴백(MoveOnly)
-        shooter.curCharacterStat.moveRange = 2;
-        shooter.curMoveRange = 2;
+        shooter.curCharacterStat.moveStaminaCost = 7;
         for (int c = 0; c < map.mapColumn; c++)
         {
             for (int r = 0; r < map.mapRow; r++)
@@ -715,6 +714,109 @@ public class EnemyAITargetingSummonBossPhaseTests
         Assert.AreNotEqual(EnemyIntentType.AttackMove, shooter.CurrentIntent.intentType);
 
         shooterCtrl.Dispose();
+        bm.ClearBattle();
+        if (ActionQueueManager.HasInstance)
+        {
+            UnityEngine.Object.DestroyImmediate(ActionQueueManager.Instance.gameObject);
+        }
+    }
+
+    [Test]
+    public void EnemyAI_MovePlusCastStaminaBudget_SeparatesMoveAndCastFromMoveOnly_AndEliminatesFreeChase()
+    {
+        GameMap map = CreateHexMap(8, 5);
+        Character player = CreateCharacter("PlayerTarget", CharacterFaction.Player, maxHp: 100f, maxStamina: 12f, regen: 4f);
+        PlaceOnTile(player, map.GetTile(5, 2));
+
+        // 케이스 A: maxStam=6, moveCost=2, 카드 코스트 4(사거리 2~3) -> 1칸 이동(2) + 시전(4) = 6 가능 -> AttackMove
+        Character thrower = CreateCharacter("Thrower", CharacterFaction.Enemy, maxHp: 30f, maxStamina: 6f, regen: 1.8f);
+        thrower.InitializeStat(new CharacterStat { maxHealth = 30f, maxStamina = 6f, staminaRegenPerSecond = 1.8f, moveStaminaCost = 2 });
+        PlaceOnTile(thrower, map.GetTile(1, 2)); // 거리 4 -> 사거리 3까지 1칸 필요
+
+        CardData throwCard = new CardData
+        {
+            cardName = "TestBudgetJavelin",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 2,
+            targetMaxDistance = 3,
+            stamina = 4,
+            baseValues = new Dictionary<string, float> { ["damage"] = 8f }
+        };
+
+        // 케이스 B: maxStam=6, moveCost=2, 카드 코스트 5(사거리 1) -> 잔여 이동 예산 floor((6-5)/2)=0 -> 거리 2에서도 MoveOnly!
+        Character minion = CreateCharacter("Minion", CharacterFaction.Enemy, maxHp: 30f, maxStamina: 6f, regen: 1.8f);
+        minion.InitializeStat(new CharacterStat { maxHealth = 30f, maxStamina = 6f, staminaRegenPerSecond = 1.8f, moveStaminaCost = 2 });
+        PlaceOnTile(minion, map.GetTile(3, 2)); // 거리 2 -> 사거리 1까지 1칸 필요하지만 2+5=7 > 6
+
+        CardData slashCard = new CardData
+        {
+            cardName = "TestBudgetSlash",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            targetMinDistance = 1,
+            targetMaxDistance = 1,
+            stamina = 5,
+            baseValues = new Dictionary<string, float> { ["damage"] = 8f }
+        };
+
+        GameObject runGo = Track(new GameObject("RunManagerBudget"));
+        RunManager runManager = runGo.AddComponent<RunManager>();
+        BattleManager bm = new BattleManager();
+        SetInstanceProperty(runManager, "battleManager", bm);
+        SetStaticProperty(typeof(RunManager), "instance", runManager);
+
+        System.Func<string, CardData> lookup = id =>
+        {
+            if (id == throwCard.cardName) return throwCard;
+            if (id == slashCard.cardName) return slashCard;
+            return null;
+        };
+
+        NPCUnitController throwerCtrl = new NPCUnitController(
+            thrower,
+            new NPCUnitData { unitId = "Thrower", monsterType = "Minion", characterStat = thrower.curCharacterStat },
+            lookup);
+        throwerCtrl.SetPhaseCardSelector(_ => throwCard.cardName);
+
+        NPCUnitController minionCtrl = new NPCUnitController(
+            minion,
+            new NPCUnitData { unitId = "Minion", monsterType = "Minion", characterStat = minion.curCharacterStat },
+            lookup);
+        minionCtrl.SetPhaseCardSelector(_ => slashCard.cardName);
+
+        bm.InitBattle(
+            new List<ICharacterController> { new DummyController(player) },
+            new List<ICharacterController> { throwerCtrl, minionCtrl });
+        bm.StartCombat();
+        throwerCtrl.EvaluateNextIntent();
+        minionCtrl.EvaluateNextIntent();
+
+        // A 검증: 1칸(2) + 투창(4) = 6 이내이므로 AttackMove 예고
+        Assert.AreEqual(EnemyIntentType.AttackMove, thrower.CurrentIntent.intentType, "이동(2)+시전(4)<=6이면 AttackMove여야 합니다.");
+        Assert.IsTrue(thrower.CurrentIntent.requiresMove);
+        Assert.IsTrue(thrower.CurrentIntent.canReachTarget);
+
+        // B 검증: 1칸(2) + 검격(5) = 7 > 6이므로 MoveOnly로 폴백하고 (4,2)까지 1칸 접근 예고
+        Assert.AreEqual(EnemyIntentType.MoveOnly, minion.CurrentIntent.intentType, "이동(2)+시전(5)>6이면 AttackMove 대신 MoveOnly여야 합니다.");
+        Assert.IsTrue(minion.CurrentIntent.requiresMove);
+        Assert.IsFalse(minion.CurrentIntent.canReachTarget);
+        Assert.AreSame(map.GetTile(4, 2), minion.CurrentIntent.plannedMoveTile);
+
+        // C 검증: 원거리(거리 5) MoveOnly 시 전체 예산 3칸 이동(스태미나 6 전량 소모) -> 이월 0으로 2배속 추격 차단
+        PlaceOnTile(minion, map.GetTile(0, 2));
+        minionCtrl.RefreshIntentState();
+        Assert.AreEqual(EnemyIntentType.MoveOnly, minion.CurrentIntent.intentType);
+        Assert.AreSame(map.GetTile(3, 2), minion.CurrentIntent.plannedMoveTile, "maxStamina=6, moveCost=2일 때 MoveOnly 최대 3칸(0,2 -> 3,2) 이동해야 합니다.");
+
+        minion.curStamina = 6f;
+        Assert.IsTrue(minion.characterMove.StepToTile(map.GetTile(1, 2), MoveFlag.Normal, triggerTileHazards: false, consumeMoveStamina: true));
+        Assert.IsTrue(minion.characterMove.StepToTile(map.GetTile(2, 2), MoveFlag.Normal, triggerTileHazards: false, consumeMoveStamina: true));
+        Assert.IsTrue(minion.characterMove.StepToTile(map.GetTile(3, 2), MoveFlag.Normal, triggerTileHazards: false, consumeMoveStamina: true));
+        Assert.AreEqual(0, minion.CurStaminaInt, "3칸 이동 시 스태미나 6이 모두 소모되어 공짜 50% 이월 추격이 차단되어야 합니다.");
+
+        throwerCtrl.Dispose();
+        minionCtrl.Dispose();
         bm.ClearBattle();
         if (ActionQueueManager.HasInstance)
         {

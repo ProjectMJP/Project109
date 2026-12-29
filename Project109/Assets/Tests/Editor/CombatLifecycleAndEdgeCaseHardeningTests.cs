@@ -96,7 +96,7 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
             maxHealth = maxHp,
             maxStamina = maxStamina,
             staminaRegenPerSecond = 10f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         return c;
     }

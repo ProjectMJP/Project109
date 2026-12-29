@@ -115,7 +115,7 @@ public class Act1EnemiesAndEncounterPoolTests
             maxHealth = 100f,
             maxStamina = 120f,
             staminaRegenPerSecond = 40f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         if (startTile != null)
@@ -237,10 +237,10 @@ public class Act1EnemiesAndEncounterPoolTests
         Assert.AreEqual(1, slimeTile.activeZones.Count, "망각의 점액 사망 시 산성 장판이 생성되어야 합니다.");
 
         float hpBeforeZone = player.curHealth;
-        int moveBeforeZone = player.curMoveRange;
+        int moveCostBeforeZone = player.CurrentMoveStaminaCost;
         slimeTile.NotifyUnitEntered(player);
         Assert.AreEqual(hpBeforeZone - 4f, player.curHealth, 0.01f, "산성 장판 진입 시 피해 4를 입어야 합니다.");
-        Assert.AreEqual(moveBeforeZone - 1, player.curMoveRange, "산성 장판 진입 시 이동력이 1 감소해야 합니다.");
+        Assert.AreEqual(moveCostBeforeZone + 1, player.CurrentMoveStaminaCost, "산성 장판 진입 시 이동 비용이 1 증가해야 합니다.");
 
         map.TickTimedZones(6.1f);
         Assert.AreEqual(0, slimeTile.activeZones.Count, "산성 장판은 6초 경과 후 만료 제거되어야 합니다.");
@@ -381,7 +381,7 @@ public class Act1EnemiesAndEncounterPoolTests
     }
 
     // =========================================================================
-    // 5. 적_전투 포효: Strength +2, 방어도, MoveBoost(시전 턴 유지 -> 다음 턴 +1 -> 만료) 검증
+    // 5. 적_전투 포효: Strength +2, 방어도, MoveBoost(이동 비용 -1, 2스택 -> 다음 턴 유지 -> 만료) 검증
     // =========================================================================
     [Test]
     public void EnemyBattleRoar_AppliesStrengthShieldAndNextTurnMoveBoostWithoutException()
@@ -389,7 +389,8 @@ public class Act1EnemiesAndEncounterPoolTests
         GameMap map = CreateGridMap(5, 5);
         NPCUnitData chargerData = ModLoader.Instance.NPCUnitDatabase["FrenziedCharger"];
         Character charger = CreateUnit("FrenziedCharger", CharacterFaction.Enemy, map.GetTile(new Vector2Int(2, 2)), chargerData.characterStat);
-        int baseMoveRange = charger.curCharacterStat.moveRange;
+        int baseMoveCost = charger.CurrentMoveStaminaCost;
+        int expectedDiscountedCost = Mathf.Max(Character.MinMoveStaminaCost, baseMoveCost - 1);
 
         Assert.IsTrue(ModLoader.Instance.CardDatabase.TryGetValue("적_전투 포효", out CardData roarData));
         Assert.IsTrue(ModLoader.Instance.EffectDatabase.TryGetValue("MoveBoost", out EffectData moveBoostData));
@@ -413,7 +414,7 @@ public class Act1EnemiesAndEncounterPoolTests
             int expectedShield = Mathf.RoundToInt(roarCard.GetEffectiveValue("shield"));
             Assert.DoesNotThrow(() => roarCard.Execute(new CardInfo(charger, roarCard)));
 
-            // 시전 직후: Strength +2, 방어도 {shield}, MoveBoost 2스택 부여 및 시전 턴 curMoveRange 즉시 미증가
+            // 시전 직후: Strength +2, 방어도 {shield}, MoveBoost 2스택 부여 및 이동 비용 -1 반영
             Effect strength = charger.effectManager.GetEffect("Strength");
             Assert.IsNotNull(strength, "적_전투 포효 시전 후 Strength가 부여되어야 합니다.");
             Assert.AreEqual(2, strength.currentStack);
@@ -422,29 +423,20 @@ public class Act1EnemiesAndEncounterPoolTests
             Effect moveBoost = charger.effectManager.GetEffect("MoveBoost");
             Assert.IsNotNull(moveBoost, "적_전투 포효 시전 후 MoveBoost가 부여되어야 합니다.");
             Assert.AreEqual(2, moveBoost.currentStack, "시전 직후 MoveBoost는 2스택이어야 합니다.");
-            Assert.AreEqual(baseMoveRange, charger.curMoveRange, "시전한 현재 턴 잔여 이동력(curMoveRange)은 즉시 증가하지 않아야 합니다.");
-            Assert.AreEqual(baseMoveRange + 1, charger.curCharacterStat.moveRange, "MoveBoost의 Permanent 모디파이어로 기본 이동력이 +1 반영되어야 합니다.");
-            Assert.AreEqual("이동력이 1 증가합니다. (2턴 지속)", moveBoost.GetDescription());
+            Assert.AreEqual(expectedDiscountedCost, charger.CurrentMoveStaminaCost, "MoveBoost의 Permanent 모디파이어로 이동 비용 -1이 반영되어야 합니다.");
+            Assert.AreEqual("이동 스태미나 비용이 1 감소합니다(최소 1). (2턴 지속)", moveBoost.GetDescription());
 
             // 시전 턴 종료: 2 -> 1 유지 및 UI 갱신 알림 발생
             CombatEventDispatcher.DispatchTurnEnd(charger.eventBus);
             Assert.AreSame(moveBoost, charger.effectManager.GetEffect("MoveBoost"), "시전 턴 종료 시 MoveBoost가 유지되어야 합니다.");
             Assert.AreEqual(1, moveBoost.currentStack, "시전 턴 종료 시 MoveBoost 스택이 2 -> 1로 감소해야 합니다.");
             Assert.AreEqual(1, updatedNotifications, "시전 턴 종료 시 NotifyEffectUpdated 알림이 발생해야 합니다.");
-            Assert.AreEqual(baseMoveRange + 1, charger.curCharacterStat.moveRange);
-
-            // 다음 자기 턴 시작: ResetMoveStat()로 이동력 +1 실제 적용
-            charger.ResetMoveStat();
-            Assert.AreEqual(baseMoveRange + 1, charger.curMoveRange, "다음 자기 턴 시작 시 이동력 +1이 실제 적용되어야 합니다.");
+            Assert.AreEqual(expectedDiscountedCost, charger.CurrentMoveStaminaCost);
 
             // 다음 자기 턴 종료: 1 -> 0 만료·제거 및 모디파이어 해제
             CombatEventDispatcher.DispatchTurnEnd(charger.eventBus);
             Assert.IsNull(charger.effectManager.GetEffect("MoveBoost"), "다음 턴 종료 시 MoveBoost가 제거되어야 합니다.");
-            Assert.AreEqual(baseMoveRange, charger.curCharacterStat.moveRange, "MoveBoost 만료 후 기본 이동력이 원래대로 복원되어야 합니다.");
-
-            // 그 다음 턴 시작: 기본 이동력 복원 확인
-            charger.ResetMoveStat();
-            Assert.AreEqual(baseMoveRange, charger.curMoveRange, "만료 이후 다음 턴 시작 시 기본 이동력으로 복원되어야 합니다.");
+            Assert.AreEqual(baseMoveCost, charger.CurrentMoveStaminaCost, "MoveBoost 만료 후 기본 이동 비용이 원래대로 복원되어야 합니다.");
         }
         finally
         {
@@ -643,7 +635,7 @@ public class Act1EnemiesAndEncounterPoolTests
             maxHealth = 100f,
             maxStamina = 12f,
             staminaRegenPerSecond = 4f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         StubUnitController playerCtrl = new StubUnitController(player);
         TimelinePredictor predictor = new TimelinePredictor();

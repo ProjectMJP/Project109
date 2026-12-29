@@ -85,7 +85,7 @@ public class SaveAtomicityAndModOrphanTests
 
         GameObject charGo = Track(new GameObject("TestChar_101"));
         Character character = charGo.AddComponent<Character>();
-        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveStaminaCost = 4 });
         Player player = new Player(character);
 
         GameObject gsmGo = Track(new GameObject("TestGSM_101"));

@@ -200,7 +200,7 @@ public class CardModeRotateAndTargetingHighlightTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 25f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         character.currentState = CharacterState.Idle;
         character.curStamina = 80f;
@@ -388,7 +388,6 @@ public class CardModeRotateAndTargetingHighlightTests
             new ICharacterController[] { new StubCharacterController(enemyEast), new StubCharacterController(enemyWest) });
 
         playerChar.curStamina = 75f;
-        playerChar.curMoveRange = 3;
 
         Assert.IsTrue(controller.TryRotatePlayerTowardCharacter(enemyEast));
         Assert.AreEqual(LookDirection.East, playerChar.characterMove.facingDirection);
@@ -409,7 +408,6 @@ public class CardModeRotateAndTargetingHighlightTests
         Assert.AreEqual(LookDirection.SouthEast, playerChar.characterMove.facingDirection);
 
         Assert.AreEqual(75f, playerChar.curStamina, 0.001f, "회전은 스태미나를 소모하지 않아야 합니다.");
-        Assert.AreEqual(3, playerChar.curMoveRange, "회전은 이동력을 소모하지 않아야 합니다.");
 
         // 자기 자신·사망·null 대상 거부
         Assert.IsFalse(controller.TryRotatePlayerTowardCharacter(playerChar));
@@ -1264,7 +1262,7 @@ public class CardModeRotateAndTargetingHighlightTests
         Tile enemyTile = map.GetTile(4, 2);
         Tile unreachableFarTile = map.GetTile(0, 0);
         Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile);
-        playerChar.curMoveRange = 1;
+        playerChar.curStamina = 4f;
         Character enemy = CreateTestCharacter("Enemy", CharacterFaction.Enemy, enemyTile);
 
         Camera cam = CreateSlantedTestMainCamera(new Vector3(2f, 10f, -6f), new Vector3(2f, 0f, 2f));
@@ -1308,7 +1306,7 @@ public class CardModeRotateAndTargetingHighlightTests
         // 5. 다시 적 록온 후 다른 위치로 이동 완료 -> 록온 유지 및 새 위치에서 적 방향으로 자동 회전
         InvokePrivateMethod(controller, "HandleGlobalClick", enemyScreenPos);
         Assert.AreSame(enemy, controller.LockedFacingCharacter);
-        playerChar.curMoveRange = 2;
+        playerChar.curStamina = 8f;
         Tile northTile = map.GetTile(4, 4);
         playerChar.characterMove.SetCurrentTile(northTile);
         playerChar.transform.position = northTile.transform.position;

@@ -164,12 +164,14 @@ public class BattleTurnInputGuardTests
         Character character = charGo.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float maxStam = Mathf.Max(12f, Mathf.Max(0, moveRange) * moveCost);
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 10f,
+            maxStamina = maxStam,
             staminaRegenPerSecond = 0f,
-            moveRange = moveRange
+            moveStaminaCost = moveCost
         });
         character.curStamina = 0f;
         character.currentState = CharacterState.Idle;
@@ -342,6 +344,7 @@ public class BattleTurnInputGuardTests
         var (_, battleManager, _, controller, battleUI) = CreateBattleContext(gameMap, playerChar, enemyChar);
 
         battleManager.StartCombat();
+        playerChar.curStamina = playerChar.curCharacterStat.maxStamina;
         battleManager.RequestTurnStart(playerChar);
 
         Assert.AreEqual(BattleState.TurnInProgress, battleManager.battleState);
@@ -394,6 +397,7 @@ public class BattleTurnInputGuardTests
         Assert.IsNotNull(indicator);
 
         battleManager.StartCombat();
+        playerChar.curStamina = playerChar.curCharacterStat.maxStamina;
         battleManager.RequestTurnStart(playerChar);
 
         // Modeless 이동 가능 타일 자동 활성화 확인

@@ -269,7 +269,7 @@ public class ArchitectureAuditRegressionTests
         Character playerChar = playerCharGo.AddComponent<Character>();
         InvokePrivateMethod(playerChar, "Awake");
         playerChar.faction = CharacterFaction.Player;
-        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveStaminaCost = 4 });
         playerChar.curHealth = 50f;
 
         Player player = new Player(playerChar);
@@ -361,7 +361,7 @@ public class ArchitectureAuditRegressionTests
         Character restoredChar = restoredCharGo.AddComponent<Character>();
         InvokePrivateMethod(restoredChar, "Awake");
         restoredChar.faction = CharacterFaction.Player;
-        restoredChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+        restoredChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveStaminaCost = 4 });
         Player restoredPlayer = new Player(restoredChar);
 
         SaveSystem.RestorePlayerData(cleanCopy, restoredPlayer);

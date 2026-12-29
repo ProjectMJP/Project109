@@ -189,7 +189,7 @@ public class DamageCollisionIntentAlignmentTests
             maxHealth = maxHp,
             maxStamina = 100f,
             staminaRegenPerSecond = 10f,
-            moveRange = moveRange
+            moveStaminaCost = 4
         });
 
         if (startTile != null)

@@ -266,7 +266,7 @@ public class CharacterHitFeedbackTests
             maxHealth = maxHp,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         InvokeNonPublicMethod(character, "Awake");
         character.curHealth = maxHp;

@@ -111,7 +111,7 @@ public class UncoveredUIAndLoaderUnitTests
         GameObject charGo = Track(new GameObject("RestorePlayerChar"));
         Character character = charGo.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
-        character.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveRange = 3 });
+        character.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveStaminaCost = 4 });
         character.curHealth = 50f;
 
         Player player = new Player(character);
@@ -264,7 +264,7 @@ public class UncoveredUIAndLoaderUnitTests
         GameObject charGo = Track(new GameObject("UpgradePlayerChar"));
         Character character = charGo.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
-        character.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveRange = 3 });
+        character.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveStaminaCost = 4 });
         Player player = new Player(character);
         _createdPlayers.Add(player);
 

@@ -186,13 +186,16 @@ public class ModelessMoveContinuousTests
         Character character = charGo.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float maxStam = Mathf.Max(12f, Mathf.Max(0, moveRange) * moveCost);
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 10f,
+            maxStamina = maxStam,
             staminaRegenPerSecond = 0f,
-            moveRange = moveRange
+            moveStaminaCost = moveCost
         });
+        character.curStamina = Mathf.Max(0, moveRange) * moveCost;
         character.characterMove.moveSpeed = 0.001f;
         character.currentState = CharacterState.Idle;
         if (startTile != null)
@@ -301,7 +304,7 @@ public class ModelessMoveContinuousTests
             {
                 Tile step = stepTiles[i];
                 if (step == null) continue;
-                character.characterMove.StepToTile(step, MoveFlag.Normal, triggerTileHazards: false, consumeMoveRange: true);
+                character.characterMove.StepToTile(step, MoveFlag.Normal, triggerTileHazards: false, consumeMoveStamina: true);
                 lastTile = step;
             }
         }
@@ -378,7 +381,7 @@ public class ModelessMoveContinuousTests
         ClickTile(controller, cam, firstDest);
         int tokenAfterFirstMove = GetPrivateField<int>(controller, "_moveRequestToken");
 
-        Assert.AreEqual(3, playerChar.curMoveRange, "스텝 단위 이동력 차감 규약에 따라 첫 스텝 도착 전에는 curMoveRange가 유지되어야 합니다.");
+        Assert.AreEqual(3, playerChar.GetAffordableMoveTiles(), "스텝 단위 이동 스태미나 차감 규약에 따라 첫 스텝 도착 전에는 가용 이동 칸수가 유지되어야 합니다.");
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
@@ -388,7 +391,7 @@ public class ModelessMoveContinuousTests
 
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf, "Modeless 상태에서는 손패가 항상 표시되어야 합니다.");
-        Assert.AreEqual(2, playerChar.curMoveRange);
+        Assert.AreEqual(2, playerChar.GetAffordableMoveTiles());
 
         // 새 타일 (2,1) 기준으로 거리 2 이내 타일이 재계산되어야 함
         Assert.IsTrue(playerMove.canMoveTiles.Contains(startTile), "새 위치 (2,1)에서 (1,1)은 거리 1로 이동 가능해야 합니다.");
@@ -403,7 +406,7 @@ public class ModelessMoveContinuousTests
         controller.HandleBattleMoveCompleted(tokenAfterSecondMove);
 
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
-        Assert.AreEqual(1, playerChar.curMoveRange);
+        Assert.AreEqual(1, playerChar.GetAffordableMoveTiles());
         Assert.IsTrue(playerMove.canMoveTiles.Contains(gameMap.GetTile(4, 1)));
         Assert.IsFalse(playerMove.canMoveTiles.Contains(startTile));
     }
@@ -429,14 +432,14 @@ public class ModelessMoveContinuousTests
         // 3칸 전부 소모하는 이동 시작 (1,1) -> (2,1) -> (3,1) -> (4,1)
         ClickTile(controller, cam, destTile);
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
-        Assert.AreEqual(3, playerChar.curMoveRange, "스텝 도착 전에는 curMoveRange가 사전 차감되지 않아야 합니다.");
+        Assert.AreEqual(3, playerChar.GetAffordableMoveTiles(), "스텝 도착 전에는 이동 스태미나가 사전 차감되지 않아야 합니다.");
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
-        // 3스텝 도착 완료 후 잔여 이동력 0 -> 이동 가능 타일 자동 정리
+        // 3스텝 도착 완료 후 잔여 스태미나 0 -> 이동 가능 타일 자동 정리
         CompleteSimulatedMove(playerChar, gameMap.GetTile(2, 1), gameMap.GetTile(3, 1), destTile);
         controller.HandleBattleMoveCompleted(moveToken);
 
-        Assert.AreEqual(0, playerChar.curMoveRange);
+        Assert.AreEqual(0, playerChar.GetAffordableMoveTiles());
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf);
@@ -464,7 +467,7 @@ public class ModelessMoveContinuousTests
         // 모서리 (0,0)으로 1칸 이동 (스텝 도착 시 잔여 이동력 2)
         ClickTile(controller, cam, cornerDest);
         int moveToken = GetPrivateField<int>(controller, "_moveRequestToken");
-        Assert.AreEqual(3, playerChar.curMoveRange);
+        Assert.AreEqual(3, playerChar.GetAffordableMoveTiles());
 
         // 도착 시점 직전 (1,0) 타일도 벽/유닛으로 막혀 (0,0)이 완전히 고립된 상황 구성
         CompleteSimulatedMove(playerChar, cornerDest);
@@ -472,7 +475,7 @@ public class ModelessMoveContinuousTests
 
         controller.HandleBattleMoveCompleted(moveToken);
 
-        Assert.AreEqual(2, playerChar.curMoveRange, "이동력은 남아 있어야 합니다.");
+        Assert.AreEqual(2, playerChar.GetAffordableMoveTiles(), "이동 스태미나는 남아 있어야 합니다.");
         Assert.AreEqual(0, playerMove.canMoveTiles.Count, "도달 가능한 타일이 0개여야 합니다.");
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.IsTrue(handPanel.contentTransform.gameObject.activeSelf);
@@ -540,7 +543,7 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual(0, playerMove.canMoveTiles.Count);
 
         // 2. RequestEndTurn() 중단 시 stale 콜백 무시 (Idle 상태에서 턴 종료 요청)
-        playerChar.curMoveRange = 3;
+        playerChar.curStamina = 12f;
         controller.OnTurnStart();
         int requestEndTurnStaleToken = GetPrivateField<int>(controller, "_moveRequestToken");
         controller.RequestEndTurn();
@@ -548,7 +551,7 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
 
         // 3. OnBattleEnd() 중단 시 stale 콜백 무시
-        playerChar.curMoveRange = 3;
+        playerChar.curStamina = 12f;
         typeof(BattleManager).GetProperty("battleState", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, BattleState.TurnInProgress);
         typeof(BattleManager).GetProperty("currentTurnController", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, controller);
         controller.OnTurnStart();
@@ -668,25 +671,25 @@ public class ModelessMoveContinuousTests
             Assert.IsTrue(directCallbackInvoked, "ExecuteMoveToTile의 onMoveCompleted가 동기 완료 시에도 전달되어야 합니다.");
 
             // 2. HandleGlobalClick 경로에서 동기 완료 발생 시 pendingSyncCompletion이 ClearCanMoveTiles 이후에 처리되어야 함
-            playerChar.curMoveRange = 3;
+            playerChar.curStamina = 12f;
             playerChar.currentState = CharacterState.Idle;
             controller.RefreshModelessMoveTiles();
 
             ClickTile(controller, cam, destTile);
 
-            // BeforeMove 취소로 0칸 이동 동기 완료되었으므로 curMoveRange는 3 그대로 보존되고,
+            // BeforeMove 취소로 0칸 이동 동기 완료되었으므로 스태미나(3칸)는 그대로 보존되고,
             // 동기 완료 후 CheckCanMoveTiles가 ClearCanMoveTiles 이후 실행되므로 타일이 살아 있어야 함
-            Assert.AreEqual(3, playerChar.curMoveRange, "BeforeMove로 이동이 취소(0칸 이동)되면 curMoveRange가 차감되지 않아야 합니다.");
+            Assert.AreEqual(3, playerChar.GetAffordableMoveTiles(), "BeforeMove로 이동이 취소(0칸 이동)되면 이동 스태미나가 차감되지 않아야 합니다.");
             Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
             Assert.IsTrue(playerMove.canMoveTiles.Count > 0, "동기 완료 콜백이 ClearCanMoveTiles() 이후 실행되어 새 이동 가능 타일이 유지되어야 합니다.");
 
-            // 3. 남은 이동력 0이 되는 동기 완료 시에는 이동 가능 타일이 정리되어야 함
-            playerChar.curMoveRange = 1;
-            syncCanceler.OnBeforeMoveAction = () => playerChar.curMoveRange = 0;
+            // 3. 남은 스태미나가 이동 불가(0)가 되는 동기 완료 시에는 이동 가능 타일이 정리되어야 함
+            playerChar.curStamina = 4f;
+            syncCanceler.OnBeforeMoveAction = () => playerChar.curStamina = 0f;
             ClickTile(controller, cam, destTile);
             syncCanceler.OnBeforeMoveAction = null;
 
-            Assert.AreEqual(0, playerChar.curMoveRange);
+            Assert.AreEqual(0, playerChar.GetAffordableMoveTiles());
             Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
             Assert.AreEqual(0, playerMove.canMoveTiles.Count);
         }
@@ -744,7 +747,7 @@ public class ModelessMoveContinuousTests
         bool detourStarted = playerMove.ExecuteMoveToTile(detourTargetTile);
 
         Assert.IsFalse(detourStarted, "실제 우회 경로 길이가 curMoveRange를 초과하면 이동이 거부되어야 합니다.");
-        Assert.AreEqual(3, playerChar.curMoveRange);
+        Assert.AreEqual(3, playerChar.GetAffordableMoveTiles());
         Assert.AreEqual(CharacterState.Idle, playerChar.currentState);
         Assert.AreSame(startTile, playerChar.characterMove.GetCurrentTile());
 
@@ -753,7 +756,7 @@ public class ModelessMoveContinuousTests
         bool occupiedStarted = playerMove.ExecuteMoveToTile(occupiedTargetTile);
 
         Assert.IsFalse(occupiedStarted, "목표 타일이 생존 유닛에 의해 점유된 경우 이동이 거부되어야 합니다.");
-        Assert.AreEqual(3, playerChar.curMoveRange);
+        Assert.AreEqual(3, playerChar.GetAffordableMoveTiles());
         Assert.AreEqual(CharacterState.Idle, playerChar.currentState);
         Assert.AreSame(startTile, playerChar.characterMove.GetCurrentTile());
     }
@@ -775,14 +778,14 @@ public class ModelessMoveContinuousTests
         Assert.IsTrue(controller.CanMoveNow());
         Assert.Greater(controller.PlayerMove.canMoveTiles.Count, 0);
 
-        // 1. 턴 도중 이동력이 0이 되면 이동 가능 타일 자동 정리
-        playerChar.curMoveRange = 0;
+        // 1. 턴 도중 스태미나가 0이 되면 이동 가능 타일 자동 정리
+        playerChar.curStamina = 0f;
         Assert.AreEqual(PlayerControlState.Normal, controller.controlState);
         Assert.IsFalse(controller.CanMoveNow());
         Assert.AreEqual(0, controller.PlayerMove.canMoveTiles.Count);
 
-        // 2. 턴 도중 이동력 회복 시 즉시 이동 가능 타일 자동 복구
-        playerChar.curMoveRange = 2;
+        // 2. 턴 도중 스태미나 회복 시 즉시 이동 가능 타일 자동 복구
+        playerChar.curStamina = 8f;
         Assert.IsTrue(controller.CanMoveNow());
         Assert.Greater(controller.PlayerMove.canMoveTiles.Count, 0);
 
@@ -820,5 +823,121 @@ public class ModelessMoveContinuousTests
         controller.RefreshModelessMoveTiles();
         Assert.IsFalse(controller.CanMoveNow());
         Assert.AreEqual(0, controller.PlayerMove.canMoveTiles.Count);
+    }
+
+    [Test]
+    public void MoveStaminaCost_DeductsPerStep_DiscountAndMinClamp_BlocksWhenInsufficient_AndForcedDashDoNotSpend()
+    {
+        GameMap gameMap = CreateTestGameMap(6, 5);
+        Tile t0 = gameMap.GetTile(1, 2);
+        Tile t1 = gameMap.GetTile(2, 2);
+        Tile t2 = gameMap.GetTile(3, 2);
+        Tile t3 = gameMap.GetTile(4, 2);
+        Tile t4 = gameMap.GetTile(5, 2);
+
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, t0, moveRange: 3);
+        Assert.AreEqual(4, playerChar.CurrentMoveStaminaCost);
+        Assert.AreEqual(12, playerChar.CurStaminaInt);
+        Assert.AreEqual(3, playerChar.GetAffordableMoveTiles());
+
+        // 1. 스텝당 4 스태미나 차감 (12 -> 8 -> 4 -> 0) 및 부족 시 차단
+        Assert.IsTrue(playerChar.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: true));
+        Assert.AreEqual(8, playerChar.CurStaminaInt);
+
+        // 2. 모디파이어 할인 (-1 -> 단가 3) 및 최소 하한 클램프 (-10 -> 최소 1)
+        playerChar.AddOrRefreshStatModifier("RelicDiscount", StatTargetRegistry.MoveStaminaCostId, StatModifierOp.Flat, -1f, StatModifierLifetime.Permanent, 0f, false);
+        Assert.AreEqual(3, playerChar.CurrentMoveStaminaCost);
+        Assert.IsTrue(playerChar.characterMove.StepToTile(t2, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: true));
+        Assert.AreEqual(5, playerChar.CurStaminaInt, "할인 단가 3 적용 시 8 -> 5로 차감되어야 합니다.");
+
+        playerChar.AddOrRefreshStatModifier("HeavyDiscount", StatTargetRegistry.MoveStaminaCostId, StatModifierOp.Flat, -10f, StatModifierLifetime.UntilTurnEnd, 0f, true);
+        Assert.AreEqual(Character.MinMoveStaminaCost, playerChar.CurrentMoveStaminaCost, "이동 비용 할인 중첩 시 최소 하한 1로 클램프되어야 합니다.");
+        playerChar.RemoveStatModifier("HeavyDiscount");
+        playerChar.RemoveStatModifier("RelicDiscount");
+        Assert.AreEqual(4, playerChar.CurrentMoveStaminaCost);
+
+        // 3. AcidZone(+1 이동 비용) 진입 후 잔여 스태미나(1)가 부족하면 다음 스텝 차단
+        playerChar.curStamina = 3f;
+        Assert.AreEqual(0, playerChar.GetAffordableMoveTiles(), "잔여 스태미나 3 < 단가 4이면 이동 가능 칸수는 0이어야 합니다.");
+        Assert.IsFalse(playerChar.characterMove.StepToTile(t3, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: true),
+            "스태미나 부족 시 자발적 이동이 차단되어야 합니다.");
+        Assert.AreSame(t2, playerChar.characterMove.GetCurrentTile());
+        Assert.AreEqual(3, playerChar.CurStaminaInt);
+
+        // 4. 강제 이동(Forced)·순간이동(Teleport)·돌진(Dash)은 이동 스태미나를 차감하지 않음
+        playerChar.curStamina = 6f;
+        playerChar.ForcedMoveInDirection(LookDirection.East, 1, 0f, null, 2.5f, out _);
+        Assert.AreSame(t3, playerChar.characterMove.GetCurrentTile());
+        Assert.AreEqual(6, playerChar.CurStaminaInt, "강제 이동(ForcedMove)은 피격자 스태미나를 차감하면 안 됩니다.");
+
+        Assert.IsTrue(playerChar.characterMove.TeleportToTile(t4));
+        Assert.AreSame(t4, playerChar.characterMove.GetCurrentTile());
+        Assert.AreEqual(6, playerChar.CurStaminaInt, "순간이동(Teleport)은 걷기 스태미나를 차감하면 안 됩니다.");
+
+        int dashed = playerChar.DashToTile(t2);
+        Assert.AreEqual(2, dashed);
+        Assert.AreEqual(6, playerChar.CurStaminaInt, "카드 돌진(Dash)은 걷기 스태미나를 중복 차감하면 안 됩니다.");
+    }
+
+    [Test]
+    public void TileHoverMoveCostPreview_E2E_UpdatesHoverHintAndStaminaBadge_AndClearsOnExitOrTurnEnd()
+    {
+        GameMap gameMap = CreateTestGameMap(6, 5);
+        Tile startTile = gameMap.GetTile(1, 2);
+        Tile step1Tile = gameMap.GetTile(2, 2);
+        Tile step2Tile = gameMap.GetTile(3, 2);
+        Tile wallTile = gameMap.GetTile(1, 4);
+        wallTile.terrainType = TerrainType.Wall;
+
+        Character playerChar = CreateTestCharacter("Player", CharacterFaction.Player, startTile, moveRange: 3);
+        var (player, controller) = CreateTestPlayerController(playerChar);
+        var (battleUI, _, _) = CreateAndBindBattleUI(player, controller);
+        CreateTestBattleManager(controller, BattleState.TurnInProgress);
+
+        // BattleUIPanel에 staminaValueText와 BattleTileHoverHintUI 연결
+        GameObject staminaTextGo = Track(new GameObject("StaminaValueText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        staminaTextGo.transform.SetParent(battleUI.transform, false);
+        TextMeshProUGUI staminaText = staminaTextGo.GetComponent<TextMeshProUGUI>();
+        SetPrivateField(battleUI, "staminaValueText", staminaText);
+
+        GameObject hintGo = Track(new GameObject("TileHoverHint", typeof(RectTransform), typeof(CanvasGroup)));
+        hintGo.transform.SetParent(battleUI.transform, false);
+        BattleTileHoverHintUI hintUI = hintGo.AddComponent<BattleTileHoverHintUI>();
+        GameObject leftLabelGo = Track(new GameObject("LeftActionLabel", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        leftLabelGo.transform.SetParent(hintGo.transform, false);
+        SetPrivateField(hintUI, "leftActionLabel", leftLabelGo.GetComponent<TextMeshProUGUI>());
+        InvokePrivateMethod(hintUI, "Awake");
+        SetPrivateField(battleUI, "tileHoverHintUI", hintUI);
+
+        battleUI.SetTurnActive(true);
+        controller.RefreshModelessMoveTiles();
+        Assert.AreEqual("12", staminaText.text);
+
+        // 1. 1칸 타일 호버: -4, 잔여 8, 예상 이월 4
+        controller.HandleModelessHoverTile(step1Tile, new Vector2(300f, 300f));
+        Assert.IsTrue(hintUI.IsVisible);
+        Assert.AreEqual(4, hintUI.CurrentMoveStaminaCost);
+        Assert.AreEqual("[L] 이동 -4 (잔여 8 · 이월 4) · [R] 회전", hintUI.CurrentHintText);
+        Assert.AreEqual("12 → 8", staminaText.text, "이동 가능 타일 호버 시 스태미나 배지에 잔여 스태미나 프리뷰가 표시되어야 합니다.");
+
+        // 2. 2칸 타일 호버: -8, 잔여 4, 예상 이월 2
+        controller.HandleModelessHoverTile(step2Tile, new Vector2(360f, 300f));
+        Assert.AreEqual(8, hintUI.CurrentMoveStaminaCost);
+        Assert.AreEqual("[L] 이동 -8 (잔여 4 · 이월 2) · [R] 회전", hintUI.CurrentHintText);
+        Assert.AreEqual("12 → 4", staminaText.text);
+
+        // 3. 벽 타일 호버: 이동 비용 프리뷰 해제 및 스태미나 배지 원복
+        controller.HandleModelessHoverTile(wallTile, new Vector2(300f, 420f));
+        Assert.IsTrue(hintUI.IsVisible);
+        Assert.AreEqual(TileHoverHintType.UnmovableTile, hintUI.CurrentHintType);
+        Assert.AreEqual(0, hintUI.CurrentMoveStaminaCost);
+        Assert.AreEqual("12", staminaText.text);
+
+        // 4. 다시 이동 타일 호버 후 턴 종료 -> 힌트 숨김 및 배지 원복
+        controller.HandleModelessHoverTile(step1Tile, new Vector2(300f, 300f));
+        Assert.AreEqual("12 → 8", staminaText.text);
+        controller.OnTurnEnd();
+        Assert.IsFalse(hintUI.IsVisible);
+        Assert.AreEqual("12", staminaText.text);
     }
 }

@@ -2149,7 +2149,7 @@ specialUpgrades:
                 if (Mathf.Abs(a.characterStat.maxHealth - b.characterStat.maxHealth) > 0.0001f) diffs.Add($"{label}: stat.maxHealth");
                 if (Mathf.Abs(a.characterStat.maxStamina - b.characterStat.maxStamina) > 0.0001f) diffs.Add($"{label}: stat.maxStamina");
                 if (Mathf.Abs(a.characterStat.staminaRegenPerSecond - b.characterStat.staminaRegenPerSecond) > 0.0001f) diffs.Add($"{label}: stat.staminaRegenPerSecond");
-                if (a.characterStat.moveRange != b.characterStat.moveRange) diffs.Add($"{label}: stat.moveRange");
+                if (a.characterStat.moveStaminaCost != b.characterStat.moveStaminaCost) diffs.Add($"{label}: stat.moveStaminaCost");
             }
         }
 

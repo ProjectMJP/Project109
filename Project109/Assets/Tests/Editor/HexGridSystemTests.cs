@@ -58,7 +58,7 @@ public class HexGridSystemTests
         var go = Track(new GameObject(name));
         var ch = go.AddComponent<Character>();
         typeof(Character).GetMethod("Awake", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.Invoke(ch, null);
-        ch.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveRange = 3 });
+        ch.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveStaminaCost = 4 });
         if (tile != null)
         {
             ch.transform.position = tile.transform.position;

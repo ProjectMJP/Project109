@@ -125,7 +125,7 @@ public class CardGrowthSystemTests
             maxHealth = 100f,
             maxStamina = 12f,
             staminaRegenPerSecond = 4f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         Player player = new Player(character);

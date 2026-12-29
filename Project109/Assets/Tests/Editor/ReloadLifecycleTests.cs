@@ -80,7 +80,7 @@ public class ReloadLifecycleTests
             maxHealth = 100f,
             maxStamina = 10f,
             staminaRegenPerSecond = 1f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         Player player = new Player(character);
@@ -738,7 +738,7 @@ public class ReloadLifecycleTests
             GameObject charGo = Track(new GameObject("TestStaticEventResetChar"));
             Character target = charGo.AddComponent<Character>();
             InvokePrivateMethod(target, "Awake");
-            target.InitializeStat(new CharacterStat { maxHealth = 20f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+            target.InitializeStat(new CharacterStat { maxHealth = 20f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveStaminaCost = 4 });
             target.curHealth = 20f;
             target.TakeDamage(new DamageInfo(null, target, 30f, DamageFlag.Normal));
 

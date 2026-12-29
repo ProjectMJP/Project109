@@ -142,13 +142,16 @@ public class MoveRoutePreviewTests
         Character character = charGo.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float maxStam = Mathf.Max(12f, Mathf.Max(0, moveRange) * moveCost);
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 10f,
+            maxStamina = maxStam,
             staminaRegenPerSecond = 0f,
-            moveRange = moveRange
+            moveStaminaCost = moveCost
         });
+        character.curStamina = Mathf.Max(0, moveRange) * moveCost;
         character.characterMove.moveSpeed = 0.001f;
         character.currentState = CharacterState.Idle;
         if (startTile != null)

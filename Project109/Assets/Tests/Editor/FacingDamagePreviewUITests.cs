@@ -277,7 +277,7 @@ public class FacingDamagePreviewUITests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 0f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         character.curStamina = 100f;
         character.currentState = CharacterState.Idle;
@@ -652,7 +652,7 @@ public class FacingDamagePreviewUITests
         Character enemyChar = enemyGo.AddComponent<Character>();
         InvokePrivateMethod(enemyChar, "Awake");
         enemyChar.faction = CharacterFaction.Enemy;
-        enemyChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveRange = 3 });
+        enemyChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveStaminaCost = 4 });
         enemyChar.curHealth = 45f;
         enemyChar.characterMove.SetCurrentTile(map.GetTile(1, 1), triggerTileHazards: false);
         _createdCharacters.Add(enemyChar);

@@ -222,8 +222,9 @@ public class CardHoverExitMoveRangeRestoreTests
         typeof(BattleManager).GetProperty("battleState", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, BattleState.TurnInProgress);
         typeof(BattleManager).GetProperty("currentTurnController", BindingFlags.Instance | BindingFlags.Public).SetValue(battleManager, controller);
 
-        playerChar.curStamina = 10f;
-        playerChar.curMoveRange = playerMoveRange;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float staminaForRange = Mathf.Max(0, playerMoveRange) * moveCost;
+        playerChar.curStamina = staminaForRange;
 
         GameObject ttGo = Track(new GameObject("TestTooltipManager", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter)));
         GameObject tooltipTemplatePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefab/UI/TooltipPanel.prefab");
@@ -265,16 +266,17 @@ public class CardHoverExitMoveRangeRestoreTests
         Character character = go.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float staminaBudget = Mathf.Max(12f, Mathf.Max(0, moveRange) * moveCost);
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 10f,
+            maxStamina = staminaBudget,
             staminaRegenPerSecond = 0f,
-            moveRange = moveRange
+            moveStaminaCost = moveCost
         });
         character.curHealth = 100f;
-        character.curStamina = 10f;
-        character.curMoveRange = moveRange;
+        character.curStamina = Mathf.Max(0, moveRange) * moveCost;
         character.isDead = false;
         character.currentState = CharacterState.Idle;
 

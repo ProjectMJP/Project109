@@ -227,13 +227,15 @@ public class BattleMapMoveBlockTests
         Character character = charGo.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
             maxStamina = 120f,
             staminaRegenPerSecond = 40f,
-            moveRange = moveRange
+            moveStaminaCost = moveCost
         });
+        character.curStamina = Mathf.Max(0, moveRange) * moveCost;
         character.currentState = CharacterState.Idle;
         if (startTile != null && character.characterMove != null)
         {
@@ -805,6 +807,7 @@ public class BattleMapMoveBlockTests
         sideHud.gameObject.SetActive(true);
         stageManager.currentMapState = MapState.Battle;
 
+        playerChar.curStamina = playerChar.curCharacterStat.maxStamina;
         battleManager.RequestTurnStart(playerChar);
         PlayerBattleMove playerMove = GetPrivateField<PlayerBattleMove>(battleController, "playerMove");
         Assert.AreEqual(PlayerControlState.Normal, battleController.controlState);

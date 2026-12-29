@@ -252,7 +252,7 @@ public class ExploreMapAndWeaponClassTests
     {
         GameObject charGo = Track(new GameObject("TestPlayerChar_WeaponClear"));
         Character character = charGo.AddComponent<Character>();
-        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveStaminaCost = 4 });
         Player player = new Player(character);
 
         Assert.IsFalse(player.MarkWeaponClassCleared(WeaponClassRegistry.CommonKey));
@@ -706,7 +706,7 @@ public class ExploreMapAndWeaponClassTests
         // 2. 실제 런 세션 구성 (GameSceneManager + Player + RunManager)
         GameObject charGo = Track(new GameObject("TestPlayerChar_SaveSeed"));
         Character character = charGo.AddComponent<Character>();
-        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveStaminaCost = 4 });
         Player player = new Player(character);
 
         GameObject gsmGo = Track(new GameObject("TestGameSceneManager_SaveSeed"));
@@ -1223,7 +1223,7 @@ public class ExploreMapAndWeaponClassTests
         // 4. 세이브 왕복(string 키 고정 직렬화) 및 유저 모드 제거 시 고아 ID 방어 검증
         GameObject charGo = Track(new GameObject("TestChar_ModWeaponSave"));
         Character character = charGo.AddComponent<Character>();
-        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+        character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveStaminaCost = 4 });
         Player player = new Player(character);
         player.selectedStarterKitId = "reaper_starter";
         player.CurrentWeaponClass = reaperKey;

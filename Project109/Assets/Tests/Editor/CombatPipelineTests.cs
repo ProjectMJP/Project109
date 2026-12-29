@@ -24,7 +24,7 @@ public class CombatPipelineTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 10f,
-            moveRange = 2,
+            moveStaminaCost = 4,
         });
     }
 
@@ -309,17 +309,22 @@ public class CombatPipelineTests
     }
 
     [Test]
-    public void ResetMoveStat_RestoresCurMoveRangeToStatMoveRange()
+    public void MoveStaminaCost_ComputesAffordableTilesAndRespectsMinClamp()
     {
-        // Arrange: 초기 moveRange(2)에서 이동으로 소모된 상태 시뮬레이션
-        Assert.AreEqual(2, _character.curMoveRange);
-        _character.curMoveRange = 0;
+        // Arrange: maxStamina=12, moveStaminaCost=4 기준
+        _character.curStamina = 12f;
+        Assert.AreEqual(4, _character.CurrentMoveStaminaCost);
+        Assert.AreEqual(3, _character.GetAffordableMoveTiles());
 
-        // Act: 턴 시작 시 이동력 리셋
-        _character.ResetMoveStat();
+        // Act: 이동 비용 할인 모디파이어 중첩 시 최소 하한 1로 클램프
+        _character.AddOrRefreshStatModifier("TestDiscount", StatTargetRegistry.MoveStaminaCostId, StatModifierOp.Flat, -10f, StatModifierLifetime.UntilTurnEnd, 0f, true);
+        Assert.AreEqual(Character.MinMoveStaminaCost, _character.CurrentMoveStaminaCost);
+        Assert.AreEqual(12, _character.GetAffordableMoveTiles());
 
-        // Assert: 기본 moveRange(2)로 복원
-        Assert.AreEqual(2, _character.curMoveRange);
+        // 턴 종료 만료 후 기본 이동 비용 4로 복원
+        _character.ExpireTurnEndModifiers();
+        Assert.AreEqual(4, _character.CurrentMoveStaminaCost);
+        Assert.AreEqual(3, _character.GetAffordableMoveTiles());
     }
 
     private sealed class FixedMultiplierTakeDamageListener : IOnBeforeTakeDamage
@@ -481,7 +486,7 @@ public class CombatPipelineTests
             Character caster = casterGo.AddComponent<Character>();
             typeof(Character).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(caster, null);
             caster.faction = CharacterFaction.Player;
-            caster.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 120f, staminaRegenPerSecond = 40f, moveRange = 3 });
+            caster.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 120f, staminaRegenPerSecond = 40f, moveStaminaCost = 4 });
 
             var cardData = new CardData
             {
@@ -505,7 +510,7 @@ public class CombatPipelineTests
 
         // 4. 상한 오픈 검증: 10배 배율 정상 적용
         _character.curHealth = 500f;
-        _character.InitializeStat(new CharacterStat { maxHealth = 500f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveRange = 2 });
+        _character.InitializeStat(new CharacterStat { maxHealth = 500f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveStaminaCost = 4 });
         var highMultInfo = new DamageInfo(null, _character, 20f, DamageFlag.Normal);
         highMultInfo.damageMultiplier = 10f;
         DamageInfo highResult = _character.TakeDamage(highMultInfo);
@@ -743,7 +748,7 @@ public class CombatPipelineTests
         Character caster = casterGo.AddComponent<Character>();
         try
         {
-            caster.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveRange = 3 });
+            caster.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 10f, moveStaminaCost = 4 });
             caster.nextAttackFlatDamageBonusThisTurn = 12;
 
             DamageInfo preCanceled = new DamageInfo(caster, _character, 15f, DamageFlag.Cancel);

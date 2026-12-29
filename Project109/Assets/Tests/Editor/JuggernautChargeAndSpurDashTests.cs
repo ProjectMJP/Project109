@@ -122,7 +122,7 @@ public class JuggernautChargeAndSpurDashTests
             maxHealth = hp,
             maxStamina = 120f,
             staminaRegenPerSecond = 40f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         if (startTile != null)
@@ -147,7 +147,7 @@ public class JuggernautChargeAndSpurDashTests
             maxHealth = hp,
             maxStamina = 120f,
             staminaRegenPerSecond = 30f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         if (startTile != null)
@@ -266,9 +266,10 @@ public class JuggernautChargeAndSpurDashTests
         ch.characterMove.SetFacingDirection(LookDirection.East, true);
         Character enemy = CreateTestEnemy("WallEnemy", enemyTile, hp: 100f);
 
+        ch.curStamina = 12f;
         ch.TakeEffect(ch, "Juggernaut", 1, 1f);
         Assert.IsTrue(ch.isJuggernautActive, "Juggernaut 부여 시 isJuggernautActive가 true여야 합니다.");
-        Assert.AreEqual(0, ch.curMoveRange, "Juggernaut 부여 시 이동력이 0이어야 합니다.");
+        Assert.AreEqual(0, ch.GetAffordableMoveTiles(), "Juggernaut 부여 시 자발적 이동 가능 칸수가 0이어야 합니다.");
 
         // 벽 충돌 검증: 직전 카드 총 피해 20 -> 벽 충돌 50% = 10
         Card strike = CreateCoreCard("검격", ch);

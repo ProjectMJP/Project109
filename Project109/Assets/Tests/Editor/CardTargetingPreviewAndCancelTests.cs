@@ -207,7 +207,7 @@ public class CardTargetingPreviewAndCancelTests
             maxHealth = 100f,
             maxStamina = 10f,
             staminaRegenPerSecond = 0f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         character.curStamina = 10f;
         character.currentState = CharacterState.Idle;

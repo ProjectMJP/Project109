@@ -350,7 +350,7 @@ public class PerformanceAndSrpOptimizationTests
             maxHealth = 100f,
             maxStamina = 10f,
             staminaRegenPerSecond = 0f,
-            moveRange = 2
+            moveStaminaCost = 4
         });
         caster.curStamina = 10f;
 

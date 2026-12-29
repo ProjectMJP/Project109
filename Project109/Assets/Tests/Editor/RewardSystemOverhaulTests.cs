@@ -276,7 +276,7 @@ public class RewardSystemOverhaulTests
         Character playerChar = charGo.AddComponent<Character>();
         InvokePrivateMethod(playerChar, "Awake");
         playerChar.faction = CharacterFaction.Player;
-        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveStaminaCost = 4 });
         Player player = new Player(playerChar);
         player.InitBattleDeck();
         _createdPlayers.Add(player);

@@ -100,7 +100,7 @@ public class RunResetAndMapPersistenceTests
             maxHealth = 100f,
             maxStamina = 120f,
             staminaRegenPerSecond = 40f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         Player player = new Player(character);
@@ -392,7 +392,7 @@ public class RunResetAndMapPersistenceTests
                 maxHealth = 95f,
                 maxStamina = 120f,
                 staminaRegenPerSecond = 40f,
-                moveRange = 3
+                moveStaminaCost = 4
             }
         };
 

@@ -109,7 +109,7 @@ public class CombatHotpathZeroAllocAndGuardrailTests
             maxHealth = maxHp,
             maxStamina = maxStamina,
             staminaRegenPerSecond = staminaRegen,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         ch.curHealth = maxHp;
         ch.curStamina = 0f;

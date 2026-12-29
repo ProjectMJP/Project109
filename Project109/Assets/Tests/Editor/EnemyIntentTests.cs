@@ -195,7 +195,7 @@ public class EnemyIntentTests
                 maxHealth = 60f,
                 maxStamina = 100f,
                 staminaRegenPerSecond = 25f,
-                moveRange = 2
+                moveStaminaCost = 35
             }
         };
         const string guardLua = @"
@@ -330,7 +330,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
@@ -399,7 +399,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
@@ -450,7 +450,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
@@ -494,7 +494,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[1][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
@@ -562,7 +562,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[1][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
@@ -605,14 +605,14 @@ public class EnemyIntentTests
         List<List<Tile>> tileMap = gameMap.GetTileMap();
 
         NPCUnitData guardData = LoadEnemyData("SkeletonGuard");
-        guardData.characterStat.moveRange = 0;
+        guardData.characterStat.moveStaminaCost = 200;
 
         Character player = CreateCombatCharacter("Player", CharacterFaction.Player, new CharacterStat
         {
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[3][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
@@ -666,7 +666,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[2][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[1][2]);
@@ -714,7 +714,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[4][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
@@ -752,12 +752,11 @@ public class EnemyIntentTests
             "조기 종료 후 다음 턴 의도가 강제 고정되지 않고 현재 턴 규칙에 맞게 재결정되어야 합니다.");
         Assert.AreEqual(EnemyIntentType.Defend, guard.CurrentIntent.intentType);
 
-        // 다음 턴 시작 시 이동력 이월 보너스 없이 기본 moveRange로 초기화되는지 검증
-        guard.curMoveRange = 0;
+        // 다음 턴 시작 시 이동 스태미나 단가 및 가용 이동 칸수 기준이 정상 유지되는지 검증
         guard.curStamina = guard.curCharacterStat.maxStamina;
         battleManager.RequestTurnStart(guard);
-        Assert.AreEqual(guardData.characterStat.moveRange, guard.curMoveRange,
-            "적 AI 조기 종료 시 추가 이동력 이월 보너스는 부여되지 않아야 합니다.");
+        Assert.AreEqual(guardData.characterStat.moveStaminaCost, guard.CurrentMoveStaminaCost,
+            "적 AI 조기 종료 후에도 기본 이동 스태미나 단가가 변조 없이 유지되어야 합니다.");
     }
 
     [Test]
@@ -772,7 +771,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[3][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
@@ -849,7 +848,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[4][2]);
 
         Character guard = CreateCombatCharacter("SkeletonGuard", CharacterFaction.Enemy, guardData.characterStat, tileMap[0][2]);
@@ -885,7 +884,7 @@ public class EnemyIntentTests
             maxHealth = 100f,
             maxStamina = 120f,
             staminaRegenPerSecond = 40f,
-            moveRange = 3
+            moveStaminaCost = 4
         }, tileMap[6][2]);
 
         Character shield = CreateCombatCharacter("AmnesiacShieldbearer", CharacterFaction.Enemy, shieldData.characterStat, tileMap[0][2]);

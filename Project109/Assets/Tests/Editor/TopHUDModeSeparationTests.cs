@@ -419,7 +419,7 @@ public class TopHUDModeSeparationTests
         GameObject playerCharGo = Track(new GameObject("[TestPlayerCharacter]"));
         Character playerChar = playerCharGo.AddComponent<Character>();
         InvokePrivateMethod(playerChar, "Awake");
-        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveStaminaCost = 4 });
         playerChar.curHealth = 60f;
         gsm.player = new Player(playerChar);
         gsm.SetInDungeonState(true);
@@ -663,7 +663,7 @@ public class TopHUDModeSeparationTests
         GameObject playerCharGo = Track(new GameObject("[TestPlayerCharacter]"));
         Character playerChar = playerCharGo.AddComponent<Character>();
         InvokePrivateMethod(playerChar, "Awake");
-        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveRange = 3 });
+        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, staminaRegenPerSecond = 20f, moveStaminaCost = 4 });
         gsm.player = new Player(playerChar);
         gsm.SetInDungeonState(true);
 

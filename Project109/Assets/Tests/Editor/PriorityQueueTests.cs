@@ -334,13 +334,13 @@ public class PriorityQueueTests
             OpenAxial(3, 3);
 
             Character enemy = CreateMover("EqualCostEnemy", cleanup);
-            enemy.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveRange = 4 });
+            enemy.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveStaminaCost = 4 });
             enemy.characterMove.SetCurrentTile(start);
             start.occupyingCharacter = enemy;
 
             Character player = CreateMover("EqualCostPlayer", cleanup);
             player.faction = CharacterFaction.Player;
-            player.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveRange = 4 });
+            player.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 100f, moveStaminaCost = 4 });
             player.characterMove.SetCurrentTile(playerTile);
             playerTile.occupyingCharacter = player;
 
@@ -384,7 +384,7 @@ public class PriorityQueueTests
             Tile optimal = AIPositionPlanner.PlanOptimalPosition(enemy, player, meleeCard, gameMap);
             Assert.AreSame(target, optimal);
 
-            Tile clamped = AIPositionPlanner.GetClampedMoveTarget(enemy, optimal, gameMap, moveRangeOverride: 4);
+            Tile clamped = AIPositionPlanner.GetClampedMoveTarget(enemy, optimal, gameMap, moveStepBudgetOverride: 4);
             Assert.AreSame(target, clamped, "PlanOptimalPosition 직후 GetClampedMoveTarget은 Dijkstra 최소 스텝(4칸) 캐시를 활용해 목적지에 도달해야 합니다.");
         }
         finally

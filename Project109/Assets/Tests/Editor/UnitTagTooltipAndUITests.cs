@@ -126,7 +126,7 @@ public class UnitTagTooltipAndUITests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         c.curStamina = 50f;
         _createdCharacters.Add(c);

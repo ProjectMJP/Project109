@@ -32,7 +32,7 @@ public class TwoClockEffectsTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 10f,
-            moveRange = 3,
+            moveStaminaCost = 4,
         });
         _caster.effectManager = new EffectManager(_caster);
         _caster.curStamina = 100f;
@@ -44,7 +44,7 @@ public class TwoClockEffectsTests
             maxHealth = 100f,
             maxStamina = 100f,
             staminaRegenPerSecond = 10f,
-            moveRange = 3,
+            moveStaminaCost = 4,
         });
         _target.effectManager = new EffectManager(_target);
         _target.curStamina = 100f;
@@ -376,16 +376,16 @@ public class TwoClockEffectsTests
         Assert.AreEqual(70f, _target.curStamina, 0.001f);
         Assert.AreEqual(0, _target.effectManager.GetEffects().Count);
 
-        // [P0-04] Stun은 Time 시계로 전환되어 OnTurnStart에서 스태미나/이동력 강제 0 처리하지 않고, 재부여 시 최댓값(Max) 갱신만 허용
+        // [P0-04] Stun은 Time 시계로 전환되어 OnTurnStart에서 스태미나 강제 0 처리하지 않고, 재부여 시 최댓값(Max) 갱신만 허용
         _target.curStamina = 80f;
-        _target.curMoveRange = 3;
         Effect stun = CreateAndAttachEffect(_target, _caster, "Stun", 2, 2.0f);
         Assert.AreEqual(1, stun.currentStack);
         Assert.AreEqual(2.0f, stun.currentDuration, 0.001f);
         CombatEventDispatcher.DispatchTurnStart(_target.eventBus);
         Assert.AreEqual(80f, _target.curStamina, 0.001f);
-        Assert.AreEqual(3, _target.curMoveRange);
+        Assert.AreEqual(0, _target.GetAffordableMoveTiles(), "기절 중에는 자발적 이동이 차단되어야 합니다.");
         _target.effectManager.RemoveEffect(stun);
+        Assert.AreEqual(20, _target.GetAffordableMoveTiles(), "기절 해제 시 보유 스태미나 기준 가용 이동 칸수가 복원되어야 합니다.");
 
         // Fortress: 단일 실드 풀의 다음 턴 시작 전량 소멸을 1회 억제(retainShieldNextTurn)
         _target.TakeShield(new ShieldInfo(_target, _target, 25f, 1));

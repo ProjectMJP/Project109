@@ -262,7 +262,7 @@ public class StageSaveVariationConsistencyTests
             maxHealth = 100f,
             maxStamina = 120f,
             staminaRegenPerSecond = 40f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         return character;
     }
@@ -331,7 +331,7 @@ public class StageSaveVariationConsistencyTests
                         maxHealth = 40f,
                         maxStamina = 100f,
                         staminaRegenPerSecond = 20f,
-                        moveRange = 2
+                        moveStaminaCost = 4
                     }
                 };
             }

@@ -265,7 +265,7 @@ public class LuaEnvShutdownLifecycleTests
         Character playerChar = playerGo.AddComponent<Character>();
         InvokePrivateMethod(playerChar, "Awake");
         playerChar.faction = CharacterFaction.Player;
-        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 10f, staminaRegenPerSecond = 1f, moveRange = 3 });
+        playerChar.InitializeStat(new CharacterStat { maxHealth = 100f, maxStamina = 10f, staminaRegenPerSecond = 1f, moveStaminaCost = 4 });
 
         Player player = new Player(playerChar);
         gsm.player = player;
@@ -323,7 +323,7 @@ public class LuaEnvShutdownLifecycleTests
             }
         }
         Assert.IsNotNull(enemyData, "Core 모드에 Lua AI를 가진 적이 1종 이상 필요합니다.");
-        enemyChar.InitializeStat(enemyData.characterStat ?? new CharacterStat { maxHealth = 50f, maxStamina = 10f, staminaRegenPerSecond = 1f, moveRange = 2 });
+        enemyChar.InitializeStat(enemyData.characterStat ?? new CharacterStat { maxHealth = 50f, maxStamina = 10f, staminaRegenPerSecond = 1f, moveStaminaCost = 4 });
 
         NPCUnitController enemyCtrl = new NPCUnitController(enemyChar, enemyData);
         enemyCtrl.EvaluateNextIntent();

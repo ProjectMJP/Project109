@@ -175,16 +175,17 @@ public class ModelessMoveAndRightClickRotateTests
         Character character = go.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float maxStam = Mathf.Max(12f, Mathf.Max(0, moveRange) * moveCost);
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 10f,
+            maxStamina = maxStam,
             staminaRegenPerSecond = 0f,
-            moveRange = moveRange
+            moveStaminaCost = moveCost
         });
         character.curHealth = 100f;
-        character.curStamina = 10f;
-        character.curMoveRange = moveRange;
+        character.curStamina = Mathf.Max(0, moveRange) * moveCost;
         character.isDead = false;
         character.currentState = CharacterState.Idle;
 
@@ -426,6 +427,7 @@ public class ModelessMoveAndRightClickRotateTests
         PlayerBattleController controller = new PlayerBattleController(player);
         _createdControllers.Add(controller);
         CreateBattleContext(controller, enemyChar);
+        playerChar.curStamina = 4f;
         controller.OnTurnStart();
 
         GameObject canvasGo = Track(new GameObject("HintTestCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler)));
@@ -436,11 +438,12 @@ public class ModelessMoveAndRightClickRotateTests
         InvokePrivateMethod(hintUI, "Awake");
         controller.OnTileHoverHintChanged += hintUI.ApplyState;
 
-        // 1. 이동 가능 타일 -> [L] 이동 · [R] 회전
+        // 1. 이동 가능 타일 -> [L] 이동 -4 (잔여 0 · 이월 0) · [R] 회전
         controller.HandleModelessHoverTile(movableTile, new Vector2(400f, 400f));
         Assert.IsTrue(hintUI.IsVisible);
         Assert.AreEqual(TileHoverHintType.MovableTile, hintUI.CurrentHintType);
-        Assert.AreEqual("[L] 이동 · [R] 회전", hintUI.CurrentHintText);
+        Assert.AreEqual(4, hintUI.CurrentMoveStaminaCost);
+        Assert.AreEqual("[L] 이동 -4 (잔여 0 · 이월 0) · [R] 회전", hintUI.CurrentHintText);
 
         // 2. 적 타일 -> [L] 록온 · [R] 회전
         controller.HandleModelessHoverTile(enemyTile, new Vector2(500f, 400f));

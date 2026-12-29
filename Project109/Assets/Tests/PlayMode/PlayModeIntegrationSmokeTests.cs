@@ -290,11 +290,11 @@ public class PlayModeIntegrationSmokeTests
 
             object stat = Activator.CreateInstance(statType);
             PlayModeRuntimeBridge.SetMember(stat, "maxHealth", 100f);
-            PlayModeRuntimeBridge.SetMember(stat, "maxStamina", 100f);
-            PlayModeRuntimeBridge.SetMember(stat, "staminaRegenPerSecond", 10f);
-            PlayModeRuntimeBridge.SetMember(stat, "moveRange", 3);
+            PlayModeRuntimeBridge.SetMember(stat, "maxStamina", 12f);
+            PlayModeRuntimeBridge.SetMember(stat, "staminaRegenPerSecond", 4f);
+            PlayModeRuntimeBridge.SetMember(stat, "moveStaminaCost", 4);
             PlayModeRuntimeBridge.Invoke(character, "InitializeStat", stat);
-            PlayModeRuntimeBridge.SetMember(character, "curMoveRange", 3);
+            PlayModeRuntimeBridge.SetMember(character, "curStamina", 12f);
 
             object charMove = PlayModeRuntimeBridge.GetMember(character, "characterMove");
             Assert.IsNotNull(charMove, "PlayMode에서 Character.Awake 이후 characterMove가 초기화되어야 합니다.");
@@ -325,7 +325,7 @@ public class PlayModeIntegrationSmokeTests
             Assert.AreSame(tile1, PlayModeRuntimeBridge.Invoke(charMove, "GetCurrentTile"), "이동 완료 후 현재 타일이 도착 타일로 갱신되어야 합니다.");
             Assert.IsNull(PlayModeRuntimeBridge.GetMember(tile0, "occupyingCharacter"), "이전 타일 점유자가 해제되어야 합니다.");
             Assert.AreSame(character, PlayModeRuntimeBridge.GetMember(tile1, "occupyingCharacter"), "도착 타일 점유자가 갱신되어야 합니다.");
-            Assert.AreEqual(2, (int)PlayModeRuntimeBridge.GetMember(character, "curMoveRange"), "1칸 스텝 이동 시 curMoveRange가 1 차감되어야 합니다.");
+            Assert.AreEqual(8, (int)PlayModeRuntimeBridge.GetMember(character, "CurStaminaInt"), "1칸 스텝 이동 시 이동 비용 4가 스태미나에서 차감(12 -> 8)되어야 합니다.");
             Assert.AreEqual(0, _capturedErrors.Count, "전투 스텝 이동 스모크 중 콘솔 에러가 0건이어야 합니다:\n" + string.Join("\n", _capturedErrors));
         }
         finally

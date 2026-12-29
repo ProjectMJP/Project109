@@ -204,7 +204,7 @@ public class CodebaseAuditCriticalFixesTests
             maxHealth = maxHp,
             maxStamina = 100f,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         return character;
     }

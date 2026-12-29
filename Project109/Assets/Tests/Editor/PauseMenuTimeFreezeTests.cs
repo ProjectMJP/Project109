@@ -148,7 +148,7 @@ public class PauseMenuTimeFreezeTests
             maxHealth = 100f,
             maxStamina = maxStamina,
             staminaRegenPerSecond = regenPerSecond,
-            moveRange = 3,
+            moveStaminaCost = 4,
         });
         return character;
     }

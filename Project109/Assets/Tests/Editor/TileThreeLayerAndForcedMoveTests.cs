@@ -180,13 +180,16 @@ public class TileThreeLayerAndForcedMoveTests
         Character character = go.AddComponent<Character>();
         InvokePrivateMethod(character, "Awake");
         character.faction = faction;
+        int moveCost = CharacterStat.DefaultMoveStaminaCost;
+        float maxStam = Mathf.Max(12f, Mathf.Max(0, moveRange) * moveCost);
         character.InitializeStat(new CharacterStat
         {
             maxHealth = maxHp,
-            maxStamina = 100f,
-            staminaRegenPerSecond = 10f,
-            moveRange = moveRange
+            maxStamina = maxStam,
+            staminaRegenPerSecond = 4f,
+            moveStaminaCost = moveCost
         });
+        character.curStamina = Mathf.Max(0, moveRange) * moveCost;
         character.characterMove.SetCurrentTile(startTile, triggerTileHazards: false);
         go.transform.position = startTile.transform.position;
         return character;
@@ -553,7 +556,7 @@ public class TileThreeLayerAndForcedMoveTests
                 maxHealth = 45f,
                 maxStamina = 100f,
                 staminaRegenPerSecond = 30f,
-                moveRange = 3
+                moveStaminaCost = 4
             }
         };
         const string warriorLua = @"
@@ -638,15 +641,17 @@ public class TileThreeLayerAndForcedMoveTests
         t2.SetTrap(t2Trap);
         t2.AddOrRefreshZone(t2Zone);
 
-        // Step 1 (t0 -> t1): 출혈 미보유 상태에서 함정으로 출혈 획득 -> HP 50 유지 (소급 피해 없음)
-        Assert.IsTrue(unit.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: true));
+        // Step 1 (t0 -> t1): 출혈 미보유 상태에서 함정으로 출혈 획득 -> HP 50 유지 (소급 피해 없음), 이동 스태미나 4 차감(12 -> 8)
+        Assert.IsTrue(unit.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: true));
         Assert.AreEqual(50f, unit.curHealth, 0.001f, "함정에서 새로 얻은 출혈은 해당 스텝에 소급 적용되면 안 됩니다.");
-        Assert.AreEqual(2, unit.curMoveRange);
+        Assert.AreEqual(8, unit.CurStaminaInt);
+        Assert.AreEqual(2, unit.GetAffordableMoveTiles());
 
-        // Step 2 (t1 -> t2): 진입 전 기존 출혈 3 먼저 적용(50 -> 47) 후 함정 -> 장판 순 발동
-        Assert.IsTrue(unit.characterMove.StepToTile(t2, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: true));
+        // Step 2 (t1 -> t2): 진입 전 기존 출혈 3 먼저 적용(50 -> 47) 후 함정 -> 장판 순 발동, 이동 스태미나 4 차감(8 -> 4)
+        Assert.IsTrue(unit.characterMove.StepToTile(t2, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: true));
         Assert.AreEqual(47f, unit.curHealth, 0.001f);
-        Assert.AreEqual(1, unit.curMoveRange);
+        Assert.AreEqual(4, unit.CurStaminaInt);
+        Assert.AreEqual(1, unit.GetAffordableMoveTiles());
         CollectionAssert.AreEqual(new[] { "T1_Trap", "T2_Trap(hp=47)", "T2_Zone(hp=47)" }, order);
     }
 
@@ -669,17 +674,17 @@ public class TileThreeLayerAndForcedMoveTests
         });
         t1.SetTrap(rootTrap);
 
-        // 3칸 이동 중 1칸째(t1)에서 Root 획득 -> StepToTile이 false를 반환하여 즉시 중단, 이동력은 실제 이동한 1칸만 차감 (3 -> 2)
-        bool canContinue = unit.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveRange: true);
+        // 3칸 이동 중 1칸째(t1)에서 Root 획득 -> StepToTile이 false를 반환하여 즉시 중단, 스태미나는 실제 이동한 1칸분(4)만 차감 (12 -> 8)
+        bool canContinue = unit.characterMove.StepToTile(t1, MoveFlag.Normal, triggerTileHazards: true, consumeMoveStamina: true);
         Assert.IsFalse(canContinue, "자발 이동 중 Root 획득 시 즉시 이동이 중단되어야 합니다.");
         Assert.IsTrue(unit.IsRooted());
-        Assert.AreEqual(2, unit.curMoveRange, "실제 이동한 1칸만 curMoveRange에서 차감되어야 합니다.");
+        Assert.AreEqual(8, unit.CurStaminaInt, "실제 이동한 1칸분(4)만 스태미나에서 차감되어야 합니다.");
         Assert.AreSame(t1, unit.characterMove.GetCurrentTile());
 
-        // Root 상태에서도 강제 이동(MoveFlag.Forced: 넉백 2칸)은 정상 허용되어야 함 (t1 -> t3)
+        // Root 상태에서도 강제 이동(MoveFlag.Forced: 넉백 2칸)은 정상 허용되며 피격자 스태미나를 차감하지 않아야 함 (t1 -> t3)
         unit.ForcedMoveInDirection(LookDirection.East, 2, 0f, null, 2.5f, out _);
         Assert.AreSame(t3, unit.characterMove.GetCurrentTile(), "Root 상태에서도 강제 이동(MoveFlag.Forced)은 정상 허용되어야 합니다.");
-        Assert.AreEqual(2, unit.curMoveRange, "강제 이동은 curMoveRange를 차감하지 않아야 합니다.");
+        Assert.AreEqual(8, unit.CurStaminaInt, "강제 이동은 피격자의 스태미나를 차감하지 않아야 합니다.");
     }
 
     [Test]

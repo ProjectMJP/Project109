@@ -285,7 +285,7 @@ public class CameraCoreControlsTests
             maxHealth = 100f,
             maxStamina = maxStamina,
             staminaRegenPerSecond = 0f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         character.curStamina = curStamina;
         character.currentState = CharacterState.Idle;

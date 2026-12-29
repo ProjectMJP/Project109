@@ -376,7 +376,7 @@ public class AudioManagerPipelineTests
             maxHealth = 10f,
             maxStamina = 10f,
             staminaRegenPerSecond = 0f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
 
         target.TakeShield(target, 5f);

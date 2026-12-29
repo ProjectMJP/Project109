@@ -633,7 +633,7 @@ public class ExploreMapSerializationTests
             GameObject charGo = new GameObject("TestChar_VolcanoSave");
             createdObjects.Add(charGo);
             Character character = charGo.AddComponent<Character>();
-            character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveRange = 3 });
+            character.InitializeStat(new CharacterStat { maxHealth = 100, maxStamina = 120, staminaRegenPerSecond = 40, moveStaminaCost = 4 });
             Player player = new Player(character);
 
             GameObject gsmGo = new GameObject("TestGSM_VolcanoSave");

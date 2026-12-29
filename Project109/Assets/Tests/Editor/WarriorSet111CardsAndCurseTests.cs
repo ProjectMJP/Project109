@@ -92,7 +92,7 @@ public class WarriorSet111CardsAndCurseTests
         }
     }
 
-    private Character CreateCharacter(string name, CharacterFaction faction, float maxHp = 100f, float maxStamina = 12f, float regen = 4f, int moveRange = 3)
+    private Character CreateCharacter(string name, CharacterFaction faction, float maxHp = 100f, float maxStamina = 12f, float regen = 4f, int moveStaminaCost = 4)
     {
         GameObject go = new GameObject(name);
         _createdObjects.Add(go);
@@ -104,7 +104,7 @@ public class WarriorSet111CardsAndCurseTests
             maxHealth = maxHp,
             maxStamina = maxStamina,
             staminaRegenPerSecond = regen,
-            moveRange = moveRange
+            moveStaminaCost = moveStaminaCost
         });
         ch.curStamina = maxStamina;
         return ch;
@@ -379,7 +379,6 @@ public class WarriorSet111CardsAndCurseTests
 
         // 망각의 족쇄 손패 보유 -> 스태미나 이월 비율 0
         playerChar.curStamina = 6f;
-        playerChar.curMoveRange = 0;
         TurnEndStaminaInfo turnEndInfo = playerChar.CalculateTurnEndStamina();
         Assert.AreEqual(0f, turnEndInfo.carryOverRatio, 0.001f);
 

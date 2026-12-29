@@ -296,12 +296,11 @@ public class BattleCameraFocusAndUIIntegrationTests
         character.InitializeStat(new CharacterStat
         {
             maxHealth = 100f,
-            maxStamina = 10f,
+            maxStamina = 20f,
             staminaRegenPerSecond = 0f,
-            moveRange = 5
+            moveStaminaCost = 4
         });
-        character.curStamina = 10f;
-        character.curMoveRange = 5;
+        character.curStamina = 20f;
         character.currentState = CharacterState.Idle;
 
         if (startTile != null)

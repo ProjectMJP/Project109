@@ -57,7 +57,7 @@ public class BattleResolutionBarrierTests
             maxHealth = maxHp,
             maxStamina = 100f,
             staminaRegenPerSecond = 10f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         return c;
     }

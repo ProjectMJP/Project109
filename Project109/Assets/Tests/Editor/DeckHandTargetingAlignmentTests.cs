@@ -102,7 +102,7 @@ public class DeckHandTargetingAlignmentTests
             maxHealth = 100f,
             maxStamina = maxStamina,
             staminaRegenPerSecond = 20f,
-            moveRange = 3
+            moveStaminaCost = 4
         });
         c.curStamina = maxStamina;
         return c;
