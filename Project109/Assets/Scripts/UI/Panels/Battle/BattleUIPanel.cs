@@ -34,9 +34,13 @@ public class BattleUIPanel : UIPanelBase
     [Header("Tile Hover Hint")]
     [SerializeField] private BattleTileHoverHintUI tileHoverHintUI;
 
+    [Header("Move Path Cost Overlay")]
+    [SerializeField] private BattleMovePathCostOverlayUI movePathCostOverlayUI;
+
     public BattleHandPanel HandPanel => battleHandPanel;
     public BattleFacingLockIndicator FacingLockIndicator => facingLockIndicator;
     public BattleTileHoverHintUI TileHoverHintUI => tileHoverHintUI;
+    public BattleMovePathCostOverlayUI MovePathCostOverlayUI => movePathCostOverlayUI;
     public UnityEngine.UI.Button EndTurnButton => endTurnButton;
     public GameObject StaminaBadgeContainer => staminaBadgeContainer;
     public TMPro.TextMeshProUGUI StaminaValueText => staminaValueText;
@@ -64,6 +68,7 @@ public class BattleUIPanel : UIPanelBase
     private int _tileMoveHoverRemaining = 0;
     private int _lastDisplayedStamina = int.MinValue;
     private int _lastDisplayedPreviewStamina = int.MinValue;
+    private int _lastDisplayedMoveCost = int.MinValue;
     private bool _lastDisplayedHoverState = false;
 
     /// <summary>
@@ -90,6 +95,11 @@ public class BattleUIPanel : UIPanelBase
         if (tileHoverHintUI != null)
         {
             tileHoverHintUI.Hide();
+        }
+
+        if (movePathCostOverlayUI != null)
+        {
+            movePathCostOverlayUI.Hide();
         }
 
         if (facingLockIndicator == null)
@@ -212,6 +222,16 @@ public class BattleUIPanel : UIPanelBase
             BattleTimelinePanel.Instance.ClearMoveHoverPreview();
         }
 
+        if (BattleSideUnitHUDPanel.Instance != null)
+        {
+            BattleSideUnitHUDPanel.Instance.ClearStaminaCostPreview();
+        }
+
+        if (movePathCostOverlayUI != null)
+        {
+            movePathCostOverlayUI.Hide();
+        }
+
         base.OnClose();
     }
 
@@ -250,6 +270,16 @@ public class BattleUIPanel : UIPanelBase
         {
             BattleTimelinePanel.Instance.SetEndTurnHoverPreview(false);
             BattleTimelinePanel.Instance.ClearMoveHoverPreview();
+        }
+
+        if (BattleSideUnitHUDPanel.Instance != null)
+        {
+            BattleSideUnitHUDPanel.Instance.ClearStaminaCostPreview();
+        }
+
+        if (movePathCostOverlayUI != null)
+        {
+            movePathCostOverlayUI.Hide();
         }
     }
 
@@ -317,6 +347,30 @@ public class BattleUIPanel : UIPanelBase
             else
             {
                 BattleTimelinePanel.Instance.ClearMoveHoverPreview();
+            }
+        }
+
+        if (BattleSideUnitHUDPanel.Instance != null)
+        {
+            if (showTileMovePreview && _boundCharacter != null)
+            {
+                BattleSideUnitHUDPanel.Instance.SetStaminaCostPreview(_boundCharacter, _tileMoveHoverCost);
+            }
+            else
+            {
+                BattleSideUnitHUDPanel.Instance.ClearStaminaCostPreview();
+            }
+        }
+
+        if (movePathCostOverlayUI != null)
+        {
+            if (showTileMovePreview && _controller != null && _controller.PlayerMove != null && _boundCharacter != null)
+            {
+                movePathCostOverlayUI.ShowPath(_controller.PlayerMove.CurrentPreviewPath, _boundCharacter.CurrentMoveStaminaCost);
+            }
+            else
+            {
+                movePathCostOverlayUI.Hide();
             }
         }
 
@@ -442,6 +496,7 @@ public class BattleUIPanel : UIPanelBase
                 staminaValueText.color = staminaNormalColor;
                 _lastDisplayedStamina = int.MinValue;
                 _lastDisplayedPreviewStamina = int.MinValue;
+                _lastDisplayedMoveCost = int.MinValue;
                 _lastDisplayedHoverState = false;
             }
             return;
@@ -454,29 +509,36 @@ public class BattleUIPanel : UIPanelBase
         if (showEndTurnPreview || showTileMovePreview)
         {
             int previewStaminaInt;
+            int displayedMoveCost;
             if (showEndTurnPreview)
             {
                 EventStructs.TurnEndStaminaInfo turnEndInfo = _boundCharacter.CalculateTurnEndStamina();
                 float carriedStamina = Character.ComputeCarriedStamina(_boundCharacter.curStamina, _boundCharacter.overflowStamina, in turnEndInfo);
                 previewStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, carriedStamina) + Character.StaminaBoundaryEpsilon);
+                displayedMoveCost = 0;
             }
             else
             {
                 previewStaminaInt = Mathf.Max(0, _tileMoveHoverRemaining);
+                displayedMoveCost = _tileMoveHoverCost;
             }
 
             if (!force &&
                 _lastDisplayedHoverState &&
                 _lastDisplayedStamina == currentStaminaInt &&
-                _lastDisplayedPreviewStamina == previewStaminaInt)
+                _lastDisplayedPreviewStamina == previewStaminaInt &&
+                _lastDisplayedMoveCost == displayedMoveCost)
             {
                 return;
             }
 
-            staminaValueText.text = $"{currentStaminaInt} → {previewStaminaInt}";
+            staminaValueText.text = displayedMoveCost > 0
+                ? $"{currentStaminaInt} → {previewStaminaInt} (-{displayedMoveCost})"
+                : $"{currentStaminaInt} → {previewStaminaInt}";
             staminaValueText.color = staminaPreviewColor;
             _lastDisplayedStamina = currentStaminaInt;
             _lastDisplayedPreviewStamina = previewStaminaInt;
+            _lastDisplayedMoveCost = displayedMoveCost;
             _lastDisplayedHoverState = true;
             return;
         }
@@ -490,6 +552,7 @@ public class BattleUIPanel : UIPanelBase
         staminaValueText.color = staminaNormalColor;
         _lastDisplayedStamina = currentStaminaInt;
         _lastDisplayedPreviewStamina = int.MinValue;
+        _lastDisplayedMoveCost = int.MinValue;
         _lastDisplayedHoverState = false;
     }
 
@@ -675,6 +738,14 @@ public class BattleUIPanel : UIPanelBase
         _boundCharacter = player != null ? player.character : null;
         _isTurnActive = _controller != null && _controller.IsPlayerTurnActive();
         _isEndTurnHovered = false;
+        _isTileMoveHovered = false;
+        _tileMoveHoverCost = 0;
+        _tileMoveHoverRemaining = 0;
+
+        if (BattleSideUnitHUDPanel.Instance != null)
+        {
+            BattleSideUnitHUDPanel.Instance.ClearStaminaCostPreview();
+        }
 
         SubscribeControllerEvents(_controller);
 

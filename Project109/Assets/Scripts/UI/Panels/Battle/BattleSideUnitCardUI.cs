@@ -70,8 +70,10 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     public IReadOnlyList<CharacterEffectItemUI> ActiveEffectItems => _activeEffectItems;
     public IReadOnlyList<CharacterEffectItemUI> ActiveUnitTagItems => _activeUnitTagItems;
     public bool IsDamagePreviewActive => healthGaugeUI != null && healthGaugeUI.IsDamagePreviewActive;
+    public bool IsStaminaPreviewActive => staminaGaugeUI != null && staminaGaugeUI.IsDamagePreviewActive;
     public bool IsBackAttackTagVisible => backAttackTagObj != null && backAttackTagObj.activeSelf;
     public string HealthDisplayText => healthGaugeUI != null ? healthGaugeUI.CurrentDisplayText : string.Empty;
+    public string StaminaDisplayText => staminaGaugeUI != null ? staminaGaugeUI.CurrentDisplayText : string.Empty;
     public string BackAttackTagDisplayText => backAttackTagText != null ? backAttackTagText.text : string.Empty;
 
     private void Awake()
@@ -100,6 +102,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         if (staminaGaugeUI != null)
         {
             staminaGaugeUI.SetTextVisible(true);
+            staminaGaugeUI.ClearDamagePreview();
         }
     }
 
@@ -158,7 +161,10 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         _boundCharacter = null;
         _isCurrentTurn = false;
         _isHighlighted = false;
+        _isStaminaCostPreviewActive = false;
+        _staminaPreviewCost = 0;
         _hasCachedPreviewText = false;
+        _hasCachedStaminaPreviewText = false;
         _hasCachedIntent = false;
         _cachedIntentValid = false;
         _cachedIntentType = EnemyIntentType.None;
@@ -183,6 +189,11 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         {
             healthGaugeUI.ClearDamagePreview();
         }
+
+        if (staminaGaugeUI != null)
+        {
+            staminaGaugeUI.ClearDamagePreview();
+        }
     }
 
     /// <summary>
@@ -205,6 +216,56 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
             highlightFrameObj.SetActive(highlighted);
         }
         ApplyBorderColor();
+    }
+
+    /// <summary>
+    /// 이동 타일 호버 등으로 인한 예상 스태미나 소모량 미리보기(깎임 게이지 바 + 수치 텍스트)를 설정합니다.
+    /// </summary>
+    public void SetStaminaCostPreview(int staminaCost)
+    {
+        if (staminaCost <= 0)
+        {
+            ClearStaminaCostPreview();
+            return;
+        }
+
+        if (_isStaminaCostPreviewActive && _staminaPreviewCost == staminaCost)
+        {
+            return;
+        }
+
+        _isStaminaCostPreviewActive = true;
+        _staminaPreviewCost = staminaCost;
+        RefreshStamina();
+    }
+
+    /// <summary>
+    /// 스태미나 소모량 미리보기를 해제하고 기본 스태미나 표시로 복원합니다.
+    /// </summary>
+    public void ClearStaminaCostPreview()
+    {
+        bool hadState = _isStaminaCostPreviewActive || _staminaPreviewCost != 0 || _hasCachedStaminaPreviewText;
+        _isStaminaCostPreviewActive = false;
+        _staminaPreviewCost = 0;
+        _hasCachedStaminaPreviewText = false;
+
+        if (!hadState)
+        {
+            if (staminaGaugeUI != null && staminaGaugeUI.IsDamagePreviewActive)
+            {
+                staminaGaugeUI.ClearDamagePreview();
+            }
+            return;
+        }
+
+        if (_boundCharacter != null)
+        {
+            RefreshStamina();
+        }
+        else if (staminaGaugeUI != null)
+        {
+            staminaGaugeUI.ClearDamagePreview();
+        }
     }
 
     /// <summary>
@@ -509,6 +570,12 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private int _cachedPreviewExpectedDmg;
     private int _cachedPreviewShieldDmg;
     private int _cachedPreviewRemainHp;
+    private bool _isStaminaCostPreviewActive;
+    private int _staminaPreviewCost;
+    private bool _hasCachedStaminaPreviewText;
+    private int _cachedStaminaPreviewCur;
+    private int _cachedStaminaPreviewCost;
+    private int _cachedStaminaPreviewRemain;
     private bool _hasCachedIntent;
     private bool _cachedIntentValid;
     private EnemyIntentType _cachedIntentType;
@@ -544,6 +611,33 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         int maxStamInt = Mathf.RoundToInt(maxStamina);
 
         staminaGaugeUI.SetGaugeColor(UIConstants.COLOR_STAMINA);
+
+        if (_isStaminaCostPreviewActive && _staminaPreviewCost > 0)
+        {
+            staminaGaugeUI.Refresh(rate);
+            staminaGaugeUI.SetStaminaCostPreview(
+                _boundCharacter.EffectiveChargedStamina,
+                maxStamina,
+                curStam,
+                _staminaPreviewCost,
+                out int remainingStamInt);
+
+            if (!_hasCachedStaminaPreviewText ||
+                _cachedStaminaPreviewCur != curStam ||
+                _cachedStaminaPreviewCost != _staminaPreviewCost ||
+                _cachedStaminaPreviewRemain != remainingStamInt)
+            {
+                _hasCachedStaminaPreviewText = true;
+                _cachedStaminaPreviewCur = curStam;
+                _cachedStaminaPreviewCost = _staminaPreviewCost;
+                _cachedStaminaPreviewRemain = remainingStamInt;
+                staminaGaugeUI.SetText($"{curStam} → {remainingStamInt} (-{_staminaPreviewCost})");
+            }
+            return;
+        }
+
+        _hasCachedStaminaPreviewText = false;
+        staminaGaugeUI.ClearDamagePreview();
         staminaGaugeUI.RefreshNumeric(rate, curStam, maxStamInt);
     }
 

@@ -49,41 +49,13 @@ public class BattleTileHoverHintUI : MonoBehaviour
     public TileHoverHintType CurrentHintType => _isVisible ? _currentState.HintType : TileHoverHintType.None;
 
     /// <summary>현재 표시 중인 힌트의 요약 문자열입니다. (테스트 및 접근성 검증용)</summary>
-    public string CurrentHintText => _isVisible ? FormatHintText(_currentState) : string.Empty;
-
-    /// <summary>현재 표시 중인 이동 예상 스태미나 소모량입니다. (이동 가능 타일이 아니면 0)</summary>
-    public int CurrentMoveStaminaCost => _isVisible && _currentState.HasMoveCostPreview ? _currentState.MoveStaminaCost : 0;
+    public string CurrentHintText => _isVisible ? FormatHintText(_currentState.HintType) : string.Empty;
 
     /// <summary>
-    /// 이동 가능 타일 호버 시 표시할 이동 비용·잔여 스태미나·예상 이월량 라벨을 포매팅합니다.
-    /// </summary>
-    public static string FormatMovableActionLabel(int moveStaminaCost, int remainingStamina, int predictedCarryStamina)
-    {
-        if (moveStaminaCost <= 0)
-        {
-            return "이동";
-        }
-
-        string template = LocalizationManager.GetOrDefault(
-            "battle.tileHover.moveCostFormat",
-            "이동 -{0} (잔여 {1} · 이월 {2})");
-        return string.Format(template, moveStaminaCost, Mathf.Max(0, remainingStamina), Mathf.Max(0, predictedCarryStamina));
-    }
-
-    /// <summary>
-    /// 힌트 스냅샷에 대응하는 표준 표기 문자열을 반환합니다. (이동 가능 타일이면 비용·잔여·이월 포함)
+    /// 힌트 스냅샷에 대응하는 표준 컴팩트 표기 문자열을 반환합니다.
     /// </summary>
     public static string FormatHintText(TileHoverHintState state)
     {
-        if (state.HintType == TileHoverHintType.MovableTile && state.HasMoveCostPreview)
-        {
-            string moveLabel = FormatMovableActionLabel(
-                state.MoveStaminaCost,
-                state.RemainingStaminaAfterMove,
-                state.PredictedCarryStamina);
-            return $"[L] {moveLabel} · [R] 회전";
-        }
-
         return FormatHintText(state.HintType);
     }
 
@@ -153,9 +125,7 @@ public class BattleTileHoverHintUI : MonoBehaviour
         {
             if (state.HintType == TileHoverHintType.MovableTile)
             {
-                leftActionLabel.text = state.HasMoveCostPreview
-                    ? FormatMovableActionLabel(state.MoveStaminaCost, state.RemainingStaminaAfterMove, state.PredictedCarryStamina)
-                    : "이동";
+                leftActionLabel.text = "이동";
                 leftActionLabel.color = UIStyleTokens.TextPrimary;
             }
             else

@@ -949,7 +949,8 @@ RectTransform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children: []
+  m_Children:
+  - {fileID: 1263241063236502548}
   m_Father: {fileID: 3337094401171218640}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
@@ -1009,9 +1010,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GaugeUI
   gaugeImageFilled: {fileID: 8124662857640525689}
   gaugeText: {fileID: 1077625946948030907}
-  damagePreviewOverlayImage: {fileID: 0}
+  damagePreviewOverlayImage: {fileID: 3702350714241024135}
   damagePreviewColor: {r: 1, g: 0.88, b: 0.28, a: 0.92}
   lethalPreviewColor: {r: 1, g: 0.26, b: 0.22, a: 0.96}
+  staminaPreviewColor: {r: 0.55, g: 0.96, b: 1, a: 0.92}
   previewPulseSpeed: 6.5
 --- !u!1 &4056472371489332682
 GameObject:
@@ -1117,6 +1119,81 @@ MonoBehaviour:
   m_ChildScaleWidth: 0
   m_ChildScaleHeight: 0
   m_ReverseArrangement: 0
+--- !u!1 &4392605046891034309
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1263241063236502548}
+  - component: {fileID: 5069426348228874103}
+  - component: {fileID: 3702350714241024135}
+  m_Layer: 5
+  m_Name: StaminaPreviewOverlay
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!224 &1263241063236502548
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4392605046891034309}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6170089544184141023}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!222 &5069426348228874103
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4392605046891034309}
+  m_CullTransparentMesh: 1
+--- !u!114 &3702350714241024135
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4392605046891034309}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
+  m_Material: {fileID: 0}
+  m_Color: {r: 0.55, g: 0.96, b: 1, a: 0.92}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 7482667652216324306, guid: bcd6108cdafe13445b0fe471a8ec7b74, type: 3}
+  m_Type: 0
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
 --- !u!1 &4545256219223510589
 GameObject:
   m_ObjectHideFlags: 0
@@ -1610,6 +1687,7 @@ MonoBehaviour:
   damagePreviewOverlayImage: {fileID: 138532863149848507}
   damagePreviewColor: {r: 1, g: 0.88, b: 0.28, a: 0.92}
   lethalPreviewColor: {r: 1, g: 0.26, b: 0.22, a: 0.96}
+  staminaPreviewColor: {r: 0.55, g: 0.96, b: 1, a: 0.92}
   previewPulseSpeed: 6.5
 --- !u!1 &5826383421949736867
 GameObject:

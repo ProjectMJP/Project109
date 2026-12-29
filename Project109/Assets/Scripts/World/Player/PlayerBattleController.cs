@@ -23,7 +23,7 @@ public enum TileHoverHintType
 }
 
 /// <summary>
-/// 내 턴 기본(Modeless) 상태에서 타일 호버 조작 힌트 UI에 전달하는 불변 스냅샷입니다.
+/// 내 턴 기본(Modeless) 상태에서 타일 호버 조작 힌트 및 이동 비용 미리보기 UI에 전달하는 불변 스냅샷입니다.
 /// </summary>
 public readonly struct TileHoverHintState
 {
@@ -33,7 +33,6 @@ public readonly struct TileHoverHintState
     public readonly int MoveStepCount;
     public readonly int MoveStaminaCost;
     public readonly int RemainingStaminaAfterMove;
-    public readonly int PredictedCarryStamina;
 
     public TileHoverHintState(
         TileHoverHintType hintType,
@@ -41,8 +40,7 @@ public readonly struct TileHoverHintState
         Tile hoveredTile,
         int moveStepCount = 0,
         int moveStaminaCost = 0,
-        int remainingStaminaAfterMove = 0,
-        int predictedCarryStamina = 0)
+        int remainingStaminaAfterMove = 0)
     {
         HintType = hintType;
         ScreenPosition = screenPosition;
@@ -50,7 +48,6 @@ public readonly struct TileHoverHintState
         MoveStepCount = moveStepCount;
         MoveStaminaCost = moveStaminaCost;
         RemainingStaminaAfterMove = remainingStaminaAfterMove;
-        PredictedCarryStamina = predictedCarryStamina;
     }
 
     public bool IsVisible => HintType != TileHoverHintType.None;
@@ -63,7 +60,6 @@ public readonly struct TileHoverHintState
                MoveStepCount == other.MoveStepCount &&
                MoveStaminaCost == other.MoveStaminaCost &&
                RemainingStaminaAfterMove == other.RemainingStaminaAfterMove &&
-               PredictedCarryStamina == other.PredictedCarryStamina &&
                (ScreenPosition - other.ScreenPosition).sqrMagnitude <= 0.25f;
     }
 }
@@ -1813,10 +1809,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
                 : 0;
             int moveCost = controlledCharacter.CalculateMoveStaminaCost(steps);
             int remaining = Mathf.Max(0, controlledCharacter.CurStaminaInt - moveCost);
-            TurnEndStaminaInfo turnEndInfo = controlledCharacter.CalculateTurnEndStaminaForRemaining(remaining);
-            float carried = Character.ComputeCarriedStamina(remaining, controlledCharacter.overflowStamina, in turnEndInfo);
-            int carryInt = Mathf.FloorToInt(Mathf.Max(0f, carried) + Character.StaminaBoundaryEpsilon);
-            NotifyTileHoverHintChanged(new TileHoverHintState(hintType, screenPos, hoveredTile, steps, moveCost, remaining, carryInt));
+            NotifyTileHoverHintChanged(new TileHoverHintState(hintType, screenPos, hoveredTile, steps, moveCost, remaining));
         }
         else
         {
@@ -1826,7 +1819,7 @@ public class PlayerBattleController : ICharacterController, IOnBattleEnd, System
 
     /// <summary>
     /// 지정된 호버 타일에 표시할 조작 힌트 유형을 판정합니다.
-    /// - 이동 가능 타일: [L] 이동 (비용/잔여/이월) · [R] 회전
+    /// - 이동 가능 타일: [L] 이동 · [R] 회전
     /// - 적 타일: [L] 록온 · [R] 회전
     /// - 그 외 이동 불가 타일(본인 타일 제외): [R] 회전
     /// </summary>

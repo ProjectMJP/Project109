@@ -31,6 +31,8 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     private BattleSideUnitCardUI _hoveredCard;
     private Character _externalHoveredCharacter;
     private Character _lastFallbackFocusedWorldChar;
+    private Character _staminaPreviewTarget;
+    private int _staminaPreviewCost;
 
     public override bool DestroyOnClose => false;
     public override bool CanCloseByCancel => false;
@@ -284,6 +286,66 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     }
 
     /// <summary>
+    /// 지정한 유닛 카드의 스태미나 게이지에 예상 이동 소모량 미리보기(깎임 바 및 수치)를 적용합니다.
+    /// </summary>
+    public void SetStaminaCostPreview(Character target, int staminaCost)
+    {
+        if (target == null || target.isDead || staminaCost <= 0)
+        {
+            ClearStaminaCostPreview();
+            return;
+        }
+
+        if (_staminaPreviewTarget == target && _staminaPreviewCost == staminaCost)
+        {
+            return;
+        }
+
+        _staminaPreviewTarget = target;
+        _staminaPreviewCost = staminaCost;
+        ApplyStaminaCostPreviewToCards();
+    }
+
+    /// <summary>
+    /// 사이드 유닛 카드에 적용된 스태미나 소모량 미리보기를 모두 해제합니다.
+    /// </summary>
+    public void ClearStaminaCostPreview()
+    {
+        if (_staminaPreviewTarget == null && _staminaPreviewCost == 0)
+        {
+            return;
+        }
+
+        _staminaPreviewTarget = null;
+        _staminaPreviewCost = 0;
+        ApplyStaminaCostPreviewToCards();
+    }
+
+    private void ApplyStaminaCostPreviewToCards()
+    {
+        ApplyStaminaCostPreviewToList(_activeLeftCards);
+        ApplyStaminaCostPreviewToList(_activeRightCards);
+    }
+
+    private void ApplyStaminaCostPreviewToList(List<BattleSideUnitCardUI> cards)
+    {
+        for (int i = 0; i < cards.Count; i++)
+        {
+            BattleSideUnitCardUI card = cards[i];
+            if (card == null) continue;
+
+            if (_staminaPreviewTarget != null && _staminaPreviewCost > 0 && card.BoundCharacter == _staminaPreviewTarget)
+            {
+                card.SetStaminaCostPreview(_staminaPreviewCost);
+            }
+            else
+            {
+                card.ClearStaminaCostPreview();
+            }
+        }
+    }
+
+    /// <summary>
     /// 사이드 유닛 카드 좌클릭 시 클릭 이벤트를 발행하고 일반 전투 모드 회전 및 카메라 포커싱을 수행합니다.
     /// </summary>
     public void NotifyCardClicked(BattleSideUnitCardUI card)
@@ -362,6 +424,14 @@ public class BattleSideUnitHUDPanel : UIPanelBase
                 card.Bind(controller, isPlayerSide);
                 card.transform.SetSiblingIndex(_nextCardsScratch.Count);
                 card.SetCurrentTurn(ReferenceEquals(currentTurn, controller));
+                if (_staminaPreviewTarget != null && _staminaPreviewCost > 0 && card.BoundCharacter == _staminaPreviewTarget)
+                {
+                    card.SetStaminaCostPreview(_staminaPreviewCost);
+                }
+                else
+                {
+                    card.ClearStaminaCostPreview();
+                }
 
                 _nextCardsScratch.Add(card);
             }
@@ -511,6 +581,8 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         bool hadCardHover = _hoveredCard != null;
         _hoveredCard = null;
         _externalHoveredCharacter = null;
+        _staminaPreviewTarget = null;
+        _staminaPreviewCost = 0;
         _externalTargetingCharacters.Clear();
         _externalTargetingScratch.Clear();
 
@@ -525,6 +597,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
             BattleTimelinePanel.Instance.SetExternalHoverCharacter(null);
         }
 
+        ApplyStaminaCostPreviewToCards();
         RefreshCardHighlights();
     }
 

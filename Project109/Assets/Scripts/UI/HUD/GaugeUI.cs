@@ -23,6 +23,9 @@ public class GaugeUI : MonoBehaviour
     private Color lethalPreviewColor = new Color(1f, 0.26f, 0.22f, 0.96f);
 
     [SerializeField]
+    private Color staminaPreviewColor = new Color(0.55f, 0.96f, 1f, 0.92f);
+
+    [SerializeField]
     private float previewPulseSpeed = 6.5f;
 
     private float _lastFillAmount = -1f;
@@ -289,6 +292,55 @@ public class GaugeUI : MonoBehaviour
         {
             _isDamagePreviewActive = true;
             _activePreviewBaseColor = isLethal ? lethalPreviewColor : damagePreviewColor;
+
+            if (damagePreviewOverlayImage != null)
+            {
+                RectTransform rt = damagePreviewOverlayImage.rectTransform;
+                rt.anchorMin = new Vector2(remainingRate, 0f);
+                rt.anchorMax = new Vector2(currentRate, 1f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                damagePreviewOverlayImage.color = _activePreviewBaseColor;
+                damagePreviewOverlayImage.gameObject.SetActive(true);
+            }
+        }
+        else
+        {
+            _isDamagePreviewActive = false;
+            if (damagePreviewOverlayImage != null)
+            {
+                damagePreviewOverlayImage.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 스태미나바 내부에 예상 이동/행동 비용으로 소모될 구간(Ghost/Preview Bar)을 표시합니다.
+    /// </summary>
+    public void SetStaminaCostPreview(
+        float effectiveChargedStamina,
+        float maxStamina,
+        int currentStaminaInt,
+        int staminaCost,
+        out int remainingStaminaInt)
+    {
+        float safeMax = maxStamina > 0f ? maxStamina : Mathf.Max(1f, currentStaminaInt);
+        float safeCur = Mathf.Max(0f, effectiveChargedStamina);
+        int clampedCost = Mathf.Max(0, staminaCost);
+
+        remainingStaminaInt = Mathf.Max(0, currentStaminaInt - clampedCost);
+
+        float currentRate = Mathf.Clamp01(safeCur / safeMax);
+        float remainingRate = Mathf.Clamp01(Mathf.Max(0f, safeCur - clampedCost) / safeMax);
+
+        _isLethalPreview = false;
+        _previewStartRate = remainingRate;
+        _previewEndRate = currentRate;
+
+        if (clampedCost > 0 && currentRate > remainingRate + 0.0005f)
+        {
+            _isDamagePreviewActive = true;
+            _activePreviewBaseColor = staminaPreviewColor;
 
             if (damagePreviewOverlayImage != null)
             {
