@@ -81,47 +81,13 @@ public class CardUpgradePanel : UIPanelBase
         }
     }
 
-    private static void DestroyOrImmediate(GameObject target)
-    {
-        if (target == null) return;
-        if (Application.isPlaying)
-        {
-            Destroy(target);
-        }
-        else
-        {
-            DestroyImmediate(target);
-        }
-    }
-
     private void ReturnOrDestroyCardUI(GameObject uiObject, bool allowPoolReturn)
     {
-        if (uiObject == null) return;
-
-        if (allowPoolReturn)
-        {
-            if (CardUIReturnOverrideForTest != null)
-            {
-                if (uiObject.TryGetComponent<CardUI>(out CardUI testCardUI))
-                {
-                    testCardUI.ResetForPool();
-                }
-                CardUIReturnOverrideForTest(uiObject);
-                return;
-            }
-
-            if (ObjectPoolManager.HasInstance && ObjectPoolManager.instance != null && gameObject.scene.isLoaded)
-            {
-                ObjectPoolManager.instance.ReturnCardUI(uiObject);
-                return;
-            }
-        }
-
-        if (uiObject.TryGetComponent<CardUI>(out CardUI cardUI))
-        {
-            cardUI.ResetForPool();
-        }
-        DestroyOrImmediate(uiObject);
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            uiObject,
+            allowPoolReturn: allowPoolReturn,
+            owner: gameObject,
+            returnOverrideForTest: CardUIReturnOverrideForTest);
     }
 
     private void ClearAllCardUIs(bool allowPoolReturn = true)

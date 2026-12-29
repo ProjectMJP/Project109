@@ -479,47 +479,13 @@ public class CompendiumArchivePanel : UIPanelBase
         }
     }
 
-    private static void DestroyOrImmediate(GameObject target)
-    {
-        if (target == null) return;
-        if (Application.isPlaying)
-        {
-            Destroy(target);
-        }
-        else
-        {
-            DestroyImmediate(target);
-        }
-    }
-
     private void ReturnOrDestroyCardUI(GameObject cardObj, bool allowPoolReturn)
     {
-        if (cardObj == null) return;
-
-        if (allowPoolReturn)
-        {
-            if (CardUIReturnOverrideForTest != null)
-            {
-                if (cardObj.TryGetComponent<CardUI>(out CardUI testCardUI))
-                {
-                    testCardUI.ResetForPool();
-                }
-                CardUIReturnOverrideForTest(cardObj);
-                return;
-            }
-
-            if (ObjectPoolManager.HasInstance && ObjectPoolManager.instance != null && gameObject.scene.isLoaded)
-            {
-                ObjectPoolManager.instance.ReturnCardUI(cardObj);
-                return;
-            }
-        }
-
-        if (cardObj.TryGetComponent<CardUI>(out CardUI cardUI))
-        {
-            cardUI.ResetForPool();
-        }
-        DestroyOrImmediate(cardObj);
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            cardObj,
+            allowPoolReturn: allowPoolReturn,
+            owner: gameObject,
+            returnOverrideForTest: CardUIReturnOverrideForTest);
     }
 
     private void ClearSpawnedCardUIs(bool allowPoolReturn = true)
@@ -538,7 +504,7 @@ public class CompendiumArchivePanel : UIPanelBase
             RelicCompendiumItemUI item = _activeRelicUIs[i];
             if (item != null && item.gameObject != null)
             {
-                DestroyOrImmediate(item.gameObject);
+                UIObjectCleanupUtility.DestroyOrImmediate(item.gameObject);
             }
         }
         _activeRelicUIs.Clear();

@@ -1126,7 +1126,7 @@ public class PauseMenuPanel : UIPanelBase
         {
             if (_spawnedRelicRows[i] != null)
             {
-                DestroyOrImmediate(_spawnedRelicRows[i]);
+                UIObjectCleanupUtility.DestroyOrImmediate(_spawnedRelicRows[i]);
             }
         }
         _spawnedRelicRows.Clear();
@@ -1170,19 +1170,6 @@ public class PauseMenuPanel : UIPanelBase
         if (relicObtainSourceFilterText != null) relicObtainSourceFilterText.text = CompendiumCatalogService.GetRelicObtainSourceFilterLabel(_relicObtainSourceFilter);
         if (relicSortCriteriaText != null) relicSortCriteriaText.text = CompendiumCatalogService.GetRelicSortCriteriaLabel(_relicSortCriteria);
         if (relicSortDirectionText != null) relicSortDirectionText.text = _isRelicSortAscending ? "▲ 오름차순" : "▼ 내림차순";
-    }
-
-    private static void DestroyOrImmediate(GameObject target)
-    {
-        if (target == null) return;
-        if (Application.isPlaying)
-        {
-            Destroy(target);
-        }
-        else
-        {
-            DestroyImmediate(target);
-        }
     }
 
     private void ShowStatusMessage(string message)

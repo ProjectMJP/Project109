@@ -457,19 +457,6 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
         if (sortDirectionText != null) sortDirectionText.text = _isSortAscending ? "▲ 오름차순" : "▼ 내림차순";
     }
 
-    private static void DestroyOrImmediate(GameObject target)
-    {
-        if (target == null) return;
-        if (Application.isPlaying)
-        {
-            Destroy(target);
-        }
-        else
-        {
-            DestroyImmediate(target);
-        }
-    }
-
     #endregion
 
     #region Card UI Lifecycle & Pooling
@@ -507,7 +494,7 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
 
         if (cardUI == null)
         {
-            cardUI = cardUIObject.GetComponent<CardUI>();
+            cardUIObject.TryGetComponent<CardUI>(out cardUI);
         }
 
         if (cardUI != null)
@@ -516,30 +503,12 @@ public class CardDeckViewPanel : UIPanelBase, IOnAddCard, IOnRemoveCard, IOnCard
             cardUI.bIsCardHighlight = false;
         }
 
-        if (allowPoolReturn)
-        {
-            if (CardUIReturnOverrideForTest != null)
-            {
-                if (cardUI != null)
-                {
-                    cardUI.ResetForPool();
-                }
-                CardUIReturnOverrideForTest(cardUIObject);
-                return;
-            }
-
-            if (ObjectPoolManager.HasInstance && ObjectPoolManager.instance != null && gameObject.scene.isLoaded)
-            {
-                ObjectPoolManager.instance.ReturnCardUI(cardUIObject);
-                return;
-            }
-        }
-
-        if (cardUI != null)
-        {
-            cardUI.ResetForPool();
-        }
-        DestroyOrImmediate(cardUIObject);
+        UIObjectCleanupUtility.ReturnOrDestroyCardUI(
+            cardUIObject,
+            allowPoolReturn: allowPoolReturn,
+            owner: gameObject,
+            cachedCardUI: cardUI,
+            returnOverrideForTest: CardUIReturnOverrideForTest);
     }
 
     private void ClearAllCardUIs(bool allowPoolReturn = true)

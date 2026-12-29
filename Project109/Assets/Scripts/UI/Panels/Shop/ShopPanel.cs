@@ -195,7 +195,7 @@ public class ShopPanel : UIPanelBase
                         Debug.LogError($"[ShopPanel] Failed to get {typeof(T).Name} component from {assetKey} prefab!");
                         if (instance != null)
                         {
-                            DestroyOrImmediate(instance);
+                            UIObjectCleanupUtility.DestroyOrImmediate(instance);
                         }
                         break;
                     }
@@ -714,19 +714,6 @@ public class ShopPanel : UIPanelBase
     private static Player ResolveFallbackPlayer()
     {
         return GameSceneManager.instance != null ? GameSceneManager.instance.player : null;
-    }
-
-    private static void DestroyOrImmediate(GameObject target)
-    {
-        if (target == null) return;
-        if (Application.isPlaying)
-        {
-            Destroy(target);
-        }
-        else
-        {
-            DestroyImmediate(target);
-        }
     }
 
     private void ValidateRequiredReferences()
