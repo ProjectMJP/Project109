@@ -101,6 +101,8 @@ public sealed class PendingRewardCoordinator
         int totalGold = 0;
         int baseMemorySharp = 0;
         int defaultCardChoiceDraws = 0;
+        int eliteCardChoiceDraws = 0;
+        int bossCardChoiceDraws = 0;
         bool grantRareCardChoice = false;
         bool grantRelic = false;
         bool grantBossRelicChoice = false;
@@ -151,16 +153,17 @@ public sealed class PendingRewardCoordinator
             case EncountType.Elite:
                 totalGold = 80;
                 baseMemorySharp = 5;
-                // 엘리트 전투: 카드 4택 2회 (각각 스킵 가능) + 희귀 이상 유물 확정 보장
-                defaultCardChoiceDraws = 2;
+                // 엘리트 전투: 엘리트 티어 카드 4택 2회 (각각 스킵 가능) + 희귀 이상 유물 확정 보장
+                eliteCardChoiceDraws = 2;
                 session.AddRelicReward("Rare_Relic_Table");
                 break;
 
             case EncountType.Boss:
                 totalGold = 150;
                 baseMemorySharp = 10;
-                // 보스 전투: 카드 4택 2회 + 보스 유물 3택 혼합(보스 2 + 희귀 이상 1)
-                defaultCardChoiceDraws = 2;
+                // 보스 전투: 보스 최상위(Unique) 확정 카드 4택 1회 + 일반 카드 4택 1회 + 보스 유물 3택 혼합(보스 2 + 희귀 이상 1)
+                bossCardChoiceDraws = 1;
+                defaultCardChoiceDraws = 1;
                 grantBossRelicChoice = true;
                 break;
         }
@@ -175,6 +178,14 @@ public sealed class PendingRewardCoordinator
         if (baseMemorySharp > 0)
         {
             session.AddMemoryShardReward(baseMemorySharp);
+        }
+        for (int drawIndex = 0; drawIndex < bossCardChoiceDraws; drawIndex++)
+        {
+            session.AddCardChoiceReward("Boss_Card_Table", cardChoiceCount);
+        }
+        for (int drawIndex = 0; drawIndex < eliteCardChoiceDraws; drawIndex++)
+        {
+            session.AddCardChoiceReward("Elite_Card_Table", cardChoiceCount);
         }
         for (int drawIndex = 0; drawIndex < defaultCardChoiceDraws; drawIndex++)
         {

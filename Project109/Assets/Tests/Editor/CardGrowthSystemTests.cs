@@ -1579,7 +1579,7 @@ public class CardGrowthSystemTests
         }
     }
 
-    // [192] 드롭 테이블(Default/Shop/Rare) 수만 회 결정론 추첨 감사: 폴백 실효 확률, 비-Standard 차단, 등급 내 균등 분포 및 1막 조우율 리포트
+    // [192]/[202] 드롭 테이블(Default/Elite/Boss/Shop/Rare/Unique) 수만 회 결정론 추첨 감사: 폴백 실효 확률, 비-Standard 차단, 등급 내 균등 분포 및 1막 분리 조우율 리포트
     [Test]
     public void CardBalanceAuditor_DropTables_DeterministicMonteCarlo_VerifiesDistributionAndDetectsZeroOrSkewedCards()
     {
@@ -1679,7 +1679,7 @@ public class CardGrowthSystemTests
 
             System.Random rng = new System.Random(20261230);
 
-            // 1. Default_Card_Table: 단발 20,000회 + 4택 5,000회 (60/40/0)
+            // 1. Default_Card_Table: 단발 20,000회 + 4택 5,000회 (62/35/3)
             const int singleTrials = 20000;
             Dictionary<string, int> defSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             Dictionary<ItemRarity, int> defSingleRarity = new Dictionary<ItemRarity, int>
@@ -1700,12 +1700,15 @@ public class CardGrowthSystemTests
 
             double defCommonRate = (double)defSingleRarity[ItemRarity.Common] / singleTrials;
             double defRareRate = (double)defSingleRarity[ItemRarity.Rare] / singleTrials;
-            Assert.AreEqual(0.60, defCommonRate, 0.015, $"Default Common 비율 이탈: {defCommonRate:P2}");
-            Assert.AreEqual(0.40, defRareRate, 0.015, $"Default Rare 비율 이탈: {defRareRate:P2}");
-            Assert.AreEqual(0, defSingleRarity[ItemRarity.Unique], "Default_Card_Table에서 Unique 카드가 등장하면 안 됩니다.");
+            double defUniqueRate = (double)defSingleRarity[ItemRarity.Unique] / singleTrials;
+            Assert.AreEqual(0.62, defCommonRate, 0.015, $"Default Common 비율 이탈: {defCommonRate:P2}");
+            Assert.AreEqual(0.35, defRareRate, 0.015, $"Default Rare 비율 이탈: {defRareRate:P2}");
+            Assert.AreEqual(0.03, defUniqueRate, 0.008, $"Default Unique 비율 이탈: {defUniqueRate:P2}");
 
             AssertUniformWithinRarity(defSingleCounts, commonIds, defSingleRarity[ItemRarity.Common], 0.75, 1.25, "Default:Common", out double defCMinRatio, out double defCMaxRatio);
             AssertUniformWithinRarity(defSingleCounts, rareIds, defSingleRarity[ItemRarity.Rare], 0.75, 1.25, "Default:Rare", out double defRMinRatio, out double defRMaxRatio);
+            AssertUniformWithinRarity(defSingleCounts, uniqueIds, defSingleRarity[ItemRarity.Unique], 0.55, 1.45, "Default:Unique", out double defUMinRatio, out double defUMaxRatio);
+            Assert.AreEqual(activeStandard.Count, defSingleCounts.Count, "Default_Card_Table 단발 추첨에서 활성 Standard 카드 전수가 최소 1회 이상 등장해야 합니다.");
 
             Dictionary<string, int> defOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             const int defOfferTrials = 5000;
@@ -1721,6 +1724,53 @@ public class CardGrowthSystemTests
                 }
             }
             Assert.AreEqual(0, nonStandardDef);
+
+            // 1-2. Elite_Card_Table: 단발 20,000회 + 4택 5,000회 (45/40/15)
+            Dictionary<string, int> eliteSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<ItemRarity, int> eliteSingleRarity = new Dictionary<ItemRarity, int>
+            {
+                [ItemRarity.Common] = 0, [ItemRarity.Rare] = 0, [ItemRarity.Unique] = 0
+            };
+            int nonStandardElite = 0;
+            for (int i = 0; i < singleTrials; i++)
+            {
+                CardData picked = rewardMgr.GetRandomCardDataByDropTable("Elite_Card_Table", "Sword", rng);
+                Assert.IsNotNull(picked);
+                if (picked.obtainSource != ItemObtainSource.Standard) nonStandardElite++;
+                eliteSingleRarity[picked.rarity]++;
+                eliteSingleCounts.TryGetValue(picked.cardName, out int c);
+                eliteSingleCounts[picked.cardName] = c + 1;
+            }
+            Assert.AreEqual(0, nonStandardElite, "Elite_Card_Table에서 비-Standard 카드가 등장했습니다.");
+
+            double eliteCommonRate = (double)eliteSingleRarity[ItemRarity.Common] / singleTrials;
+            double eliteRareRate = (double)eliteSingleRarity[ItemRarity.Rare] / singleTrials;
+            double eliteUniqueRate = (double)eliteSingleRarity[ItemRarity.Unique] / singleTrials;
+            Assert.AreEqual(0.45, eliteCommonRate, 0.015, $"Elite Common 비율 이탈: {eliteCommonRate:P2}");
+            Assert.AreEqual(0.40, eliteRareRate, 0.015, $"Elite Rare 비율 이탈: {eliteRareRate:P2}");
+            Assert.AreEqual(0.15, eliteUniqueRate, 0.012, $"Elite Unique 비율 이탈: {eliteUniqueRate:P2}");
+
+            AssertUniformWithinRarity(eliteSingleCounts, commonIds, eliteSingleRarity[ItemRarity.Common], 0.75, 1.25, "Elite:Common", out double eliteCMinRatio, out double eliteCMaxRatio);
+            AssertUniformWithinRarity(eliteSingleCounts, rareIds, eliteSingleRarity[ItemRarity.Rare], 0.75, 1.25, "Elite:Rare", out double eliteRMinRatio, out double eliteRMaxRatio);
+            AssertUniformWithinRarity(eliteSingleCounts, uniqueIds, eliteSingleRarity[ItemRarity.Unique], 0.75, 1.25, "Elite:Unique", out double eliteUMinRatio, out double eliteUMaxRatio);
+            Assert.AreEqual(activeStandard.Count, eliteSingleCounts.Count, "Elite_Card_Table 단발 추첨에서 활성 Standard 카드 전수가 최소 1회 이상 등장해야 합니다.");
+
+            int eliteOffersWithUnique = 0;
+            for (int i = 0; i < defOfferTrials; i++)
+            {
+                List<CardData> eliteOffer = rewardMgr.GetUniqueRandomCards("Elite_Card_Table", 4, rng);
+                Assert.AreEqual(4, eliteOffer.Count);
+                bool hasUnique = false;
+                for (int j = 0; j < eliteOffer.Count; j++)
+                {
+                    if (eliteOffer[j].obtainSource != ItemObtainSource.Standard) nonStandardElite++;
+                    if (eliteOffer[j].rarity == ItemRarity.Unique) hasUnique = true;
+                }
+                if (hasUnique) eliteOffersWithUnique++;
+            }
+            Assert.AreEqual(0, nonStandardElite);
+            double eliteOfferUniqueHitRate = (double)eliteOffersWithUnique / defOfferTrials;
+            Assert.AreEqual(0.4780, eliteOfferUniqueHitRate, 0.030, $"Elite 4택 1회 Unique>=1 체감 비율 이탈: {eliteOfferUniqueHitRate:P2}");
 
             // 2. Shop_Card_Table: 단발 20,000회 + 8장 상점 2,500회 (3단계 50/30/20 폴백 없음 검증)
             Dictionary<string, int> shopSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -1759,9 +1809,27 @@ public class CardGrowthSystemTests
                 Assert.AreEqual(8, shopOffer.Count);
             }
 
-            // 3. Rare_Card_Table & Unique_Card_Table: 각 4택 2,500회
-            Dictionary<string, int> rareOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            // 3. Boss_Card_Table, Rare_Card_Table & Unique_Card_Table: 각 4택 2,500회
             const int rareOfferTrials = 2500;
+            Dictionary<string, int> bossOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            int nonStandardBoss = 0;
+            for (int i = 0; i < rareOfferTrials; i++)
+            {
+                List<CardData> bossOffer = rewardMgr.GetUniqueRandomCards("Boss_Card_Table", 4, rng);
+                Assert.AreEqual(4, bossOffer.Count);
+                for (int j = 0; j < bossOffer.Count; j++)
+                {
+                    if (bossOffer[j].obtainSource != ItemObtainSource.Standard) nonStandardBoss++;
+                    Assert.AreEqual(ItemRarity.Unique, bossOffer[j].rarity, "Boss_Card_Table에는 Unique 카드만 등장해야 합니다.");
+                    bossOfferCounts.TryGetValue(bossOffer[j].cardName, out int c);
+                    bossOfferCounts[bossOffer[j].cardName] = c + 1;
+                }
+            }
+            Assert.AreEqual(0, nonStandardBoss, "Boss_Card_Table에서 비-Standard 카드가 등장했습니다.");
+            Assert.AreEqual(uniqueIds.Count, bossOfferCounts.Count, "Boss_Card_Table에서 모든 Unique 카드가 최소 1회 이상 등장해야 합니다.");
+            AssertUniformWithinRarity(bossOfferCounts, uniqueIds, rareOfferTrials * 4, 0.80, 1.20, "Boss:Unique", out double bossUMinRatio, out double bossUMaxRatio);
+
+            Dictionary<string, int> rareOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < rareOfferTrials; i++)
             {
                 List<CardData> rareOffer = rewardMgr.GetUniqueRandomCards("Rare_Card_Table", 4, rng);
@@ -1789,18 +1857,25 @@ public class CardGrowthSystemTests
             }
             Assert.AreEqual(uniqueIds.Count, uniqueOfferCounts.Count, "Unique_Card_Table에서 모든 Unique 카드가 최소 1회 이상 등장해야 합니다.");
 
-            // 4. 1 Act 시뮬레이션 (3,000런: Default 4택 9회 + Shop 8장 1회)
+            // 4. 1 Act 시뮬레이션 (3,000런: Default 4택 6회 [일반 5+보스보조 1] + Elite 4택 4회 [엘리트 2×2] + Boss 4택 1회 + Shop 8장 1회)
             const int actRuns = 3000;
             Dictionary<string, int> seenInRuns = new Dictionary<string, int>(StringComparer.Ordinal);
             HashSet<string> seenThisRun = new HashSet<string>(StringComparer.Ordinal);
             for (int run = 0; run < actRuns; run++)
             {
                 seenThisRun.Clear();
-                for (int rIdx = 0; rIdx < 9; rIdx++)
+                for (int rIdx = 0; rIdx < 6; rIdx++)
                 {
                     List<CardData> offer = rewardMgr.GetUniqueRandomCards("Default_Card_Table", 4, rng);
                     for (int j = 0; j < offer.Count; j++) seenThisRun.Add(offer[j].cardName);
                 }
+                for (int eIdx = 0; eIdx < 4; eIdx++)
+                {
+                    List<CardData> eliteOffer = rewardMgr.GetUniqueRandomCards("Elite_Card_Table", 4, rng);
+                    for (int j = 0; j < eliteOffer.Count; j++) seenThisRun.Add(eliteOffer[j].cardName);
+                }
+                List<CardData> bossOffer = rewardMgr.GetUniqueRandomCards("Boss_Card_Table", 4, rng);
+                for (int j = 0; j < bossOffer.Count; j++) seenThisRun.Add(bossOffer[j].cardName);
                 List<CardData> shop = rewardMgr.GetUniqueRandomCards("Shop_Card_Table", 8, rng);
                 for (int j = 0; j < shop.Count; j++) seenThisRun.Add(shop[j].cardName);
 
@@ -1817,7 +1892,9 @@ public class CardGrowthSystemTests
 
             Debug.Log(
                 $"[CardBalanceAuditor:DropTables] ActiveStandard={activeStandard.Count} (C={commonIds.Count}/R={rareIds.Count}/U={uniqueIds.Count}) | " +
-                $"Default20k={defCommonRate:P2}/{defRareRate:P2}/0.00% (편차 C:{defCMinRatio:F2}~{defCMaxRatio:F2}, R:{defRMinRatio:F2}~{defRMaxRatio:F2}) | " +
+                $"Default20k={defCommonRate:P2}/{defRareRate:P2}/{defUniqueRate:P2} (편차 C:{defCMinRatio:F2}~{defCMaxRatio:F2}, R:{defRMinRatio:F2}~{defRMaxRatio:F2}, U:{defUMinRatio:F2}~{defUMaxRatio:F2}) | " +
+                $"Elite20k={eliteCommonRate:P2}/{eliteRareRate:P2}/{eliteUniqueRate:P2} (편차 C:{eliteCMinRatio:F2}~{eliteCMaxRatio:F2}, R:{eliteRMinRatio:F2}~{eliteRMaxRatio:F2}, U:{eliteUMinRatio:F2}~{eliteUMaxRatio:F2}, 4택U>=1:{eliteOfferUniqueHitRate:P2}) | " +
+                $"Boss10k=U100% (편차 U:{bossUMinRatio:F2}~{bossUMaxRatio:F2}) | " +
                 $"Shop20k(실효)={shopCommonRate:P2}/{shopRareRate:P2}/{shopUniqueRate:P2} (편차 C:{shopCMinRatio:F2}~{shopCMaxRatio:F2}, R:{shopRMinRatio:F2}~{shopRMaxRatio:F2}, U:{shopUMinRatio:F2}~{shopUMaxRatio:F2}) | " +
                 $"1Act평균조우(3000런) C={avgActCommonSeen:P1} R={avgActRareSeen:P1} U={avgActUniqueSeen:P1}");
         }

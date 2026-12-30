@@ -235,32 +235,37 @@ public class RelicCatalog27AndRewardPipelineTests
             () => { },
             () => { });
 
-        // 일반 전투: 카드 4택 1회
+        // 일반 전투: Default_Card_Table 4택 1회
         currentNode.encounterData.encountType = EncountType.Battle;
         currentNode.encounterData.battleExtraRewardType = BattleExtraRewardType.None;
         session.Clear();
         coordinator.PopulateBattleVictoryRewards();
         List<PendingRewardEntry> battleCards = session.entries.FindAll(e => e.rewardType == RewardType.CardChoice);
         Assert.AreEqual(1, battleCards.Count);
+        Assert.AreEqual("Default_Card_Table", battleCards[0].referenceID, "일반 전투 카드 보상은 Default_Card_Table이어야 합니다.");
         Assert.AreEqual(4, battleCards[0].amount);
         Assert.AreEqual(4, battleCards[0].rolledCardNames.Count);
 
-        // 엘리트 전투: 카드 4택 2회
+        // 엘리트 전투: Elite_Card_Table 4택 2회
         currentNode.encounterData.encountType = EncountType.Elite;
         session.Clear();
         coordinator.PopulateBattleVictoryRewards();
         List<PendingRewardEntry> eliteCards = session.entries.FindAll(e => e.rewardType == RewardType.CardChoice);
         Assert.AreEqual(2, eliteCards.Count, "엘리트 전투는 카드 4택 2회를 제공해야 합니다.");
+        Assert.AreEqual("Elite_Card_Table", eliteCards[0].referenceID, "엘리트 전투 1회차 카드 보상은 Elite_Card_Table이어야 합니다.");
+        Assert.AreEqual("Elite_Card_Table", eliteCards[1].referenceID, "엘리트 전투 2회차 카드 보상은 Elite_Card_Table이어야 합니다.");
         Assert.AreEqual(4, eliteCards[0].rolledCardNames.Count);
         Assert.AreEqual(4, eliteCards[1].rolledCardNames.Count);
 
-        // 보스 전투: 카드 4택 2회 + 보스 유물 3택 혼합 1회
+        // 보스 전투: Boss_Card_Table 4택 1회 + Default_Card_Table 4택 1회 + 보스 유물 3택 혼합 1회
         currentNode.encounterData.encountType = EncountType.Boss;
         session.Clear();
         coordinator.PopulateBattleVictoryRewards();
         List<PendingRewardEntry> bossCards = session.entries.FindAll(e => e.rewardType == RewardType.CardChoice);
         List<PendingRewardEntry> bossRelicChoices = session.entries.FindAll(e => e.rewardType == RewardType.RelicChoice);
         Assert.AreEqual(2, bossCards.Count, "보스 전투는 카드 4택 2회를 제공해야 합니다.");
+        Assert.AreEqual("Boss_Card_Table", bossCards[0].referenceID, "보스 전투 1회차 카드 보상은 Boss_Card_Table이어야 합니다.");
+        Assert.AreEqual("Default_Card_Table", bossCards[1].referenceID, "보스 전투 2회차 카드 보상은 Default_Card_Table이어야 합니다.");
         Assert.AreEqual(1, bossRelicChoices.Count, "보스 전투는 보스 유물 3택 혼합 엔트리 1개를 제공해야 합니다.");
         Assert.AreEqual(3, bossRelicChoices[0].rolledRelicNames.Count, "보스 유물 3택은 사전 추첨되어 3개가 고정되어야 합니다.");
     }

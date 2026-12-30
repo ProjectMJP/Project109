@@ -2,9 +2,9 @@
 dropTableID: Default_Card_Table
 
 # 1. 등급별 등장 가중치 (공용 3단계: Common / Rare / Unique)
-commonWeight: 60
-rareWeight: 40
-uniqueWeight: 0
+commonWeight: 62
+rareWeight: 35
+uniqueWeight: 3
 
 # 2. 동적 필터 조건 (비어있으면 Standard + 활성 무기군 + 공용 적용)
 allowedObtainSources: []
