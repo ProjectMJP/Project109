@@ -38,6 +38,33 @@ public readonly struct RolledUpgradeChoice
 }
 
 /// <summary>
+/// 카드 강화 시전 시 시전자에게 추가로 부여할 상태이상(Effect) 정의 스키마입니다.
+/// L1 Data 계층 순수성 유지를 위해 기본 타입(string/int/float)만 사용합니다.
+/// </summary>
+[Serializable]
+public class CardUpgradeExtraEffectData
+{
+    public string effectId { get; set; }
+    public int stack { get; set; } = 1;
+    public float duration { get; set; } = 0f;
+}
+
+/// <summary>
+/// 카드 강화 시전 시 시전자에게 추가로 부여할 수명형 StatModifier 정의 스키마입니다.
+/// L1 Data 계층이 L2 World(StatModifierOp/StatModifierLifetime)를 역참조하지 않도록 문자열 키로 정의합니다.
+/// </summary>
+[Serializable]
+public class CardUpgradeStatModifierData
+{
+    public string statKey { get; set; }
+    public string op { get; set; } = "Flat";
+    public float value { get; set; } = 0f;
+    public string lifetime { get; set; } = "DurationSeconds";
+    public float duration { get; set; } = 0f;
+    public bool isBattleScoped { get; set; } = true;
+}
+
+/// <summary>
 /// 1회 분기 강화(Single Branching Upgrade)의 단일 강화 옵션 데이터 스키마입니다.
 /// 공용 강화 풀(StreamingAssets/Mods/Core/YAML/CardUpgrades/*.yaml)과
 /// 카드별 고유 분기(CardData.specialUpgrades -> Unique 풀 합류)가 동일한 스키마를 공유합니다.
@@ -101,6 +128,8 @@ public class CardUpgradeOptionData : IIdentifiable
     public int extraDraw { get; set; } = 0;
     public int extraShield { get; set; } = 0;
     public int extraStamina { get; set; } = 0;
+    public CardUpgradeExtraEffectData extraEffect { get; set; }
+    public List<CardUpgradeStatModifierData> extraStatModifiers { get; set; } = new();
     public bool duplicateCard { get; set; } = false;
     public List<string> addTags { get; set; } = new();
     public List<string> removeTags { get; set; } = new();
@@ -609,6 +638,18 @@ public class CardUpgradeOptionData : IIdentifiable
         if (minDistanceDelta != 0 || maxDistanceDelta != 0 || targetCountDelta != 0 || areaDistanceDelta != 0) return true;
         if (overrideEffectAreaList != null && overrideEffectAreaList.Count > 0) return true;
         if (extraDraw > 0 || extraShield > 0 || extraStamina > 0) return true;
+        if (extraEffect != null && !string.IsNullOrEmpty(extraEffect.effectId)) return true;
+        if (extraStatModifiers != null)
+        {
+            for (int i = 0; i < extraStatModifiers.Count; i++)
+            {
+                CardUpgradeStatModifierData mod = extraStatModifiers[i];
+                if (mod != null && !string.IsNullOrEmpty(mod.statKey) && Mathf.Abs(mod.value) > 0.0001f)
+                {
+                    return true;
+                }
+            }
+        }
 
         if (addTags != null)
         {

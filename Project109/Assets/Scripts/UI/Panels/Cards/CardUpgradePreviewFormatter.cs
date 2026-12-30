@@ -104,6 +104,43 @@ public static class CardUpgradePreviewFormatter
             }
         }
 
+        if (option.extraEffect != null && !string.IsNullOrEmpty(option.extraEffect.effectId))
+        {
+            string effectName = option.extraEffect.effectId;
+            if (ModLoader.Instance != null &&
+                ModLoader.Instance.EffectDatabase != null &&
+                ModLoader.Instance.EffectDatabase.TryGetValue(option.extraEffect.effectId, out EffectData effData) &&
+                effData != null && !string.IsNullOrEmpty(effData.LocalizedName))
+            {
+                effectName = effData.LocalizedName;
+            }
+            string effectSummary = option.extraEffect.duration > 0f
+                ? $"{effectName} ({FormatSeconds(option.extraEffect.duration)})"
+                : effectName;
+            details.Add(effectSummary);
+        }
+
+        if (option.extraStatModifiers != null && option.extraStatModifiers.Count > 0)
+        {
+            for (int i = 0; i < option.extraStatModifiers.Count; i++)
+            {
+                CardUpgradeStatModifierData mod = option.extraStatModifiers[i];
+                if (mod == null || string.IsNullOrEmpty(mod.statKey) || Math.Abs(mod.value) <= 0.0001f) continue;
+
+                string statLabel = LocalizationManager.GetOrDefault(
+                    $"upgrade.preview.stat.{mod.statKey}",
+                    StatTargetRegistry.GetDisplayName(mod.statKey));
+                bool isPercent = string.Equals(mod.op, "Percent", StringComparison.OrdinalIgnoreCase);
+                string deltaText = isPercent
+                    ? $"{(mod.value >= 0f ? "+" : string.Empty)}{FormatNum(mod.value * 100f)}%"
+                    : $"{(mod.value >= 0f ? "+" : string.Empty)}{FormatNum(mod.value)}";
+                bool isDuration = string.Equals(mod.lifetime, "DurationSeconds", StringComparison.OrdinalIgnoreCase) && mod.duration > 0f;
+                details.Add(isDuration
+                    ? $"{statLabel} {deltaText} ({FormatSeconds(mod.duration)})"
+                    : $"{statLabel} {deltaText}");
+            }
+        }
+
         string body = details.Count > 0
             ? $"{baseDesc}\n({string.Join(", ", details)})"
             : baseDesc;
@@ -151,6 +188,12 @@ public static class CardUpgradePreviewFormatter
         };
 
         return LocalizationManager.GetOrDefault($"stat.{key}", fallback);
+    }
+
+    private static string FormatSeconds(float seconds)
+    {
+        string format = LocalizationManager.GetOrDefault("upgrade.preview.seconds", "{0}초");
+        return string.Format(format, FormatNum(seconds));
     }
 
     private static string FormatNum(float value)

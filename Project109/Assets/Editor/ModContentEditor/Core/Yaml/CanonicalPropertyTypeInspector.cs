@@ -138,6 +138,8 @@ namespace Project109.ModContentEditor.Core.Yaml
                         "extraDraw",
                         "extraShield",
                         "extraStamina",
+                        "extraEffect",
+                        "extraStatModifiers",
                         "duplicateCard",
                         "addTags",
                         "removeTags"

@@ -539,6 +539,43 @@ public class ModIntegrityEditTests
             }
         }
 
+        // 2-9. CardUpgrades: extraEffect / extraStatModifiers 유효성 검증
+        var cardUpgrades = LoadYamlDomainStrictly<CardUpgradeOptionData>("CardUpgrades", d => d.upgradeId, errors);
+        StatTargetRegistry.Reset();
+        string statsPath = Path.Combine(CoreModRoot, "YAML", "Stats");
+        if (Directory.Exists(statsPath))
+        {
+            ModLoader.LoadStatTargetsFromPath(statsPath, StatTargetRegistry.CoreModId);
+        }
+        foreach (CardUpgradeOptionData upgrade in cardUpgrades.Values)
+        {
+            if (upgrade.extraEffect != null && !string.IsNullOrEmpty(upgrade.extraEffect.effectId) &&
+                !effects.ContainsKey(upgrade.extraEffect.effectId))
+            {
+                errors.Add($"[CardUpgrade:{upgrade.upgradeId}] extraEffect.effectId '{upgrade.extraEffect.effectId}'가 Effects DB에 존재하지 않습니다.");
+            }
+            if (upgrade.extraStatModifiers != null)
+            {
+                for (int i = 0; i < upgrade.extraStatModifiers.Count; i++)
+                {
+                    CardUpgradeStatModifierData mod = upgrade.extraStatModifiers[i];
+                    if (mod == null) continue;
+                    if (string.IsNullOrEmpty(mod.statKey) || !StatTargetRegistry.IsRegistered(mod.statKey))
+                    {
+                        errors.Add($"[CardUpgrade:{upgrade.upgradeId}] extraStatModifiers[{i}].statKey '{mod.statKey}'가 StatTargetRegistry에 존재하지 않습니다.");
+                    }
+                    if (!Enum.TryParse<StatModifierOp>(mod.op, ignoreCase: true, out _))
+                    {
+                        errors.Add($"[CardUpgrade:{upgrade.upgradeId}] extraStatModifiers[{i}].op '{mod.op}'가 유효한 StatModifierOp가 아닙니다.");
+                    }
+                    if (!Enum.TryParse<StatModifierLifetime>(mod.lifetime, ignoreCase: true, out _))
+                    {
+                        errors.Add($"[CardUpgrade:{upgrade.upgradeId}] extraStatModifiers[{i}].lifetime '{mod.lifetime}'가 유효한 StatModifierLifetime가 아닙니다.");
+                    }
+                }
+            }
+        }
+
         Assert.IsEmpty(errors, "Core 모드 교차 참조 무결성 오류:\n" + string.Join("\n", errors));
     }
 
@@ -1303,6 +1340,7 @@ public class ModIntegrityEditTests
         string[] requiredGameTypes =
         {
             "AssetData", "BattleData", "CardData", "CardUpgradeTier", "RolledUpgradeChoice", "CardUpgradeOptionData",
+            "CardUpgradeExtraEffectData", "CardUpgradeStatModifierData",
             "CardUpgradeRateProfileData", "CardUpgradeRateTableData",
             "CharacterStat", "CustomStatEntry", "StatTargetEntryData", "StatTargetData", "StatTargetMetadata", "StatTargetRegistry",
             "DamageTypeData", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",

@@ -255,6 +255,46 @@ public class CardPlayAction : BattleAction
                             ownerDeck.DrawCards(card.ExtraDrawOnPlay);
                         }
                     }
+
+                    // 1회 분기 강화 추가 상태이상 및 카드 인스턴스 고유 sourceId 수명형 스탯 모디파이어 정산
+                    CardUpgradeExtraEffectData extraEffect = card.ExtraEffectOnPlay;
+                    if (extraEffect != null && !string.IsNullOrEmpty(extraEffect.effectId) && !IsBattleEnded())
+                    {
+                        int stack = extraEffect.stack > 0 ? extraEffect.stack : 1;
+                        caster.TakeEffect(caster, extraEffect.effectId, stack, extraEffect.duration);
+                    }
+
+                    IReadOnlyList<CardUpgradeStatModifierData> extraMods = card.ExtraStatModifiersOnPlay;
+                    if (extraMods != null && extraMods.Count > 0 && !IsBattleEnded())
+                    {
+                        string sourceId = card.BuildUpgradeStatModifierSourceId();
+                        for (int i = 0; i < extraMods.Count; i++)
+                        {
+                            CardUpgradeStatModifierData mod = extraMods[i];
+                            if (mod == null || string.IsNullOrEmpty(mod.statKey) || Mathf.Abs(mod.value) <= 0.0001f)
+                            {
+                                continue;
+                            }
+
+                            if (!System.Enum.TryParse<StatModifierOp>(mod.op, ignoreCase: true, out StatModifierOp parsedOp))
+                            {
+                                parsedOp = StatModifierOp.Flat;
+                            }
+                            if (!System.Enum.TryParse<StatModifierLifetime>(mod.lifetime, ignoreCase: true, out StatModifierLifetime parsedLifetime))
+                            {
+                                parsedLifetime = StatModifierLifetime.DurationSeconds;
+                            }
+
+                            caster.AddOrRefreshStatModifier(
+                                sourceId,
+                                mod.statKey,
+                                parsedOp,
+                                mod.value,
+                                parsedLifetime,
+                                mod.duration,
+                                mod.isBattleScoped);
+                        }
+                    }
                 }
             }
 

@@ -28,6 +28,13 @@ public struct TimelinePreviewRequest
 {
     public bool hasPreview;
     public float casterStaminaSpent;
+    public float casterStaminaGain;
+    public float casterMaxStaminaFlatDelta;
+    public float casterMaxStaminaPercentDelta;
+    public float casterMaxStaminaDuration;
+    public float casterRegenFlatDelta;
+    public float casterRegenPercentDelta;
+    public float casterRegenDuration;
     public Character targetCharacter;
     public float targetStaminaDelta;
     public float targetRegenFlatDelta;
@@ -192,10 +199,11 @@ public class TimelinePredictor
         CharacterStat baseStat = playerChar.baseCharacterStat ?? playerChar.curCharacterStat;
 
         float spent = preview.hasPreview ? Mathf.Max(0f, preview.casterStaminaSpent) : 0f;
+        float casterGain = preview.hasPreview ? Mathf.Max(0f, preview.casterStaminaGain) : 0f;
         float selfTargetDelta = (preview.hasPreview && preview.targetCharacter == playerChar)
             ? preview.targetStaminaDelta
             : 0f;
-        float projectedRemaining = Mathf.Max(0f, playerChar.curStamina - spent + selfTargetDelta);
+        float projectedRemaining = Mathf.Max(0f, playerChar.curStamina - spent + casterGain + selfTargetDelta);
 
         TurnEndStaminaInfo endInfo = playerChar.CalculateTurnEndStaminaForRemaining(projectedRemaining);
         float nextTurnStartStamina = Character.ComputeCarriedStamina(projectedRemaining, playerChar.overflowStamina, in endInfo);
@@ -203,6 +211,20 @@ public class TimelinePredictor
         float regenFlat = (preview.hasPreview && preview.targetCharacter == playerChar) ? preview.targetRegenFlatDelta : 0f;
         float regenPercent = (preview.hasPreview && preview.targetCharacter == playerChar) ? preview.targetRegenPercentDelta : 0f;
         float regenDuration = (preview.hasPreview && preview.targetCharacter == playerChar) ? preview.targetRegenDuration : 0f;
+
+        if (preview.hasPreview)
+        {
+            regenFlat += preview.casterRegenFlatDelta;
+            regenPercent += preview.casterRegenPercentDelta;
+            if (preview.casterRegenDuration > regenDuration)
+            {
+                regenDuration = preview.casterRegenDuration;
+            }
+        }
+
+        float maxStamFlat = preview.hasPreview ? preview.casterMaxStaminaFlatDelta : 0f;
+        float maxStamPercent = preview.hasPreview ? preview.casterMaxStaminaPercentDelta : 0f;
+        float maxStamDuration = preview.hasPreview ? preview.casterMaxStaminaDuration : 0f;
 
         float stunFreezeDuration = GetEffectiveStunDuration(playerChar, in preview);
         float timeUntilNextTurn = StatModifierEvaluator.CalculateTimeUntilTurn(
@@ -217,7 +239,10 @@ public class TimelinePredictor
             previewRegenFlat: regenFlat,
             previewRegenPercent: regenPercent,
             previewRegenDuration: regenDuration,
-            stunFreezeDuration: stunFreezeDuration);
+            stunFreezeDuration: stunFreezeDuration,
+            previewMaxStaminaFlat: maxStamFlat,
+            previewMaxStaminaPercent: maxStamPercent,
+            previewMaxStaminaDuration: maxStamDuration);
 
         bool isStunned = IsUnitStunned(playerChar, in preview);
         bool hasConsecutivePriority = !isStunned

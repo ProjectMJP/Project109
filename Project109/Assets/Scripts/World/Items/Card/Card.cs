@@ -163,6 +163,19 @@ public class Card : IDescribable, ILuaOwnedResource
     public int ExtraDrawOnPlay => AppliedUpgradeOption != null ? Math.Max(0, AppliedUpgradeOption.extraDraw) : 0;
     public int ExtraShieldOnPlay => AppliedUpgradeOption != null ? Math.Max(0, AppliedUpgradeOption.extraShield) : 0;
     public int ExtraStaminaOnPlay => AppliedUpgradeOption != null ? Math.Max(0, AppliedUpgradeOption.extraStamina) : 0;
+    public CardUpgradeExtraEffectData ExtraEffectOnPlay => AppliedUpgradeOption != null ? AppliedUpgradeOption.extraEffect : null;
+    public IReadOnlyList<CardUpgradeStatModifierData> ExtraStatModifiersOnPlay =>
+        AppliedUpgradeOption != null ? AppliedUpgradeOption.extraStatModifiers : null;
+
+    /// <summary>
+    /// 강화 옵션으로 부여되는 수명형 StatModifier의 카드 인스턴스 고유 sourceId를 반환합니다.
+    /// 동일 카드 재시전 시 Refresh, 서로 다른 카드 시전 시 중첩을 보장합니다.
+    /// </summary>
+    public string BuildUpgradeStatModifierSourceId()
+    {
+        string idPart = !string.IsNullOrEmpty(appliedUpgradeId) ? appliedUpgradeId : "Unknown";
+        return $"Upgrade_{idPart}_{runtimeID}";
+    }
 
     /// <summary>이 카드 인스턴스가 지정한 분기 강화(upgradeId)를 보유 중인지 조회합니다. (Lua 호출 지원)</summary>
     public bool HasUpgrade(string upgradeId)
@@ -643,6 +656,44 @@ public class Card : IDescribable, ILuaOwnedResource
                 appended ??= new List<string>();
                 appended.Add($"카드 {upgrade.extraDraw}장 드로우");
             }
+            if (upgrade.extraEffect != null && !string.IsNullOrEmpty(upgrade.extraEffect.effectId))
+            {
+                string effectName = upgrade.extraEffect.effectId;
+                if (ModLoader.Instance != null &&
+                    ModLoader.Instance.EffectDatabase != null &&
+                    ModLoader.Instance.EffectDatabase.TryGetValue(upgrade.extraEffect.effectId, out EffectData effData) &&
+                    effData != null && !string.IsNullOrEmpty(effData.LocalizedName))
+                {
+                    effectName = effData.LocalizedName;
+                }
+                string effectSummary = upgrade.extraEffect.duration > 0f
+                    ? $"{effectName} ({FormatUpgradeSeconds(upgrade.extraEffect.duration)})"
+                    : effectName;
+                appended ??= new List<string>();
+                appended.Add(effectSummary);
+            }
+            if (upgrade.extraStatModifiers != null && upgrade.extraStatModifiers.Count > 0)
+            {
+                for (int i = 0; i < upgrade.extraStatModifiers.Count; i++)
+                {
+                    CardUpgradeStatModifierData mod = upgrade.extraStatModifiers[i];
+                    if (mod == null || string.IsNullOrEmpty(mod.statKey) || Math.Abs(mod.value) <= 0.0001f) continue;
+
+                    string statLabel = LocalizationManager.GetOrDefault(
+                        $"upgrade.preview.stat.{mod.statKey}",
+                        StatTargetRegistry.GetDisplayName(mod.statKey));
+                    bool isPercent = string.Equals(mod.op, "Percent", StringComparison.OrdinalIgnoreCase);
+                    string deltaText = isPercent
+                        ? $"{(mod.value >= 0f ? "+" : string.Empty)}{Math.Round((double)(mod.value * 100f), 1):0.#}%"
+                        : $"{(mod.value >= 0f ? "+" : string.Empty)}{Math.Round((double)mod.value, 2):0.##}";
+                    bool isDuration = string.Equals(mod.lifetime, "DurationSeconds", StringComparison.OrdinalIgnoreCase) && mod.duration > 0f;
+                    string modSummary = isDuration
+                        ? $"{statLabel} {deltaText} ({FormatUpgradeSeconds(mod.duration)})"
+                        : $"{statLabel} {deltaText}";
+                    appended ??= new List<string>();
+                    appended.Add(modSummary);
+                }
+            }
 
             if (appended != null && appended.Count > 0)
             {
@@ -653,6 +704,13 @@ public class Card : IDescribable, ILuaOwnedResource
         }
 
         return resolved;
+    }
+
+    private static string FormatUpgradeSeconds(float seconds)
+    {
+        string format = LocalizationManager.GetOrDefault("upgrade.preview.seconds", "{0}초");
+        string numText = Math.Round((double)seconds, 1).ToString("0.#");
+        return string.Format(format, numText);
     }
 
     private static string GetKoreanTagLabel(string tagName)

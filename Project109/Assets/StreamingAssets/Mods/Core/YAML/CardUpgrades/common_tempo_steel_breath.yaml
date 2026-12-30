@@ -1,0 +1,16 @@
+upgradeId: "common_tempo_steel_breath"
+displayName: "가속 각인"
+description: "카드 시전 시 강철의 호흡(스태미나 회복 속도 +25%, 2초)을 얻습니다."
+tier: "Common"
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+  - "Echo"
+minCost: 1
+extraEffect:
+  effectId: "SteelBreath"
+  stack: 1
+  duration: 2.0

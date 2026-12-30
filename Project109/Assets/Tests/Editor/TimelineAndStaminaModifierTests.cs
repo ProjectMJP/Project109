@@ -1129,4 +1129,284 @@ sortOrder: 20
         Assert.AreEqual("+0.5/s", StaminaDisplayFormatter.FormatRegenRateText(0.5f));
         Assert.AreEqual("Stopped", StaminaDisplayFormatter.FormatRegenRateText(0f));
     }
+
+    // [200] 가속 각인·과충전 CardPlayAction 시전 정산, 동일 카드 Refresh vs 타 카드 중첩, 만료 클램프 및 전투 종료 정리 검증
+    [Test]
+    public void StaminaTempoUpgrades_CastRefreshStackExpireClampAndBattleCleanup()
+    {
+        RunManager prevRun = RunManager.instance;
+        GameObject luaGo = null;
+        LuaManager luaManager = null;
+        GameObject runGo = null;
+        GameObject playerGo = null;
+        GameObject enemyGo = null;
+        BattleManager bm = null;
+        Card cardSteelBreath = null;
+        Card cardOverchargeA = null;
+        Card cardOverchargeB = null;
+
+        try
+        {
+            luaGo = new GameObject("TestLuaManager_StaminaTempo200");
+            luaManager = luaGo.AddComponent<LuaManager>();
+            System.Reflection.MethodInfo luaAwake = typeof(LuaManager).GetMethod("Awake", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(luaAwake);
+            luaAwake.Invoke(luaManager, null);
+
+            ModLoader.Instance.LoadAllMods();
+
+            playerGo = new GameObject("TestPlayer_StaminaTempo200");
+            Character playerChar = playerGo.AddComponent<Character>();
+            playerChar.faction = CharacterFaction.Player;
+            playerChar.InitializeStat(new CharacterStat
+            {
+                maxHealth = 100f,
+                maxStamina = 12f,
+                staminaRegenPerSecond = 4f,
+                moveStaminaCost = 4
+            });
+            playerChar.effectManager = new EffectManager(playerChar);
+            playerChar.curStamina = 12f;
+
+            enemyGo = new GameObject("TestEnemy_StaminaTempo200");
+            Character enemyChar = enemyGo.AddComponent<Character>();
+            enemyChar.faction = CharacterFaction.Enemy;
+            enemyChar.InitializeStat(new CharacterStat
+            {
+                maxHealth = 100f,
+                maxStamina = 10f,
+                staminaRegenPerSecond = 2.5f,
+                moveStaminaCost = 4
+            });
+            enemyChar.effectManager = new EffectManager(enemyChar);
+
+            runGo = new GameObject("TestRunManager_StaminaTempo200");
+            RunManager runManager = runGo.AddComponent<RunManager>();
+            bm = new BattleManager();
+            bm.Initialize();
+            bm.InitBattle(
+                new List<ICharacterController> { new StubCharacterController(playerChar) },
+                new List<ICharacterController> { new StubCharacterController(enemyChar) });
+            bm.StartCombat();
+            typeof(RunManager).GetProperty("battleManager").SetValue(runManager, bm);
+            typeof(RunManager).GetProperty("instance").SetValue(null, runManager);
+            // InitBattle -> InitCombatant가 시작 스태미나를 초기화하므로 전투 시작 이후 시전 스태미나를 부여
+            playerChar.curStamina = 12f;
+
+            CardData atkData = new CardData
+            {
+                cardName = "Test_Tempo_Card",
+                displayName = "Test_Tempo_Card",
+                cardType = "Skill",
+                targetType = "Self",
+                stamina = 2
+            };
+
+            void PumpCardPlay(Character caster, Card card)
+            {
+                CardPlayAction action = new CardPlayAction(caster, card, new List<Character>(), Vector2Int.zero);
+                var routine = action.ExecuteRoutine();
+                int steps = 0;
+                while (routine.MoveNext() && ++steps < 500) { }
+                Assert.Less(steps, 500, "CardPlayAction.ExecuteRoutine()가 제한 스텝 내에 완료되어야 합니다.");
+            }
+
+            // 1. 가속 각인(common_tempo_steel_breath): SteelBreath 2.0초, 회복 속도 +25%(4 -> 5)
+            cardSteelBreath = new Card(atkData, playerChar, null, runtimeID: 100, bindCharacterEvents: false);
+            Assert.IsTrue(cardSteelBreath.ApplyBranchUpgrade("common_tempo_steel_breath"));
+            PumpCardPlay(playerChar, cardSteelBreath);
+
+            Assert.IsTrue(playerChar.effectManager.HasEffect("SteelBreath"), "가속 각인 시전 후 SteelBreath가 활성화되어야 합니다.");
+            Assert.AreEqual(5.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+
+            playerChar.effectManager.Tick(2.1f);
+            playerChar.TickStatModifiers(2.1f);
+            Assert.IsFalse(playerChar.effectManager.HasEffect("SteelBreath"), "2초 경과 후 SteelBreath가 만료되어야 합니다.");
+            Assert.AreEqual(4.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+
+            // 2. 과충전(rare_stamina_overcharge) 카드 A(101): MaxStamina 12->14, Regen 4->5.6, sourceId = Upgrade_rare_stamina_overcharge_101
+            cardOverchargeA = new Card(atkData, playerChar, null, runtimeID: 101, bindCharacterEvents: false);
+            Assert.IsTrue(cardOverchargeA.ApplyBranchUpgrade("rare_stamina_overcharge"));
+            playerChar.curStamina = 12f;
+            PumpCardPlay(playerChar, cardOverchargeA);
+
+            Assert.AreEqual(14f, playerChar.curCharacterStat.maxStamina, 0.001f);
+            Assert.AreEqual(5.6f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(2, playerChar.StatModifiers.Count);
+            Assert.AreEqual("Upgrade_rare_stamina_overcharge_101", playerChar.StatModifiers[0].sourceId);
+
+            // 3. 2.0초 경과 후 동일 카드 A 재시전 -> 이중 중첩 없이 지속시간만 갱신(Refresh)
+            playerChar.TickStatModifiers(2.0f);
+            playerChar.curStamina = 12f;
+            PumpCardPlay(playerChar, cardOverchargeA);
+
+            Assert.AreEqual(14f, playerChar.curCharacterStat.maxStamina, 0.001f, "동일 카드 재시전 시 중첩되면 안 됩니다.");
+            Assert.AreEqual(5.6f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(2, playerChar.StatModifiers.Count);
+            Assert.AreEqual(4.0f, playerChar.StatModifiers[0].remainingDuration, 0.01f, "동일 카드 재시전 시 지속시간이 4초로 갱신되어야 합니다.");
+
+            // 4. 타 카드 B(102) 시전 -> 고유 sourceId로 중첩 허용(MaxStamina 16, Regen 4*(1+0.8)=7.2)
+            cardOverchargeB = new Card(atkData, playerChar, null, runtimeID: 102, bindCharacterEvents: false);
+            Assert.IsTrue(cardOverchargeB.ApplyBranchUpgrade("rare_stamina_overcharge"));
+            playerChar.curStamina = 12f;
+            PumpCardPlay(playerChar, cardOverchargeB);
+
+            Assert.AreEqual(16f, playerChar.curCharacterStat.maxStamina, 0.001f);
+            Assert.AreEqual(7.2f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(4, playerChar.StatModifiers.Count);
+
+            // 5. 만료 시 _curStamina 클램프(공짜 overflow 미생성)
+            playerChar.curStamina = 16f;
+            playerChar.TickStatModifiers(4.5f);
+
+            Assert.AreEqual(12f, playerChar.curCharacterStat.maxStamina, 0.001f);
+            Assert.AreEqual(4.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(12f, playerChar.curStamina, 0.001f, "만료 시 curStamina가 기본 maxStamina(12)로 클램프되어야 합니다.");
+            Assert.AreEqual(0f, playerChar.overflowStamina, 0.001f);
+            Assert.AreEqual(0, playerChar.StatModifiers.Count);
+
+            // 6. 전투 종료 ClearBattleStatModifiers 누수 0건 확인
+            playerChar.curStamina = 12f;
+            PumpCardPlay(playerChar, cardOverchargeA);
+            Assert.AreEqual(2, playerChar.StatModifiers.Count);
+            playerChar.ClearBattleStatModifiers();
+            Assert.AreEqual(0, playerChar.StatModifiers.Count);
+            Assert.AreEqual(12f, playerChar.curCharacterStat.maxStamina, 0.001f);
+            Assert.AreEqual(4.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+        }
+        finally
+        {
+            cardSteelBreath?.Dispose();
+            cardOverchargeA?.Dispose();
+            cardOverchargeB?.Dispose();
+            bm?.Dispose();
+            typeof(RunManager).GetProperty("instance").SetValue(null, prevRun);
+
+            if (enemyGo != null) UnityEngine.Object.DestroyImmediate(enemyGo);
+            if (playerGo != null) UnityEngine.Object.DestroyImmediate(playerGo);
+            if (runGo != null) UnityEngine.Object.DestroyImmediate(runGo);
+
+            if (luaManager != null)
+            {
+                luaManager.Dispose();
+            }
+            if (luaGo != null)
+            {
+                UnityEngine.Object.DestroyImmediate(luaGo);
+            }
+
+            EditorTestResetUtility.ResetAllTestStaticState();
+            CombatFacing.ClearActiveCastSession();
+            CombatResolutionBarrier.ResetAll();
+        }
+    }
+
+    // [200] TimelinePreviewBuilder 및 TimelinePredictor가 가속 각인·과충전 호버 미리보기 및 시전 후 실상태를 정확히 반영하는지 검증
+    [Test]
+    public void TimelinePredictor_AndPreviewBuilder_ReflectStaminaTempoUpgrades()
+    {
+        Character playerChar = CreateCharacter("PlayerTempo", CharacterFaction.Player, maxStamina: 12f, regenPerSec: 4f);
+        Character enemyChar = CreateCharacter("EnemyTempo", CharacterFaction.Enemy, maxStamina: 10f, regenPerSec: 2.5f);
+
+        var playerCtrl = new StubCharacterController(playerChar);
+        var enemyCtrl = new StubCharacterController(enemyChar);
+        var battleManager = new BattleManager();
+        battleManager.InitBattle(
+            new List<ICharacterController> { playerCtrl },
+            new List<ICharacterController> { enemyCtrl });
+        battleManager.StartCombat();
+
+        playerChar.curStamina = 12f;
+        battleManager.RequestTurnStart(playerChar);
+        playerChar.curStamina = 8f; // 4코 사용 시 잔여 4 -> 이월 2
+        enemyChar.curStamina = 2f;
+
+        IDeserializer strictDeserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+        string upgradeDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "CardUpgrades");
+        CardUpgradeOptionData steelBreathOpt = strictDeserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "common_tempo_steel_breath.yaml")));
+        CardUpgradeOptionData overchargeOpt = strictDeserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "rare_stamina_overcharge.yaml")));
+
+        var pool = new Dictionary<string, CardUpgradeOptionData>
+        {
+            [steelBreathOpt.upgradeId] = steelBreathOpt,
+            [overchargeOpt.upgradeId] = overchargeOpt
+        };
+
+        CardData atkData = new CardData
+        {
+            cardName = "Test_Timeline_Tempo",
+            cardType = "Attack",
+            targetType = "SingleEnemy",
+            stamina = 4
+        };
+
+        Card baseCard = new Card(atkData, playerChar, null, 200, bindCharacterEvents: false);
+        Card sbCard = new Card(atkData, playerChar, null, 201, bindCharacterEvents: false);
+        Card ocCard = new Card(atkData, playerChar, null, 202, bindCharacterEvents: false);
+        try
+        {
+            Assert.IsTrue(sbCard.ApplyBranchUpgrade(steelBreathOpt.upgradeId, pool));
+            Assert.IsTrue(ocCard.ApplyBranchUpgrade(overchargeOpt.upgradeId, pool));
+
+            var builder = new TimelinePreviewBuilder();
+            var combatants = new List<ICharacterController> { playerCtrl, enemyCtrl };
+            var timeline = new List<TimelineEntry>();
+
+            float FindPredictedPlayerTime(List<TimelineEntry> entries)
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].character == playerChar && entries[i].isPredictedNextTurn)
+                    {
+                        return entries[i].timeUntilTurn;
+                    }
+                }
+                Assert.Fail("예측된 플레이어 다음 턴 슬롯을 찾을 수 없습니다.");
+                return -1f;
+            }
+
+            // 1. 기본 카드 호버: 잔여 4 -> 이월 2 -> (12 - 2) / 4 = 2.5초
+            TimelinePreviewRequest baseReq = builder.BuildPreviewRequest(baseCard, playerChar, enemyChar, combatants);
+            battleManager.PredictTimeline(timeline, in baseReq);
+            float baseTime = FindPredictedPlayerTime(timeline);
+            Assert.AreEqual(2.5f, baseTime, 0.001f);
+
+            // 2. 가속 각인 호버: 2초간 regen 5.0/s -> 2 + 5*2 = 12 -> 2.0초
+            TimelinePreviewRequest sbReq = builder.BuildPreviewRequest(sbCard, playerChar, enemyChar, combatants);
+            battleManager.PredictTimeline(timeline, in sbReq);
+            float sbTime = FindPredictedPlayerTime(timeline);
+            Assert.AreEqual(2.0f, sbTime, 0.001f);
+            Assert.Less(sbTime, baseTime);
+
+            // 3. 과충전 호버: 4초간 max 14, regen 5.6/s -> (14 - 2) / 5.6 = 2.142857초
+            TimelinePreviewRequest ocReq = builder.BuildPreviewRequest(ocCard, playerChar, enemyChar, combatants);
+            battleManager.PredictTimeline(timeline, in ocReq);
+            float ocTime = FindPredictedPlayerTime(timeline);
+            Assert.AreEqual(12f / 5.6f, ocTime, 0.001f);
+            Assert.Less(ocTime, baseTime);
+
+            // 4. 시전 후 실상태(curStamina=4, active StatModifier) 예측 일치 확인
+            playerChar.curStamina = 4f;
+            Effect steelBreathEff = AttachEffectFromCore(playerChar, "SteelBreath", 1, 2.0f);
+            battleManager.PredictTimeline(timeline);
+            Assert.AreEqual(2.0f, FindPredictedPlayerTime(timeline), 0.001f);
+
+            playerChar.effectManager.RemoveEffect(steelBreathEff);
+            // 이 픽스처는 독립 _luaEnv를 사용하여 LuaManager.IsLuaEnvValid == false이므로 Lua OnRemoved 대신 직접 모디파이어 정리
+            playerChar.RemoveStatModifier("Effect_SteelBreath");
+            playerChar.AddOrRefreshStatModifier("Upgrade_rare_stamina_overcharge_202", StatTargetRegistry.MaxStaminaId, StatModifierOp.Flat, 2f, StatModifierLifetime.DurationSeconds, 4.0f, true);
+            playerChar.AddOrRefreshStatModifier("Upgrade_rare_stamina_overcharge_202", StatTargetRegistry.StaminaRegenId, StatModifierOp.Percent, 0.40f, StatModifierLifetime.DurationSeconds, 4.0f, true);
+            battleManager.PredictTimeline(timeline);
+            Assert.AreEqual(12f / 5.6f, FindPredictedPlayerTime(timeline), 0.001f);
+        }
+        finally
+        {
+            baseCard.Dispose();
+            sbCard.Dispose();
+            ocCard.Dispose();
+            battleManager.Dispose();
+        }
+    }
 }

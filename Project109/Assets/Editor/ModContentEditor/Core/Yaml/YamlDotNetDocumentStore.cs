@@ -173,6 +173,7 @@ namespace Project109.ModContentEditor.Core.Yaml
             if (opt.valuePercentBoosts == null) opt.valuePercentBoosts = new Dictionary<string, float>();
             if (opt.targetValueKeys == null) opt.targetValueKeys = new List<string>();
             if (opt.valueOverrides == null) opt.valueOverrides = new Dictionary<string, float>();
+            if (opt.extraStatModifiers == null) opt.extraStatModifiers = new List<CardUpgradeStatModifierData>();
             if (opt.addTags == null) opt.addTags = new List<string>();
             if (opt.removeTags == null) opt.removeTags = new List<string>();
         }

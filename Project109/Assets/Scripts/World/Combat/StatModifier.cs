@@ -131,7 +131,10 @@ public static class StatModifierEvaluator
         float previewRegenFlat = 0f,
         float previewRegenPercent = 0f,
         float previewRegenDuration = 0f,
-        float stunFreezeDuration = 0f)
+        float stunFreezeDuration = 0f,
+        float previewMaxStaminaFlat = 0f,
+        float previewMaxStaminaPercent = 0f,
+        float previewMaxStaminaDuration = 0f)
     {
         if (baseStat == null || breakpointBuffer == null)
         {
@@ -141,14 +144,21 @@ public static class StatModifierEvaluator
         }
 
         float freezeDuration = Mathf.Max(0f, stunFreezeDuration);
+        bool hasTimedPreviewMax = previewMaxStaminaDuration > TimeEpsilon &&
+            (Mathf.Abs(previewMaxStaminaFlat) > TimeEpsilon || Mathf.Abs(previewMaxStaminaPercent) > TimeEpsilon);
+        bool hasUntimedPreviewMax = !hasTimedPreviewMax && previewMaxStaminaDuration <= 0f &&
+            (Mathf.Abs(previewMaxStaminaFlat) > TimeEpsilon || Mathf.Abs(previewMaxStaminaPercent) > TimeEpsilon);
 
         // 1. t = 0 기준 즉시 턴 획득 여부 점검 (기절 중이면 즉시 턴 획득 불가)
+        bool applyPreviewMaxAtZero = hasUntimedPreviewMax || (hasTimedPreviewMax && previewMaxStaminaDuration > TimeEpsilon);
         double maxAtZero = Math.Round((double)EvaluateStat(
             baseStat.maxStamina,
             StatTargetRegistry.MaxStaminaId,
             modifiers,
             atFutureTime: 0f,
             excludeUntilTurnEnd: excludeUntilTurnEnd,
+            extraFlat: applyPreviewMaxAtZero ? previewMaxStaminaFlat : 0f,
+            extraPercent: applyPreviewMaxAtZero ? previewMaxStaminaPercent : 0f,
             minClamp: Character.MinMaxStamina));
 
         if (freezeDuration <= TimeEpsilon && (double)currentStamina + 1e-5 >= maxAtZero)
@@ -189,6 +199,11 @@ public static class StatModifierEvaluator
             AddUniqueBreakpoint(breakpointBuffer, previewRegenDuration);
         }
 
+        if (hasTimedPreviewMax)
+        {
+            AddUniqueBreakpoint(breakpointBuffer, previewMaxStaminaDuration);
+        }
+
         SortBreakpoints(breakpointBuffer);
 
         // 3. 각 시간 구간 [tStart, tEnd]에서 선형 충전 적분 (기절 구간 [0, freezeDuration)은 충전 정지)
@@ -207,12 +222,15 @@ public static class StatModifierEvaluator
                 continue;
             }
 
+            bool applyPreviewMax = hasUntimedPreviewMax || (hasTimedPreviewMax && (double)previewMaxStaminaDuration > tStart + TimeEpsilon);
             double maxInInterval = Math.Round((double)EvaluateStat(
                 baseStat.maxStamina,
                 StatTargetRegistry.MaxStaminaId,
                 modifiers,
                 atFutureTime: (float)tStart,
                 excludeUntilTurnEnd: excludeUntilTurnEnd,
+                extraFlat: applyPreviewMax ? previewMaxStaminaFlat : 0f,
+                extraPercent: applyPreviewMax ? previewMaxStaminaPercent : 0f,
                 minClamp: Character.MinMaxStamina));
 
             if (staminaAcc + 1e-5 >= maxInInterval)

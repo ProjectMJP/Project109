@@ -1463,4 +1463,119 @@ public class CardGrowthSystemTests
         StringAssert.Contains("×2", nameTmp.text);
         StringAssert.Contains("×2 (복제·강화 불가)", descTmp.text);
     }
+
+    // [200] 스태미나 가속/템포형 강화 2종(가속 각인·과충전) 필터 및 미리보기 포매팅('초마다 1 회복' 미사용) 검증
+    [Test]
+    public void CoreCardUpgrades_StaminaTempoOptions_FilterAndPreviewFormatting()
+    {
+        string upgradeDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "CardUpgrades");
+        string cardsDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Cards");
+        IDeserializer strictDeserializer = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+
+        CardUpgradeOptionData steelBreathOpt = strictDeserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "common_tempo_steel_breath.yaml")));
+        CardUpgradeOptionData overchargeOpt = strictDeserializer.Deserialize<CardUpgradeOptionData>(
+            File.ReadAllText(Path.Combine(upgradeDir, "rare_stamina_overcharge.yaml")));
+
+        Assert.IsNotNull(steelBreathOpt);
+        Assert.AreEqual("common_tempo_steel_breath", steelBreathOpt.upgradeId);
+        Assert.AreEqual(CardUpgradeTier.Common, steelBreathOpt.tier);
+        Assert.IsNotNull(steelBreathOpt.extraEffect);
+        Assert.AreEqual("SteelBreath", steelBreathOpt.extraEffect.effectId);
+        Assert.AreEqual(2.0f, steelBreathOpt.extraEffect.duration, 0.001f);
+
+        Assert.IsNotNull(overchargeOpt);
+        Assert.AreEqual("rare_stamina_overcharge", overchargeOpt.upgradeId);
+        Assert.AreEqual(CardUpgradeTier.Rare, overchargeOpt.tier);
+        Assert.IsNotNull(overchargeOpt.extraStatModifiers);
+        Assert.AreEqual(2, overchargeOpt.extraStatModifiers.Count);
+
+        // 필터 검증: Attack/Skill/Power(minCost 1) 허용, 기동 카드 3종 허용, 0코·Echo·Unplayable·Curse·Status 차단
+        CardData attack1 = new CardData { cardName = "T_Atk1", cardType = "Attack", stamina = 1 };
+        CardData skill2 = new CardData { cardName = "T_Skl2", cardType = "Skill", stamina = 2 };
+        CardData power3 = new CardData { cardName = "T_Pwr3", cardType = "Power", stamina = 3 };
+        CardData zeroCost = new CardData { cardName = "T_Zero", cardType = "Skill", stamina = 0 };
+        CardData echoCard = new CardData { cardName = "T_Echo", cardType = "Attack", stamina = 2, defaultTags = new List<string> { "Echo" } };
+        CardData unplayableCard = new CardData { cardName = "T_Unplay", cardType = "Skill", stamina = 1, defaultTags = new List<string> { "Unplayable" } };
+        CardData curseCard = new CardData { cardName = "T_Curse", cardType = "Curse", stamina = 1 };
+        CardData statusCard = new CardData { cardName = "T_Status", cardType = "Status", stamina = 1 };
+
+        CardUpgradeOptionData[] options = { steelBreathOpt, overchargeOpt };
+        for (int i = 0; i < options.Length; i++)
+        {
+            CardUpgradeOptionData opt = options[i];
+            Assert.IsTrue(opt.MatchesCard(attack1), $"{opt.upgradeId}: Attack(1코) 허용");
+            Assert.IsTrue(opt.MatchesCard(skill2), $"{opt.upgradeId}: Skill(2코) 허용");
+            Assert.IsTrue(opt.MatchesCard(power3), $"{opt.upgradeId}: Power(3코) 허용");
+            Assert.IsFalse(opt.MatchesCard(zeroCost), $"{opt.upgradeId}: 0코 제외");
+            Assert.IsFalse(opt.MatchesCard(echoCard), $"{opt.upgradeId}: Echo 제외");
+            Assert.IsFalse(opt.MatchesCard(unplayableCard), $"{opt.upgradeId}: Unplayable 제외");
+            Assert.IsFalse(opt.MatchesCard(curseCard), $"{opt.upgradeId}: Curse 제외");
+            Assert.IsFalse(opt.MatchesCard(statusCard), $"{opt.upgradeId}: Status 제외");
+
+            // [199] 기동 카드 3종은 이동 단가 할인 축으로 역할이 다르며 minCost 1+ 조건 충족
+            string[] mobilityFiles = { "전술 스텝.yaml", "측면 기동.yaml", "경보.yaml" };
+            for (int m = 0; m < mobilityFiles.Length; m++)
+            {
+                CardData mobData = strictDeserializer.Deserialize<CardData>(
+                    File.ReadAllText(Path.Combine(cardsDir, mobilityFiles[m])));
+                Assert.IsTrue(opt.MatchesCard(mobData), $"{opt.upgradeId}: 기동 카드 '{mobData.cardName}' 매칭 허용");
+            }
+        }
+
+        // 미리보기 및 카드 설명 포매팅 검증 ('초마다 1 회복' 표기 금지 준수)
+        var backupEffects = new Dictionary<string, EffectData>(ModLoader.Instance.EffectDatabase);
+        string prevLang = LocalizationManager.CurrentLanguage;
+        try
+        {
+            LocalizationManager.LoadFromModDirectory(Path.Combine(Application.streamingAssetsPath, "Mods", "Core"));
+            LocalizationManager.CurrentLanguage = "ko";
+            EffectData steelBreathData = strictDeserializer.Deserialize<EffectData>(
+                File.ReadAllText(Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Effects", "SteelBreath.yaml")));
+            ModLoader.Instance.EffectDatabase[steelBreathData.effectName] = steelBreathData;
+
+            string sbPreview = CardUpgradePreviewFormatter.BuildPreviewDescription(steelBreathOpt, attack1);
+            string ocPreview = CardUpgradePreviewFormatter.BuildPreviewDescription(overchargeOpt, attack1);
+            StringAssert.Contains("강철의 호흡", sbPreview);
+            StringAssert.Contains("2초", sbPreview);
+            StringAssert.DoesNotContain("초마다 1 회복", sbPreview);
+
+            StringAssert.Contains("최대 스태미나 +2", ocPreview);
+            StringAssert.Contains("스태미나 회복 속도 +40%", ocPreview);
+            StringAssert.Contains("4초", ocPreview);
+            StringAssert.DoesNotContain("초마다 1 회복", ocPreview);
+
+            var pool = new Dictionary<string, CardUpgradeOptionData>
+            {
+                [steelBreathOpt.upgradeId] = steelBreathOpt,
+                [overchargeOpt.upgradeId] = overchargeOpt
+            };
+
+            Card cardSb = new Card(attack1, null, null, 960, bindCharacterEvents: false);
+            _createdCards.Add(cardSb);
+            Assert.IsTrue(cardSb.ApplyBranchUpgrade(steelBreathOpt.upgradeId, pool));
+            string sbCardDesc = cardSb.GetDescription();
+            StringAssert.Contains("강철의 호흡", sbCardDesc);
+            StringAssert.DoesNotContain("초마다 1 회복", sbCardDesc);
+
+            Card cardOc = new Card(attack1, null, null, 961, bindCharacterEvents: false);
+            _createdCards.Add(cardOc);
+            Assert.IsTrue(cardOc.ApplyBranchUpgrade(overchargeOpt.upgradeId, pool));
+            string ocCardDesc = cardOc.GetDescription();
+            StringAssert.Contains("최대 스태미나 +2", ocCardDesc);
+            StringAssert.Contains("스태미나 회복 속도 +40%", ocCardDesc);
+            StringAssert.DoesNotContain("초마다 1 회복", ocCardDesc);
+        }
+        finally
+        {
+            ModLoader.Instance.EffectDatabase.Clear();
+            foreach (var kvp in backupEffects)
+            {
+                ModLoader.Instance.EffectDatabase[kvp.Key] = kvp.Value;
+            }
+            LocalizationManager.CurrentLanguage = prevLang;
+        }
+    }
 }

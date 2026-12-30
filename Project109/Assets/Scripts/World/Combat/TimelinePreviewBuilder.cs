@@ -84,6 +84,66 @@ public sealed class TimelinePreviewBuilder
             request.targetStunDuration = stunDuration;
         }
 
+        // 1회 분기 강화의 시전자 자가 스태미나·가속 효과(호흡 조절 / 가속 각인 / 과충전 등) 타임라인 미리보기 반영
+        if (card.ExtraStaminaOnPlay > 0)
+        {
+            request.casterStaminaGain += card.ExtraStaminaOnPlay;
+        }
+
+        CardUpgradeExtraEffectData extraEffect = card.ExtraEffectOnPlay;
+        if (extraEffect != null &&
+            string.Equals(extraEffect.effectId, "SteelBreath", System.StringComparison.OrdinalIgnoreCase))
+        {
+            request.casterRegenPercentDelta += 0.25f;
+            float dur = extraEffect.duration > 0f ? extraEffect.duration : 3.0f;
+            request.casterRegenDuration = Mathf.Max(request.casterRegenDuration, dur);
+        }
+
+        IReadOnlyList<CardUpgradeStatModifierData> extraMods = card.ExtraStatModifiersOnPlay;
+        if (extraMods != null)
+        {
+            for (int i = 0; i < extraMods.Count; i++)
+            {
+                CardUpgradeStatModifierData mod = extraMods[i];
+                if (mod == null || string.IsNullOrEmpty(mod.statKey) || Mathf.Abs(mod.value) <= 0.0001f)
+                {
+                    continue;
+                }
+
+                if (!System.Enum.TryParse<StatModifierLifetime>(mod.lifetime, ignoreCase: true, out StatModifierLifetime parsedLifetime))
+                {
+                    parsedLifetime = StatModifierLifetime.DurationSeconds;
+                }
+                if (parsedLifetime == StatModifierLifetime.UntilTurnEnd)
+                {
+                    continue;
+                }
+
+                if (!System.Enum.TryParse<StatModifierOp>(mod.op, ignoreCase: true, out StatModifierOp parsedOp))
+                {
+                    parsedOp = StatModifierOp.Flat;
+                }
+
+                float modDuration = parsedLifetime == StatModifierLifetime.DurationSeconds ? Mathf.Max(0f, mod.duration) : 0f;
+                if (StatTargetRegistry.AreEqual(mod.statKey, StatTargetRegistry.MaxStaminaKey))
+                {
+                    if (parsedOp == StatModifierOp.Percent)
+                        request.casterMaxStaminaPercentDelta += mod.value;
+                    else
+                        request.casterMaxStaminaFlatDelta += mod.value;
+                    request.casterMaxStaminaDuration = Mathf.Max(request.casterMaxStaminaDuration, modDuration);
+                }
+                else if (StatTargetRegistry.AreEqual(mod.statKey, StatTargetRegistry.StaminaRegenKey))
+                {
+                    if (parsedOp == StatModifierOp.Percent)
+                        request.casterRegenPercentDelta += mod.value;
+                    else
+                        request.casterRegenFlatDelta += mod.value;
+                    request.casterRegenDuration = Mathf.Max(request.casterRegenDuration, modDuration);
+                }
+            }
+        }
+
         return request;
     }
 
