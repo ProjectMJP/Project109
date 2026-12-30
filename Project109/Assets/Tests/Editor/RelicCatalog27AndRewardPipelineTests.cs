@@ -404,7 +404,7 @@ public class RelicCatalog27AndRewardPipelineTests
         public bool canBypassBattleMapLock;
         public int rewardCardCount;
         public int rewardRelicCount;
-        public int upgradeChoiceCount;
+        public int upgradeChoiceCountBonus;
         public int bonusUpgradeRerollCount;
         public int mapFloorCheckLength;
 
@@ -429,7 +429,7 @@ public class RelicCatalog27AndRewardPipelineTests
                 canBypassBattleMapLock = ps.CanBypassBattleMapLock,
                 rewardCardCount = ps.RewardCardCount,
                 rewardRelicCount = ps.RewardRelicCount,
-                upgradeChoiceCount = ps.UpgradeChoiceCount,
+                upgradeChoiceCountBonus = ps.UpgradeChoiceCountBonus,
                 bonusUpgradeRerollCount = ps.BonusUpgradeRerollCount,
                 mapFloorCheckLength = ps.MapFloorCheckLength
             };
@@ -452,7 +452,7 @@ public class RelicCatalog27AndRewardPipelineTests
             Assert.AreEqual(canBypassBattleMapLock, actual.canBypassBattleMapLock, $"{context}: CanBypassBattleMapLock 원복 불일치");
             Assert.AreEqual(rewardCardCount, actual.rewardCardCount, $"{context}: RewardCardCount 원복 불일치");
             Assert.AreEqual(rewardRelicCount, actual.rewardRelicCount, $"{context}: RewardRelicCount 원복 불일치");
-            Assert.AreEqual(upgradeChoiceCount, actual.upgradeChoiceCount, $"{context}: UpgradeChoiceCount 원복 불일치");
+            Assert.AreEqual(upgradeChoiceCountBonus, actual.upgradeChoiceCountBonus, $"{context}: UpgradeChoiceCountBonus 원복 불일치");
             Assert.AreEqual(bonusUpgradeRerollCount, actual.bonusUpgradeRerollCount, $"{context}: BonusUpgradeRerollCount 원복 불일치");
             Assert.AreEqual(mapFloorCheckLength, actual.mapFloorCheckLength, $"{context}: MapFloorCheckLength 원복 불일치");
         }

@@ -22,6 +22,9 @@ public class ModLoader
     // Key: upgradeId (고유 ID), Value: CardUpgradeOptionData (일반·희귀 공용 강화 풀)
     public Dictionary<string, CardUpgradeOptionData> CardUpgradeDatabase { get; private set; } = new Dictionary<string, CardUpgradeOptionData>();
 
+    // 카드 강화 수행처(forge/altar 등)별 선택지 수 및 등급 가중치 테이블
+    public CardUpgradeRateTableData CardUpgradeRateTable { get; private set; } = CardUpgradeRateTableData.CreateDefault();
+
     // Key: loadoutId (고유 ID), Value: StarterKitData
     public Dictionary<string, StarterKitData> StarterKitDatabase { get; private set; } = new Dictionary<string, StarterKitData>();
 
@@ -160,6 +163,7 @@ public class ModLoader
         RelicDatabase.Clear();
         CardDatabase.Clear();
         CardUpgradeDatabase.Clear();
+        CardUpgradeRateTable = CardUpgradeRateTableData.CreateDefault();
         StarterKitDatabase.Clear();
         NPCUnitDatabase.Clear();
         BattleDatabase.Clear();
@@ -423,6 +427,13 @@ public class ModLoader
             {
                 NormalizeWeaponClassListForMod(upgrade.allowedWeaponClasses, modId);
             });
+        }
+
+        // [카드 강화 등급 확률 밸런스 테이블(Balance/card_upgrade_rates.yaml) 로딩 — 프로필 키 단위 오버라이드]
+        string balancePath = Path.Combine(modDir, "YAML", "Balance");
+        if (Directory.Exists(balancePath))
+        {
+            LoadCardUpgradeRatesFromPath(balancePath);
         }
 
         // [적군 AI(Enemy) 로딩]
@@ -958,6 +969,78 @@ public class ModLoader
             {
                 LuaManager.Instance.LoadPredicateScript(file);
             }
+        }
+    }
+
+    /// <summary>
+    /// 지정한 YAML/Balance 디렉터리의 card_upgrade_rates.yaml을 엄격 역직렬화하여
+    /// CardUpgradeRateTable에 프로필 키 단위로 병합(오버라이드)합니다.
+    /// </summary>
+    public void LoadCardUpgradeRatesFromPath(string balancePath)
+    {
+        if (string.IsNullOrEmpty(balancePath) || !Directory.Exists(balancePath))
+        {
+            return;
+        }
+
+        string filePath = Path.Combine(balancePath, "card_upgrade_rates.yaml");
+        if (!File.Exists(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            string yamlContent = File.ReadAllText(filePath);
+            CardUpgradeRateTableData data = _yamlDeserializer.Deserialize<CardUpgradeRateTableData>(yamlContent);
+            if (data == null || data.profiles == null || data.profiles.Count == 0)
+            {
+                return;
+            }
+
+            if (CardUpgradeRateTable == null)
+            {
+                CardUpgradeRateTable = CardUpgradeRateTableData.CreateDefault();
+            }
+            if (CardUpgradeRateTable.profiles == null)
+            {
+                CardUpgradeRateTable.profiles = new Dictionary<string, CardUpgradeRateProfileData>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            foreach (KeyValuePair<string, CardUpgradeRateProfileData> kvp in data.profiles)
+            {
+                string rawKey = kvp.Key;
+                CardUpgradeRateProfileData incoming = kvp.Value;
+                if (string.IsNullOrWhiteSpace(rawKey) || incoming == null)
+                {
+                    continue;
+                }
+
+                if (!incoming.TryResolveProbabilities(out _, out _, out _))
+                {
+                    Debug.LogWarning($"[ModLoader] 카드 강화 확률 프로필 '{rawKey}'의 가중치 합계가 0 이하이므로 무시됩니다: {filePath}");
+                    continue;
+                }
+
+                string normalizedKey = rawKey.Trim().ToLowerInvariant();
+                CardUpgradeRateProfileData cloned = incoming.Clone();
+                if (cloned.choiceCount <= 0)
+                {
+                    int fallbackChoiceCount = 3;
+                    if (CardUpgradeRateTable.TryGetProfile(normalizedKey, out CardUpgradeRateProfileData existing) && existing.choiceCount > 0)
+                    {
+                        fallbackChoiceCount = existing.choiceCount;
+                    }
+                    Debug.LogWarning($"[ModLoader] 카드 강화 확률 프로필 '{rawKey}'의 choiceCount({cloned.choiceCount})가 1 미만이므로 기존 값({fallbackChoiceCount})을 유지합니다: {filePath}");
+                    cloned.choiceCount = fallbackChoiceCount;
+                }
+
+                CardUpgradeRateTable.profiles[normalizedKey] = cloned;
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[ModLoader] 카드 강화 확률 YAML 파싱 에러 ({filePath}):\n{e.Message}");
         }
     }
 

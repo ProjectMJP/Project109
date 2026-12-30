@@ -54,7 +54,7 @@ public class PlayerStat
     public int MapRevealRandomCount { get; set; }
     public int RewardCardCount { get; set; } = 4;
     public int RewardRelicCount { get; set; } = 3;
-    public int UpgradeChoiceCount { get; set; } = 3;
+    public int UpgradeChoiceCountBonus { get; set; } = 0;
     public int BaseUpgradeRerollCount { get; set; } = DefaultBaseUpgradeRerollCount;
     public int BonusUpgradeRerollCount { get; set; } = 0;
     public int UpgradeRerollUsedCount { get; set; } = 0;
@@ -199,7 +199,7 @@ public class PlayerStat
         MapRevealRandomCount = 0;
         RewardCardCount = 4;
         RewardRelicCount = 3;
-        UpgradeChoiceCount = 3;
+        UpgradeChoiceCountBonus = 0;
         BaseUpgradeRerollCount = DefaultBaseUpgradeRerollCount;
         BonusUpgradeRerollCount = 0;
         UpgradeRerollUsedCount = 0;

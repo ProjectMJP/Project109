@@ -16,6 +16,8 @@
     <type fullname="CardUpgradeTier" preserve="all"/>
     <type fullname="RolledUpgradeChoice" preserve="all"/>
     <type fullname="CardUpgradeOptionData" preserve="all"/>
+    <type fullname="CardUpgradeRateProfileData" preserve="all"/>
+    <type fullname="CardUpgradeRateTableData" preserve="all"/>
     <type fullname="CharacterStat" preserve="all"/>
     <type fullname="CustomStatEntry" preserve="all"/>
     <type fullname="StatTargetEntryData" preserve="all"/>

@@ -109,13 +109,35 @@ public class ModIntegrityEditTests
         var stats = LoadYamlRegistryIdsStrictly<StatTargetData>("Stats", ExtractStatTargetIds, errors);
         var vfxPresets = LoadYamlRegistryIdsStrictly<CombatVFXPresetData>("VFXPresets", ExtractVfxPresetIds, errors);
 
+        // 2-B. 밸런스 확률 테이블 스키마 (Balance/card_upgrade_rates.yaml)
+        string balanceRatePath = Path.Combine(CoreModRoot, "YAML", "Balance", "card_upgrade_rates.yaml");
+        Assert.IsTrue(File.Exists(balanceRatePath), $"Core 카드 강화 확률 YAML이 존재해야 합니다: {balanceRatePath}");
+        try
+        {
+            CardUpgradeRateTableData rateTable = StrictDeserializer.Deserialize<CardUpgradeRateTableData>(File.ReadAllText(balanceRatePath, Encoding.UTF8));
+            Assert.IsNotNull(rateTable, "card_upgrade_rates.yaml 역직렬화 결과가 null입니다.");
+            Assert.IsTrue(rateTable.TryGetProfile(CardUpgradeRateTableData.ForgeProfileKey, out CardUpgradeRateProfileData forgeProfile),
+                "card_upgrade_rates.yaml에 'forge' 프로필이 필요합니다.");
+            Assert.Greater(forgeProfile.choiceCount, 0, "forge 프로필 choiceCount는 1 이상이어야 합니다.");
+            Assert.IsTrue(forgeProfile.TryResolveProbabilities(out _, out _, out _), "forge 프로필 가중치 합계는 0보다 커야 합니다.");
+
+            Assert.IsTrue(rateTable.TryGetProfile(CardUpgradeRateTableData.AltarProfileKey, out CardUpgradeRateProfileData altarProfile),
+                "card_upgrade_rates.yaml에 'altar' 프로필이 필요합니다.");
+            Assert.Greater(altarProfile.choiceCount, 0, "altar 프로필 choiceCount는 1 이상이어야 합니다.");
+            Assert.IsTrue(altarProfile.TryResolveProbabilities(out _, out _, out _), "altar 프로필 가중치 합계는 0보다 커야 합니다.");
+        }
+        catch (Exception e)
+        {
+            errors.Add($"[YAML:Balance/card_upgrade_rates.yaml] {e.Message}");
+        }
+
         // 3. Core/YAML 하위 전체 디렉터리 누락 방지 (향후 신규 YAML 폴더 추가 시 미검증 방치 차단)
         var coveredFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Cards", "Relics", "Effects", "Enemies", "Battles",
             "StarterKits", "Dialogues", "Interactables", "DropTables",
             "CardUpgrades", "Keywords", "DamageTypes", "WeaponClasses",
-            "Locations", "Stats", "VFXPresets"
+            "Locations", "Stats", "VFXPresets", "Balance"
         };
 
         string yamlRoot = Path.Combine(CoreModRoot, "YAML");
@@ -1281,6 +1303,7 @@ public class ModIntegrityEditTests
         string[] requiredGameTypes =
         {
             "AssetData", "BattleData", "CardData", "CardUpgradeTier", "RolledUpgradeChoice", "CardUpgradeOptionData",
+            "CardUpgradeRateProfileData", "CardUpgradeRateTableData",
             "CharacterStat", "CustomStatEntry", "StatTargetEntryData", "StatTargetData", "StatTargetMetadata", "StatTargetRegistry",
             "DamageTypeData", "DialogueData", "DialogueNode", "ChoiceData", "DropTableData",
             "EffectArea", "EffectType", "EffectClockType", "EffectExpirationType", "EffectData", "InteractableData",
@@ -1389,6 +1412,7 @@ public class ModIntegrityEditTests
             typeof(KeywordData),
             typeof(WeaponLoreEntry),
             typeof(CardUpgradeOptionData),
+            typeof(CardUpgradeRateTableData),
             typeof(AssetData),
             typeof(RewardData),
             typeof(PendingRewardSession),

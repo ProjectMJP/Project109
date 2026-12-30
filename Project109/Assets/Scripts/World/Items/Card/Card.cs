@@ -1156,6 +1156,25 @@ public class Card : IDescribable, ILuaOwnedResource
         }
     }
 
+    /// <summary>
+    /// YAML/Balance/card_upgrade_rates.yaml 프로필 기준 기본 선택지 수를 반환합니다.
+    /// </summary>
+    public static int ResolveUpgradeChoiceCount(bool isHighTierAltar)
+    {
+        if (ModLoader.Instance != null && ModLoader.Instance.CardUpgradeRateTable != null)
+        {
+            string profileKey = isHighTierAltar
+                ? CardUpgradeRateTableData.AltarProfileKey
+                : CardUpgradeRateTableData.ForgeProfileKey;
+            if (ModLoader.Instance.CardUpgradeRateTable.TryGetProfile(profileKey, out CardUpgradeRateProfileData profile))
+            {
+                return profile.GetEffectiveChoiceCount(3);
+            }
+        }
+
+        return 3;
+    }
+
     private static void ResolveSlotTierProbabilities(
         bool isHighTierAltar,
         float? customRareChance,
@@ -1165,6 +1184,19 @@ public class Card : IDescribable, ILuaOwnedResource
     {
         float baseRare = isHighTierAltar ? DefaultAltarRareChance : DefaultForgeRareChance;
         float baseUnique = isHighTierAltar ? DefaultAltarUniqueChance : DefaultForgeUniqueChance;
+
+        if (ModLoader.Instance != null && ModLoader.Instance.CardUpgradeRateTable != null)
+        {
+            string profileKey = isHighTierAltar
+                ? CardUpgradeRateTableData.AltarProfileKey
+                : CardUpgradeRateTableData.ForgeProfileKey;
+            if (ModLoader.Instance.CardUpgradeRateTable.TryGetProfile(profileKey, out CardUpgradeRateProfileData profile) &&
+                profile.TryResolveProbabilities(out _, out float yamlRare, out float yamlUnique))
+            {
+                baseRare = yamlRare;
+                baseUnique = yamlUnique;
+            }
+        }
 
         pRare = UnityEngine.Mathf.Clamp01(customRareChance ?? baseRare);
         pUnique = UnityEngine.Mathf.Clamp01(customUniqueChance ?? baseUnique);

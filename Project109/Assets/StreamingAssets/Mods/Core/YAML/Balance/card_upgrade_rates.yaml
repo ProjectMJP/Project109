@@ -1,0 +1,11 @@
+profiles:
+  forge:
+    choiceCount: 3
+    commonWeight: 65
+    rareWeight: 25
+    uniqueWeight: 10
+  altar:
+    choiceCount: 3
+    commonWeight: 20
+    rareWeight: 50
+    uniqueWeight: 30

@@ -31,6 +31,7 @@ public class CardGrowthSystemTests
     private Dictionary<string, CardData> _backupCards;
     private Dictionary<string, RelicData> _backupRelics;
     private Dictionary<string, CardUpgradeOptionData> _backupUpgrades;
+    private Dictionary<string, CardUpgradeRateProfileData> _backupRateProfiles;
     private GameSceneManager _backupGameSceneManager;
     private RunManager _backupRunManager;
 
@@ -42,6 +43,17 @@ public class CardGrowthSystemTests
         _backupCards = new Dictionary<string, CardData>(ModLoader.Instance.CardDatabase);
         _backupRelics = new Dictionary<string, RelicData>(ModLoader.Instance.RelicDatabase);
         _backupUpgrades = new Dictionary<string, CardUpgradeOptionData>(ModLoader.Instance.CardUpgradeDatabase);
+        _backupRateProfiles = new Dictionary<string, CardUpgradeRateProfileData>(StringComparer.OrdinalIgnoreCase);
+        if (ModLoader.Instance.CardUpgradeRateTable != null && ModLoader.Instance.CardUpgradeRateTable.profiles != null)
+        {
+            foreach (var kvp in ModLoader.Instance.CardUpgradeRateTable.profiles)
+            {
+                if (kvp.Value != null)
+                {
+                    _backupRateProfiles[kvp.Key] = kvp.Value.Clone();
+                }
+            }
+        }
         SaveSystem.DeleteSaveFile(TestSaveSlot);
     }
 
@@ -96,6 +108,18 @@ public class CardGrowthSystemTests
         foreach (var kvp in _backupUpgrades)
         {
             ModLoader.Instance.CardUpgradeDatabase[kvp.Key] = kvp.Value;
+        }
+
+        if (ModLoader.Instance.CardUpgradeRateTable != null)
+        {
+            ModLoader.Instance.CardUpgradeRateTable.profiles = new Dictionary<string, CardUpgradeRateProfileData>(StringComparer.OrdinalIgnoreCase);
+            if (_backupRateProfiles != null)
+            {
+                foreach (var kvp in _backupRateProfiles)
+                {
+                    ModLoader.Instance.CardUpgradeRateTable.profiles[kvp.Key] = kvp.Value.Clone();
+                }
+            }
         }
     }
 
@@ -1204,5 +1228,81 @@ public class CardGrowthSystemTests
 
         Assert.IsTrue(flowRecovery.MatchesCard(cost2Card));
         Assert.IsFalse(flowRecovery.MatchesCard(cost3Card));
+    }
+
+    // [190] card_upgrade_rates.yaml Core 로드, 유저 모드 부분 프로필 오버라이드, UpgradeChoiceCountBonus 합산, 격리 폴백 검증
+    [Test]
+    public void CardUpgradeRatesYaml_CoreLoad_UserPartialOverride_ChoiceBonus_AndFallback()
+    {
+        // 1. Core YAML 로드 확인 (forge 65/25/10, altar 20/50/30, choiceCount 3)
+        string coreBalanceDir = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "Balance");
+        ModLoader.Instance.CardUpgradeRateTable.profiles.Clear();
+        ModLoader.Instance.LoadCardUpgradeRatesFromPath(coreBalanceDir);
+
+        Assert.IsTrue(ModLoader.Instance.CardUpgradeRateTable.TryGetProfile("forge", out var forge));
+        Assert.AreEqual(3, forge.choiceCount);
+        Assert.IsTrue(forge.TryResolveProbabilities(out float fCom, out float fRare, out float fUniq));
+        Assert.AreEqual(0.65f, fCom, 0.0001f);
+        Assert.AreEqual(0.25f, fRare, 0.0001f);
+        Assert.AreEqual(0.10f, fUniq, 0.0001f);
+
+        Assert.IsTrue(ModLoader.Instance.CardUpgradeRateTable.TryGetProfile("altar", out var altar));
+        Assert.AreEqual(3, altar.choiceCount);
+        Assert.IsTrue(altar.TryResolveProbabilities(out float aCom, out float aRare, out float aUniq));
+        Assert.AreEqual(0.20f, aCom, 0.0001f);
+        Assert.AreEqual(0.50f, aRare, 0.0001f);
+        Assert.AreEqual(0.30f, aUniq, 0.0001f);
+
+        // 2. 유저 모드에서 forge만 오버라이드 시 altar 보존 및 추첨 확률/선택지 수 반영 검증
+        string tempModDir = Path.Combine(Path.GetTempPath(), "p109_rates_test_" + Guid.NewGuid().ToString("N"));
+        string tempBalanceDir = Path.Combine(tempModDir, "YAML", "Balance");
+        try
+        {
+            Directory.CreateDirectory(tempBalanceDir);
+            File.WriteAllText(
+                Path.Combine(tempBalanceDir, "card_upgrade_rates.yaml"),
+                "profiles:\n  forge:\n    choiceCount: 4\n    commonWeight: 0\n    rareWeight: 0\n    uniqueWeight: 100\n",
+                new System.Text.UTF8Encoding(false));
+
+            ModLoader.Instance.LoadCardUpgradeRatesFromPath(tempBalanceDir);
+
+            Assert.AreEqual(4, Card.ResolveUpgradeChoiceCount(isHighTierAltar: false), "유저 모드 forge choiceCount가 반영되어야 합니다.");
+            Assert.AreEqual(3, Card.ResolveUpgradeChoiceCount(isHighTierAltar: true), "오버라이드되지 않은 altar 프로필은 유지되어야 합니다.");
+
+            var pool = CreateTestGenericPool();
+            CardData cardData = CreateTestBranchCardData("테스트_확률오버라이드", withSpecialBranch: true, stamina: 60);
+            Card card = new Card(cardData, null, null, 901);
+            _createdCards.Add(card);
+
+            List<RolledUpgradeChoice> forgeRoll = Card.RollBranchUpgradeChoices(
+                card, stageSeed: 12345, isHighTierAltar: false, choiceCount: 2, genericPoolOverride: pool);
+            Assert.AreEqual(2, forgeRoll.Count);
+            Assert.AreEqual(CardUpgradeTier.Unique, forgeRoll[0].Tier, "forge uniqueWeight 100% 오버라이드가 반영되어야 합니다.");
+            Assert.AreEqual(CardUpgradeTier.Unique, forgeRoll[1].Tier, "forge uniqueWeight 100% 오버라이드가 반영되어야 합니다.");
+
+            // 3. PlayerStat.UpgradeChoiceCountBonus 기본 0, ResetSessionDefaults 시 0 초기화, CardMasteryUpgradePanel 합산 확인
+            Player player = CreateTestPlayer();
+            AttachTestGameSceneManager(player);
+            Assert.AreEqual(0, player.playerStat.UpgradeChoiceCountBonus);
+            player.playerStat.UpgradeChoiceCountBonus = 2;
+            Assert.AreEqual(6, Card.ResolveUpgradeChoiceCount(isHighTierAltar: false) + player.playerStat.UpgradeChoiceCountBonus);
+            player.playerStat.ResetSessionDefaults();
+            Assert.AreEqual(0, player.playerStat.UpgradeChoiceCountBonus);
+
+            // 4. 빈 프로필 시 단위 테스트 격리 폴백(3개) 동작
+            ModLoader.Instance.CardUpgradeRateTable.profiles.Clear();
+            Assert.AreEqual(3, Card.ResolveUpgradeChoiceCount(isHighTierAltar: false));
+            Assert.AreEqual(3, Card.ResolveUpgradeChoiceCount(isHighTierAltar: true));
+            List<RolledUpgradeChoice> fallbackRoll = Card.RollBranchUpgradeChoices(
+                card, stageSeed: 12345, isHighTierAltar: false, choiceCount: 3, genericPoolOverride: pool);
+            Assert.AreEqual(3, fallbackRoll.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(tempModDir))
+            {
+                Directory.Delete(tempModDir, recursive: true);
+            }
+        }
     }
 }

@@ -156,7 +156,9 @@ public class CardMasteryUpgradePanel : UIPanelBase
         }
 
         PlayerStat stat = ResolvePlayerStat();
-        int choiceCount = stat != null ? stat.UpgradeChoiceCount : 3;
+        int baseChoiceCount = Card.ResolveUpgradeChoiceCount(_isHighTierAltar);
+        int bonusChoiceCount = stat != null ? stat.UpgradeChoiceCountBonus : 0;
+        int choiceCount = Mathf.Max(1, baseChoiceCount + bonusChoiceCount);
         int rerollSalt = stat != null ? stat.UpgradeRerollUsedCount : 0;
 
         List<RolledUpgradeChoice> rolledChoices = Card.RollBranchUpgradeChoices(
