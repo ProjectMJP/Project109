@@ -1305,4 +1305,162 @@ public class CardGrowthSystemTests
             }
         }
     }
+
+    // [191] unique_duplicate.yaml 필터(Starter/Power/Echo/Exhaust 허용, Unplayable/Curse/Status 차단) 및 복제 적용·이중 강화 차단
+    [Test]
+    public void UniqueDuplicate_YamlFilterAndDeckApplication_CreatesIndependentNonUpgradableCopy()
+    {
+        string yamlPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "CardUpgrades", "unique_duplicate.yaml");
+        Assert.IsTrue(File.Exists(yamlPath), "unique_duplicate.yaml이 존재해야 합니다.");
+
+        IDeserializer strictDeserializer = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+        CardUpgradeOptionData dupOption = strictDeserializer.Deserialize<CardUpgradeOptionData>(File.ReadAllText(yamlPath));
+
+        Assert.IsNotNull(dupOption);
+        Assert.AreEqual("unique_duplicate", dupOption.upgradeId);
+        Assert.AreEqual("복제", dupOption.displayName);
+        Assert.AreEqual(CardUpgradeTier.Unique, dupOption.tier);
+        Assert.AreEqual(1.0f, dupOption.weight, 0.0001f);
+        Assert.IsTrue(dupOption.duplicateCard);
+
+        // 필터 검증: Starter/Power/Echo/Exhaust 허용, Unplayable/Curse/Status 제외
+        CardData starterCard = new CardData { cardName = "T_Starter", cardType = "Attack", obtainSource = ItemObtainSource.Starter, stamina = 2 };
+        CardData powerCard = new CardData { cardName = "T_Power", cardType = "Power", stamina = 4 };
+        CardData echoCard = new CardData { cardName = "T_Echo", cardType = "Skill", stamina = 3, defaultTags = new List<string> { "Echo" } };
+        CardData exhaustCard = new CardData { cardName = "T_Exhaust", cardType = "Skill", stamina = 2, defaultTags = new List<string> { "Exhaust" } };
+        CardData unplayableCard = new CardData { cardName = "T_Unplayable", cardType = "Skill", stamina = 0, defaultTags = new List<string> { "Unplayable" } };
+        CardData curseCard = new CardData { cardName = "T_Curse", cardType = "Curse", stamina = 0 };
+        CardData statusCard = new CardData { cardName = "T_Status", cardType = "Status", stamina = 2 };
+
+        Assert.IsTrue(dupOption.MatchesCard(starterCard), "Starter 카드는 복제 허용되어야 합니다.");
+        Assert.IsTrue(dupOption.MatchesCard(powerCard), "Power 카드는 복제 허용되어야 합니다.");
+        Assert.IsTrue(dupOption.MatchesCard(echoCard), "Echo 카드는 복제 허용되어야 합니다.");
+        Assert.IsTrue(dupOption.MatchesCard(exhaustCard), "Exhaust 카드는 복제 허용되어야 합니다.");
+        Assert.IsFalse(dupOption.MatchesCard(unplayableCard), "Unplayable 카드는 복제 대상에서 제외되어야 합니다.");
+        Assert.IsFalse(dupOption.MatchesCard(curseCard), "Curse 카드는 복제 대상에서 제외되어야 합니다.");
+        Assert.IsFalse(dupOption.MatchesCard(statusCard), "Status 카드는 복제 대상에서 제외되어야 합니다.");
+
+        // 덱 복제 적용: 원본 + 양수 순차 runtimeID 복제본 생성, 양쪽 모두 재강화 불가
+        ModLoader.Instance.CardUpgradeDatabase[dupOption.upgradeId] = dupOption;
+        ModLoader.Instance.CardDatabase[exhaustCard.cardName] = exhaustCard;
+
+        Player player = CreateTestPlayer();
+        Card original = player.deck.AddCard(exhaustCard);
+        int origId = original.runtimeID;
+        Assert.GreaterOrEqual(origId, 0);
+
+        // 비파괴 미리보기는 마스터 덱을 변경하지 않아야 함
+        Card preview = original.CreateUpgradePreview(new RolledUpgradeChoice(dupOption));
+        Assert.IsNotNull(preview);
+        _createdCards.Add(preview);
+        Assert.AreEqual(1, player.deck.CardCount, "CreateUpgradePreview는 덱에 복제본을 추가하면 안 됩니다.");
+
+        Assert.IsTrue(player.deck.UpgradeCard(original, "unique_duplicate"));
+        Assert.AreEqual(2, player.deck.CardCount, "복제 강화 적용 후 덱 카드 수는 2장이어야 합니다.");
+
+        Card copy = player.deck.GetCards()[1];
+        Assert.AreNotEqual(origId, copy.runtimeID);
+        Assert.GreaterOrEqual(copy.runtimeID, 0, "복제본 runtimeID는 PlayerDeck 양수 순차 ID로 발급되어야 합니다.");
+        Assert.Greater(player.deck.NextRuntimeID, Mathf.Max(origId, copy.runtimeID));
+
+        Assert.IsTrue(original.IsUpgraded);
+        Assert.IsFalse(original.CanUpgrade);
+        Assert.AreEqual("unique_duplicate", original.appliedUpgradeId);
+        Assert.IsTrue(copy.IsUpgraded);
+        Assert.IsFalse(copy.CanUpgrade);
+        Assert.AreEqual("unique_duplicate", copy.appliedUpgradeId);
+        Assert.AreEqual(original.currentCost, copy.currentCost);
+        Assert.IsTrue(copy.HasTag("Exhaust"), "원본의 기본 태그가 복제본에도 동일하게 유지되어야 합니다.");
+
+        // 양쪽 모두 재강화 거부
+        Assert.IsFalse(player.deck.UpgradeCard(original, "unique_duplicate"));
+        Assert.IsFalse(player.deck.UpgradeCard(copy, "unique_duplicate"));
+        Assert.AreEqual(2, player.deck.CardCount);
+    }
+
+    // [191] 세이브/로드 왕복 후에도 원본과 복제본이 상이한 양수 runtimeID 및 강화 불가 상태를 유지
+    [Test]
+    public void UniqueDuplicate_SaveAndLoadRoundtrip_PreservesDistinctRuntimeIdsWithoutReDuplicating()
+    {
+        string yamlPath = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML", "CardUpgrades", "unique_duplicate.yaml");
+        IDeserializer strictDeserializer = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+        CardUpgradeOptionData dupOption = strictDeserializer.Deserialize<CardUpgradeOptionData>(File.ReadAllText(yamlPath));
+        ModLoader.Instance.CardUpgradeDatabase[dupOption.upgradeId] = dupOption;
+
+        CardData cardData = CreateTestBranchCardData("테스트_복제세이브카드", withSpecialBranch: false, stamina: 3);
+        ModLoader.Instance.CardDatabase[cardData.cardName] = cardData;
+
+        Player sourcePlayer = CreateTestPlayer();
+        AttachTestGameSceneManager(sourcePlayer);
+        Card original = sourcePlayer.deck.AddCard(cardData);
+        Assert.IsTrue(sourcePlayer.deck.UpgradeCard(original, "unique_duplicate"));
+        Assert.AreEqual(2, sourcePlayer.deck.CardCount);
+
+        int id0 = sourcePlayer.deck.GetCards()[0].runtimeID;
+        int id1 = sourcePlayer.deck.GetCards()[1].runtimeID;
+        Assert.AreNotEqual(id0, id1);
+
+        Assert.IsTrue(SaveSystem.TrySaveGame(null, TestSaveSlot));
+        Assert.IsTrue(SaveSystem.TryLoadGameData(TestSaveSlot, out RunSaveData loaded, forceReload: true));
+        Assert.AreEqual(2, loaded.playerDeckCards.Count);
+
+        Player restoredPlayer = CreateTestPlayer();
+        SaveSystem.RestorePlayerData(loaded, restoredPlayer);
+        Assert.AreEqual(2, restoredPlayer.deck.CardCount);
+
+        Card r0 = restoredPlayer.deck.GetCards()[0];
+        Card r1 = restoredPlayer.deck.GetCards()[1];
+        Assert.AreEqual(id0, r0.runtimeID);
+        Assert.AreEqual(id1, r1.runtimeID);
+        Assert.Greater(restoredPlayer.deck.NextRuntimeID, Mathf.Max(id0, id1));
+        Assert.IsTrue(r0.IsUpgraded && !r0.CanUpgrade && r0.appliedUpgradeId == "unique_duplicate");
+        Assert.IsTrue(r1.IsUpgraded && !r1.CanUpgrade && r1.appliedUpgradeId == "unique_duplicate");
+    }
+
+    // [191] CardUpgradePreviewFormatter 및 MasteryChoiceItem에서 '×2 (복제·강화 불가)' 문구 및 배지 표시 검증
+    [Test]
+    public void UniqueDuplicate_PreviewFormatterAndMasteryChoiceItem_ShowDuplicateSummaryAndBadge()
+    {
+        CardUpgradeOptionData dupOption = new CardUpgradeOptionData
+        {
+            upgradeId = "unique_duplicate",
+            displayName = "복제",
+            description = "이 카드를 1장 복제하여 덱에 추가합니다.",
+            tier = CardUpgradeTier.Unique,
+            weight = 1.0f,
+            excludeTags = new List<string> { "Unplayable" },
+            duplicateCard = true
+        };
+        CardData cardData = CreateTestBranchCardData("테스트_복제미리보기", withSpecialBranch: false, stamina: 2);
+
+        string previewWithCard = CardUpgradePreviewFormatter.BuildPreviewDescription(dupOption, cardData);
+        StringAssert.Contains("×2 (복제·강화 불가)", previewWithCard);
+        string previewWithoutCard = CardUpgradePreviewFormatter.BuildPreviewDescription(dupOption, null);
+        StringAssert.Contains("×2 (복제·강화 불가)", previewWithoutCard);
+
+        GameObject itemGo = Track(new GameObject("TestMasteryChoiceItem_Dup"));
+        MasteryChoiceItem item = itemGo.AddComponent<MasteryChoiceItem>();
+
+        GameObject nameGo = Track(new GameObject("NameText"));
+        nameGo.transform.SetParent(itemGo.transform, false);
+        TextMeshProUGUI nameTmp = nameGo.AddComponent<TextMeshProUGUI>();
+
+        GameObject descGo = Track(new GameObject("DescText"));
+        descGo.transform.SetParent(itemGo.transform, false);
+        TextMeshProUGUI descTmp = descGo.AddComponent<TextMeshProUGUI>();
+
+        typeof(MasteryChoiceItem).GetField("nameText", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(item, nameTmp);
+        typeof(MasteryChoiceItem).GetField("descriptionText", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(item, descTmp);
+
+        Card card = new Card(cardData, null, null, 950, bindCharacterEvents: false);
+        _createdCards.Add(card);
+
+        item.SetUpgradeChoice(card, new RolledUpgradeChoice(dupOption));
+        StringAssert.Contains("×2", nameTmp.text);
+        StringAssert.Contains("×2 (복제·강화 불가)", descTmp.text);
+    }
 }

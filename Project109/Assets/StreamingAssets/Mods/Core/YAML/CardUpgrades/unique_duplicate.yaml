@@ -1,0 +1,8 @@
+upgradeId: "unique_duplicate"
+displayName: "복제"
+description: "이 카드를 1장 복제하여 덱에 추가합니다. 원본과 복제본 모두 추가 강화할 수 없습니다."
+tier: "Unique"
+weight: 1.0
+excludeTags:
+  - "Unplayable"
+duplicateCard: true

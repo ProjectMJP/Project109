@@ -101,6 +101,7 @@ public class CardUpgradeOptionData : IIdentifiable
     public int extraDraw { get; set; } = 0;
     public int extraShield { get; set; } = 0;
     public int extraStamina { get; set; } = 0;
+    public bool duplicateCard { get; set; } = false;
     public List<string> addTags { get; set; } = new();
     public List<string> removeTags { get; set; } = new();
 
@@ -200,6 +201,10 @@ public class CardUpgradeOptionData : IIdentifiable
         sb.Append(id);
         sb.Append("|c=");
         sb.Append(ComputeEffectiveBaseCost(cardData, appliedRatio).ToString(CultureInfo.InvariantCulture));
+        if (duplicateCard)
+        {
+            sb.Append("|dup=1");
+        }
 
         List<string> keys = new List<string>();
         if (cardData.baseValues != null)
@@ -599,7 +604,8 @@ public class CardUpgradeOptionData : IIdentifiable
             }
         }
 
-        // 4. 공간·타깃·시전 보너스·태그 변화 확인
+        // 4. 공간·타깃·시전 보너스·복제·태그 변화 확인
+        if (duplicateCard) return true;
         if (minDistanceDelta != 0 || maxDistanceDelta != 0 || targetCountDelta != 0 || areaDistanceDelta != 0) return true;
         if (overrideEffectAreaList != null && overrideEffectAreaList.Count > 0) return true;
         if (extraDraw > 0 || extraShield > 0 || extraStamina > 0) return true;

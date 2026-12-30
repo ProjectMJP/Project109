@@ -25,7 +25,16 @@ public static class CardUpgradePreviewFormatter
             baseDesc = baseDesc.Replace("{percent}", pctDisplay.ToString());
         }
 
-        if (cardData == null) return baseDesc;
+        string duplicateSummary = option.duplicateCard
+            ? LocalizationManager.GetOrDefault("upgrade.preview.duplicate", "×2 (복제·강화 불가)")
+            : string.Empty;
+
+        if (cardData == null)
+        {
+            return !string.IsNullOrEmpty(duplicateSummary)
+                ? $"{duplicateSummary}\n{baseDesc}"
+                : baseDesc;
+        }
 
         List<string> details = new List<string>();
 
@@ -95,12 +104,13 @@ public static class CardUpgradePreviewFormatter
             }
         }
 
-        if (details.Count > 0)
-        {
-            return $"{baseDesc}\n({string.Join(", ", details)})";
-        }
+        string body = details.Count > 0
+            ? $"{baseDesc}\n({string.Join(", ", details)})"
+            : baseDesc;
 
-        return baseDesc;
+        return !string.IsNullOrEmpty(duplicateSummary)
+            ? $"{duplicateSummary}\n{body}"
+            : body;
     }
 
     /// <summary>

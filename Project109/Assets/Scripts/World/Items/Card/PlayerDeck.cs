@@ -187,6 +187,41 @@ public class PlayerDeck
             return false;
         }
 
+        CardUpgradeOptionData appliedOption = card.AppliedUpgradeOption;
+        if (appliedOption != null && appliedOption.duplicateCard)
+        {
+            Card duplicatedCard = CreateNewCard(card.cardData);
+            if (duplicatedCard != null)
+            {
+                if (card.tagNames != null)
+                {
+                    foreach (string tagName in card.tagNames)
+                    {
+                        duplicatedCard.AddTag(tagName);
+                    }
+                }
+
+                IReadOnlyDictionary<string, CardUpgradeOptionData> lookupPool = genericPoolOverride;
+                if (appliedOption != null && !string.IsNullOrEmpty(appliedOption.upgradeId))
+                {
+                    Dictionary<string, CardUpgradeOptionData> mergedPool = new Dictionary<string, CardUpgradeOptionData>(StringComparer.Ordinal);
+                    if (genericPoolOverride != null)
+                    {
+                        foreach (KeyValuePair<string, CardUpgradeOptionData> kvp in genericPoolOverride)
+                        {
+                            mergedPool[kvp.Key] = kvp.Value;
+                        }
+                    }
+                    mergedPool[appliedOption.upgradeId] = appliedOption;
+                    lookupPool = mergedPool;
+                }
+
+                duplicatedCard.RestoreUpgradeState(card.appliedUpgradeId, lookupPool, card.appliedUpgradeRatio);
+                cards.Add(duplicatedCard);
+                PlayerEventDispatcher.DispatchAddCard(owner.eventBus, duplicatedCard);
+            }
+        }
+
         PlayerEventDispatcher.DispatchCardUpgrade(owner.eventBus, card);
         RequestAllCardRefresh();
         return true;

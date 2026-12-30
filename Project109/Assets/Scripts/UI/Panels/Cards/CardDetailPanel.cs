@@ -121,7 +121,7 @@ public class CardDetailPanel : UIPanelBase
             string displayName = (option != null && !string.IsNullOrEmpty(option.displayName))
                 ? option.displayName
                 : card.appliedUpgradeId;
-            string descBody = option != null ? CardUpgradePreviewFormatter.BuildPreviewDescription(option, card.cardData) : string.Empty;
+            string descBody = option != null ? CardUpgradePreviewFormatter.BuildPreviewDescription(option, card.cardData, card.appliedUpgradeRatio) : string.Empty;
             string descText = !string.IsNullOrEmpty(descBody)
                 ? $"[강화 분기] {displayName}\n{descBody}"
                 : $"[강화 분기] {displayName}";

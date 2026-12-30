@@ -2,6 +2,7 @@ using GameItem.Types;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
 {
@@ -13,6 +14,7 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
     private GameObject _previewCardUIObject;
     private CardUI _previewCardUI;
     private bool _previewCardFromPool;
+    private GameObject _duplicateBadgeObject;
 
     [Header("Option Box")]
     [SerializeField] private TextMeshProUGUI nameText;
@@ -64,6 +66,12 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
             int pctDisplay = Mathf.RoundToInt(option.ResolveEffectiveRatio(choice.rolledRatio) * 100f);
             string sign = option.UsesDynamicCostDiscount ? "-" : "+";
             rawName = $"{rawName} ({sign}{pctDisplay}%)";
+        }
+
+        if (option != null && option.duplicateCard)
+        {
+            string badge = LocalizationManager.GetOrDefault("upgrade.badge.duplicate", "×2");
+            rawName = $"{rawName} <color=#FFD166>[{badge}]</color>";
         }
 
         string displayDesc = option != null
@@ -134,6 +142,57 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
         float clampedScale = cardPreviewScale > 0.01f ? cardPreviewScale : 1f;
         cardObj.transform.localScale = Vector3.one * clampedScale;
         cardObj.transform.localRotation = Quaternion.identity;
+
+        if (choice.option != null && choice.option.duplicateCard)
+        {
+            CreateDuplicateBadgeOverlay();
+        }
+    }
+
+    private void CreateDuplicateBadgeOverlay()
+    {
+        if (cardPreviewContainer == null) return;
+
+        GameObject badgeObj = new GameObject("DuplicateBadge", typeof(RectTransform), typeof(Image));
+        badgeObj.transform.SetParent(cardPreviewContainer, worldPositionStays: false);
+
+        RectTransform badgeRect = badgeObj.GetComponent<RectTransform>();
+        badgeRect.anchorMin = new Vector2(1f, 1f);
+        badgeRect.anchorMax = new Vector2(1f, 1f);
+        badgeRect.pivot = new Vector2(1f, 1f);
+        badgeRect.anchoredPosition = new Vector2(-8f, -8f);
+        badgeRect.sizeDelta = new Vector2(56f, 32f);
+
+        Image badgeBg = badgeObj.GetComponent<Image>();
+        badgeBg.color = new Color(0.85f, 0.58f, 0.12f, 0.95f);
+        badgeBg.raycastTarget = false;
+
+        GameObject textObj = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+        textObj.transform.SetParent(badgeObj.transform, worldPositionStays: false);
+
+        RectTransform textRect = textObj.GetComponent<RectTransform>();
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI badgeLabel = textObj.GetComponent<TextMeshProUGUI>();
+        if (nameText != null && nameText.font != null)
+        {
+            badgeLabel.font = nameText.font;
+        }
+        else if (TMP_Settings.defaultFontAsset != null)
+        {
+            badgeLabel.font = TMP_Settings.defaultFontAsset;
+        }
+        badgeLabel.SetText(LocalizationManager.GetOrDefault("upgrade.badge.duplicate", "×2"));
+        badgeLabel.fontSize = 20f;
+        badgeLabel.fontStyle = FontStyles.Bold;
+        badgeLabel.alignment = TextAlignmentOptions.Center;
+        badgeLabel.color = new Color(0.10f, 0.08f, 0.04f, 1f);
+        badgeLabel.raycastTarget = false;
+
+        _duplicateBadgeObject = badgeObj;
     }
 
     /// <summary>
@@ -179,6 +238,20 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
         }
 
         DisposePreviewCardOnly();
+
+        if (_duplicateBadgeObject != null)
+        {
+            GameObject toDestroyBadge = _duplicateBadgeObject;
+            _duplicateBadgeObject = null;
+            if (Application.isPlaying)
+            {
+                Destroy(toDestroyBadge);
+            }
+            else
+            {
+                DestroyImmediate(toDestroyBadge);
+            }
+        }
     }
 
     private void DisposePreviewCardOnly()
