@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -9,8 +8,6 @@ public class CardDetailPanel : UIPanelBase
     [SerializeField] private GameObject detailDescriptionUIPrefab;
     [SerializeField] private Transform detailDescriptionUITransform;
     [SerializeField] private Button closeBackgroundButton;
-
-    private bool _hasShownEffectArea = false;
 
     private void Awake()
     {
@@ -47,6 +44,7 @@ public class CardDetailPanel : UIPanelBase
 
         cardUI.UpdateCardData(newCardData);
         cardUI.bIsCardHighlight = false;
+        cardUI.bShowEffectAreaUI = false;
 
         Open();
 
@@ -55,15 +53,7 @@ public class CardDetailPanel : UIPanelBase
         {
             for (int i = detailDescriptionUITransform.childCount - 1; i >= 0; i--)
             {
-                GameObject childObj = detailDescriptionUITransform.GetChild(i).gameObject;
-                if (Application.isPlaying)
-                {
-                    Destroy(childObj);
-                }
-                else
-                {
-                    DestroyImmediate(childObj);
-                }
+                UIObjectCleanupUtility.DestroyOrImmediate(detailDescriptionUITransform.GetChild(i).gameObject);
             }
 
             //레이아웃 갱신
@@ -72,13 +62,6 @@ public class CardDetailPanel : UIPanelBase
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(detailRect);
             }
-        }
-
-        //카드 효과 범위 업데이트
-        if(UIManager.instance != null)
-        {
-            UIManager.instance.UpdateEffectAreaUI(newCardData);
-            _hasShownEffectArea = true;
         }
     }
 
@@ -94,6 +77,7 @@ public class CardDetailPanel : UIPanelBase
 
         cardUI.UpdateCardInstance(card);
         cardUI.bIsCardHighlight = false;
+        cardUI.bShowEffectAreaUI = false;
 
         Open();
 
@@ -102,15 +86,7 @@ public class CardDetailPanel : UIPanelBase
         {
             for (int i = detailDescriptionUITransform.childCount - 1; i >= 0; i--)
             {
-                GameObject childObj = detailDescriptionUITransform.GetChild(i).gameObject;
-                if (Application.isPlaying)
-                {
-                    Destroy(childObj);
-                }
-                else
-                {
-                    DestroyImmediate(childObj);
-                }
+                UIObjectCleanupUtility.DestroyOrImmediate(detailDescriptionUITransform.GetChild(i).gameObject);
             }
         }
 
@@ -142,56 +118,6 @@ public class CardDetailPanel : UIPanelBase
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(detailRect);
             }
-        }
-
-        //카드 효과 범위 업데이트
-        if(UIManager.instance != null)
-        {
-            UIManager.instance.UpdateEffectAreaUI(card);
-            _hasShownEffectArea = true;
-        }
-    }
-
-    public override void OnClose()
-    {
-        ClearEffectAreaAndRestoreMoveRange();
-        base.OnClose();
-    }
-
-    protected override void OnDisable()
-    {
-        ClearEffectAreaAndRestoreMoveRange();
-        base.OnDisable();
-    }
-
-    private void ClearEffectAreaAndRestoreMoveRange()
-    {
-        if (!_hasShownEffectArea)
-        {
-            return;
-        }
-
-        _hasShownEffectArea = false;
-
-        if (UIManager.instance != null)
-        {
-            UIManager.instance.ClearEffectAreaTiles();
-        }
-        else if (GameMap.current != null)
-        {
-            GameMap.current.ClearEffectAreaTiles();
-        }
-
-        bool isTargetSelectionActive =
-            RunManager.instance != null &&
-            RunManager.instance.playerBattleController != null &&
-            RunManager.instance.playerBattleController.controlState == PlayerControlState.TargetSelection;
-
-        if (!isTargetSelectionActive &&
-            RunManager.instance != null &&
-            RunManager.instance.playerBattleController != null)
-        {
-            RunManager.instance.playerBattleController.RestoreModelessMoveTilesIfApplicable();
         }
     }
 }

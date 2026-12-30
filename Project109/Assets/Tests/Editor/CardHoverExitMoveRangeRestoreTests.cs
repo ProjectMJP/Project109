@@ -591,7 +591,7 @@ public class CardHoverExitMoveRangeRestoreTests
     }
 
     [Test]
-    public void CardDetailPanel_OnCloseAndOnDisable_ClearsBattlefieldEffectAreaAndRestoresMoveRange()
+    public void CardDetailPanel_OnOpenCloseAndOnDisable_PreservesBattlefieldEffectAreaAndMoveRange()
     {
         BattleHoverFixture fx = CreateFixture(playerMoveRange: 1);
 
@@ -609,38 +609,71 @@ public class CardHoverExitMoveRangeRestoreTests
         SetPrivateField(detailPanel, "detailDescriptionUITransform", descRootGo.transform);
 
         Card snipeCard = CreateCard("DetailSnipe", "SingleEnemy", fx.PlayerChar, minDist: 2, maxDist: 2);
+        Card wideCard = CreateCard("DetailWide", "SingleEnemy", fx.PlayerChar, minDist: 3, maxDist: 3);
 
-        // 1. Card 오버로드로 상세 팝업 오픈 -> 전장 범위 타일 표시 후 Close() 시 해제 및 이동 범위 복원
+        // 1. 비타깃팅 상태에서 Card 오버로드 오픈(방어적 bShowEffectAreaUI=false 초기화 포함) -> 전장 타일 무변경 보존
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+
+        detailCardUI.bShowEffectAreaUI = true;
         detailPanel.OnCardCheckUI(snipeCard);
         Assert.IsTrue(detailPanel.gameObject.activeSelf);
-        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 오픈 시 카드 범위 타일이 표시되어야 합니다.");
-        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+        Assert.IsFalse(detailCardUI.bShowEffectAreaUI, "CardDetailPanel 내부 CardUI는 항상 bShowEffectAreaUI=false여야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 오픈 시 전장 범위 타일을 덮어쓰면 안 됩니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "CardDetailPanel 오픈 시 이동 가능 칸이 유지되어야 합니다.");
+
+        detailCardUI.OnPointerEnter(null);
+        detailCardUI.OnPointerExit(null);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 내부 카드 호버 시에도 전장 범위 타일을 변경하면 안 됩니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "CardDetailPanel 내부 카드 호버 해제 시에도 이동 가능 칸이 유지되어야 합니다.");
 
         detailPanel.Close();
         Assert.IsFalse(detailPanel.gameObject.activeSelf, "DestroyOnClose == false 캐시 패널은 Close() 시 비활성화되어야 합니다.");
-        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 닫기 시 전장 범위 타일이 해제되어야 합니다.");
-        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "비타깃팅 상태에서 CardDetailPanel 닫기 시 이동 가능 칸이 복원되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 닫기 시 전장 범위 타일이 무변경이어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "CardDetailPanel 닫기 시 이동 가능 칸이 그대로 유지되어야 합니다.");
 
-        // 2. CardData 오버로드로 재오픈 -> OnClose 없이 비정상 비활성화(OnDisable)되어도 동일하게 해제·복원
+        // 2. CardData 오버로드 재오픈(이전 상세 설명 자식 정리 포함) + OnDisable 비정상 비활성화 -> 전장 타일 무변경 보존
+        GameObject staleDescChild = new GameObject("StaleDescChild", typeof(RectTransform));
+        staleDescChild.transform.SetParent(descRootGo.transform, false);
+        Assert.AreEqual(1, descRootGo.transform.childCount);
+
+        detailCardUI.bShowEffectAreaUI = true;
         detailPanel.OnCardCheckUI(snipeCard.cardData);
-        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
-        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
+        Assert.AreEqual(0, descRootGo.transform.childCount, "CardDetailPanel 재오픈 시 기존 상세 설명 자식이 정리되어야 합니다.");
+        Assert.IsFalse(detailCardUI.bShowEffectAreaUI, "CardData 오버로드에서도 bShowEffectAreaUI=false가 보장되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f);
 
         detailPanel.gameObject.SetActive(false);
         InvokePrivateMethod(detailPanel, "OnDisable");
-        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel.OnDisable() 시 전장 범위 타일이 해제되어야 합니다.");
-        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "비타깃팅 OnDisable() 시 이동 가능 칸이 복원되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel.OnDisable() 시 전장 범위 타일이 무변경이어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(4, 3).r, 0.01f, "CardDetailPanel.OnDisable() 시 이동 가능 칸이 유지되어야 합니다.");
 
-        // 3. TargetSelection 진행 중 닫기 시 이동 가능 칸이 오복원되지 않아야 함
+        // 3. TargetSelection 진행 중 다른 사거리 카드의 상세 팝업을 열고 닫아도(Close/OnDisable) 기존 타깃팅 타일이 보존되어야 함
         Card attackCard = CreateCard("DetailTargetAttack", "SingleEnemy", fx.PlayerChar, minDist: 1, maxDist: 2);
         fx.Controller.TryUseCard(attackCard);
         Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f);
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(6, 3).r, 0.01f);
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count);
 
-        detailPanel.OnCardCheckUI(snipeCard);
+        detailPanel.OnCardCheckUI(wideCard);
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "타깃팅 중 CardDetailPanel 오픈 시 기존 타깃팅 타일이 소실되면 안 됩니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(6, 3).r, 0.01f, "타깃팅 중 CardDetailPanel 오픈 시 상세 카드 사거리로 덮어쓰면 안 됩니다.");
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "타깃팅 중 CardDetailPanel 오픈 시 이동 가능 칸이 오복원되면 안 됩니다.");
+
         detailPanel.Close();
         Assert.AreEqual(PlayerControlState.TargetSelection, fx.Controller.controlState);
-        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "타깃팅 상태에서 CardDetailPanel 닫기 시 이동 가능 칸이 오복원되면 안 됩니다.");
-        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "CardDetailPanel 닫기 시 상세 카드의 범위 타일이 해제되어야 합니다.");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "타깃팅 중 CardDetailPanel 닫기 시 기존 타깃팅 타일이 보존되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(6, 3).r, 0.01f);
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count, "타깃팅 중 CardDetailPanel 닫기 시 이동 가능 칸이 오복원되면 안 됩니다.");
+
+        detailPanel.OnCardCheckUI(wideCard.cardData);
+        detailPanel.gameObject.SetActive(false);
+        InvokePrivateMethod(detailPanel, "OnDisable");
+        Assert.AreEqual(1f, fx.Indicator.GetMaskPixel(5, 3).r, 0.01f, "타깃팅 중 CardDetailPanel.OnDisable() 시에도 기존 타깃팅 타일이 보존되어야 합니다.");
+        Assert.AreEqual(0f, fx.Indicator.GetMaskPixel(6, 3).r, 0.01f);
+        Assert.AreEqual(0, fx.Controller.PlayerMove.canMoveTiles.Count);
     }
 
     [Test]
