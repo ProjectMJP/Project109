@@ -1578,4 +1578,500 @@ public class CardGrowthSystemTests
             LocalizationManager.CurrentLanguage = prevLang;
         }
     }
+
+    // [192] 드롭 테이블(Default/Shop/Rare) 수만 회 결정론 추첨 감사: 폴백 실효 확률, 비-Standard 차단, 등급 내 균등 분포 및 1막 조우율 리포트
+    [Test]
+    public void CardBalanceAuditor_DropTables_DeterministicMonteCarlo_VerifiesDistributionAndDetectsZeroOrSkewedCards()
+    {
+        IDeserializer strictDeserializer = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+
+        string coreYamlRoot = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML");
+        WeaponClassData wcBundle = strictDeserializer.Deserialize<WeaponClassData>(
+            File.ReadAllText(Path.Combine(coreYamlRoot, "WeaponClasses", "core_weapon_classes.yaml")));
+        if (wcBundle != null && wcBundle.entries != null)
+        {
+            for (int i = 0; i < wcBundle.entries.Count; i++)
+            {
+                WeaponClassEntryData entry = wcBundle.entries[i];
+                if (entry != null && !string.IsNullOrEmpty(entry.weaponClassId))
+                {
+                    WeaponClassRegistry.Register(entry.weaponClassId, entry.displayName, entry.isPlayable, entry.sortOrder);
+                }
+            }
+        }
+
+        Dictionary<string, CardData> cardsDict = new Dictionary<string, CardData>(StringComparer.Ordinal);
+        string[] cardFiles = Directory.GetFiles(Path.Combine(coreYamlRoot, "Cards"), "*.yaml");
+        Array.Sort(cardFiles, StringComparer.Ordinal);
+        for (int i = 0; i < cardFiles.Length; i++)
+        {
+            CardData cd = strictDeserializer.Deserialize<CardData>(File.ReadAllText(cardFiles[i]));
+            Assert.IsNotNull(cd);
+            cd.parsedTargetType = CardData.ParseTargetType(cd.targetType);
+            cardsDict[cd.cardName] = cd;
+        }
+
+        Dictionary<string, RelicData> relicsDict = new Dictionary<string, RelicData>(StringComparer.Ordinal);
+        string[] relicFiles = Directory.GetFiles(Path.Combine(coreYamlRoot, "Relics"), "*.yaml");
+        Array.Sort(relicFiles, StringComparer.Ordinal);
+        for (int i = 0; i < relicFiles.Length; i++)
+        {
+            RelicData rd = strictDeserializer.Deserialize<RelicData>(File.ReadAllText(relicFiles[i]));
+            if (rd != null && !string.IsNullOrEmpty(rd.relicName))
+            {
+                relicsDict[rd.relicName] = rd;
+            }
+        }
+
+        Dictionary<string, DropTableData> dropTablesDict = new Dictionary<string, DropTableData>(StringComparer.Ordinal);
+        string[] dtFiles = Directory.GetFiles(Path.Combine(coreYamlRoot, "DropTables"), "*.yaml");
+        Array.Sort(dtFiles, StringComparer.Ordinal);
+        for (int i = 0; i < dtFiles.Length; i++)
+        {
+            DropTableData dt = strictDeserializer.Deserialize<DropTableData>(File.ReadAllText(dtFiles[i]));
+            if (dt != null && !string.IsNullOrEmpty(dt.dropTableID))
+            {
+                dropTablesDict[dt.dropTableID] = dt;
+            }
+        }
+
+        Dictionary<string, DropTableData> backupDropTables = new Dictionary<string, DropTableData>(ModLoader.Instance.DropTableDatabase);
+        GameItemRewardManager prevRewardMgr = GameItemRewardManager.instance;
+        try
+        {
+            ModLoader.Instance.DropTableDatabase.Clear();
+            foreach (KeyValuePair<string, DropTableData> kvp in dropTablesDict)
+            {
+                ModLoader.Instance.DropTableDatabase[kvp.Key] = kvp.Value;
+            }
+
+            Player testPlayer = CreateTestPlayer();
+            testPlayer.CurrentWeaponClass = "Sword";
+            AttachTestGameSceneManager(testPlayer);
+
+            GameObject rewardGo = Track(new GameObject("TestRewardMgr_CardBalanceAuditor"));
+            GameItemRewardManager rewardMgr = rewardGo.AddComponent<GameItemRewardManager>();
+            SetStaticBackingField<GameItemRewardManager>("instance", rewardMgr);
+            rewardMgr.InitializeDatabases(cardsDict, relicsDict, dropTablesDict);
+
+            List<CardData> activeStandard = new List<CardData>();
+            List<string> commonIds = new List<string>();
+            List<string> uncommonIds = new List<string>();
+            List<string> rareIds = new List<string>();
+            List<string> uniqueIds = new List<string>();
+            foreach (CardData cd in cardsDict.Values)
+            {
+                if (cd.obtainSource != ItemObtainSource.Standard) continue;
+                if (!cd.CanAppearForWeaponClass("Sword", includeCommon: true)) continue;
+                activeStandard.Add(cd);
+                switch (cd.rarity)
+                {
+                    case CardRarity.Common: commonIds.Add(cd.cardName); break;
+                    case CardRarity.Uncommon: uncommonIds.Add(cd.cardName); break;
+                    case CardRarity.Rare: rareIds.Add(cd.cardName); break;
+                    case CardRarity.Unique: uniqueIds.Add(cd.cardName); break;
+                }
+            }
+
+            System.Random rng = new System.Random(20261230);
+
+            // 1. Default_Card_Table: 단발 20,000회 + 4택 5,000회
+            const int singleTrials = 20000;
+            Dictionary<string, int> defSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<CardRarity, int> defSingleRarity = new Dictionary<CardRarity, int>
+            {
+                [CardRarity.Common] = 0, [CardRarity.Uncommon] = 0, [CardRarity.Rare] = 0, [CardRarity.Unique] = 0
+            };
+            int nonStandardDef = 0;
+            for (int i = 0; i < singleTrials; i++)
+            {
+                CardData picked = rewardMgr.GetRandomCardDataByDropTable("Default_Card_Table", "Sword", rng);
+                Assert.IsNotNull(picked);
+                if (picked.obtainSource != ItemObtainSource.Standard) nonStandardDef++;
+                defSingleRarity[picked.rarity]++;
+                defSingleCounts.TryGetValue(picked.cardName, out int c);
+                defSingleCounts[picked.cardName] = c + 1;
+            }
+            Assert.AreEqual(0, nonStandardDef, "Default_Card_Table에서 비-Standard 카드가 등장했습니다.");
+
+            double defCommonRate = (double)defSingleRarity[CardRarity.Common] / singleTrials;
+            double defUncommonRate = (double)defSingleRarity[CardRarity.Uncommon] / singleTrials;
+            Assert.AreEqual(0.60, defCommonRate, 0.015, $"Default Common 비율 이탈: {defCommonRate:P2}");
+            Assert.AreEqual(0.40, defUncommonRate, 0.015, $"Default Uncommon 비율 이탈: {defUncommonRate:P2}");
+            Assert.AreEqual(0, defSingleRarity[CardRarity.Rare], "Default_Card_Table에서 Rare 카드가 등장하면 안 됩니다.");
+            Assert.AreEqual(0, defSingleRarity[CardRarity.Unique], "Default_Card_Table에서 Unique 카드가 등장하면 안 됩니다.");
+
+            AssertUniformWithinRarity(defSingleCounts, commonIds, defSingleRarity[CardRarity.Common], 0.75, 1.25, "Default:Common", out double defCMinRatio, out double defCMaxRatio);
+            AssertUniformWithinRarity(defSingleCounts, uncommonIds, defSingleRarity[CardRarity.Uncommon], 0.75, 1.25, "Default:Uncommon", out double defUMinRatio, out double defUMaxRatio);
+
+            Dictionary<string, int> defOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            const int defOfferTrials = 5000;
+            for (int i = 0; i < defOfferTrials; i++)
+            {
+                List<CardData> offer = rewardMgr.GetUniqueRandomCards("Default_Card_Table", 4, rng);
+                Assert.AreEqual(4, offer.Count);
+                for (int j = 0; j < offer.Count; j++)
+                {
+                    if (offer[j].obtainSource != ItemObtainSource.Standard) nonStandardDef++;
+                    defOfferCounts.TryGetValue(offer[j].cardName, out int c);
+                    defOfferCounts[offer[j].cardName] = c + 1;
+                }
+            }
+            Assert.AreEqual(0, nonStandardDef);
+
+            // 2. Shop_Card_Table: 단발 20,000회 + 8장 상점 2,500회 (Unique=0 -> Rare 폴백 실효 50/30/20/0 검증)
+            Dictionary<string, int> shopSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<CardRarity, int> shopSingleRarity = new Dictionary<CardRarity, int>
+            {
+                [CardRarity.Common] = 0, [CardRarity.Uncommon] = 0, [CardRarity.Rare] = 0, [CardRarity.Unique] = 0
+            };
+            int nonStandardShop = 0;
+            for (int i = 0; i < singleTrials; i++)
+            {
+                CardData picked = rewardMgr.GetRandomCardDataByDropTable("Shop_Card_Table", "Sword", rng);
+                Assert.IsNotNull(picked);
+                if (picked.obtainSource != ItemObtainSource.Standard) nonStandardShop++;
+                shopSingleRarity[picked.rarity]++;
+                shopSingleCounts.TryGetValue(picked.cardName, out int c);
+                shopSingleCounts[picked.cardName] = c + 1;
+            }
+            Assert.AreEqual(0, nonStandardShop, "Shop_Card_Table에서 비-Standard 카드가 등장했습니다.");
+
+            double shopCommonRate = (double)shopSingleRarity[CardRarity.Common] / singleTrials;
+            double shopUncommonRate = (double)shopSingleRarity[CardRarity.Uncommon] / singleTrials;
+            double shopRareRate = (double)shopSingleRarity[CardRarity.Rare] / singleTrials;
+            Assert.AreEqual(0.50, shopCommonRate, 0.015, $"Shop Common 실효 비율 이탈: {shopCommonRate:P2}");
+            Assert.AreEqual(0.30, shopUncommonRate, 0.015, $"Shop Uncommon 실효 비율 이탈: {shopUncommonRate:P2}");
+            Assert.AreEqual(0.20, shopRareRate, 0.015, $"Shop Rare 실효 비율(Unique 폴백 포함) 이탈: {shopRareRate:P2}");
+            Assert.AreEqual(0, shopSingleRarity[CardRarity.Unique]);
+
+            AssertUniformWithinRarity(shopSingleCounts, commonIds, shopSingleRarity[CardRarity.Common], 0.75, 1.25, "Shop:Common", out double shopCMinRatio, out double shopCMaxRatio);
+            AssertUniformWithinRarity(shopSingleCounts, uncommonIds, shopSingleRarity[CardRarity.Uncommon], 0.75, 1.25, "Shop:Uncommon", out double shopUMinRatio, out double shopUMaxRatio);
+            AssertUniformWithinRarity(shopSingleCounts, rareIds, shopSingleRarity[CardRarity.Rare], 0.75, 1.25, "Shop:Rare", out double shopRMinRatio, out double shopRMaxRatio);
+            Assert.AreEqual(activeStandard.Count, shopSingleCounts.Count, "Shop_Card_Table 단발 추첨에서 활성 Standard 카드 전수가 최소 1회 이상 등장해야 합니다.");
+
+            const int shopOfferTrials = 2500;
+            for (int i = 0; i < shopOfferTrials; i++)
+            {
+                List<CardData> shopOffer = rewardMgr.GetUniqueRandomCards("Shop_Card_Table", 8, rng);
+                Assert.AreEqual(8, shopOffer.Count);
+            }
+
+            // 3. Rare_Card_Table: 4택 2,500회
+            Dictionary<string, int> rareOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            const int rareOfferTrials = 2500;
+            for (int i = 0; i < rareOfferTrials; i++)
+            {
+                List<CardData> rareOffer = rewardMgr.GetUniqueRandomCards("Rare_Card_Table", 4, rng);
+                Assert.AreEqual(4, rareOffer.Count);
+                for (int j = 0; j < rareOffer.Count; j++)
+                {
+                    Assert.AreEqual(CardRarity.Rare, rareOffer[j].rarity, "Rare_Card_Table에는 Rare 카드만 등장해야 합니다.");
+                    rareOfferCounts.TryGetValue(rareOffer[j].cardName, out int c);
+                    rareOfferCounts[rareOffer[j].cardName] = c + 1;
+                }
+            }
+            Assert.AreEqual(rareIds.Count, rareOfferCounts.Count, "Rare_Card_Table에서 모든 Rare 카드가 최소 1회 이상 등장해야 합니다.");
+
+            // 4. 1 Act 시뮬레이션 (3,000런: Default 4택 9회 + Shop 8장 1회)
+            const int actRuns = 3000;
+            Dictionary<string, int> seenInRuns = new Dictionary<string, int>(StringComparer.Ordinal);
+            HashSet<string> seenThisRun = new HashSet<string>(StringComparer.Ordinal);
+            for (int run = 0; run < actRuns; run++)
+            {
+                seenThisRun.Clear();
+                for (int rIdx = 0; rIdx < 9; rIdx++)
+                {
+                    List<CardData> offer = rewardMgr.GetUniqueRandomCards("Default_Card_Table", 4, rng);
+                    for (int j = 0; j < offer.Count; j++) seenThisRun.Add(offer[j].cardName);
+                }
+                List<CardData> shop = rewardMgr.GetUniqueRandomCards("Shop_Card_Table", 8, rng);
+                for (int j = 0; j < shop.Count; j++) seenThisRun.Add(shop[j].cardName);
+
+                foreach (string seenName in seenThisRun)
+                {
+                    seenInRuns.TryGetValue(seenName, out int rc);
+                    seenInRuns[seenName] = rc + 1;
+                }
+            }
+
+            double avgActCommonSeen = ComputeAverageSeenRate(seenInRuns, commonIds, actRuns);
+            double avgActUncommonSeen = ComputeAverageSeenRate(seenInRuns, uncommonIds, actRuns);
+            double avgActRareSeen = ComputeAverageSeenRate(seenInRuns, rareIds, actRuns);
+
+            Debug.Log(
+                $"[CardBalanceAuditor:DropTables] ActiveStandard={activeStandard.Count} (C={commonIds.Count}/U={uncommonIds.Count}/R={rareIds.Count}/Uq={uniqueIds.Count}) | " +
+                $"Default20k={defCommonRate:P2}/{defUncommonRate:P2}/0.00%/0.00% (편차 C:{defCMinRatio:F2}~{defCMaxRatio:F2}, U:{defUMinRatio:F2}~{defUMaxRatio:F2}) | " +
+                $"Shop20k(실효)={shopCommonRate:P2}/{shopUncommonRate:P2}/{shopRareRate:P2}/0.00% (편차 C:{shopCMinRatio:F2}~{shopCMaxRatio:F2}, U:{shopUMinRatio:F2}~{shopUMaxRatio:F2}, R:{shopRMinRatio:F2}~{shopRMaxRatio:F2}) | " +
+                $"1Act평균조우(3000런) C={avgActCommonSeen:P1} U={avgActUncommonSeen:P1} R={avgActRareSeen:P1}");
+        }
+        finally
+        {
+            SetStaticBackingField<GameItemRewardManager>("instance", prevRewardMgr);
+            ModLoader.Instance.DropTableDatabase.Clear();
+            foreach (KeyValuePair<string, DropTableData> kvp in backupDropTables)
+            {
+                ModLoader.Instance.DropTableDatabase[kvp.Key] = kvp.Value;
+            }
+        }
+    }
+
+    // [192] 대장간/제단 1회 분기 강화 결정론 추첨 감사: 전 플레이어 카드(56장 × 1,000회 = 168,000슬롯) 체감 확률 및 공용/시그니처 옵션 커버리지
+    [Test]
+    public void CardBalanceAuditor_BranchUpgrades_DeterministicMonteCarlo_VerifiesThreeSlotRatesAndOptionCoverage()
+    {
+        IDeserializer strictDeserializer = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+
+        string coreYamlRoot = Path.Combine(Application.streamingAssetsPath, "Mods", "Core", "YAML");
+        Dictionary<string, CardUpgradeOptionData> loadedUpgrades = new Dictionary<string, CardUpgradeOptionData>(StringComparer.Ordinal);
+        string[] upgFiles = Directory.GetFiles(Path.Combine(coreYamlRoot, "CardUpgrades"), "*.yaml");
+        Array.Sort(upgFiles, StringComparer.Ordinal);
+        for (int i = 0; i < upgFiles.Length; i++)
+        {
+            CardUpgradeOptionData opt = strictDeserializer.Deserialize<CardUpgradeOptionData>(File.ReadAllText(upgFiles[i]));
+            Assert.IsNotNull(opt);
+            loadedUpgrades[opt.upgradeId] = opt;
+        }
+
+        CardUpgradeRateTableData rateTable = strictDeserializer.Deserialize<CardUpgradeRateTableData>(
+            File.ReadAllText(Path.Combine(coreYamlRoot, "Balance", "card_upgrade_rates.yaml")));
+        Assert.IsNotNull(rateTable);
+
+        ModLoader.Instance.CardUpgradeDatabase.Clear();
+        foreach (KeyValuePair<string, CardUpgradeOptionData> kvp in loadedUpgrades)
+        {
+            ModLoader.Instance.CardUpgradeDatabase[kvp.Key] = kvp.Value;
+        }
+        ModLoader.Instance.CardUpgradeRateTable.profiles = new Dictionary<string, CardUpgradeRateProfileData>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, CardUpgradeRateProfileData> kvp in rateTable.profiles)
+        {
+            if (kvp.Value != null)
+            {
+                ModLoader.Instance.CardUpgradeRateTable.profiles[kvp.Key] = kvp.Value.Clone();
+            }
+        }
+
+        List<CardData> upgradablePlayerCards = new List<CardData>();
+        List<CardData> unupgradableEventCards = new List<CardData>();
+        Dictionary<string, CardUpgradeOptionData> signatureOptions = new Dictionary<string, CardUpgradeOptionData>(StringComparer.Ordinal);
+        string[] cardFiles = Directory.GetFiles(Path.Combine(coreYamlRoot, "Cards"), "*.yaml");
+        Array.Sort(cardFiles, StringComparer.Ordinal);
+        for (int i = 0; i < cardFiles.Length; i++)
+        {
+            CardData cd = strictDeserializer.Deserialize<CardData>(File.ReadAllText(cardFiles[i]));
+            Assert.IsNotNull(cd);
+            cd.parsedTargetType = CardData.ParseTargetType(cd.targetType);
+            if (cd.specialUpgrades != null)
+            {
+                for (int s = 0; s < cd.specialUpgrades.Count; s++)
+                {
+                    if (cd.specialUpgrades[s] != null)
+                    {
+                        cd.specialUpgrades[s].tier = CardUpgradeTier.Unique;
+                        cd.specialUpgrades[s].IsCardSignature = true;
+                        if (cd.obtainSource == ItemObtainSource.Standard || cd.obtainSource == ItemObtainSource.Starter)
+                        {
+                            signatureOptions[cd.specialUpgrades[s].upgradeId] = cd.specialUpgrades[s];
+                        }
+                    }
+                }
+            }
+
+            if (cd.obtainSource == ItemObtainSource.Standard || cd.obtainSource == ItemObtainSource.Starter)
+            {
+                Assert.IsTrue(cd.CanEverBeUpgraded);
+                upgradablePlayerCards.Add(cd);
+            }
+            else if (cd.obtainSource == ItemObtainSource.EventOnly)
+            {
+                unupgradableEventCards.Add(cd);
+            }
+        }
+
+        // 저주/방해 카드 강화 추첨 0건 검증
+        for (int i = 0; i < unupgradableEventCards.Count; i++)
+        {
+            Card evCard = new Card(unupgradableEventCards[i], null, null, 2000 + i, bindCharacterEvents: false);
+            _createdCards.Add(evCard);
+            Assert.AreEqual(0, Card.RollBranchUpgradeChoices(evCard, 12345, false, 3).Count, $"{evCard.cardName}은 강화 불가여야 합니다.");
+        }
+
+        Dictionary<string, int> eligibleCountByOption = new Dictionary<string, int>(StringComparer.Ordinal);
+        Dictionary<string, int> forgeRollByOption = new Dictionary<string, int>(StringComparer.Ordinal);
+        Dictionary<string, int> altarRollByOption = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (string id in loadedUpgrades.Keys)
+        {
+            eligibleCountByOption[id] = 0;
+            forgeRollByOption[id] = 0;
+            altarRollByOption[id] = 0;
+        }
+        foreach (string sigId in signatureOptions.Keys)
+        {
+            forgeRollByOption[sigId] = 0;
+            altarRollByOption[sigId] = 0;
+        }
+
+        const int trialsPerMode = 500;
+        int fullPoolCardCount = 0;
+        int fullPoolTrials = 0;
+        int forgeHasUnique = 0;
+        int forgeHasRarePlus = 0;
+        int altarHasUnique = 0;
+        int altarHasRarePlus = 0;
+        HashSet<string> dedupCheck = new HashSet<string>(StringComparer.Ordinal);
+        List<float> ratioBuf = new List<float>();
+
+        for (int ci = 0; ci < upgradablePlayerCards.Count; ci++)
+        {
+            CardData cd = upgradablePlayerCards[ci];
+            int cCount = 0, rCount = 0, uCount = cd.specialUpgrades != null ? cd.specialUpgrades.Count : 0;
+            foreach (KeyValuePair<string, CardUpgradeOptionData> kvp in loadedUpgrades)
+            {
+                if (kvp.Value.MatchesCardStructural(cd) && kvp.Value.CollectDistinctValidRatios(cd, ratioBuf).Count > 0)
+                {
+                    eligibleCountByOption[kvp.Key]++;
+                    if (kvp.Value.tier == CardUpgradeTier.Common) cCount += ratioBuf.Count;
+                    else if (kvp.Value.tier == CardUpgradeTier.Rare) rCount += ratioBuf.Count;
+                    else uCount += ratioBuf.Count;
+                }
+            }
+
+            bool isFullPool = (cCount >= 3 && rCount >= 3 && uCount >= 3);
+            if (isFullPool)
+            {
+                fullPoolCardCount++;
+                fullPoolTrials += trialsPerMode;
+            }
+
+            Card card = new Card(cd, null, null, 3000 + ci, bindCharacterEvents: false);
+            _createdCards.Add(card);
+
+            for (int t = 0; t < trialsPerMode; t++)
+            {
+                int seed = 10000 + t * 7919;
+
+                List<RolledUpgradeChoice> forgeChoices = Card.RollBranchUpgradeChoices(card, seed, isHighTierAltar: false, choiceCount: 3, rerollSalt: 0, genericPoolOverride: loadedUpgrades);
+                Assert.AreEqual(3, forgeChoices.Count, $"forge 선택지 수 불일치: {cd.cardName}");
+                dedupCheck.Clear();
+                bool fUniq = false, fRarePlus = false;
+                for (int s = 0; s < forgeChoices.Count; s++)
+                {
+                    RolledUpgradeChoice ch = forgeChoices[s];
+                    Assert.IsTrue(ch.IsValid);
+                    Assert.IsTrue(ch.option.MatchesCard(cd, ch.rolledRatio));
+                    Assert.IsTrue(dedupCheck.Add(ch.option.BuildDeduplicationKey(cd, ch.rolledRatio)), $"forge 중복 최종 수치: {cd.cardName}/{ch.UpgradeId}");
+                    forgeRollByOption.TryGetValue(ch.UpgradeId, out int fc);
+                    forgeRollByOption[ch.UpgradeId] = fc + 1;
+                    if (ch.Tier == CardUpgradeTier.Unique) fUniq = true;
+                    if (ch.Tier == CardUpgradeTier.Rare || ch.Tier == CardUpgradeTier.Unique) fRarePlus = true;
+                }
+                if (isFullPool)
+                {
+                    if (fUniq) forgeHasUnique++;
+                    if (fRarePlus) forgeHasRarePlus++;
+                }
+
+                List<RolledUpgradeChoice> altarChoices = Card.RollBranchUpgradeChoices(card, seed, isHighTierAltar: true, choiceCount: 3, rerollSalt: 0, genericPoolOverride: loadedUpgrades);
+                Assert.AreEqual(3, altarChoices.Count, $"altar 선택지 수 불일치: {cd.cardName}");
+                dedupCheck.Clear();
+                bool aUniq = false, aRarePlus = false;
+                for (int s = 0; s < altarChoices.Count; s++)
+                {
+                    RolledUpgradeChoice ch = altarChoices[s];
+                    Assert.IsTrue(ch.IsValid);
+                    Assert.IsTrue(ch.option.MatchesCard(cd, ch.rolledRatio));
+                    Assert.IsTrue(dedupCheck.Add(ch.option.BuildDeduplicationKey(cd, ch.rolledRatio)), $"altar 중복 최종 수치: {cd.cardName}/{ch.UpgradeId}");
+                    altarRollByOption.TryGetValue(ch.UpgradeId, out int ac);
+                    altarRollByOption[ch.UpgradeId] = ac + 1;
+                    if (ch.Tier == CardUpgradeTier.Unique) aUniq = true;
+                    if (ch.Tier == CardUpgradeTier.Rare || ch.Tier == CardUpgradeTier.Unique) aRarePlus = true;
+                }
+                if (isFullPool)
+                {
+                    if (aUniq) altarHasUnique++;
+                    if (aRarePlus) altarHasRarePlus++;
+                }
+            }
+        }
+
+        Assert.Greater(fullPoolCardCount, 0);
+        double fUniqRate = (double)forgeHasUnique / fullPoolTrials;
+        double fRarePlusRate = (double)forgeHasRarePlus / fullPoolTrials;
+        double aUniqRate = (double)altarHasUnique / fullPoolTrials;
+        double aRarePlusRate = (double)altarHasRarePlus / fullPoolTrials;
+
+        Assert.AreEqual(0.2710, fUniqRate, 0.025, $"Forge Unique 최소1개 등장률 이탈: {fUniqRate:P2}");
+        Assert.AreEqual(0.7254, fRarePlusRate, 0.025, $"Forge Rare+ 최소1개 등장률 이탈: {fRarePlusRate:P2}");
+        Assert.AreEqual(0.6570, aUniqRate, 0.025, $"Altar Unique 최소1개 등장률 이탈: {aUniqRate:P2}");
+        Assert.AreEqual(0.9920, aRarePlusRate, 0.010, $"Altar Rare+ 최소1개 등장률 이탈: {aRarePlusRate:P2}");
+
+        List<string> deadOptions = new List<string>();
+        foreach (KeyValuePair<string, int> kvp in eligibleCountByOption)
+        {
+            if (kvp.Value == 0)
+            {
+                deadOptions.Add(kvp.Key);
+            }
+            else
+            {
+                Assert.Greater(forgeRollByOption[kvp.Key] + altarRollByOption[kvp.Key], 0,
+                    $"유효 카드가 있는 공용 강화 옵션 '{kvp.Key}'(eligible={kvp.Value})가 실제 추첨에서 0회 등장했습니다.");
+            }
+        }
+
+        foreach (string sigId in signatureOptions.Keys)
+        {
+            Assert.Greater(forgeRollByOption[sigId], 0, $"시그니처 분기 '{sigId}' forge 미등장");
+            Assert.Greater(altarRollByOption[sigId], 0, $"시그니처 분기 '{sigId}' altar 미등장");
+            Assert.Greater(altarRollByOption[sigId], forgeRollByOption[sigId], $"시그니처 분기 '{sigId}'는 제단에서 대장간보다 자주 등장해야 합니다.");
+        }
+
+        Debug.Log(
+            $"[CardBalanceAuditor:Upgrades] PlayerCards={upgradablePlayerCards.Count} FullPool={fullPoolCardCount} Trials={upgradablePlayerCards.Count * trialsPerMode * 2} | " +
+            $"Forge(3슬롯 최소1개): U={fUniqRate:P2}(이론 27.10%) R+={fRarePlusRate:P2}(이론 72.54%) | " +
+            $"Altar(3슬롯 최소1개): U={aUniqRate:P2}(이론 65.70%) R+={aRarePlusRate:P2}(이론 99.20%) | " +
+            $"공용옵션={loadedUpgrades.Count}종(미매칭: {(deadOptions.Count > 0 ? string.Join(",", deadOptions) : "없음")}) | 시그니처={signatureOptions.Count}종 전수검증OK");
+    }
+
+    private static void AssertUniformWithinRarity(
+        Dictionary<string, int> counts,
+        List<string> ids,
+        int rarityTotal,
+        double minRatio,
+        double maxRatio,
+        string label,
+        out double observedMinRatio,
+        out double observedMaxRatio)
+    {
+        Assert.Greater(ids.Count, 0, $"{label}: 등급 풀이 비어 있습니다.");
+        double expected = (double)rarityTotal / ids.Count;
+        observedMinRatio = double.MaxValue;
+        observedMaxRatio = double.MinValue;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            counts.TryGetValue(ids[i], out int c);
+            Assert.Greater(c, 0, $"{label}: '{ids[i]}' 카드가 0회 등장했습니다.");
+            double ratio = c / expected;
+            if (ratio < observedMinRatio) observedMinRatio = ratio;
+            if (ratio > observedMaxRatio) observedMaxRatio = ratio;
+            Assert.IsTrue(ratio >= minRatio && ratio <= maxRatio,
+                $"{label}: '{ids[i]}' 편중 이탈 (count={c}, expected={expected:F1}, ratio={ratio:F2})");
+        }
+    }
+
+    private static double ComputeAverageSeenRate(Dictionary<string, int> seenInRuns, List<string> ids, int totalRuns)
+    {
+        if (ids.Count == 0 || totalRuns <= 0) return 0.0;
+        double sum = 0.0;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            seenInRuns.TryGetValue(ids[i], out int c);
+            sum += (double)c / totalRuns;
+        }
+        return sum / ids.Count;
+    }
 }
