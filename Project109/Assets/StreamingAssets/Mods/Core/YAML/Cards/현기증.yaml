@@ -5,7 +5,7 @@ cardType: "Power"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 4
 description: "지속: [keyword.Collision] 피해 적중 시 [effect.Slow] 3초, [effect.Bleeding] 2."

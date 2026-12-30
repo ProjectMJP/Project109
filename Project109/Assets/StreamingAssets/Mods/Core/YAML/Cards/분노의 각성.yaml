@@ -7,7 +7,7 @@ vfxColor: "#EF4444"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 4
 consumesFrenzy: true

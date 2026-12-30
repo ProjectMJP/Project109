@@ -127,16 +127,16 @@ public class ArchitectureAuditRegressionTests
 
         var cards = new Dictionary<string, CardData>
         {
-            ["StdCommon"] = new CardData { cardName = "StdCommon", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard },
-            ["StarterIgnored"] = new CardData { cardName = "StarterIgnored", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter },
-            ["EventIgnored"] = new CardData { cardName = "EventIgnored", rarity = CardRarity.Common, obtainSource = ItemObtainSource.EventOnly }
+            ["StdCommon"] = new CardData { cardName = "StdCommon", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard },
+            ["StarterIgnored"] = new CardData { cardName = "StarterIgnored", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Starter },
+            ["EventIgnored"] = new CardData { cardName = "EventIgnored", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.EventOnly }
         };
 
         var relics = new Dictionary<string, RelicData>
         {
-            ["StdRelic"] = new RelicData { relicName = "StdRelic", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard },
-            ["BossRelic"] = new RelicData { relicName = "BossRelic", rarity = RelicRarity.Boss, obtainSource = ItemObtainSource.BossOnly },
-            ["EventRelicIgnored"] = new RelicData { relicName = "EventRelicIgnored", rarity = RelicRarity.Rare, obtainSource = ItemObtainSource.EventOnly }
+            ["StdRelic"] = new RelicData { relicName = "StdRelic", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard },
+            ["BossRelic"] = new RelicData { relicName = "BossRelic", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.BossOnly },
+            ["EventRelicIgnored"] = new RelicData { relicName = "EventRelicIgnored", rarity = ItemRarity.Rare, obtainSource = ItemObtainSource.EventOnly }
         };
 
         var dropTables = new Dictionary<string, DropTableData>
@@ -144,7 +144,8 @@ public class ArchitectureAuditRegressionTests
             ["TestBossRelicPool"] = new DropTableData
             {
                 commonWeight = 50,
-                uncommonWeight = 50 // Relic 추첨 시 uncommonWeight가 Boss 가중치로 매핑됨
+                uniqueWeight = 50,
+                allowedObtainSources = new List<ItemObtainSource> { ItemObtainSource.Standard, ItemObtainSource.BossOnly }
             }
         };
 

@@ -5,7 +5,7 @@ cardType: "Attack"
 targetType: "SingleEnemy"
 targetMinDistance: 1
 targetMaxDistance: 3
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 6
 description: "대상 앞 최대 2칸 [keyword.Charge]. 피해 {damage}. [keyword.Knockback] {knockback}칸. [keyword.Collision] 시 [effect.Stun] {stunDuration}초."

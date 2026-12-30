@@ -353,6 +353,10 @@ public class DialogueActionExecutor
                 {
                     dropTableID = "Unique_Relic_Table";
                 }
+                else if (safeRarity.Equals("boss", StringComparison.OrdinalIgnoreCase))
+                {
+                    dropTableID = "Boss_Relic_Table";
+                }
             }
             else
             {

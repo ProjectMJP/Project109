@@ -13,7 +13,7 @@ namespace Project109.ModContentEditor.Core.Workspace
         public bool ShowTestOnly { get; set; }
         public bool DirtyOnly { get; set; }
         public string WeaponClassFilter { get; set; }
-        public CardRarity? RarityFilter { get; set; }
+        public ItemRarity? RarityFilter { get; set; }
         public string CardTypeFilter { get; set; }
 
         public bool HasAnyFilter(bool includePlayerCardFilters)

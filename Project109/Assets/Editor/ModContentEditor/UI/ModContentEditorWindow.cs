@@ -52,7 +52,7 @@ namespace Project109.ModContentEditor.UI
         private ModRecord<DialogueRouteData> _selectedRoute;
 
         private readonly List<string> _weaponClassFilterValues = new List<string>();
-        private readonly List<CardRarity?> _rarityFilterValues = new List<CardRarity?>();
+        private readonly List<ItemRarity?> _rarityFilterValues = new List<ItemRarity?>();
         private readonly List<string> _cardTypeFilterValues = new List<string>();
 
         private DropdownField _modSelector;
@@ -470,10 +470,10 @@ namespace Project109.ModContentEditor.UI
             _rarityFilterValues.Clear();
             var rarityChoices = new List<string> { "전체" };
             _rarityFilterValues.Add(null);
-            foreach (CardRarity rarity in Enum.GetValues(typeof(CardRarity)))
+            foreach (ItemRarity rarity in Enum.GetValues(typeof(ItemRarity)))
             {
                 _rarityFilterValues.Add(rarity);
-                rarityChoices.Add(rarity.ToString());
+                rarityChoices.Add(ItemRarityUtility.GetDisplayName(rarity));
             }
             if (_rarityFilterDropdown != null)
             {

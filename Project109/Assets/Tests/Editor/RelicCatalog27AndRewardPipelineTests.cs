@@ -8,8 +8,8 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// 카드 [112] 신규 유물 27종(Starter 1 / Common 8 / Rare 13 / Legendary 2 / Boss 3) 및
-/// 5등급·보스 유물 3택 혼합·전투 카드 4택 보상 파이프라인 검증 테스트입니다.
+/// 카드 [112]/[203] 유물 27종(Starter 1 / Standard Common 8 · Rare 13 · Unique 2 / BossOnly 3) 및
+/// 공용 3단계 희귀도·보스 유물 3택 혼합·전투 카드 4택 보상 파이프라인 검증 테스트입니다.
 /// </summary>
 [TestFixture]
 public class RelicCatalog27AndRewardPipelineTests
@@ -148,33 +148,44 @@ public class RelicCatalog27AndRewardPipelineTests
     }
 
     // =========================================================================
-    // 1. 유물 27종 카탈로그 & 5등급 분류 전수 검증
+    // 1. 유물 27종 카탈로그 & 3단계 희귀도 + 획득처 분류 전수 검증
     // =========================================================================
     [Test]
     public void CoreMod_RelicCatalog27_LoadsAllWithExactRarityCounts()
     {
-        int starter = 0, common = 0, rare = 0, legendary = 0, boss = 0;
+        int starter = 0, stdCommon = 0, stdRare = 0, stdUnique = 0, bossOnly = 0;
 
         foreach (RelicData relic in ModLoader.Instance.RelicDatabase.Values)
         {
             if (relic == null || relic.obtainSource == ItemObtainSource.TestOnly) continue;
 
             Assert.IsNotNull(relic.luaPrototype, $"유물 '{relic.relicName}'의 Lua 프로토타입이 로드되어야 합니다.");
-            switch (relic.rarity)
+            if (relic.obtainSource == ItemObtainSource.Starter)
             {
-                case RelicRarity.Starter: starter++; break;
-                case RelicRarity.Common: common++; break;
-                case RelicRarity.Rare: rare++; break;
-                case RelicRarity.Legendary: legendary++; break;
-                case RelicRarity.Boss: boss++; break;
+                Assert.AreEqual(ItemRarity.Common, relic.rarity, $"Starter 유물 '{relic.relicName}'은 Common 등급이어야 합니다.");
+                starter++;
+            }
+            else if (relic.obtainSource == ItemObtainSource.BossOnly)
+            {
+                Assert.AreEqual(ItemRarity.Unique, relic.rarity, $"BossOnly 유물 '{relic.relicName}'은 Unique 등급이어야 합니다.");
+                bossOnly++;
+            }
+            else if (relic.obtainSource == ItemObtainSource.Standard)
+            {
+                switch (relic.rarity)
+                {
+                    case ItemRarity.Common: stdCommon++; break;
+                    case ItemRarity.Rare: stdRare++; break;
+                    case ItemRarity.Unique: stdUnique++; break;
+                }
             }
         }
 
         Assert.AreEqual(1, starter, "Starter 유물은 정확히 1종(전장의 기백)이어야 합니다.");
-        Assert.AreEqual(8, common, "Common 유물은 정확히 8종이어야 합니다.");
-        Assert.AreEqual(13, rare, "Rare 유물은 정확히 13종이어야 합니다.");
-        Assert.AreEqual(2, legendary, "Legendary 유물은 정확히 2종이어야 합니다.");
-        Assert.AreEqual(3, boss, "Boss 유물은 정확히 3종이어야 합니다.");
+        Assert.AreEqual(8, stdCommon, "Standard Common 유물은 정확히 8종이어야 합니다.");
+        Assert.AreEqual(13, stdRare, "Standard Rare 유물은 정확히 13종이어야 합니다.");
+        Assert.AreEqual(2, stdUnique, "Standard Unique 유물은 정확히 2종이어야 합니다.");
+        Assert.AreEqual(3, bossOnly, "BossOnly 유물은 정확히 3종이어야 합니다.");
     }
 
     // =========================================================================
@@ -206,12 +217,12 @@ public class RelicCatalog27AndRewardPipelineTests
             foreach (RelicData r in mixed)
             {
                 Assert.IsTrue(ids.Add(r.relicName), $"보스 유물 3택에 중복 유물 '{r.relicName}'이 포함되었습니다.");
-                if (r.rarity == RelicRarity.Boss) bossCount++;
-                else if (r.rarity == RelicRarity.Rare || r.rarity == RelicRarity.Legendary) rareOrHigherCount++;
+                if (r.obtainSource == ItemObtainSource.BossOnly) bossCount++;
+                else if (r.obtainSource == ItemObtainSource.Standard && (r.rarity == ItemRarity.Rare || r.rarity == ItemRarity.Unique)) rareOrHigherCount++;
             }
 
-            Assert.AreEqual(2, bossCount, "보스 3택 혼합 보상에는 Boss 등급이 정확히 2개 포함되어야 합니다.");
-            Assert.AreEqual(1, rareOrHigherCount, "보스 3택 혼합 보상에는 Rare 이상 안전 플랜 B가 정확히 1개 포함되어야 합니다.");
+            Assert.AreEqual(2, bossCount, "보스 3택 혼합 보상에는 BossOnly 유물이 정확히 2개 포함되어야 합니다.");
+            Assert.AreEqual(1, rareOrHigherCount, "보스 3택 혼합 보상에는 Standard Rare/Unique 안전 플랜 B가 정확히 1개 포함되어야 합니다.");
         }
 
         // PendingRewardCoordinator: 일반 / 엘리트 / 보스 엔트리 구성 검증

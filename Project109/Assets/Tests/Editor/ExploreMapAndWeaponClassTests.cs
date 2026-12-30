@@ -188,21 +188,21 @@ public class ExploreMapAndWeaponClassTests
             ["sword_slash"] = new CardData
             {
                 cardName = "sword_slash",
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { "Sword" }
             },
             ["dagger_stab"] = new CardData
             {
                 cardName = "dagger_stab",
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { "Dagger" }
             },
             ["common_guard"] = new CardData
             {
                 cardName = "common_guard",
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             }
@@ -600,7 +600,7 @@ public class ExploreMapAndWeaponClassTests
             {
                 cardName = id,
                 displayName = id,
-                rarity = i % 3 == 0 ? CardRarity.Uncommon : CardRarity.Common,
+                rarity = i % 3 == 0 ? ItemRarity.Rare : ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
@@ -610,13 +610,14 @@ public class ExploreMapAndWeaponClassTests
         for (int i = 0; i < 12; i++)
         {
             string id = $"TestRelic_{i:D2}";
-            RelicRarity rarity = i < 4 ? RelicRarity.Boss : (i < 7 ? RelicRarity.Legendary : (i < 10 ? RelicRarity.Rare : RelicRarity.Common));
+            bool isBossRelic = i < 4;
+            ItemRarity rarity = isBossRelic ? ItemRarity.Unique : (i < 7 ? ItemRarity.Unique : (i < 10 ? ItemRarity.Rare : ItemRarity.Common));
             relicDb[id] = new RelicData
             {
                 relicName = id,
                 displayName = id,
                 rarity = rarity,
-                obtainSource = rarity == RelicRarity.Boss ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
+                obtainSource = isBossRelic ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
         }
@@ -684,7 +685,7 @@ public class ExploreMapAndWeaponClassTests
             {
                 cardName = id,
                 displayName = id,
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
@@ -811,18 +812,19 @@ public class ExploreMapAndWeaponClassTests
             cardForward[cid] = new CardData
             {
                 cardName = cid,
-                rarity = i % 2 == 0 ? CardRarity.Common : CardRarity.Uncommon,
+                rarity = i % 2 == 0 ? ItemRarity.Common : ItemRarity.Rare,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
 
             string rid = $"OrderRelic_{i:D2}";
-            RelicRarity rRarity = i < 4 ? RelicRarity.Boss : (i < 8 ? RelicRarity.Legendary : (i < 12 ? RelicRarity.Rare : RelicRarity.Common));
+            bool isBossRelic = i < 4;
+            ItemRarity rRarity = isBossRelic ? ItemRarity.Unique : (i < 8 ? ItemRarity.Unique : (i < 12 ? ItemRarity.Rare : ItemRarity.Common));
             relicForward[rid] = new RelicData
             {
                 relicName = rid,
                 rarity = rRarity,
-                obtainSource = rRarity == RelicRarity.Boss ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
+                obtainSource = isBossRelic ? ItemObtainSource.BossOnly : ItemObtainSource.Standard,
                 weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
             };
         }
@@ -1119,7 +1121,7 @@ public class ExploreMapAndWeaponClassTests
             {
                 cardName = "sword_strike",
                 displayName = "검격",
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { "Sword" }
             },
@@ -1127,7 +1129,7 @@ public class ExploreMapAndWeaponClassTests
             {
                 cardName = "reaper_harvest",
                 displayName = "영혼 수확",
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { reaperKey }
             }
@@ -1138,7 +1140,7 @@ public class ExploreMapAndWeaponClassTests
             {
                 relicName = "reaper_lantern",
                 displayName = "사신의 등불",
-                rarity = RelicRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { reaperKey }
             },
@@ -1146,7 +1148,7 @@ public class ExploreMapAndWeaponClassTests
             {
                 relicName = "sword_emblem",
                 displayName = "검사의 문장",
-                rarity = RelicRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 weaponClasses = new List<string> { "Sword" }
             }

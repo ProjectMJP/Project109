@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using GameItem.Types;
 using UnityEngine;
 
-public enum CompendiumCardRarityFilter
+public enum CompendiumRarityFilter
 {
     All = 0,
     Common = 1,
-    Uncommon = 2,
-    Rare = 3,
-    Unique = 4
+    Rare = 2,
+    Unique = 3
 }
 
 public enum CompendiumCardTypeFilter
@@ -32,17 +31,6 @@ public enum CompendiumCardSortCriteria
     Rarity = 0,
     Cost = 1,
     Name = 2
-}
-
-public enum CompendiumRelicRarityFilter
-{
-    All = 0,
-    Starter = 1,
-    Common = 2,
-    Rare = 3,
-    Legendary = 4,
-    Boss = 5,
-    Event = 6
 }
 
 public enum CompendiumRelicObtainSourceFilter
@@ -339,7 +327,7 @@ public static class CompendiumCatalogService
         IReadOnlyList<Card> sourceCards,
         bool applyCompendiumFilters,
         string classFilter,
-        CompendiumCardRarityFilter rarityFilter,
+        CompendiumRarityFilter rarityFilter,
         CompendiumCardTypeFilter typeFilter,
         CompendiumCardObtainSourceFilter obtainSourceFilter,
         CompendiumCardSortCriteria sortCriteria,
@@ -364,7 +352,7 @@ public static class CompendiumCatalogService
         List<Card> outputCards,
         bool applyCompendiumFilters,
         string classFilter,
-        CompendiumCardRarityFilter rarityFilter,
+        CompendiumRarityFilter rarityFilter,
         CompendiumCardTypeFilter typeFilter,
         CompendiumCardObtainSourceFilter obtainSourceFilter,
         CompendiumCardSortCriteria sortCriteria,
@@ -395,7 +383,7 @@ public static class CompendiumCatalogService
     public static bool MatchesCardFilters(
         CardData cardData,
         string classFilter,
-        CompendiumCardRarityFilter rarityFilter,
+        CompendiumRarityFilter rarityFilter,
         CompendiumCardTypeFilter typeFilter,
         CompendiumCardObtainSourceFilter obtainSourceFilter)
     {
@@ -406,20 +394,9 @@ public static class CompendiumCatalogService
             return false;
         }
 
-        switch (rarityFilter)
+        if (!MatchesRarityFilter(cardData.rarity, rarityFilter))
         {
-            case CompendiumCardRarityFilter.Common:
-                if (cardData.rarity != CardRarity.Common) return false;
-                break;
-            case CompendiumCardRarityFilter.Uncommon:
-                if (cardData.rarity != CardRarity.Uncommon) return false;
-                break;
-            case CompendiumCardRarityFilter.Rare:
-                if (cardData.rarity != CardRarity.Rare) return false;
-                break;
-            case CompendiumCardRarityFilter.Unique:
-                if (cardData.rarity != CardRarity.Unique) return false;
-                break;
+            return false;
         }
 
         switch (typeFilter)
@@ -472,8 +449,8 @@ public static class CompendiumCatalogService
         CardData leftData = left.cardData;
         CardData rightData = right.cardData;
 
-        CardRarity leftRarity = leftData != null ? leftData.rarity : CardRarity.Common;
-        CardRarity rightRarity = rightData != null ? rightData.rarity : CardRarity.Common;
+        ItemRarity leftRarity = leftData != null ? leftData.rarity : ItemRarity.Common;
+        ItemRarity rightRarity = rightData != null ? rightData.rarity : ItemRarity.Common;
 
         int leftCost = left.currentCost;
         int rightCost = right.currentCost;
@@ -517,11 +494,26 @@ public static class CompendiumCatalogService
 
     #endregion
 
+    public static bool MatchesRarityFilter(ItemRarity rarity, CompendiumRarityFilter filter)
+    {
+        switch (filter)
+        {
+            case CompendiumRarityFilter.Common:
+                return rarity == ItemRarity.Common;
+            case CompendiumRarityFilter.Rare:
+                return rarity == ItemRarity.Rare;
+            case CompendiumRarityFilter.Unique:
+                return rarity == ItemRarity.Unique;
+            default:
+                return true;
+        }
+    }
+
     #region Relic Filtering & Sorting
 
     public static List<RelicData> FilterAndSortRelics(
         IEnumerable<RelicData> sourceRelics,
-        CompendiumRelicRarityFilter rarityFilter,
+        CompendiumRarityFilter rarityFilter,
         CompendiumRelicObtainSourceFilter obtainSourceFilter,
         CompendiumRelicSortCriteria sortCriteria,
         bool isAscending,
@@ -535,7 +527,7 @@ public static class CompendiumCatalogService
     public static void FilterAndSortRelicsInto(
         IEnumerable<RelicData> sourceRelics,
         List<RelicData> outputRelics,
-        CompendiumRelicRarityFilter rarityFilter,
+        CompendiumRarityFilter rarityFilter,
         CompendiumRelicObtainSourceFilter obtainSourceFilter,
         CompendiumRelicSortCriteria sortCriteria,
         bool isAscending,
@@ -559,7 +551,7 @@ public static class CompendiumCatalogService
 
     public static bool MatchesRelicFilters(
         RelicData relicData,
-        CompendiumRelicRarityFilter rarityFilter,
+        CompendiumRarityFilter rarityFilter,
         CompendiumRelicObtainSourceFilter obtainSourceFilter,
         string classFilter = ClassFilterAll)
     {
@@ -571,26 +563,9 @@ public static class CompendiumCatalogService
             return false;
         }
 
-        switch (rarityFilter)
+        if (!MatchesRarityFilter(relicData.rarity, rarityFilter))
         {
-            case CompendiumRelicRarityFilter.Starter:
-                if (relicData.rarity != RelicRarity.Starter) return false;
-                break;
-            case CompendiumRelicRarityFilter.Common:
-                if (relicData.rarity != RelicRarity.Common) return false;
-                break;
-            case CompendiumRelicRarityFilter.Rare:
-                if (relicData.rarity != RelicRarity.Rare) return false;
-                break;
-            case CompendiumRelicRarityFilter.Legendary:
-                if (relicData.rarity != RelicRarity.Legendary) return false;
-                break;
-            case CompendiumRelicRarityFilter.Boss:
-                if (relicData.rarity != RelicRarity.Boss) return false;
-                break;
-            case CompendiumRelicRarityFilter.Event:
-                if (relicData.rarity != RelicRarity.Event) return false;
-                break;
+            return false;
         }
 
         switch (obtainSourceFilter)
@@ -660,16 +635,22 @@ public static class CompendiumCatalogService
         return $"무기군: {displayName}";
     }
 
-    public static string GetCardRarityFilterLabel(CompendiumCardRarityFilter filter)
+    public static string GetRarityFilterLabel(CompendiumRarityFilter filter)
     {
-        switch (filter)
+        if (filter == CompendiumRarityFilter.All)
         {
-            case CompendiumCardRarityFilter.Common: return "등급: Common";
-            case CompendiumCardRarityFilter.Uncommon: return "등급: Uncommon";
-            case CompendiumCardRarityFilter.Rare: return "등급: Rare";
-            case CompendiumCardRarityFilter.Unique: return "등급: Unique";
-            default: return "등급: 전체";
+            return LocalizationManager.GetOrDefault("compendium.rarityFilter.all", "등급: 전체");
         }
+
+        ItemRarity rarity = filter switch
+        {
+            CompendiumRarityFilter.Rare => ItemRarity.Rare,
+            CompendiumRarityFilter.Unique => ItemRarity.Unique,
+            _ => ItemRarity.Common
+        };
+
+        string format = LocalizationManager.GetOrDefault("compendium.rarityFilter.format", "등급: {0}");
+        return string.Format(format, ItemRarityUtility.GetDisplayName(rarity));
     }
 
     public static string GetCardTypeFilterLabel(CompendiumCardTypeFilter filter)
@@ -700,20 +681,6 @@ public static class CompendiumCatalogService
             case CompendiumCardSortCriteria.Cost: return "정렬: 코스트순";
             case CompendiumCardSortCriteria.Name: return "정렬: 이름순";
             default: return "정렬: 등급순";
-        }
-    }
-
-    public static string GetRelicRarityFilterLabel(CompendiumRelicRarityFilter filter)
-    {
-        switch (filter)
-        {
-            case CompendiumRelicRarityFilter.Starter: return "등급: Starter";
-            case CompendiumRelicRarityFilter.Common: return "등급: Common";
-            case CompendiumRelicRarityFilter.Rare: return "등급: Rare";
-            case CompendiumRelicRarityFilter.Legendary: return "등급: Legendary";
-            case CompendiumRelicRarityFilter.Boss: return "등급: Boss";
-            case CompendiumRelicRarityFilter.Event: return "등급: Event";
-            default: return "등급: 전체";
         }
     }
 

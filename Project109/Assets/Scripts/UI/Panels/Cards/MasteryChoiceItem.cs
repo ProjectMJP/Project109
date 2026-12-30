@@ -50,10 +50,10 @@ public class MasteryChoiceItem : MonoBehaviour, IPointerEnterHandler, IPointerEx
             ? option.tier switch
             {
                 CardUpgradeTier.Unique => option.IsCardSignature
-                    ? "<color=#FFD166>[유니크·고유] ★★</color> "
-                    : "<color=#FFD166>[유니크] ★★</color> ",
-                CardUpgradeTier.Rare => "<color=#72EFDD>[희귀] ★</color> ",
-                _ => "[일반] "
+                    ? $"<color=#FFD166>[{ItemRarityUtility.GetDisplayName(ItemRarity.Unique)}·고유] ★★</color> "
+                    : $"<color=#FFD166>[{ItemRarityUtility.GetDisplayName(ItemRarity.Unique)}] ★★</color> ",
+                CardUpgradeTier.Rare => $"<color=#72EFDD>[{ItemRarityUtility.GetDisplayName(ItemRarity.Rare)}] ★</color> ",
+                _ => $"[{ItemRarityUtility.GetDisplayName(ItemRarity.Common)}] "
             }
             : string.Empty;
 

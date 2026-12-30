@@ -2,7 +2,7 @@ relicName: "무거운 갑옷"
 displayName: "무거운 갑옷"
 weaponClasses:
   - "Common"
-rarity: "Boss"
+rarity: "Unique"
 obtainSource: "BossOnly"
 description: "최대 스태미나 +2, 스태미나 회복 속도 +15%. 대신 이동 비용이 +1 증가합니다."
 flavorText: "발걸음은 둔해지지만, 묵직한 강철의 가호가 끝없는 지구력을 부여합니다."

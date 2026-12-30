@@ -213,7 +213,7 @@ public class SaveAtomicityAndModOrphanTests
     {
         string dir = Path.Combine(modRoot, "YAML", "DropTables");
         Directory.CreateDirectory(dir);
-        string yaml = $"dropTableID: {id}\ncommonWeight: {commonWeight}\nuncommonWeight: 0\nrareWeight: 0\nuniqueWeight: 0\nallowedWeaponClasses: []\n";
+        string yaml = $"dropTableID: {id}\ncommonWeight: {commonWeight}\nrareWeight: 0\nuniqueWeight: 0\nallowedWeaponClasses: []\n";
         File.WriteAllText(Path.Combine(dir, id + ".yaml"), yaml, System.Text.Encoding.UTF8);
     }
 

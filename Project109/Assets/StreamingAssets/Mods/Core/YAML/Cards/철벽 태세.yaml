@@ -7,7 +7,7 @@ vfxColor: "#38BDF8"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 6
 description: "방어도 {shield}. [effect.Fortress] {fortress}."

@@ -18,7 +18,7 @@ namespace Project109.ModContentEditor.Core.Preview
         public string CardType { get; set; } = "Attack";
         public string CardTypeLabel { get; set; } = "공격";
         public bool ShowPlayerOnlyMetadata { get; set; } = true;
-        public CardRarity Rarity { get; set; } = CardRarity.Common;
+        public ItemRarity Rarity { get; set; } = ItemRarity.Common;
         public string RarityLabel { get; set; } = string.Empty;
         public string WeaponClassSummary { get; set; } = string.Empty;
         public string RangeSummary { get; set; } = string.Empty;
@@ -76,7 +76,7 @@ namespace Project109.ModContentEditor.Core.Preview
 
             if (isPlayerCardTab)
             {
-                vm.Rarity = Enum.IsDefined(typeof(CardRarity), card.rarity) ? card.rarity : CardRarity.Common;
+                vm.Rarity = Enum.IsDefined(typeof(ItemRarity), card.rarity) ? card.rarity : ItemRarity.Common;
                 vm.RarityLabel = GetRarityLabel(vm.Rarity);
                 vm.RarityColorHex = GetRarityColorHex(vm.Rarity);
                 vm.WeaponClassSummary = BuildWeaponClassSummary(card.weaponClasses);
@@ -189,16 +189,9 @@ namespace Project109.ModContentEditor.Core.Preview
             }
         }
 
-        public static string GetRarityLabel(CardRarity rarity)
+        public static string GetRarityLabel(ItemRarity rarity)
         {
-            switch (rarity)
-            {
-                case CardRarity.Common: return "일반";
-                case CardRarity.Uncommon: return "고급";
-                case CardRarity.Rare: return "희귀";
-                case CardRarity.Unique: return "고유";
-                default: return rarity.ToString();
-            }
+            return ItemRarityUtility.GetDisplayName(rarity);
         }
 
         public static string GetCardTagLabel(string tagId)
@@ -231,14 +224,13 @@ namespace Project109.ModContentEditor.Core.Preview
             }
         }
 
-        public static string GetRarityColorHex(CardRarity rarity)
+        public static string GetRarityColorHex(ItemRarity rarity)
         {
             switch (rarity)
             {
-                case CardRarity.Common: return "#A8B3C7";
-                case CardRarity.Uncommon: return "#5EC48F";
-                case CardRarity.Rare: return "#5CA8FF";
-                case CardRarity.Unique: return "#E5B85C";
+                case ItemRarity.Common: return "#A8B3C7";
+                case ItemRarity.Rare: return "#5CA8FF";
+                case ItemRarity.Unique: return "#E5B85C";
                 default: return "#A8B3C7";
             }
         }

@@ -5,7 +5,7 @@ cardType: "Power"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 6
 description: "지속: 실제 체력 피해 시 [effect.Frenzy] 1. (1회 12 이상 피해 시 +1)"

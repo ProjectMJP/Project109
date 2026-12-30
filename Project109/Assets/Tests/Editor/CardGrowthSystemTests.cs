@@ -247,7 +247,7 @@ public class CardGrowthSystemTests
             displayName = id,
             cardType = "Attack",
             targetType = "Directional",
-            rarity = CardRarity.Uncommon,
+            rarity = ItemRarity.Rare,
             obtainSource = ItemObtainSource.Standard,
             stamina = stamina,
             description = "피해 {damage}",
@@ -522,7 +522,7 @@ public class CardGrowthSystemTests
         ShopNPC nextShop = nextShopGo.AddComponent<ShopNPC>();
         Assert.AreEqual(100, nextShop.GetCardRemovalCost(player));
 
-        RelicData discountRelic = new RelicData { relicName = "할인 카드", rarity = RelicRarity.Rare, obtainSource = ItemObtainSource.Standard };
+        RelicData discountRelic = new RelicData { relicName = "할인 카드", rarity = ItemRarity.Rare, obtainSource = ItemObtainSource.Standard };
         ModLoader.Instance.RelicDatabase[discountRelic.relicName] = discountRelic;
         player.relicManager.AddRelic(discountRelic.relicName);
         Assert.AreEqual(70, nextShop.GetCardRemovalCost(player));
@@ -1658,7 +1658,6 @@ public class CardGrowthSystemTests
 
             List<CardData> activeStandard = new List<CardData>();
             List<string> commonIds = new List<string>();
-            List<string> uncommonIds = new List<string>();
             List<string> rareIds = new List<string>();
             List<string> uniqueIds = new List<string>();
             foreach (CardData cd in cardsDict.Values)
@@ -1668,21 +1667,24 @@ public class CardGrowthSystemTests
                 activeStandard.Add(cd);
                 switch (cd.rarity)
                 {
-                    case CardRarity.Common: commonIds.Add(cd.cardName); break;
-                    case CardRarity.Uncommon: uncommonIds.Add(cd.cardName); break;
-                    case CardRarity.Rare: rareIds.Add(cd.cardName); break;
-                    case CardRarity.Unique: uniqueIds.Add(cd.cardName); break;
+                    case ItemRarity.Common: commonIds.Add(cd.cardName); break;
+                    case ItemRarity.Rare: rareIds.Add(cd.cardName); break;
+                    case ItemRarity.Unique: uniqueIds.Add(cd.cardName); break;
                 }
             }
 
+            Assert.AreEqual(20, commonIds.Count, "활성 Sword+Common Standard Common 풀은 20장이어야 합니다.");
+            Assert.AreEqual(23, rareIds.Count, "활성 Sword+Common Standard Rare 풀은 23장이어야 합니다.");
+            Assert.AreEqual(9, uniqueIds.Count, "활성 Sword+Common Standard Unique 풀은 9장이어야 합니다.");
+
             System.Random rng = new System.Random(20261230);
 
-            // 1. Default_Card_Table: 단발 20,000회 + 4택 5,000회
+            // 1. Default_Card_Table: 단발 20,000회 + 4택 5,000회 (60/40/0)
             const int singleTrials = 20000;
             Dictionary<string, int> defSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-            Dictionary<CardRarity, int> defSingleRarity = new Dictionary<CardRarity, int>
+            Dictionary<ItemRarity, int> defSingleRarity = new Dictionary<ItemRarity, int>
             {
-                [CardRarity.Common] = 0, [CardRarity.Uncommon] = 0, [CardRarity.Rare] = 0, [CardRarity.Unique] = 0
+                [ItemRarity.Common] = 0, [ItemRarity.Rare] = 0, [ItemRarity.Unique] = 0
             };
             int nonStandardDef = 0;
             for (int i = 0; i < singleTrials; i++)
@@ -1696,15 +1698,14 @@ public class CardGrowthSystemTests
             }
             Assert.AreEqual(0, nonStandardDef, "Default_Card_Table에서 비-Standard 카드가 등장했습니다.");
 
-            double defCommonRate = (double)defSingleRarity[CardRarity.Common] / singleTrials;
-            double defUncommonRate = (double)defSingleRarity[CardRarity.Uncommon] / singleTrials;
+            double defCommonRate = (double)defSingleRarity[ItemRarity.Common] / singleTrials;
+            double defRareRate = (double)defSingleRarity[ItemRarity.Rare] / singleTrials;
             Assert.AreEqual(0.60, defCommonRate, 0.015, $"Default Common 비율 이탈: {defCommonRate:P2}");
-            Assert.AreEqual(0.40, defUncommonRate, 0.015, $"Default Uncommon 비율 이탈: {defUncommonRate:P2}");
-            Assert.AreEqual(0, defSingleRarity[CardRarity.Rare], "Default_Card_Table에서 Rare 카드가 등장하면 안 됩니다.");
-            Assert.AreEqual(0, defSingleRarity[CardRarity.Unique], "Default_Card_Table에서 Unique 카드가 등장하면 안 됩니다.");
+            Assert.AreEqual(0.40, defRareRate, 0.015, $"Default Rare 비율 이탈: {defRareRate:P2}");
+            Assert.AreEqual(0, defSingleRarity[ItemRarity.Unique], "Default_Card_Table에서 Unique 카드가 등장하면 안 됩니다.");
 
-            AssertUniformWithinRarity(defSingleCounts, commonIds, defSingleRarity[CardRarity.Common], 0.75, 1.25, "Default:Common", out double defCMinRatio, out double defCMaxRatio);
-            AssertUniformWithinRarity(defSingleCounts, uncommonIds, defSingleRarity[CardRarity.Uncommon], 0.75, 1.25, "Default:Uncommon", out double defUMinRatio, out double defUMaxRatio);
+            AssertUniformWithinRarity(defSingleCounts, commonIds, defSingleRarity[ItemRarity.Common], 0.75, 1.25, "Default:Common", out double defCMinRatio, out double defCMaxRatio);
+            AssertUniformWithinRarity(defSingleCounts, rareIds, defSingleRarity[ItemRarity.Rare], 0.75, 1.25, "Default:Rare", out double defRMinRatio, out double defRMaxRatio);
 
             Dictionary<string, int> defOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             const int defOfferTrials = 5000;
@@ -1721,11 +1722,11 @@ public class CardGrowthSystemTests
             }
             Assert.AreEqual(0, nonStandardDef);
 
-            // 2. Shop_Card_Table: 단발 20,000회 + 8장 상점 2,500회 (Unique=0 -> Rare 폴백 실효 50/30/20/0 검증)
+            // 2. Shop_Card_Table: 단발 20,000회 + 8장 상점 2,500회 (3단계 50/30/20 폴백 없음 검증)
             Dictionary<string, int> shopSingleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-            Dictionary<CardRarity, int> shopSingleRarity = new Dictionary<CardRarity, int>
+            Dictionary<ItemRarity, int> shopSingleRarity = new Dictionary<ItemRarity, int>
             {
-                [CardRarity.Common] = 0, [CardRarity.Uncommon] = 0, [CardRarity.Rare] = 0, [CardRarity.Unique] = 0
+                [ItemRarity.Common] = 0, [ItemRarity.Rare] = 0, [ItemRarity.Unique] = 0
             };
             int nonStandardShop = 0;
             for (int i = 0; i < singleTrials; i++)
@@ -1739,17 +1740,16 @@ public class CardGrowthSystemTests
             }
             Assert.AreEqual(0, nonStandardShop, "Shop_Card_Table에서 비-Standard 카드가 등장했습니다.");
 
-            double shopCommonRate = (double)shopSingleRarity[CardRarity.Common] / singleTrials;
-            double shopUncommonRate = (double)shopSingleRarity[CardRarity.Uncommon] / singleTrials;
-            double shopRareRate = (double)shopSingleRarity[CardRarity.Rare] / singleTrials;
+            double shopCommonRate = (double)shopSingleRarity[ItemRarity.Common] / singleTrials;
+            double shopRareRate = (double)shopSingleRarity[ItemRarity.Rare] / singleTrials;
+            double shopUniqueRate = (double)shopSingleRarity[ItemRarity.Unique] / singleTrials;
             Assert.AreEqual(0.50, shopCommonRate, 0.015, $"Shop Common 실효 비율 이탈: {shopCommonRate:P2}");
-            Assert.AreEqual(0.30, shopUncommonRate, 0.015, $"Shop Uncommon 실효 비율 이탈: {shopUncommonRate:P2}");
-            Assert.AreEqual(0.20, shopRareRate, 0.015, $"Shop Rare 실효 비율(Unique 폴백 포함) 이탈: {shopRareRate:P2}");
-            Assert.AreEqual(0, shopSingleRarity[CardRarity.Unique]);
+            Assert.AreEqual(0.30, shopRareRate, 0.015, $"Shop Rare 실효 비율 이탈: {shopRareRate:P2}");
+            Assert.AreEqual(0.20, shopUniqueRate, 0.015, $"Shop Unique 실효 비율 이탈: {shopUniqueRate:P2}");
 
-            AssertUniformWithinRarity(shopSingleCounts, commonIds, shopSingleRarity[CardRarity.Common], 0.75, 1.25, "Shop:Common", out double shopCMinRatio, out double shopCMaxRatio);
-            AssertUniformWithinRarity(shopSingleCounts, uncommonIds, shopSingleRarity[CardRarity.Uncommon], 0.75, 1.25, "Shop:Uncommon", out double shopUMinRatio, out double shopUMaxRatio);
-            AssertUniformWithinRarity(shopSingleCounts, rareIds, shopSingleRarity[CardRarity.Rare], 0.75, 1.25, "Shop:Rare", out double shopRMinRatio, out double shopRMaxRatio);
+            AssertUniformWithinRarity(shopSingleCounts, commonIds, shopSingleRarity[ItemRarity.Common], 0.75, 1.25, "Shop:Common", out double shopCMinRatio, out double shopCMaxRatio);
+            AssertUniformWithinRarity(shopSingleCounts, rareIds, shopSingleRarity[ItemRarity.Rare], 0.75, 1.25, "Shop:Rare", out double shopRMinRatio, out double shopRMaxRatio);
+            AssertUniformWithinRarity(shopSingleCounts, uniqueIds, shopSingleRarity[ItemRarity.Unique], 0.75, 1.25, "Shop:Unique", out double shopUMinRatio, out double shopUMaxRatio);
             Assert.AreEqual(activeStandard.Count, shopSingleCounts.Count, "Shop_Card_Table 단발 추첨에서 활성 Standard 카드 전수가 최소 1회 이상 등장해야 합니다.");
 
             const int shopOfferTrials = 2500;
@@ -1759,7 +1759,7 @@ public class CardGrowthSystemTests
                 Assert.AreEqual(8, shopOffer.Count);
             }
 
-            // 3. Rare_Card_Table: 4택 2,500회
+            // 3. Rare_Card_Table & Unique_Card_Table: 각 4택 2,500회
             Dictionary<string, int> rareOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             const int rareOfferTrials = 2500;
             for (int i = 0; i < rareOfferTrials; i++)
@@ -1768,12 +1768,26 @@ public class CardGrowthSystemTests
                 Assert.AreEqual(4, rareOffer.Count);
                 for (int j = 0; j < rareOffer.Count; j++)
                 {
-                    Assert.AreEqual(CardRarity.Rare, rareOffer[j].rarity, "Rare_Card_Table에는 Rare 카드만 등장해야 합니다.");
+                    Assert.AreEqual(ItemRarity.Rare, rareOffer[j].rarity, "Rare_Card_Table에는 Rare 카드만 등장해야 합니다.");
                     rareOfferCounts.TryGetValue(rareOffer[j].cardName, out int c);
                     rareOfferCounts[rareOffer[j].cardName] = c + 1;
                 }
             }
             Assert.AreEqual(rareIds.Count, rareOfferCounts.Count, "Rare_Card_Table에서 모든 Rare 카드가 최소 1회 이상 등장해야 합니다.");
+
+            Dictionary<string, int> uniqueOfferCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < rareOfferTrials; i++)
+            {
+                List<CardData> uniqueOffer = rewardMgr.GetUniqueRandomCards("Unique_Card_Table", 4, rng);
+                Assert.AreEqual(4, uniqueOffer.Count);
+                for (int j = 0; j < uniqueOffer.Count; j++)
+                {
+                    Assert.AreEqual(ItemRarity.Unique, uniqueOffer[j].rarity, "Unique_Card_Table에는 Unique 카드만 등장해야 합니다.");
+                    uniqueOfferCounts.TryGetValue(uniqueOffer[j].cardName, out int c);
+                    uniqueOfferCounts[uniqueOffer[j].cardName] = c + 1;
+                }
+            }
+            Assert.AreEqual(uniqueIds.Count, uniqueOfferCounts.Count, "Unique_Card_Table에서 모든 Unique 카드가 최소 1회 이상 등장해야 합니다.");
 
             // 4. 1 Act 시뮬레이션 (3,000런: Default 4택 9회 + Shop 8장 1회)
             const int actRuns = 3000;
@@ -1798,14 +1812,14 @@ public class CardGrowthSystemTests
             }
 
             double avgActCommonSeen = ComputeAverageSeenRate(seenInRuns, commonIds, actRuns);
-            double avgActUncommonSeen = ComputeAverageSeenRate(seenInRuns, uncommonIds, actRuns);
             double avgActRareSeen = ComputeAverageSeenRate(seenInRuns, rareIds, actRuns);
+            double avgActUniqueSeen = ComputeAverageSeenRate(seenInRuns, uniqueIds, actRuns);
 
             Debug.Log(
-                $"[CardBalanceAuditor:DropTables] ActiveStandard={activeStandard.Count} (C={commonIds.Count}/U={uncommonIds.Count}/R={rareIds.Count}/Uq={uniqueIds.Count}) | " +
-                $"Default20k={defCommonRate:P2}/{defUncommonRate:P2}/0.00%/0.00% (편차 C:{defCMinRatio:F2}~{defCMaxRatio:F2}, U:{defUMinRatio:F2}~{defUMaxRatio:F2}) | " +
-                $"Shop20k(실효)={shopCommonRate:P2}/{shopUncommonRate:P2}/{shopRareRate:P2}/0.00% (편차 C:{shopCMinRatio:F2}~{shopCMaxRatio:F2}, U:{shopUMinRatio:F2}~{shopUMaxRatio:F2}, R:{shopRMinRatio:F2}~{shopRMaxRatio:F2}) | " +
-                $"1Act평균조우(3000런) C={avgActCommonSeen:P1} U={avgActUncommonSeen:P1} R={avgActRareSeen:P1}");
+                $"[CardBalanceAuditor:DropTables] ActiveStandard={activeStandard.Count} (C={commonIds.Count}/R={rareIds.Count}/U={uniqueIds.Count}) | " +
+                $"Default20k={defCommonRate:P2}/{defRareRate:P2}/0.00% (편차 C:{defCMinRatio:F2}~{defCMaxRatio:F2}, R:{defRMinRatio:F2}~{defRMaxRatio:F2}) | " +
+                $"Shop20k(실효)={shopCommonRate:P2}/{shopRareRate:P2}/{shopUniqueRate:P2} (편차 C:{shopCMinRatio:F2}~{shopCMaxRatio:F2}, R:{shopRMinRatio:F2}~{shopRMaxRatio:F2}, U:{shopUMinRatio:F2}~{shopUMaxRatio:F2}) | " +
+                $"1Act평균조우(3000런) C={avgActCommonSeen:P1} R={avgActRareSeen:P1} U={avgActUniqueSeen:P1}");
         }
         finally
         {

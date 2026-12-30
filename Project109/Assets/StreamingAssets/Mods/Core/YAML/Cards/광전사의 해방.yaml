@@ -5,7 +5,7 @@ cardType: "Power"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Rare"
+rarity: "Unique"
 obtainSource: "Standard"
 stamina: 9
 description: "지속: [effect.Frenzy] 1 이상일 때 비소모 카드 사용 시 [effect.Frenzy] 1 소모, 코스트 -2. (최소 1)"

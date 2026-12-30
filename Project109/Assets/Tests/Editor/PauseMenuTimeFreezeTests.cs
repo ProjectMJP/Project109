@@ -261,7 +261,7 @@ public class PauseMenuTimeFreezeTests
         {
             cardName = "pause_test_card",
             displayName = "테스트 카드",
-            rarity = CardRarity.Common,
+            rarity = ItemRarity.Common,
             stamina = 20,
             cardType = "Attack",
             obtainSource = ItemObtainSource.Standard
@@ -472,7 +472,7 @@ public class PauseMenuTimeFreezeTests
         {
             relicName = "pause_test_relic",
             displayName = "일시정지 유물",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard,
             description = "테스트 설명",
             weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }

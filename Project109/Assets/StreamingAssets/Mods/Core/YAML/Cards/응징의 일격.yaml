@@ -5,7 +5,7 @@ cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 1
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 8
 description: "피해 {damage} + 지난 턴 이후 방어도로 막은 피해(최대 +{maxBonus})."

@@ -5,7 +5,7 @@ cardType: "Attack"
 targetType: "AreaSelf"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Rare"
+rarity: "Unique"
 obtainSource: "Standard"
 stamina: 8
 description: "방어도 {shield}. 주변 6칸 피해 {damage} + ([effect.Thorns]×{thornsMult})."

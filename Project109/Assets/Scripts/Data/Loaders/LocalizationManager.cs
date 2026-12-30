@@ -42,6 +42,7 @@ public static class LocalizationManager
     static LocalizationManager()
     {
         GameItem.Types.WeaponClassRegistry.SetLocalizationResolver(GetOrDefault);
+        GameItem.Types.ItemRarityUtility.SetLocalizationResolver(GetOrDefault);
         LocationTypeRegistry.SetLocalizationResolver(GetOrDefault);
         StatTargetRegistry.SetLocalizationResolver(GetOrDefault);
     }
@@ -53,6 +54,7 @@ public static class LocalizationManager
         _languageTables.Clear();
         OnLanguageChanged = null;
         GameItem.Types.WeaponClassRegistry.SetLocalizationResolver(GetOrDefault);
+        GameItem.Types.ItemRarityUtility.SetLocalizationResolver(GetOrDefault);
         LocationTypeRegistry.SetLocalizationResolver(GetOrDefault);
         StatTargetRegistry.SetLocalizationResolver(GetOrDefault);
     }

@@ -97,12 +97,12 @@ public class PauseMenuPanel : UIPanelBase
     private ViewMode _currentViewMode = ViewMode.Main;
     private Vector2 _currentDesiredWindowSize;
 
-    private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
+    private CompendiumRarityFilter _relicRarityFilter = CompendiumRarityFilter.All;
     private CompendiumRelicObtainSourceFilter _relicObtainSourceFilter = CompendiumRelicObtainSourceFilter.All;
     private CompendiumRelicSortCriteria _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
     private bool _isRelicSortAscending = true;
 
-    public CompendiumRelicRarityFilter CurrentRelicRarityFilter => _relicRarityFilter;
+    public CompendiumRarityFilter CurrentRelicRarityFilter => _relicRarityFilter;
     public CompendiumRelicObtainSourceFilter CurrentRelicObtainSourceFilter => _relicObtainSourceFilter;
     public CompendiumRelicSortCriteria CurrentRelicSortCriteria => _relicSortCriteria;
     public bool IsRelicSortAscending => _isRelicSortAscending;
@@ -1054,7 +1054,7 @@ public class PauseMenuPanel : UIPanelBase
 
     public void CycleRelicRarityFilter()
     {
-        _relicRarityFilter = (CompendiumRelicRarityFilter)(((int)_relicRarityFilter + 1) % 7);
+        _relicRarityFilter = (CompendiumRarityFilter)(((int)_relicRarityFilter + 1) % 4);
         UpdateRelicFilterSortControlBarUI();
         RefreshRelicCompendiumList();
     }
@@ -1134,7 +1134,7 @@ public class PauseMenuPanel : UIPanelBase
 
     private void ResetRelicFilterAndSortState()
     {
-        _relicRarityFilter = CompendiumRelicRarityFilter.All;
+        _relicRarityFilter = CompendiumRarityFilter.All;
         _relicObtainSourceFilter = CompendiumRelicObtainSourceFilter.All;
         _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
         _isRelicSortAscending = true;
@@ -1166,7 +1166,7 @@ public class PauseMenuPanel : UIPanelBase
 
     private void UpdateRelicFilterSortControlBarUI()
     {
-        if (relicRarityFilterText != null) relicRarityFilterText.text = CompendiumCatalogService.GetRelicRarityFilterLabel(_relicRarityFilter);
+        if (relicRarityFilterText != null) relicRarityFilterText.text = CompendiumCatalogService.GetRarityFilterLabel(_relicRarityFilter);
         if (relicObtainSourceFilterText != null) relicObtainSourceFilterText.text = CompendiumCatalogService.GetRelicObtainSourceFilterLabel(_relicObtainSourceFilter);
         if (relicSortCriteriaText != null) relicSortCriteriaText.text = CompendiumCatalogService.GetRelicSortCriteriaLabel(_relicSortCriteria);
         if (relicSortDirectionText != null) relicSortDirectionText.text = _isRelicSortAscending ? "▲ 오름차순" : "▼ 내림차순";

@@ -640,7 +640,7 @@ public class BattleMapMoveBlockTests
             relicName = "테스트 통행증",
             displayName = "테스트 통행증",
             obtainSource = ItemObtainSource.TestOnly,
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             weaponClasses = new List<string> { "Gauntlet" },
             luaPrototype = proto
         };
@@ -1166,7 +1166,7 @@ public class BattleMapMoveBlockTests
         Assert.AreEqual("테스트 통행증", passRelic.relicName);
         Assert.AreEqual("테스트 통행증", passRelic.displayName);
         Assert.AreEqual(ItemObtainSource.TestOnly, passRelic.obtainSource);
-        Assert.AreEqual(RelicRarity.Common, passRelic.rarity);
+        Assert.AreEqual(ItemRarity.Common, passRelic.rarity);
         CollectionAssert.Contains(passRelic.weaponClasses, "Gauntlet");
         Assert.IsTrue(passRelic.CanAppearForWeaponClass("Gauntlet"));
         Assert.IsFalse(passRelic.CanAppearForWeaponClass("Sword"));
@@ -1175,7 +1175,7 @@ public class BattleMapMoveBlockTests
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(passRelic));
         var compendiumRelics = CompendiumCatalogService.FilterAndSortRelics(
             new[] { passRelic },
-            CompendiumRelicRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumRelicObtainSourceFilter.All,
             CompendiumRelicSortCriteria.Name,
             true);

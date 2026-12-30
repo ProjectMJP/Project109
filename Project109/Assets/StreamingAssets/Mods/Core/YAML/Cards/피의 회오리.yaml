@@ -7,7 +7,7 @@ vfxColor: "#DC2626"
 targetType: "AreaSelf"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 6
 description: "자가 피해 {selfDamage}(보호막 상쇄). 주변 6칸 피해 {damage}, [effect.Bleeding] {bleed}. 적중 2명당 [effect.Frenzy] 1."

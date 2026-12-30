@@ -297,7 +297,7 @@ specialUpgrades:
             fs.WriteAllText(Path.Combine(coreDir, "Scripts", "CardTags", "Exhaust.lua"), "return {}");
 
             CardData coreCard = CardTabClassifier.CreateNewPlayerCard("CoreCard");
-            coreCard.rarity = (CardRarity)0;
+            coreCard.rarity = (ItemRarity)0;
             coreCard.vfxPreset = "InvalidPreset";
             coreCard.vfxColor = "not-a-color";
             coreCard.defaultTags.Add("CustomMarkerTag");
@@ -594,26 +594,26 @@ specialUpgrades:
             CardData swordRareAttack = CardTabClassifier.CreateNewPlayerCard("검술_섬광");
             swordRareAttack.displayName = "섬광 베기";
             swordRareAttack.weaponClasses = new List<string> { "Sword" };
-            swordRareAttack.rarity = CardRarity.Rare;
+            swordRareAttack.rarity = ItemRarity.Rare;
             swordRareAttack.cardType = "Attack";
             swordRareAttack.obtainSource = ItemObtainSource.TestOnly;
 
             CardData commonSkillEmpty = CardTabClassifier.CreateNewPlayerCard("공용_방어");
             commonSkillEmpty.weaponClasses = new List<string>(); // 빈 리스트 = Common
-            commonSkillEmpty.rarity = CardRarity.Common;
+            commonSkillEmpty.rarity = ItemRarity.Common;
             commonSkillEmpty.cardType = "Skill";
             commonSkillEmpty.obtainSource = ItemObtainSource.Standard;
 
             CardData commonAttackExplicit = CardTabClassifier.CreateNewPlayerCard("공용_타격");
             commonAttackExplicit.weaponClasses = new List<string> { WeaponClassRegistry.CommonKey };
-            commonAttackExplicit.rarity = CardRarity.Rare;
+            commonAttackExplicit.rarity = ItemRarity.Rare;
             commonAttackExplicit.cardType = "Attack";
             commonAttackExplicit.obtainSource = ItemObtainSource.Standard;
 
             CardData enemyCard = CardTabClassifier.CreateNewEnemyCard("돌진");
             enemyCard.displayName = "고블린 돌진";
             enemyCard.weaponClasses = new List<string> { "Bow" };
-            enemyCard.rarity = CardRarity.Unique;
+            enemyCard.rarity = ItemRarity.Unique;
             enemyCard.cardType = "Skill";
 
             var recSword = new ModRecord<CardData>(swordRareAttack.cardName, "Core", "", swordRareAttack, "", DateTime.UtcNow);
@@ -636,7 +636,7 @@ specialUpgrades:
             state.ShowTestOnly = true;
             state.DirtyOnly = true;
             state.WeaponClassFilter = "Sword";
-            state.RarityFilter = CardRarity.Rare;
+            state.RarityFilter = ItemRarity.Rare;
             state.CardTypeFilter = "Attack";
             Assert.IsTrue(state.HasAnyFilter(includePlayerCardFilters: true));
             Assert.IsTrue(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
@@ -644,7 +644,7 @@ specialUpgrades:
             Assert.IsFalse(CardListFilter.MatchesCard(recCommonExplicit, CardEditorTabKind.PlayerCard, enemyRefs, state));
 
             // 하나라도 불일치하면 제외 (Rarity 불일치)
-            state.RarityFilter = CardRarity.Common;
+            state.RarityFilter = ItemRarity.Common;
             Assert.IsFalse(CardListFilter.MatchesCard(recSword, CardEditorTabKind.PlayerCard, enemyRefs, state));
 
             // WeaponClass.Common 필터: 빈 리스트 & 명시적 Common만 매칭, Sword는 제외
@@ -664,7 +664,7 @@ specialUpgrades:
 
             // EnemyCard 탭에서는 플레이어 전용 필터(ShowTestOnly/WeaponClass/Rarity/CardType)가 무시됨
             state.WeaponClassFilter = "Sword";
-            state.RarityFilter = CardRarity.Common;
+            state.RarityFilter = ItemRarity.Common;
             state.CardTypeFilter = "Attack";
             Assert.IsFalse(state.HasAnyFilter(includePlayerCardFilters: false));
             Assert.IsTrue(CardListFilter.MatchesCard(recEnemy, CardEditorTabKind.EnemyCard, enemyRefs, state));
@@ -710,7 +710,7 @@ specialUpgrades:
             repo.LoadAll(Path.Combine(root, "Core"), Path.Combine(root, "mods"), "Core");
 
             CardData enemyCard = CardTabClassifier.CreateNewEnemyCard("테스트공격");
-            enemyCard.rarity = CardRarity.Rare;
+            enemyCard.rarity = ItemRarity.Rare;
             enemyCard.weaponClasses = new List<string> { "Sword" };
             var enemyRec = new ModRecord<CardData>(enemyCard.cardName, "Core", "", enemyCard, "", DateTime.UtcNow);
 
@@ -727,7 +727,7 @@ specialUpgrades:
             Assert.AreEqual(DisplayStyle.None, controller.Root.Q("field-rarity").style.display.value);
             Assert.AreEqual(DisplayStyle.None, controller.Root.Q("label-weapon-classes").style.display.value);
             Assert.AreEqual(DisplayStyle.None, controller.Root.Q("field-weapon-classes").style.display.value);
-            Assert.AreEqual(CardRarity.Rare, enemyCard.rarity);
+            Assert.AreEqual(ItemRarity.Rare, enemyCard.rarity);
             CollectionAssert.AreEqual(new[] { "Sword" }, enemyCard.weaponClasses);
         }
 
@@ -1202,7 +1202,7 @@ specialUpgrades:
             CardData card = CardTabClassifier.CreateNewPlayerCard("가시 폭발");
             card.displayName = "만개 가시 폭발";
             card.cardType = "Attack";
-            card.rarity = CardRarity.Rare;
+            card.rarity = ItemRarity.Rare;
             card.stamina = 70;
             card.weaponClasses = new List<string> { "Sword", "Spear" };
             card.targetType = "SingleEnemy";
@@ -1254,7 +1254,7 @@ specialUpgrades:
             CardData card = CardTabClassifier.CreateNewPlayerCard("LivePreviewCard");
             card.displayName = "초기 이름";
             card.cardType = "Attack";
-            card.rarity = CardRarity.Rare;
+            card.rarity = ItemRarity.Rare;
             card.stamina = 45;
             card.weaponClasses = new List<string> { "Bow" };
             card.description = "피해 {damage}";

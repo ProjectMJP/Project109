@@ -5,7 +5,7 @@ cardType: "Skill"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 4
 description: "이번 턴 공격 피해 적중 시 [effect.Bleeding] +{bleed}."

@@ -57,10 +57,10 @@ public class CompendiumArchivePanel : UIPanelBase
 
     private CompendiumTab _activeTab = CompendiumTab.Cards;
     private string _classFilter = CompendiumCatalogService.ClassFilterAll;
-    private CompendiumCardRarityFilter _cardRarityFilter = CompendiumCardRarityFilter.All;
+    private CompendiumRarityFilter _cardRarityFilter = CompendiumRarityFilter.All;
     private CompendiumCardObtainSourceFilter _cardObtainFilter = CompendiumCardObtainSourceFilter.All;
     private CompendiumCardSortCriteria _cardSortCriteria = CompendiumCardSortCriteria.Rarity;
-    private CompendiumRelicRarityFilter _relicRarityFilter = CompendiumRelicRarityFilter.All;
+    private CompendiumRarityFilter _relicRarityFilter = CompendiumRarityFilter.All;
     private CompendiumRelicObtainSourceFilter _relicObtainFilter = CompendiumRelicObtainSourceFilter.All;
     private CompendiumRelicSortCriteria _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
     private bool _isSortAscending = true;
@@ -198,10 +198,10 @@ public class CompendiumArchivePanel : UIPanelBase
         _activeTab = initialTab;
         CompendiumCatalogService.BuildClassFilterOptionsInto(_classFilterOptions, _sourceCards, _sourceRelics);
         _classFilter = CompendiumCatalogService.ClassFilterAll;
-        _cardRarityFilter = CompendiumCardRarityFilter.All;
+        _cardRarityFilter = CompendiumRarityFilter.All;
         _cardObtainFilter = CompendiumCardObtainSourceFilter.All;
         _cardSortCriteria = CompendiumCardSortCriteria.Rarity;
-        _relicRarityFilter = CompendiumRelicRarityFilter.All;
+        _relicRarityFilter = CompendiumRarityFilter.All;
         _relicObtainFilter = CompendiumRelicObtainSourceFilter.All;
         _relicSortCriteria = CompendiumRelicSortCriteria.Rarity;
         _isSortAscending = true;
@@ -241,11 +241,11 @@ public class CompendiumArchivePanel : UIPanelBase
     {
         if (_activeTab == CompendiumTab.Cards)
         {
-            _cardRarityFilter = (CompendiumCardRarityFilter)(((int)_cardRarityFilter + 1) % 5);
+            _cardRarityFilter = (CompendiumRarityFilter)(((int)_cardRarityFilter + 1) % 4);
         }
         else
         {
-            _relicRarityFilter = (CompendiumRelicRarityFilter)(((int)_relicRarityFilter + 1) % 7);
+            _relicRarityFilter = (CompendiumRarityFilter)(((int)_relicRarityFilter + 1) % 4);
         }
         RefreshCurrentTabView();
     }
@@ -359,9 +359,7 @@ public class CompendiumArchivePanel : UIPanelBase
         {
             if (rarityFilterText != null)
             {
-                rarityFilterText.text = _cardRarityFilter == CompendiumCardRarityFilter.All
-                    ? "등급: 전체"
-                    : $"등급: {_cardRarityFilter}";
+                rarityFilterText.text = CompendiumCatalogService.GetRarityFilterLabel(_cardRarityFilter);
             }
             if (obtainSourceFilterText != null)
             {
@@ -383,9 +381,7 @@ public class CompendiumArchivePanel : UIPanelBase
         {
             if (rarityFilterText != null)
             {
-                rarityFilterText.text = _relicRarityFilter == CompendiumRelicRarityFilter.All
-                    ? "등급: 전체"
-                    : $"등급: {_relicRarityFilter}";
+                rarityFilterText.text = CompendiumCatalogService.GetRarityFilterLabel(_relicRarityFilter);
             }
             if (obtainSourceFilterText != null)
             {

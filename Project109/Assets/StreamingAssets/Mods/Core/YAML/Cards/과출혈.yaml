@@ -7,7 +7,7 @@ vfxColor: "#9333EA"
 targetType: "SingleEnemy"
 targetMinDistance: 1
 targetMaxDistance: 2
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 4
 defaultTags:

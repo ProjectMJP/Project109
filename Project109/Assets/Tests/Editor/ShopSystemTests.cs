@@ -162,12 +162,11 @@ public class ShopSystemTests
     {
         for (int i = 0; i < cardCount; i++)
         {
-            CardRarity rarity = (i % 4) switch
+            ItemRarity rarity = (i % 3) switch
             {
-                0 => CardRarity.Common,
-                1 => CardRarity.Uncommon,
-                2 => CardRarity.Rare,
-                _ => CardRarity.Unique
+                0 => ItemRarity.Common,
+                1 => ItemRarity.Rare,
+                _ => ItemRarity.Unique
             };
             CardData card = new CardData
             {
@@ -184,11 +183,11 @@ public class ShopSystemTests
 
         for (int i = 0; i < relicCount; i++)
         {
-            RelicRarity rarity = (i % 3) switch
+            ItemRarity rarity = (i % 3) switch
             {
-                0 => RelicRarity.Common,
-                1 => RelicRarity.Rare,
-                _ => RelicRarity.Legendary
+                0 => ItemRarity.Common,
+                1 => ItemRarity.Rare,
+                _ => ItemRarity.Unique
             };
             RelicData relic = new RelicData
             {
@@ -206,9 +205,8 @@ public class ShopSystemTests
         {
             dropTableID = "Shop_Card_Table",
             commonWeight = 50,
-            uncommonWeight = 30,
-            rareWeight = 15,
-            uniqueWeight = 5,
+            rareWeight = 30,
+            uniqueWeight = 20,
             allowedWeaponClasses = new List<string> { "Sword", WeaponClassRegistry.CommonKey }
         };
 
@@ -217,8 +215,7 @@ public class ShopSystemTests
             dropTableID = "Shop_Relic_Table",
             commonWeight = 60,
             rareWeight = 30,
-            uniqueWeight = 10,
-            uncommonWeight = 0
+            uniqueWeight = 10
         };
 
         GameObject rewardGo = Track(new GameObject("TestGameItemRewardManager"));
@@ -371,7 +368,7 @@ public class ShopSystemTests
         {
             relicName = "할인 카드",
             displayName = "할인 카드",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard,
             description = "상인의 물건 가격이 30% 감소합니다.",
             weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
@@ -382,25 +379,22 @@ public class ShopSystemTests
         ShopNPC shopNpc = npcGo.AddComponent<ShopNPC>();
         shopNpc.BindPlayer(player);
 
-        CardData commonCard = new CardData { cardName = "c_common", rarity = CardRarity.Common };
-        CardData uncommonCard = new CardData { cardName = "c_uncommon", rarity = CardRarity.Uncommon };
-        CardData rareCard = new CardData { cardName = "c_rare", rarity = CardRarity.Rare };
-        CardData uniqueCard = new CardData { cardName = "c_unique", rarity = CardRarity.Unique };
+        CardData commonCard = new CardData { cardName = "c_common", rarity = ItemRarity.Common };
+        CardData rareCard = new CardData { cardName = "c_rare", rarity = ItemRarity.Rare };
+        CardData uniqueCard = new CardData { cardName = "c_unique", rarity = ItemRarity.Unique };
 
-        RelicData commonRelic = new RelicData { relicName = "r_common", rarity = RelicRarity.Common };
-        RelicData rareRelic = new RelicData { relicName = "r_rare", rarity = RelicRarity.Rare };
-        RelicData uniqueRelic = new RelicData { relicName = "r_unique", rarity = RelicRarity.Legendary };
-        RelicData bossRelic = new RelicData { relicName = "r_boss", rarity = RelicRarity.Boss };
+        RelicData commonRelic = new RelicData { relicName = "r_common", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
+        RelicData rareRelic = new RelicData { relicName = "r_rare", rarity = ItemRarity.Rare, obtainSource = ItemObtainSource.Standard };
+        RelicData uniqueRelic = new RelicData { relicName = "r_unique", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.Standard };
+        RelicData bossRelic = new RelicData { relicName = "r_boss", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.BossOnly };
 
         // 할인 미보유 기본가 검증 (ShopNPC 및 ShopPanel 위임 일치 확인)
         Assert.AreEqual(50, shopNpc.GetCardPrice(commonCard, player));
-        Assert.AreEqual(75, shopNpc.GetCardPrice(uncommonCard, player));
-        Assert.AreEqual(120, shopNpc.GetCardPrice(rareCard, player));
-        Assert.AreEqual(150, shopNpc.GetCardPrice(uniqueCard, player));
+        Assert.AreEqual(75, shopNpc.GetCardPrice(rareCard, player));
+        Assert.AreEqual(120, shopNpc.GetCardPrice(uniqueCard, player));
         Assert.AreEqual(50, ShopPanel.GetCardPrice(commonCard));
-        Assert.AreEqual(75, ShopPanel.GetCardPrice(uncommonCard));
-        Assert.AreEqual(120, ShopPanel.GetCardPrice(rareCard));
-        Assert.AreEqual(150, ShopPanel.GetCardPrice(uniqueCard));
+        Assert.AreEqual(75, ShopPanel.GetCardPrice(rareCard));
+        Assert.AreEqual(120, ShopPanel.GetCardPrice(uniqueCard));
 
         Assert.AreEqual(150, shopNpc.GetRelicPrice(commonRelic, player));
         Assert.AreEqual(250, shopNpc.GetRelicPrice(rareRelic, player));
@@ -415,9 +409,8 @@ public class ShopSystemTests
         // "할인 카드" 유물 보유 시 30% 할인 (Mathf.RoundToInt(base * 0.7f)) 검증
         player.AddRelic("할인 카드");
         Assert.AreEqual(Mathf.RoundToInt(50 * 0.7f), shopNpc.GetCardPrice(commonCard, player));
-        Assert.AreEqual(Mathf.RoundToInt(75 * 0.7f), shopNpc.GetCardPrice(uncommonCard, player));
-        Assert.AreEqual(Mathf.RoundToInt(120 * 0.7f), shopNpc.GetCardPrice(rareCard, player));
-        Assert.AreEqual(Mathf.RoundToInt(150 * 0.7f), shopNpc.GetCardPrice(uniqueCard, player));
+        Assert.AreEqual(Mathf.RoundToInt(75 * 0.7f), shopNpc.GetCardPrice(rareCard, player));
+        Assert.AreEqual(Mathf.RoundToInt(120 * 0.7f), shopNpc.GetCardPrice(uniqueCard, player));
         Assert.AreEqual(Mathf.RoundToInt(50 * 0.7f), ShopPanel.GetCardPrice(commonCard, player));
 
         Assert.AreEqual(Mathf.RoundToInt(150 * 0.7f), shopNpc.GetRelicPrice(commonRelic, player));
@@ -431,41 +424,38 @@ public class ShopSystemTests
     [Test]
     public void CardData_RarityGoldValueAndShopVariance_FollowsPolicy()
     {
-        // 1. CardData 및 RelicData 등급별 기준 골드 가치 & 단조 증가 검증
-        Assert.AreEqual(50, CardData.GetBaseGoldValue(CardRarity.Common));
-        Assert.AreEqual(75, CardData.GetBaseGoldValue(CardRarity.Uncommon));
-        Assert.AreEqual(120, CardData.GetBaseGoldValue(CardRarity.Rare));
-        Assert.AreEqual(150, CardData.GetBaseGoldValue(CardRarity.Unique));
+        // 1. CardData 및 RelicData 3단계 등급별 기준 골드 가치 & 단조 증가 검증
+        Assert.AreEqual(50, CardData.GetBaseGoldValue(ItemRarity.Common));
+        Assert.AreEqual(75, CardData.GetBaseGoldValue(ItemRarity.Rare));
+        Assert.AreEqual(120, CardData.GetBaseGoldValue(ItemRarity.Unique));
 
-        CardData commonCard = new CardData { cardName = "c_common", rarity = CardRarity.Common };
-        CardData uncommonCard = new CardData { cardName = "c_uncommon", rarity = CardRarity.Uncommon };
-        CardData rareCard = new CardData { cardName = "c_rare", rarity = CardRarity.Rare };
-        CardData uniqueCard = new CardData { cardName = "c_unique", rarity = CardRarity.Unique };
+        CardData commonCard = new CardData { cardName = "c_common", rarity = ItemRarity.Common };
+        CardData rareCard = new CardData { cardName = "c_rare", rarity = ItemRarity.Rare };
+        CardData uniqueCard = new CardData { cardName = "c_unique", rarity = ItemRarity.Unique };
 
         Assert.AreEqual(50, commonCard.BaseGoldValue);
-        Assert.AreEqual(75, uncommonCard.BaseGoldValue);
-        Assert.AreEqual(120, rareCard.BaseGoldValue);
-        Assert.AreEqual(150, uniqueCard.BaseGoldValue);
-        Assert.Less(commonCard.BaseGoldValue, uncommonCard.BaseGoldValue);
-        Assert.Less(uncommonCard.BaseGoldValue, rareCard.BaseGoldValue);
+        Assert.AreEqual(75, rareCard.BaseGoldValue);
+        Assert.AreEqual(120, uniqueCard.BaseGoldValue);
+        Assert.Less(commonCard.BaseGoldValue, rareCard.BaseGoldValue);
         Assert.Less(rareCard.BaseGoldValue, uniqueCard.BaseGoldValue);
 
-        Assert.AreEqual(150, new RelicData { relicName = "r_common", rarity = RelicRarity.Common }.BaseGoldValue);
-        Assert.AreEqual(250, new RelicData { relicName = "r_rare", rarity = RelicRarity.Rare }.BaseGoldValue);
-        Assert.AreEqual(300, new RelicData { relicName = "r_unique", rarity = RelicRarity.Legendary }.BaseGoldValue);
-        Assert.AreEqual(400, new RelicData { relicName = "r_boss", rarity = RelicRarity.Boss }.BaseGoldValue);
+        Assert.AreEqual(0, new RelicData { relicName = "r_starter", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Starter }.BaseGoldValue);
+        Assert.AreEqual(150, new RelicData { relicName = "r_common", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard }.BaseGoldValue);
+        Assert.AreEqual(250, new RelicData { relicName = "r_rare", rarity = ItemRarity.Rare, obtainSource = ItemObtainSource.Standard }.BaseGoldValue);
+        Assert.AreEqual(300, new RelicData { relicName = "r_unique", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.Standard }.BaseGoldValue);
+        Assert.AreEqual(400, new RelicData { relicName = "r_boss", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.BossOnly }.BaseGoldValue);
 
         // 2. 변동폭 0% 및 10% 범위 계산 검증
-        CardData.GetGoldPriceRange(CardRarity.Common, 0f, out int zeroMin, out int zeroMax);
+        CardData.GetGoldPriceRange(ItemRarity.Common, 0f, out int zeroMin, out int zeroMax);
         Assert.AreEqual(50, zeroMin);
         Assert.AreEqual(50, zeroMax);
-        Assert.AreEqual(50, CardData.RollShopBasePrice(CardRarity.Common, 0f));
+        Assert.AreEqual(50, CardData.RollShopBasePrice(ItemRarity.Common, 0f));
 
-        CardData.GetGoldPriceRange(CardRarity.Rare, 0.1f, out int rareMin, out int rareMax);
-        Assert.AreEqual(108, rareMin);
-        Assert.AreEqual(132, rareMax);
-        Assert.AreEqual(108, CardData.RollShopBasePrice(CardRarity.Rare, 0.1f, (min, max) => min));
-        Assert.AreEqual(132, CardData.RollShopBasePrice(CardRarity.Rare, 0.1f, (min, max) => max));
+        CardData.GetGoldPriceRange(ItemRarity.Unique, 0.1f, out int uniqueMin, out int uniqueMax);
+        Assert.AreEqual(108, uniqueMin);
+        Assert.AreEqual(132, uniqueMax);
+        Assert.AreEqual(108, CardData.RollShopBasePrice(ItemRarity.Unique, 0.1f, (min, max) => min));
+        Assert.AreEqual(132, CardData.RollShopBasePrice(ItemRarity.Unique, 0.1f, (min, max) => max));
 
         // 3. ShopNPC.AddRandomItems()로 생성된 슬롯 가격이 등급별 ±10% 범위 내에 있고 실제 결제 금액과 일치하는지 검증
         Player player = CreateTestPlayer(2000);
@@ -498,9 +488,9 @@ public class ShopSystemTests
     {
         Player player = CreateTestPlayer(10);
 
-        CardData cardCommon = new CardData { cardName = "ShopBuyCard", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard };
-        RelicData relicCommon = new RelicData { relicName = "ShopBuyRelic", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard };
-        RelicData discountRelic = new RelicData { relicName = "할인 카드", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard };
+        CardData cardCommon = new CardData { cardName = "ShopBuyCard", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
+        RelicData relicCommon = new RelicData { relicName = "ShopBuyRelic", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
+        RelicData discountRelic = new RelicData { relicName = "할인 카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
 
         ModLoader.Instance.CardDatabase[cardCommon.cardName] = cardCommon;
         ModLoader.Instance.RelicDatabase[relicCommon.relicName] = relicCommon;
@@ -1141,13 +1131,13 @@ public class ShopSystemTests
         {
             relicName = "할인 카드",
             displayName = "할인 카드",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard,
             weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };
         ModLoader.Instance.RelicDatabase["할인 카드"] = discountRelic;
 
-        CardData commonCard = new CardData { cardName = "DiscountDisplayCard", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard };
+        CardData commonCard = new CardData { cardName = "DiscountDisplayCard", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
         ModLoader.Instance.CardDatabase[commonCard.cardName] = commonCard;
 
         SetupTestAssetCacheWithShopPrefabs();
@@ -1221,7 +1211,7 @@ public class ShopSystemTests
         {
             relicName = "할인 카드",
             displayName = "할인 카드",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard,
             weaponClasses = new List<string> { WeaponClassRegistry.CommonKey }
         };

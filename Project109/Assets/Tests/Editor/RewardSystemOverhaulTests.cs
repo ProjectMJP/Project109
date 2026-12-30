@@ -171,7 +171,7 @@ public class RewardSystemOverhaulTests
                 cardName = id,
                 displayName = $"테스트 카드 {i}",
                 description = "테스트 효과",
-                rarity = CardRarity.Common,
+                rarity = ItemRarity.Common,
                 obtainSource = ItemObtainSource.Standard,
                 stamina = 1
             };
@@ -183,7 +183,7 @@ public class RewardSystemOverhaulTests
             relicName = "Test_Reward_Relic_1",
             displayName = "테스트 유물",
             description = "유물 설명",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard
         };
 
@@ -721,7 +721,7 @@ public class RewardSystemOverhaulTests
             relicName = "Test_Boss_Relic_1",
             displayName = "테스트 보스 유물 1",
             description = "보스 유물",
-            rarity = RelicRarity.Boss,
+            rarity = ItemRarity.Unique,
             obtainSource = ItemObtainSource.BossOnly
         };
         ModLoader.Instance.RelicDatabase["Test_Boss_Relic_2"] = new RelicData
@@ -729,7 +729,7 @@ public class RewardSystemOverhaulTests
             relicName = "Test_Boss_Relic_2",
             displayName = "테스트 보스 유물 2",
             description = "보스 유물",
-            rarity = RelicRarity.Boss,
+            rarity = ItemRarity.Unique,
             obtainSource = ItemObtainSource.BossOnly
         };
         ModLoader.Instance.RelicDatabase["Test_Rare_Relic_1"] = new RelicData
@@ -737,7 +737,7 @@ public class RewardSystemOverhaulTests
             relicName = "Test_Rare_Relic_1",
             displayName = "테스트 희귀 유물 1",
             description = "희귀 유물",
-            rarity = RelicRarity.Rare,
+            rarity = ItemRarity.Rare,
             obtainSource = ItemObtainSource.Standard
         };
         ModLoader.Instance.RelicDatabase["Test_Specific_Relic_1"] = new RelicData
@@ -745,7 +745,7 @@ public class RewardSystemOverhaulTests
             relicName = "Test_Specific_Relic_1",
             displayName = "테스트 지정 유물",
             description = "이벤트 전용 유물",
-            rarity = RelicRarity.Legendary,
+            rarity = ItemRarity.Unique,
             obtainSource = ItemObtainSource.EventOnly
         };
         ModLoader.Instance.DropTableDatabase["Boss_Relic_Table"] = new DropTableData
@@ -859,7 +859,7 @@ public class RewardSystemOverhaulTests
             relicName = "Test_Event_Relic",
             displayName = "이벤트 유물",
             description = "이벤트 보상 유물",
-            rarity = RelicRarity.Legendary,
+            rarity = ItemRarity.Unique,
             obtainSource = ItemObtainSource.EventOnly
         };
         rewardManager.UpdateItemList();

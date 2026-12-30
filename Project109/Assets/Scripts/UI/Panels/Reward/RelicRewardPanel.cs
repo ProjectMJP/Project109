@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 보스 격파 시 유물 3택 혼합 보상(보스 등급 2개 + 희귀 이상 1개)을 표시하고 선택/스킵하는 팝업 패널입니다.
+/// 보스 격파 시 유물 3택 혼합 보상(BossOnly 유물 2개 + 희귀 이상 1개)을 표시하고 선택/스킵하는 팝업 패널입니다.
 /// </summary>
 public class RelicRewardPanel : UIPanelBase
 {

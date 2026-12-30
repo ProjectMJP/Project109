@@ -175,7 +175,7 @@ public class ShopNPC : InteractableObject
     {
         int resolvedBasePrice = basePriceOverride.HasValue && basePriceOverride.Value > 0
             ? basePriceOverride.Value
-            : (relic != null ? relic.BaseGoldValue : 150);
+            : (relic != null ? relic.BaseGoldValue : RelicData.DefaultCommonGoldValue);
 
         float clampedRate = isOnSale ? Mathf.Clamp(discountRate, 0f, 0.9f) : 0f;
         ShopRelicEntry entry = new ShopRelicEntry
@@ -238,7 +238,7 @@ public class ShopNPC : InteractableObject
 
     public static int CalculateRelicPrice(RelicData relic, bool applyDiscount)
     {
-        int basePrice = relic != null ? relic.BaseGoldValue : 150;
+        int basePrice = relic != null ? relic.BaseGoldValue : RelicData.DefaultCommonGoldValue;
         return applyDiscount ? Mathf.RoundToInt(basePrice * 0.7f) : basePrice;
     }
 
@@ -311,7 +311,7 @@ public class ShopNPC : InteractableObject
             }
         }
 
-        return 150;
+        return RelicData.DefaultCommonGoldValue;
     }
 
     public ShopPriceInfo GetRelicSlotPriceInfo(int slotIndex, Player player = null)

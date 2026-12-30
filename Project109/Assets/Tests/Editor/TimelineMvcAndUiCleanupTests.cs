@@ -176,14 +176,14 @@ public class TimelineMvcAndUiCleanupTests
         {
             cardName = "std",
             displayName = "일반",
-            rarity = CardRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard
         };
         ModLoader.Instance.CardDatabase["test"] = new CardData
         {
             cardName = "test",
             displayName = "테스트",
-            rarity = CardRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.TestOnly
         };
 
@@ -191,14 +191,14 @@ public class TimelineMvcAndUiCleanupTests
         {
             relicName = "r_std",
             displayName = "일반유물",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.Standard
         };
         ModLoader.Instance.RelicDatabase["r_test"] = new RelicData
         {
             relicName = "r_test",
             displayName = "테스트유물",
-            rarity = RelicRarity.Common,
+            rarity = ItemRarity.Common,
             obtainSource = ItemObtainSource.TestOnly
         };
 

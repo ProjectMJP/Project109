@@ -5,7 +5,7 @@ cardType: "Skill"
 targetType: "Self"
 targetMinDistance: 0
 targetMaxDistance: 0
-rarity: "Rare"
+rarity: "Unique"
 obtainSource: "Standard"
 stamina: 9
 description: "방어도 {shield}. 다음 내 턴까지 피격 시 [effect.Thorns] 2배 반사, 근접 공격자 [keyword.Knockback] 1칸."

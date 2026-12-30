@@ -5,7 +5,7 @@ cardType: "Attack"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 1
-rarity: "Rare"
+rarity: "Unique"
 obtainSource: "Standard"
 stamina: 12
 consumesFrenzy: true

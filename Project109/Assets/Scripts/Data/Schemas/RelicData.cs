@@ -28,29 +28,41 @@ public class RelicData : IModAssetResolver, IIdentifiable
     // 등장 가능한 무기군 키 목록 (비어있거나 "Common" 포함 시 공용 유물, 유저 모드는 "modId:weaponClass" 허용)
     public List<string> weaponClasses { get; set; } = new List<string>();
 
-    public GameItem.Types.RelicRarity rarity { get; set; }
-    public GameItem.Types.ItemObtainSource obtainSource { get; set; } = GameItem.Types.ItemObtainSource.Standard;
+    public const int DefaultCommonGoldValue = 150;
+    public const int DefaultRareGoldValue = 250;
+    public const int DefaultUniqueGoldValue = 300;
+    public const int DefaultBossOnlyGoldValue = 400;
+
+    public ItemRarity rarity { get; set; }
+    public ItemObtainSource obtainSource { get; set; } = ItemObtainSource.Standard;
 
     /// <summary>
-    /// 유물 등급(Rarity)에 따른 기본 골드 가치입니다.
+    /// 유물 등급(Rarity) 및 획득처(ObtainSource)에 따른 기본 골드 가치입니다.
     /// </summary>
     [YamlIgnore]
-    public int BaseGoldValue => GetBaseGoldValue(rarity);
+    public int BaseGoldValue => GetBaseGoldValue(rarity, obtainSource);
 
     /// <summary>
-    /// 유물 등급별 기준 골드 가치를 반환합니다.
+    /// 유물 등급 및 획득처별 기준 골드 가치를 반환합니다.
     /// </summary>
-    public static int GetBaseGoldValue(GameItem.Types.RelicRarity rarity)
+    public static int GetBaseGoldValue(ItemRarity rarity, ItemObtainSource obtainSource = ItemObtainSource.Standard)
     {
+        if (obtainSource == ItemObtainSource.Starter)
+        {
+            return 0;
+        }
+
+        if (obtainSource == ItemObtainSource.BossOnly)
+        {
+            return DefaultBossOnlyGoldValue;
+        }
+
         return rarity switch
         {
-            GameItem.Types.RelicRarity.Starter => 0,
-            GameItem.Types.RelicRarity.Common => 150,
-            GameItem.Types.RelicRarity.Rare => 250,
-            GameItem.Types.RelicRarity.Legendary => 300,
-            GameItem.Types.RelicRarity.Boss => 400,
-            GameItem.Types.RelicRarity.Event => 200,
-            _ => 150
+            ItemRarity.Common => DefaultCommonGoldValue,
+            ItemRarity.Rare => DefaultRareGoldValue,
+            ItemRarity.Unique => DefaultUniqueGoldValue,
+            _ => DefaultCommonGoldValue
         };
     }
 

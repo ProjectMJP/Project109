@@ -596,11 +596,11 @@ namespace Project109.ModContentEditor.UI.Controllers
             bool showPlayerOnlyFields = ShouldShowPlayerOnlyFields(_tabKind);
             DisplayStyle playerOnlyDisplay = showPlayerOnlyFields ? DisplayStyle.Flex : DisplayStyle.None;
 
-            var rarityEnum = Enum.IsDefined(typeof(CardRarity), card.rarity) ? card.rarity : CardRarity.Common;
+            var rarityEnum = Enum.IsDefined(typeof(ItemRarity), card.rarity) ? card.rarity : ItemRarity.Common;
             var rarityField = new EnumField("rarity", rarityEnum) { name = "field-rarity" };
             rarityField.style.display = playerOnlyDisplay;
             rarityField.SetEnabled(!_isReadOnly);
-            rarityField.RegisterValueChangedCallback(evt => { card.rarity = (CardRarity)evt.newValue; NotifyModified(); });
+            rarityField.RegisterValueChangedCallback(evt => { card.rarity = (ItemRarity)evt.newValue; NotifyModified(); });
             leftCol.Add(rarityField);
 
             var obtainField = new EnumField("obtainSource", card.obtainSource);

@@ -1,3 +1,4 @@
+using GameItem.Types;
 using LitMotion;
 using TMPro;
 using UnityEngine;
@@ -247,6 +248,23 @@ public static class UIStyleTokens
     public const string HEX_TOOLTIP_RELIC = "#DA70D6";
     public const string HEX_TOOLTIP_RANGE_AREA = "#2DD4BF";
     public const string HEX_TOOLTIP_UNIT_TAG = "#FB923C";
+
+    // -------------------------------------------------------------------------
+    // 2-2. 카드·유물 공용 3단계 희귀도 컬러 토큰 (Common / Rare / Unique)
+    // -------------------------------------------------------------------------
+
+    /// <summary>일반(Common) 희귀도 색상 (#A8B3C7, 슬레이트 실버)</summary>
+    public static readonly Color RarityCommon = new Color(168f / 255f, 179f / 255f, 199f / 255f, 1.0f);
+
+    /// <summary>희귀(Rare) 희귀도 색상 (#5CA8FF, 사파이어 블루)</summary>
+    public static readonly Color RarityRare = new Color(92f / 255f, 168f / 255f, 255f / 255f, 1.0f);
+
+    /// <summary>유니크(Unique) 희귀도 색상 (#E5B85C, 앤틱 골드)</summary>
+    public static readonly Color RarityUnique = new Color(229f / 255f, 184f / 255f, 92f / 255f, 1.0f);
+
+    public const string HEX_RARITY_COMMON = "#A8B3C7";
+    public const string HEX_RARITY_RARE = "#5CA8FF";
+    public const string HEX_RARITY_UNIQUE = "#E5B85C";
 
     // -------------------------------------------------------------------------
     // 3. 형태 & 8px 여백 그리드 (Shape & Spacing Grid)
@@ -657,6 +675,40 @@ public static class UIStyleTokens
             case TooltipSemanticCategory.Default:
             default:
                 return HEX_TOOLTIP_DEFAULT;
+        }
+    }
+
+    /// <summary>
+    /// 카드·유물 공용 3단계 희귀도에 대응하는 중앙 팔레트 Color를 반환합니다.
+    /// </summary>
+    public static Color GetItemRarityColor(ItemRarity rarity)
+    {
+        switch (rarity)
+        {
+            case ItemRarity.Rare:
+                return RarityRare;
+            case ItemRarity.Unique:
+                return RarityUnique;
+            case ItemRarity.Common:
+            default:
+                return RarityCommon;
+        }
+    }
+
+    /// <summary>
+    /// 카드·유물 공용 3단계 희귀도에 대응하는 TMP Rich Text / HTML Hex 문자열을 반환합니다.
+    /// </summary>
+    public static string GetItemRarityHex(ItemRarity rarity)
+    {
+        switch (rarity)
+        {
+            case ItemRarity.Rare:
+                return HEX_RARITY_RARE;
+            case ItemRarity.Unique:
+                return HEX_RARITY_UNIQUE;
+            case ItemRarity.Common:
+            default:
+                return HEX_RARITY_COMMON;
         }
     }
 

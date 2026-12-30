@@ -45,7 +45,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         EditorTestResetUtility.ResetTransientSingletons();
     }
 
-    private Card CreateTestCard(string id, CardRarity rarity, ItemObtainSource source, params string[] classes)
+    private Card CreateTestCard(string id, ItemRarity rarity, ItemObtainSource source, params string[] classes)
     {
         var data = new CardData
         {
@@ -62,7 +62,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         return card;
     }
 
-    private static RelicData CreateTestRelic(string id, RelicRarity rarity, ItemObtainSource source, params string[] classes)
+    private static RelicData CreateTestRelic(string id, ItemRarity rarity, ItemObtainSource source, params string[] classes)
     {
         return new RelicData
         {
@@ -149,17 +149,17 @@ public class HideoutHubAndUnifiedCompendiumTests
 
         var cards = new List<Card>
         {
-            CreateTestCard("sword_card", CardRarity.Common, ItemObtainSource.Standard, "Sword"),
-            CreateTestCard("dagger_card", CardRarity.Rare, ItemObtainSource.Standard, "Dagger"),
-            CreateTestCard("common_card", CardRarity.Common, ItemObtainSource.Standard, WeaponClassRegistry.CommonKey),
-            CreateTestCard("test_card", CardRarity.Common, ItemObtainSource.TestOnly, "Sword")
+            CreateTestCard("sword_card", ItemRarity.Common, ItemObtainSource.Standard, "Sword"),
+            CreateTestCard("dagger_card", ItemRarity.Rare, ItemObtainSource.Standard, "Dagger"),
+            CreateTestCard("common_card", ItemRarity.Common, ItemObtainSource.Standard, WeaponClassRegistry.CommonKey),
+            CreateTestCard("test_card", ItemRarity.Common, ItemObtainSource.TestOnly, "Sword")
         };
 
         var relics = new List<RelicData>
         {
-            CreateTestRelic("sword_relic", RelicRarity.Common, ItemObtainSource.Standard, "Sword"),
-            CreateTestRelic("common_relic", RelicRarity.Rare, ItemObtainSource.Standard, WeaponClassRegistry.CommonKey),
-            CreateTestRelic("test_relic", RelicRarity.Common, ItemObtainSource.TestOnly, "Sword")
+            CreateTestRelic("sword_relic", ItemRarity.Common, ItemObtainSource.Standard, "Sword"),
+            CreateTestRelic("common_relic", ItemRarity.Rare, ItemObtainSource.Standard, WeaponClassRegistry.CommonKey),
+            CreateTestRelic("test_relic", ItemRarity.Common, ItemObtainSource.TestOnly, "Sword")
         };
 
         Time.timeScale = 1f;
@@ -214,8 +214,8 @@ public class HideoutHubAndUnifiedCompendiumTests
         GameObject instanceGo = Track(UnityEngine.Object.Instantiate(panelPrefab));
         CompendiumArchivePanel instance = instanceGo.GetComponent<CompendiumArchivePanel>();
         Assert.IsNotNull(instance);
-        var sampleCards = new List<Card> { CreateTestCard("smoke_card_guard", CardRarity.Common, ItemObtainSource.Standard, "Sword") };
-        var sampleRelics = new List<RelicData> { CreateTestRelic("smoke_relic_guard", RelicRarity.Common, ItemObtainSource.Standard, "Sword") };
+        var sampleCards = new List<Card> { CreateTestCard("smoke_card_guard", ItemRarity.Common, ItemObtainSource.Standard, "Sword") };
+        var sampleRelics = new List<RelicData> { CreateTestRelic("smoke_relic_guard", ItemRarity.Common, ItemObtainSource.Standard, "Sword") };
         Assert.DoesNotThrow(() =>
         {
             instance.OpenArchive(sampleCards, sampleRelics, CompendiumArchivePanel.CompendiumTab.Cards);
@@ -291,7 +291,7 @@ public class HideoutHubAndUnifiedCompendiumTests
         awakeMethod.Invoke(showcase, null);
 
         // 1. 미리보기 임시 카드 및 열려 있는 CardDeckViewPanel, 상태 문구, 모션 비정상 중간 상태 세팅
-        Card previewCard = CreateTestCard("starter_preview_card", CardRarity.Common, ItemObtainSource.Standard, "Sword");
+        Card previewCard = CreateTestCard("starter_preview_card", ItemRarity.Common, ItemObtainSource.Standard, "Sword");
         FieldInfo previewCardsField = typeof(StarterKitShowcasePanel).GetField("_previewCards", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.IsNotNull(previewCardsField);
         List<Card> previewCards = (List<Card>)previewCardsField.GetValue(showcase);

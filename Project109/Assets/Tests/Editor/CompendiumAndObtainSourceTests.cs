@@ -97,7 +97,7 @@ public class CompendiumAndObtainSourceTests
     private Card CreateTestCard(
         string id,
         string displayName,
-        CardRarity rarity,
+        ItemRarity rarity,
         int stamina,
         string cardType,
         ItemObtainSource obtainSource,
@@ -122,7 +122,7 @@ public class CompendiumAndObtainSourceTests
     private static RelicData CreateTestRelic(
         string id,
         string displayName,
-        RelicRarity rarity,
+        ItemRarity rarity,
         ItemObtainSource obtainSource)
     {
         return new RelicData
@@ -203,12 +203,14 @@ public class CompendiumAndObtainSourceTests
         Assert.IsFalse(GameItemRewardManager.IsCardObtainableInRandomPool(new CardData { cardName = "c_tst", obtainSource = ItemObtainSource.TestOnly }));
 
         Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(null));
-        Assert.IsTrue(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_std", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard }));
-        Assert.IsTrue(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_bos_ok", rarity = RelicRarity.Boss, obtainSource = ItemObtainSource.BossOnly }));
-        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_bos_bad", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.BossOnly }));
-        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_str", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Starter }));
-        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_evt", rarity = RelicRarity.Rare, obtainSource = ItemObtainSource.EventOnly }));
-        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_tst", rarity = RelicRarity.Legendary, obtainSource = ItemObtainSource.TestOnly }));
+        Assert.IsTrue(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_std", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard }));
+        Assert.IsTrue(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_std_u", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.Standard }));
+        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_bos", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.BossOnly }));
+        Assert.IsTrue(GameItemRewardManager.IsRelicObtainableInBossPool(new RelicData { relicName = "r_bos", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.BossOnly }));
+        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInBossPool(new RelicData { relicName = "r_std", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.Standard }));
+        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_str", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Starter }));
+        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_evt", rarity = ItemRarity.Rare, obtainSource = ItemObtainSource.EventOnly }));
+        Assert.IsFalse(GameItemRewardManager.IsRelicObtainableInRandomPool(new RelicData { relicName = "r_tst", rarity = ItemRarity.Unique, obtainSource = ItemObtainSource.TestOnly }));
     }
 
     [Test]
@@ -217,11 +219,11 @@ public class CompendiumAndObtainSourceTests
         var rewardGo = Track(new GameObject("TestRewardManager"));
         var rewardManager = rewardGo.AddComponent<GameItemRewardManager>();
 
-        CardData stdCard = new CardData { cardName = "일반카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard, weaponClasses = new List<string> { "Sword" } };
-        CardData starterCard = new CardData { cardName = "기본카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter, weaponClasses = new List<string> { "Sword" } };
-        CardData eventCard = new CardData { cardName = "이벤트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.EventOnly, weaponClasses = new List<string> { "Sword" } };
-        CardData bossCard = new CardData { cardName = "보스카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.BossOnly, weaponClasses = new List<string> { "Sword" } };
-        CardData testCard = new CardData { cardName = "테스트카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.TestOnly, weaponClasses = new List<string> { "Sword" } };
+        CardData stdCard = new CardData { cardName = "일반카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard, weaponClasses = new List<string> { "Sword" } };
+        CardData starterCard = new CardData { cardName = "기본카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Starter, weaponClasses = new List<string> { "Sword" } };
+        CardData eventCard = new CardData { cardName = "이벤트카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.EventOnly, weaponClasses = new List<string> { "Sword" } };
+        CardData bossCard = new CardData { cardName = "보스카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.BossOnly, weaponClasses = new List<string> { "Sword" } };
+        CardData testCard = new CardData { cardName = "테스트카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.TestOnly, weaponClasses = new List<string> { "Sword" } };
 
         ModLoader.Instance.CardDatabase[stdCard.cardName] = stdCard;
         ModLoader.Instance.CardDatabase[starterCard.cardName] = starterCard;
@@ -229,18 +231,16 @@ public class CompendiumAndObtainSourceTests
         ModLoader.Instance.CardDatabase[bossCard.cardName] = bossCard;
         ModLoader.Instance.CardDatabase[testCard.cardName] = testCard;
 
-        RelicData stdRelic = CreateTestRelic("일반유물", "일반 유물", RelicRarity.Common, ItemObtainSource.Standard);
-        RelicData starterRelic = CreateTestRelic("시작유물", "시작 유물", RelicRarity.Common, ItemObtainSource.Starter);
-        RelicData eventRelic = CreateTestRelic("이벤트유물", "이벤트 유물", RelicRarity.Rare, ItemObtainSource.EventOnly);
-        RelicData testRelic = CreateTestRelic("테스트유물", "테스트 유물", RelicRarity.Common, ItemObtainSource.TestOnly);
-        RelicData invalidBossRelic = CreateTestRelic("비보스등급보스유물", "잘못된 보스 유물", RelicRarity.Common, ItemObtainSource.BossOnly);
-        RelicData validBossRelic = CreateTestRelic("보스유물", "보스 유물", RelicRarity.Boss, ItemObtainSource.BossOnly);
+        RelicData stdRelic = CreateTestRelic("일반유물", "일반 유물", ItemRarity.Common, ItemObtainSource.Standard);
+        RelicData starterRelic = CreateTestRelic("시작유물", "시작 유물", ItemRarity.Common, ItemObtainSource.Starter);
+        RelicData eventRelic = CreateTestRelic("이벤트유물", "이벤트 유물", ItemRarity.Rare, ItemObtainSource.EventOnly);
+        RelicData testRelic = CreateTestRelic("테스트유물", "테스트 유물", ItemRarity.Common, ItemObtainSource.TestOnly);
+        RelicData validBossRelic = CreateTestRelic("보스유물", "보스 유물", ItemRarity.Unique, ItemObtainSource.BossOnly);
 
         ModLoader.Instance.RelicDatabase[stdRelic.relicName] = stdRelic;
         ModLoader.Instance.RelicDatabase[starterRelic.relicName] = starterRelic;
         ModLoader.Instance.RelicDatabase[eventRelic.relicName] = eventRelic;
         ModLoader.Instance.RelicDatabase[testRelic.relicName] = testRelic;
-        ModLoader.Instance.RelicDatabase[invalidBossRelic.relicName] = invalidBossRelic;
         ModLoader.Instance.RelicDatabase[validBossRelic.relicName] = validBossRelic;
 
         ModLoader.Instance.DropTableDatabase["Test_Random_Cards"] = new DropTableData
@@ -258,15 +258,15 @@ public class CompendiumAndObtainSourceTests
             dropTableID = "Test_Random_Relics",
             commonWeight = 70,
             rareWeight = 30,
-            uncommonWeight = 0
+            uniqueWeight = 0
         };
         ModLoader.Instance.DropTableDatabase["Test_Boss_Relics"] = new DropTableData
         {
             dropTableID = "Test_Boss_Relics",
             commonWeight = 0,
             rareWeight = 0,
-            uniqueWeight = 0,
-            uncommonWeight = 100
+            uniqueWeight = 100,
+            allowedObtainSources = new List<ItemObtainSource> { ItemObtainSource.BossOnly }
         };
         ModLoader.Instance.DropTableDatabase["Test_Specific_EventRelic"] = new DropTableData
         {
@@ -285,14 +285,16 @@ public class CompendiumAndObtainSourceTests
 
         var commonRelicList = GetPrivateField<List<RelicData>>(rewardManager, "commonRelicList");
         var rareRelicList = GetPrivateField<List<RelicData>>(rewardManager, "rareRelicList");
+        var uniqueRelicList = GetPrivateField<List<RelicData>>(rewardManager, "uniqueRelicList");
         var bossRelicList = GetPrivateField<List<RelicData>>(rewardManager, "bossRelicList");
         Assert.AreEqual(1, commonRelicList.Count);
         Assert.AreSame(stdRelic, commonRelicList[0]);
         Assert.AreEqual(0, rareRelicList.Count);
+        Assert.AreEqual(0, uniqueRelicList.Count);
         Assert.AreEqual(1, bossRelicList.Count);
         Assert.AreSame(validBossRelic, bossRelicList[0]);
 
-        // 일반 가중치 추첨에서는 Standard 외 카드가 절대 등장하지 않아야 합니다.
+        // 일반 가중치 추첨에서는 Standard 외 카드·유물이 절대 등장하지 않아야 합니다.
         for (int i = 0; i < 40; i++)
         {
             CardData pickedCard = rewardManager.GetRandomCardDataByDropTable("Test_Random_Cards");
@@ -302,7 +304,7 @@ public class CompendiumAndObtainSourceTests
             Assert.AreSame(stdRelic, pickedRelic);
         }
 
-        // Boss 가중치 테이블에서는 BossOnly + Boss 등급 유물이 반환되어야 합니다.
+        // BossOnly 허용 테이블에서는 BossOnly 유물이 반환되어야 합니다.
         RelicData pickedBossRelic = rewardManager.GetRandomRelicDataByDropTable("Test_Boss_Relics");
         Assert.AreSame(validBossRelic, pickedBossRelic);
 
@@ -322,18 +324,18 @@ public class CompendiumAndObtainSourceTests
     [Test]
     public void CardDeckViewPanel_FilterAndSortCards_FiltersAndSortsAccurately()
     {
-        Card swordCommonAttack = CreateTestCard("c1", "가나다", CardRarity.Common, 40, "Attack", ItemObtainSource.Standard, "Sword");
-        Card gauntletRareSkill = CreateTestCard("c2", "다라마", CardRarity.Rare, 20, "Skill", ItemObtainSource.Starter, "Gauntlet");
-        Card commonUncommonAttack = CreateTestCard("c3", "나다가", CardRarity.Uncommon, 60, "Attack", ItemObtainSource.EventOnly, WeaponClassRegistry.CommonKey);
-        Card emptyClassUniqueSkill = CreateTestCard("c4", "라마다", CardRarity.Unique, 10, "Skill", ItemObtainSource.Standard);
+        Card swordCommonAttack = CreateTestCard("c1", "가나다", ItemRarity.Common, 40, "Attack", ItemObtainSource.Standard, "Sword");
+        Card gauntletRareSkill = CreateTestCard("c2", "다라마", ItemRarity.Rare, 20, "Skill", ItemObtainSource.Starter, "Gauntlet");
+        Card commonRareAttack = CreateTestCard("c3", "나다가", ItemRarity.Rare, 60, "Attack", ItemObtainSource.EventOnly, WeaponClassRegistry.CommonKey);
+        Card emptyClassUniqueSkill = CreateTestCard("c4", "라마다", ItemRarity.Unique, 10, "Skill", ItemObtainSource.Standard);
 
-        var source = new List<Card> { swordCommonAttack, gauntletRareSkill, commonUncommonAttack, emptyClassUniqueSkill };
+        var source = new List<Card> { swordCommonAttack, gauntletRareSkill, commonRareAttack, emptyClassUniqueSkill };
 
         // 무기군 필터: 검(Sword) vs 권법(Gauntlet) vs 공용(Common/빈 목록)
         var swordOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
             "Sword",
-            CompendiumCardRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
             CompendiumCardSortCriteria.Rarity, true);
@@ -342,7 +344,7 @@ public class CompendiumAndObtainSourceTests
         var gauntletOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
             "Gauntlet",
-            CompendiumCardRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
             CompendiumCardSortCriteria.Rarity, true);
@@ -351,50 +353,60 @@ public class CompendiumAndObtainSourceTests
         var commonOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
             WeaponClassRegistry.CommonKey,
-            CompendiumCardRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
             CompendiumCardSortCriteria.Rarity, true);
-        CollectionAssert.AreEqual(new[] { commonUncommonAttack, emptyClassUniqueSkill }, commonOnly);
+        CollectionAssert.AreEqual(new[] { commonRareAttack, emptyClassUniqueSkill }, commonOnly);
 
         // 타입 필터: Attack vs Skill
         var skillOnly = CompendiumCatalogService.FilterAndSortCards(
             source, true,
             CompendiumCatalogService.ClassFilterAll,
-            CompendiumCardRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumCardTypeFilter.Skill,
             CompendiumCardObtainSourceFilter.All,
             CompendiumCardSortCriteria.Cost, true);
         CollectionAssert.AreEqual(new[] { emptyClassUniqueSkill, gauntletRareSkill }, skillOnly);
 
         // 등급 & 획득처 복합 필터
-        var eventUncommon = CompendiumCatalogService.FilterAndSortCards(
+        var eventRare = CompendiumCatalogService.FilterAndSortCards(
             source, true,
             CompendiumCatalogService.ClassFilterAll,
-            CompendiumCardRarityFilter.Uncommon,
+            CompendiumRarityFilter.Rare,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.EventOnly,
             CompendiumCardSortCriteria.Rarity, true);
-        CollectionAssert.AreEqual(new[] { commonUncommonAttack }, eventUncommon);
+        CollectionAssert.AreEqual(new[] { commonRareAttack }, eventRare);
 
         // 정렬: 코스트 내림차순 & 이름 내림차순
         var byCostDesc = CompendiumCatalogService.FilterAndSortCards(
             source, false,
             "Sword", // applyCompendiumFilters == false 이므로 무시되어야 함
-            CompendiumCardRarityFilter.Rare,
+            CompendiumRarityFilter.Rare,
             CompendiumCardTypeFilter.Skill,
             CompendiumCardObtainSourceFilter.Starter,
             CompendiumCardSortCriteria.Cost, false);
-        CollectionAssert.AreEqual(new[] { commonUncommonAttack, swordCommonAttack, gauntletRareSkill, emptyClassUniqueSkill }, byCostDesc);
+        CollectionAssert.AreEqual(new[] { commonRareAttack, swordCommonAttack, gauntletRareSkill, emptyClassUniqueSkill }, byCostDesc);
 
         var byNameAsc = CompendiumCatalogService.FilterAndSortCards(
             source, true,
             CompendiumCatalogService.ClassFilterAll,
-            CompendiumCardRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumCardTypeFilter.All,
             CompendiumCardObtainSourceFilter.All,
             CompendiumCardSortCriteria.Name, true);
-        CollectionAssert.AreEqual(new[] { swordCommonAttack, commonUncommonAttack, gauntletRareSkill, emptyClassUniqueSkill }, byNameAsc);
+        CollectionAssert.AreEqual(new[] { swordCommonAttack, commonRareAttack, gauntletRareSkill, emptyClassUniqueSkill }, byNameAsc);
+
+        // 3단계 공용 희귀도 표시명 및 필터 라벨 검증
+        Assert.AreEqual("일반", ItemRarityUtility.GetDisplayName(ItemRarity.Common));
+        Assert.AreEqual("희귀", ItemRarityUtility.GetDisplayName(ItemRarity.Rare));
+        Assert.AreEqual("유니크", ItemRarityUtility.GetDisplayName(ItemRarity.Unique));
+        Assert.AreEqual("등급: 전체", CompendiumCatalogService.GetRarityFilterLabel(CompendiumRarityFilter.All));
+        Assert.AreEqual("등급: 일반", CompendiumCatalogService.GetRarityFilterLabel(CompendiumRarityFilter.Common));
+        Assert.AreEqual("등급: 희귀", CompendiumCatalogService.GetRarityFilterLabel(CompendiumRarityFilter.Rare));
+        Assert.AreEqual("등급: 유니크", CompendiumCatalogService.GetRarityFilterLabel(CompendiumRarityFilter.Unique));
+        Assert.AreEqual("유니크", RelicCompendiumItemUI.GetRelicRarityBadgeLabel(ItemRarity.Unique));
     }
 
     [Test]
@@ -406,8 +418,8 @@ public class CompendiumAndObtainSourceTests
         CardDeckViewPanel panel = panelGo.GetComponentInChildren<CardDeckViewPanel>(true);
         Assert.IsNotNull(panel);
 
-        Card c1 = CreateTestCard("c1", "가", CardRarity.Common, 40, "Attack", ItemObtainSource.Starter, "Sword");
-        Card c2 = CreateTestCard("c2", "나", CardRarity.Rare, 20, "Skill", ItemObtainSource.Standard, WeaponClassRegistry.CommonKey);
+        Card c1 = CreateTestCard("c1", "가", ItemRarity.Common, 40, "Attack", ItemObtainSource.Starter, "Sword");
+        Card c2 = CreateTestCard("c2", "나", ItemRarity.Rare, 20, "Skill", ItemObtainSource.Standard, WeaponClassRegistry.CommonKey);
         var cards = new List<Card> { c1, c2 };
 
         // OpenCompendium 시 RefreshAllCardUIs에서 ObjectPoolManager 미초기화 오류가 1회 발생
@@ -472,17 +484,17 @@ public class CompendiumAndObtainSourceTests
     [Test]
     public void PauseMenuPanel_CompendiumExcludesTestOnlyAndFiltersRelics()
     {
-        CardData stdCard = new CardData { cardName = "일반카드", displayName = "일반 카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Standard };
-        CardData starterCard = new CardData { cardName = "기본카드", displayName = "기본 카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.Starter };
-        CardData testCard = new CardData { cardName = "테스트카드", displayName = "테스트 카드", rarity = CardRarity.Common, obtainSource = ItemObtainSource.TestOnly };
+        CardData stdCard = new CardData { cardName = "일반카드", displayName = "일반 카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
+        CardData starterCard = new CardData { cardName = "기본카드", displayName = "기본 카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Starter };
+        CardData testCard = new CardData { cardName = "테스트카드", displayName = "테스트 카드", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.TestOnly };
         ModLoader.Instance.CardDatabase[stdCard.cardName] = stdCard;
         ModLoader.Instance.CardDatabase[starterCard.cardName] = starterCard;
         ModLoader.Instance.CardDatabase[testCard.cardName] = testCard;
 
-        RelicData rCommonStd = CreateTestRelic("r1", "가죽 장갑", RelicRarity.Common, ItemObtainSource.Standard);
-        RelicData rRareEvt = CreateTestRelic("r2", "고대 회중시계", RelicRarity.Rare, ItemObtainSource.EventOnly);
-        RelicData rBoss = CreateTestRelic("r3", "군주의 왕관", RelicRarity.Boss, ItemObtainSource.BossOnly);
-        RelicData rTestOnly = CreateTestRelic("r4", "테스트 유물", RelicRarity.Legendary, ItemObtainSource.TestOnly);
+        RelicData rCommonStd = CreateTestRelic("r1", "가죽 장갑", ItemRarity.Common, ItemObtainSource.Standard);
+        RelicData rRareEvt = CreateTestRelic("r2", "고대 회중시계", ItemRarity.Rare, ItemObtainSource.EventOnly);
+        RelicData rBoss = CreateTestRelic("r3", "군주의 왕관", ItemRarity.Unique, ItemObtainSource.BossOnly);
+        RelicData rTestOnly = CreateTestRelic("r4", "테스트 유물", ItemRarity.Unique, ItemObtainSource.TestOnly);
 
         ModLoader.Instance.RelicDatabase[rCommonStd.relicName] = rCommonStd;
         ModLoader.Instance.RelicDatabase[rRareEvt.relicName] = rRareEvt;
@@ -494,7 +506,7 @@ public class CompendiumAndObtainSourceTests
         // 순수 유물 필터/정렬 검증
         var filteredBoss = CompendiumCatalogService.FilterAndSortRelics(
             ModLoader.Instance.RelicDatabase.Values,
-            CompendiumRelicRarityFilter.Boss,
+            CompendiumRarityFilter.Unique,
             CompendiumRelicObtainSourceFilter.BossOnly,
             CompendiumRelicSortCriteria.Name,
             true);
@@ -502,7 +514,7 @@ public class CompendiumAndObtainSourceTests
 
         var allWithoutTest = CompendiumCatalogService.FilterAndSortRelics(
             ModLoader.Instance.RelicDatabase.Values,
-            CompendiumRelicRarityFilter.All,
+            CompendiumRarityFilter.All,
             CompendiumRelicObtainSourceFilter.All,
             CompendiumRelicSortCriteria.Name,
             false);
@@ -536,22 +548,25 @@ public class CompendiumAndObtainSourceTests
         Assert.AreEqual(3, pausePanel.DisplayedRelicCount);
         Assert.AreEqual("표시 중인 유물: 3 / 전체 3종", relicCountText.text);
 
-        // 등급 필터: All -> Starter -> Common
+        // 등급 필터: All -> Common -> Rare -> Unique -> All (3단계 통일)
         relicRarityBtn.onClick.Invoke();
-        Assert.AreEqual(CompendiumRelicRarityFilter.Starter, pausePanel.CurrentRelicRarityFilter);
-        relicRarityBtn.onClick.Invoke();
-        Assert.AreEqual(CompendiumRelicRarityFilter.Common, pausePanel.CurrentRelicRarityFilter);
+        Assert.AreEqual(CompendiumRarityFilter.Common, pausePanel.CurrentRelicRarityFilter);
         Assert.AreEqual(1, pausePanel.DisplayedRelicCount);
         Assert.AreSame(rCommonStd, pausePanel.CurrentDisplayedRelics[0]);
         Assert.AreEqual("표시 중인 유물: 1 / 전체 3종", relicCountText.text);
 
-        // 등급 필터 초기화 (Common -> Rare -> Legendary -> Boss -> Event -> All)
         relicRarityBtn.onClick.Invoke();
+        Assert.AreEqual(CompendiumRarityFilter.Rare, pausePanel.CurrentRelicRarityFilter);
+        Assert.AreEqual(1, pausePanel.DisplayedRelicCount);
+        Assert.AreSame(rRareEvt, pausePanel.CurrentDisplayedRelics[0]);
+
         relicRarityBtn.onClick.Invoke();
+        Assert.AreEqual(CompendiumRarityFilter.Unique, pausePanel.CurrentRelicRarityFilter);
+        Assert.AreEqual(1, pausePanel.DisplayedRelicCount);
+        Assert.AreSame(rBoss, pausePanel.CurrentDisplayedRelics[0]);
+
         relicRarityBtn.onClick.Invoke();
-        relicRarityBtn.onClick.Invoke();
-        relicRarityBtn.onClick.Invoke();
-        Assert.AreEqual(CompendiumRelicRarityFilter.All, pausePanel.CurrentRelicRarityFilter);
+        Assert.AreEqual(CompendiumRarityFilter.All, pausePanel.CurrentRelicRarityFilter);
         Assert.AreEqual(3, pausePanel.DisplayedRelicCount);
 
         // 획득처 필터: All -> Standard -> Starter -> BossOnly -> EventOnly
@@ -595,7 +610,7 @@ public class CompendiumAndObtainSourceTests
         Assert.IsNotNull(deckAwakeMethod);
         deckAwakeMethod.Invoke(deckPanel, null);
 
-        Card card = CreateTestCard("c_prefab", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
+        Card card = CreateTestCard("c_prefab", "테스트", ItemRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
         deckPanel.OpenCompendium("카드 도감", new List<Card> { card });
 
@@ -614,7 +629,7 @@ public class CompendiumAndObtainSourceTests
         PauseMenuPanel pausePanel = pauseGo.GetComponent<PauseMenuPanel>();
         Assert.IsNotNull(pausePanel);
 
-        RelicData r1 = CreateTestRelic("r_prefab", "프리팹 유물", RelicRarity.Common, ItemObtainSource.Standard);
+        RelicData r1 = CreateTestRelic("r_prefab", "프리팹 유물", ItemRarity.Common, ItemObtainSource.Standard);
         ModLoader.Instance.RelicDatabase[r1.relicName] = r1;
 
         pausePanel.OnOpen();
@@ -662,7 +677,7 @@ public class CompendiumAndObtainSourceTests
 
         for (int i = 0; i < 15; i++)
         {
-            RelicRarity rarity = (RelicRarity)(i % 4);
+            ItemRarity rarity = (ItemRarity)((i % 3) + 1);
             RelicData relic = CreateTestRelic($"grid_relic_{i}", $"테스트 유물 {i}", rarity, ItemObtainSource.Standard);
             ModLoader.Instance.RelicDatabase[relic.relicName] = relic;
         }
@@ -778,7 +793,7 @@ public class CompendiumAndObtainSourceTests
             CardDeckViewPanel deckPanel = deckGo.GetComponent<CardDeckViewPanel>();
             Assert.IsNotNull(deckPanel);
 
-            Card card = CreateTestCard($"c_exit_{i}", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
+            Card card = CreateTestCard($"c_exit_{i}", "테스트", ItemRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
             LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
             deckPanel.Open("전체 덱", new List<Card> { card }, CardViewMode.ViewOnly);
 
@@ -827,7 +842,7 @@ public class CompendiumAndObtainSourceTests
 
         GameObject deckGo = Track(UnityEngine.Object.Instantiate(deckPrefab, canvasGo.transform, false));
         CardDeckViewPanel deckPanel = deckGo.GetComponent<CardDeckViewPanel>();
-        Card card = CreateTestCard("c_confirm_layout", "테스트", CardRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
+        Card card = CreateTestCard("c_confirm_layout", "테스트", ItemRarity.Common, 30, "Attack", ItemObtainSource.Standard, "Sword");
 
         // ViewOnly 모드에서는 승인 버튼이 숨겨져야 합니다.
         LogAssert.Expect(LogType.Error, "[CardDeckViewPanel] ObjectPoolManager is not initialized.");
@@ -875,8 +890,8 @@ public class CompendiumAndObtainSourceTests
         Assert.IsNotNull(deckAwakeMethod);
         deckAwakeMethod.Invoke(deckPanel, null);
 
-        Card cardA = CreateTestCard("c_rem_a", "카드A", CardRarity.Common, 30, "Attack", ItemObtainSource.Starter, "Sword");
-        Card cardB = CreateTestCard("c_rem_b", "카드B", CardRarity.Common, 30, "Skill", ItemObtainSource.Starter, "Sword");
+        Card cardA = CreateTestCard("c_rem_a", "카드A", ItemRarity.Common, 30, "Attack", ItemObtainSource.Starter, "Sword");
+        Card cardB = CreateTestCard("c_rem_b", "카드B", ItemRarity.Common, 30, "Skill", ItemObtainSource.Starter, "Sword");
         var cards = new List<Card> { cardA, cardB };
 
         GameObject dummyCardUiGo = Track(new GameObject("DummyCardUI", typeof(RectTransform)));

@@ -49,22 +49,15 @@ public enum FacingOriginMode
 
 namespace GameItem.Types
 {
-    public enum CardRarity
+    /// <summary>
+    /// 카드 및 유물 공용 3단계 희귀도입니다. (표시명: 일반 / 희귀 / 유니크)
+    /// 획득처(Starter / BossOnly / EventOnly 등)는 ItemObtainSource 직교 축으로 별도 구분합니다.
+    /// </summary>
+    public enum ItemRarity
     {
-        Common = 1,
-        Uncommon = 2,
-        Rare = 3,
-        Unique = 4
-    }
-
-    public enum RelicRarity
-    {
-        Starter = 0,
         Common = 1,
         Rare = 2,
-        Legendary = 3,
-        Boss = 4,
-        Event = 5
+        Unique = 3
     }
 
     public enum ItemObtainSource

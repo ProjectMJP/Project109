@@ -7,7 +7,7 @@ vfxColor: "#E11D48"
 targetType: "Directional"
 targetMinDistance: 1
 targetMaxDistance: 1
-rarity: "Uncommon"
+rarity: "Rare"
 obtainSource: "Standard"
 stamina: 6
 defaultTags:

@@ -10,9 +10,8 @@ using YamlDotNet.Serialization;
 public class CardData : IModAssetResolver, IIdentifiable
 {
     public const int DefaultCommonGoldValue = 50;
-    public const int DefaultUncommonGoldValue = 75;
-    public const int DefaultRareGoldValue = 120;
-    public const int DefaultUniqueGoldValue = 150;
+    public const int DefaultRareGoldValue = 75;
+    public const int DefaultUniqueGoldValue = 120;
     public const float DefaultShopPriceVarianceRatio = 0.1f;
 
     private static readonly string[] _luaFallbackGlobals = { "card" };
@@ -114,7 +113,7 @@ public class CardData : IModAssetResolver, IIdentifiable
     public bool ignoreObstacles { get; set; } = false;
     public List<EffectArea> additionalEffectAreaList { get; set; } = new();
 
-    public CardRarity rarity { get; set; }
+    public ItemRarity rarity { get; set; }
     public ItemObtainSource obtainSource { get; set; } = ItemObtainSource.Standard;
     public int stamina { get; set; }
 
@@ -127,14 +126,13 @@ public class CardData : IModAssetResolver, IIdentifiable
     /// <summary>
     /// 카드 등급별 기준 골드 가치를 반환합니다.
     /// </summary>
-    public static int GetBaseGoldValue(CardRarity rarity)
+    public static int GetBaseGoldValue(ItemRarity rarity)
     {
         return rarity switch
         {
-            CardRarity.Common => DefaultCommonGoldValue,
-            CardRarity.Uncommon => DefaultUncommonGoldValue,
-            CardRarity.Rare => DefaultRareGoldValue,
-            CardRarity.Unique => DefaultUniqueGoldValue,
+            ItemRarity.Common => DefaultCommonGoldValue,
+            ItemRarity.Rare => DefaultRareGoldValue,
+            ItemRarity.Unique => DefaultUniqueGoldValue,
             _ => DefaultCommonGoldValue
         };
     }
@@ -142,7 +140,7 @@ public class CardData : IModAssetResolver, IIdentifiable
     /// <summary>
     /// 카드 등급 기준가와 허용 변동폭 비율을 바탕으로 상점 진열 가격 최소/최대 범위를 계산합니다.
     /// </summary>
-    public static void GetGoldPriceRange(CardRarity rarity, float varianceRatio, out int minPrice, out int maxPrice)
+    public static void GetGoldPriceRange(ItemRarity rarity, float varianceRatio, out int minPrice, out int maxPrice)
     {
         int baseValue = GetBaseGoldValue(rarity);
         float clampedVariance = Mathf.Clamp(varianceRatio, 0f, 0.5f);
@@ -154,7 +152,7 @@ public class CardData : IModAssetResolver, IIdentifiable
     /// 카드 등급 기준가와 변동폭 비율에 따라 상점 슬롯의 원가를 산출합니다.
     /// </summary>
     public static int RollShopBasePrice(
-        CardRarity rarity,
+        ItemRarity rarity,
         float varianceRatio = DefaultShopPriceVarianceRatio,
         Func<int, int, int> inclusiveRangeRoller = null)
     {

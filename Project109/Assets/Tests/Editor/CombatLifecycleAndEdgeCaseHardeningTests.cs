@@ -531,8 +531,8 @@ public class CombatLifecycleAndEdgeCaseHardeningTests
         GameItemRewardManager rewardManager = rmGo.AddComponent<GameItemRewardManager>();
         SetStaticBackingField<GameItemRewardManager>("instance", rewardManager);
 
-        RelicData ownedRelic = new RelicData { relicName = "테스트_보유유물_104", displayName = "보유유물", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard };
-        RelicData unownedRelic = new RelicData { relicName = "테스트_미보유유물_104", displayName = "미보유유물", rarity = RelicRarity.Common, obtainSource = ItemObtainSource.Standard };
+        RelicData ownedRelic = new RelicData { relicName = "테스트_보유유물_104", displayName = "보유유물", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
+        RelicData unownedRelic = new RelicData { relicName = "테스트_미보유유물_104", displayName = "미보유유물", rarity = ItemRarity.Common, obtainSource = ItemObtainSource.Standard };
         DropTableData specificTable = new DropTableData
         {
             dropTableID = "Specific_Relic_104",

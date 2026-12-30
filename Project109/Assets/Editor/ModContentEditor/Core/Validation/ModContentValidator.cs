@@ -156,10 +156,10 @@ namespace Project109.ModContentEditor.Core.Validation
                     $"유효하지 않은 cardType입니다: '{card.cardType}' (허용: Attack, Skill, Power, Curse, Status)"));
             }
 
-            if (!Enum.IsDefined(typeof(CardRarity), card.rarity))
+            if (!Enum.IsDefined(typeof(ItemRarity), card.rarity))
             {
                 issues.Add(new ValidationIssue(ValidationSeverity.Error, "rarity", "RARITY_INVALID",
-                    $"유효하지 않은 CardRarity 값입니다: {(int)card.rarity} (Common=1~Unique=4만 허용)"));
+                    $"유효하지 않은 ItemRarity 값입니다: {(int)card.rarity} (Common=1~Unique=3만 허용)"));
             }
 
             if (!Enum.IsDefined(typeof(ItemObtainSource), card.obtainSource))
