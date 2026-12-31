@@ -33,6 +33,8 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     private Character _lastFallbackFocusedWorldChar;
     private Character _staminaPreviewTarget;
     private int _staminaPreviewCost;
+    private Character _cardHoverPreviewPlayer;
+    private TimelinePreviewRequest _cardHoverPreview;
 
     public override bool DestroyOnClose => false;
     public override bool CanCloseByCancel => false;
@@ -321,6 +323,37 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         ApplyStaminaCostPreviewToCards();
     }
 
+    /// <summary>
+    /// 카드·효과 호버 시 타임라인 예측 요청을 시전자 및 대상 사이드 카드 스태미나·회복 속도 미리보기에 반영합니다.
+    /// </summary>
+    public void SetTimelineHoverPreview(Character playerChar, in TimelinePreviewRequest preview)
+    {
+        if (playerChar == null || !preview.hasPreview)
+        {
+            ClearTimelineHoverPreview();
+            return;
+        }
+
+        _cardHoverPreviewPlayer = playerChar;
+        _cardHoverPreview = preview;
+        ApplyStaminaCostPreviewToCards();
+    }
+
+    /// <summary>
+    /// 카드·효과 호버에 의한 스태미나·회복 속도 미리보기를 해제합니다.
+    /// </summary>
+    public void ClearTimelineHoverPreview()
+    {
+        if (_cardHoverPreviewPlayer == null && !_cardHoverPreview.hasPreview)
+        {
+            return;
+        }
+
+        _cardHoverPreviewPlayer = null;
+        _cardHoverPreview = default;
+        ApplyStaminaCostPreviewToCards();
+    }
+
     private void ApplyStaminaCostPreviewToCards()
     {
         ApplyStaminaCostPreviewToList(_activeLeftCards);
@@ -331,17 +364,33 @@ public class BattleSideUnitHUDPanel : UIPanelBase
     {
         for (int i = 0; i < cards.Count; i++)
         {
-            BattleSideUnitCardUI card = cards[i];
-            if (card == null) continue;
+            ApplyStaminaPreviewToCard(cards[i]);
+        }
+    }
 
-            if (_staminaPreviewTarget != null && _staminaPreviewCost > 0 && card.BoundCharacter == _staminaPreviewTarget)
+    private void ApplyStaminaPreviewToCard(BattleSideUnitCardUI card)
+    {
+        if (card == null) return;
+
+        Character boundChar = card.BoundCharacter;
+        if (_cardHoverPreview.hasPreview && boundChar != null)
+        {
+            bool isCaster = _cardHoverPreviewPlayer != null && boundChar == _cardHoverPreviewPlayer;
+            bool isTarget = _cardHoverPreview.targetCharacter != null && boundChar == _cardHoverPreview.targetCharacter;
+            if (isCaster || isTarget)
             {
-                card.SetStaminaCostPreview(_staminaPreviewCost);
+                card.SetStaminaPreview(in _cardHoverPreview, isCaster);
+                return;
             }
-            else
-            {
-                card.ClearStaminaCostPreview();
-            }
+        }
+
+        if (_staminaPreviewTarget != null && _staminaPreviewCost > 0 && boundChar == _staminaPreviewTarget)
+        {
+            card.SetStaminaCostPreview(_staminaPreviewCost);
+        }
+        else
+        {
+            card.ClearStaminaCostPreview();
         }
     }
 
@@ -424,14 +473,7 @@ public class BattleSideUnitHUDPanel : UIPanelBase
                 card.Bind(controller, isPlayerSide);
                 card.transform.SetSiblingIndex(_nextCardsScratch.Count);
                 card.SetCurrentTurn(ReferenceEquals(currentTurn, controller));
-                if (_staminaPreviewTarget != null && _staminaPreviewCost > 0 && card.BoundCharacter == _staminaPreviewTarget)
-                {
-                    card.SetStaminaCostPreview(_staminaPreviewCost);
-                }
-                else
-                {
-                    card.ClearStaminaCostPreview();
-                }
+                ApplyStaminaPreviewToCard(card);
 
                 _nextCardsScratch.Add(card);
             }
@@ -583,6 +625,8 @@ public class BattleSideUnitHUDPanel : UIPanelBase
         _externalHoveredCharacter = null;
         _staminaPreviewTarget = null;
         _staminaPreviewCost = 0;
+        _cardHoverPreviewPlayer = null;
+        _cardHoverPreview = default;
         _externalTargetingCharacters.Clear();
         _externalTargetingScratch.Clear();
 

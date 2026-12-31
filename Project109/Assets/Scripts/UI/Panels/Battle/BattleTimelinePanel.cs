@@ -904,6 +904,10 @@ public class BattleTimelinePanel : UIPanelBase
         if (_battleManager == null || (activeCard == null && !hasMovePreview) || slotContainer == null || slotPrefab == null || !IsPlayerTurnActive(out Character playerChar))
         {
             _currentPreview = TimelinePreviewRequest.None;
+            if (BattleSideUnitHUDPanel.Instance != null)
+            {
+                BattleSideUnitHUDPanel.Instance.ClearTimelineHoverPreview();
+            }
             HideGhostSlots();
             return;
         }
@@ -935,8 +939,24 @@ public class BattleTimelinePanel : UIPanelBase
 
         if (!_currentPreview.hasPreview)
         {
+            if (BattleSideUnitHUDPanel.Instance != null)
+            {
+                BattleSideUnitHUDPanel.Instance.ClearTimelineHoverPreview();
+            }
             HideGhostSlots();
             return;
+        }
+
+        if (BattleSideUnitHUDPanel.Instance != null)
+        {
+            if (activeCard != null)
+            {
+                BattleSideUnitHUDPanel.Instance.SetTimelineHoverPreview(playerChar, in _currentPreview);
+            }
+            else
+            {
+                BattleSideUnitHUDPanel.Instance.ClearTimelineHoverPreview();
+            }
         }
 
         _battleManager.PredictTimeline(_previewEntries, in _currentPreview);
@@ -1107,6 +1127,7 @@ public class BattleTimelinePanel : UIPanelBase
         {
             BattleSideUnitHUDPanel.Instance.SetExternalHoverCharacter(null);
             BattleSideUnitHUDPanel.Instance.SetExternalTargetingCharacters(null);
+            BattleSideUnitHUDPanel.Instance.ClearTimelineHoverPreview();
         }
 
         HideGhostSlots();

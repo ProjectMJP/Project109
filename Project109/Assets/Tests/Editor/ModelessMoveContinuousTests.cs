@@ -947,10 +947,17 @@ public class ModelessMoveContinuousTests
         Image stamOverlayImg = stamOverlayGo.GetComponent<Image>();
         GameObject stamGaugeTextGo = Track(new GameObject("StaminaGaugeText", typeof(RectTransform), typeof(TextMeshProUGUI)));
         stamGaugeTextGo.transform.SetParent(cardPrefabGo.transform, false);
+        TextMeshProUGUI stamGaugeText = stamGaugeTextGo.GetComponent<TextMeshProUGUI>();
+        stamGaugeText.color = Color.white;
+        GameObject stamRegenTextGo = Track(new GameObject("StaminaRegenText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        stamRegenTextGo.transform.SetParent(cardPrefabGo.transform, false);
+        TextMeshProUGUI stamRegenText = stamRegenTextGo.GetComponent<TextMeshProUGUI>();
+        stamRegenText.color = Color.white;
         SetPrivateField(stamGauge, "gaugeImageFilled", stamFillGo.GetComponent<Image>());
-        SetPrivateField(stamGauge, "gaugeText", stamGaugeTextGo.GetComponent<TextMeshProUGUI>());
+        SetPrivateField(stamGauge, "gaugeText", stamGaugeText);
         SetPrivateField(stamGauge, "damagePreviewOverlayImage", stamOverlayImg);
         SetPrivateField(cardTemplate, "staminaGaugeUI", stamGauge);
+        SetPrivateField(cardTemplate, "staminaRegenText", stamRegenText);
         cardPrefabGo.SetActive(false);
 
         SetPrivateField(sideHud, "leftPlayerContainer", leftContainerGo.GetComponent<RectTransform>());
@@ -962,14 +969,17 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual(1, sideHud.ActiveLeftCards.Count);
         BattleSideUnitCardUI playerSideCard = sideHud.ActiveLeftCards[0];
         Assert.AreEqual("12 / 12", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual(Color.white, playerSideCard.StaminaDisplayTextColor);
         Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
+        Assert.IsFalse(playerSideCard.IsStaminaRegenPreviewActive);
 
         battleUI.SetTurnActive(true);
         controller.RefreshModelessMoveTiles();
         Assert.AreEqual("12", staminaText.text);
+        Assert.AreEqual(Color.white, staminaText.color);
         Assert.IsFalse(pathCostOverlay.IsVisible);
 
-        // 1. 1칸 타일 호버: 단축키 툴팁은 컴팩트 유지, 타일 위 -4, 좌측·우하단 12 -> 8 (-4) + 좌측 깎임 바 활성화
+        // 1. 1칸 타일 호버: 단축키 툴팁은 컴팩트 유지, 타일 위 -4, 좌측·우하단 단일 예정 수치("8 / 12", "8") + 경고색 + 좌측 깎임 바 활성화
         controller.HandleModelessHoverTile(step1Tile, cam.WorldToScreenPoint(step1Tile.transform.position));
         Assert.IsTrue(hintUI.IsVisible);
         Assert.AreEqual("[L] 이동 · [R] 회전", hintUI.CurrentHintText, "단축키 툴팁에는 잔여/이월 없이 컴팩트 조작 안내만 표시되어야 합니다.");
@@ -977,11 +987,14 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual(1, pathCostOverlay.ActiveBadgeCount);
         Assert.AreEqual("-4", pathCostOverlay.GetBadgeText(0));
         Assert.AreSame(step1Tile, pathCostOverlay.GetBadgeTile(0));
-        Assert.AreEqual("12 → 8 (-4)", staminaText.text, "우측 하단 스태미나 배지에 소모량 포함 프리뷰가 표시되어야 합니다.");
-        Assert.AreEqual("12 → 8 (-4)", playerSideCard.StaminaDisplayText, "좌측 스태미나 창에도 소모량 포함 프리뷰가 표시되어야 합니다.");
+        Assert.AreEqual("8", staminaText.text, "우측 하단 스태미나 배지에는 단일 예정 수치만 표시되어야 합니다.");
+        Assert.AreEqual(UIStyleTokens.StateNegative, staminaText.color, "스태미나 감소 미리보기는 경고색(StateNegative)이어야 합니다.");
+        Assert.AreEqual("8 / 12", playerSideCard.StaminaDisplayText, "좌측 스태미나 창에도 단일 예정 수치만 표시되어야 합니다.");
+        Assert.AreEqual(UIStyleTokens.StateNegative, playerSideCard.StaminaDisplayTextColor);
         Assert.IsTrue(playerSideCard.IsStaminaPreviewActive, "좌측 스태미나 게이지의 깎임 오버레이 바가 활성화되어야 합니다.");
+        Assert.IsFalse(playerSideCard.IsStaminaRegenPreviewActive, "회복 속도 변화가 없는 이동 호버에서는 회복 속도 배지가 기본 상태여야 합니다.");
 
-        // 2. 2칸 타일 호버: 경로 각 칸 위에 누적 비용 -4, -8 표시, 좌측·우하단 12 -> 4 (-8)
+        // 2. 2칸 타일 호버: 경로 각 칸 위에 누적 비용 -4, -8 표시, 좌측·우하단 "4 / 12", "4" + 경고색
         controller.HandleModelessHoverTile(step2Tile, cam.WorldToScreenPoint(step2Tile.transform.position));
         Assert.AreEqual("[L] 이동 · [R] 회전", hintUI.CurrentHintText);
         Assert.AreEqual(2, pathCostOverlay.ActiveBadgeCount);
@@ -989,8 +1002,10 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual("-8", pathCostOverlay.GetBadgeText(1));
         Assert.AreSame(step1Tile, pathCostOverlay.GetBadgeTile(0));
         Assert.AreSame(step2Tile, pathCostOverlay.GetBadgeTile(1));
-        Assert.AreEqual("12 → 4 (-8)", staminaText.text);
-        Assert.AreEqual("12 → 4 (-8)", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual("4", staminaText.text);
+        Assert.AreEqual(UIStyleTokens.StateNegative, staminaText.color);
+        Assert.AreEqual("4 / 12", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual(UIStyleTokens.StateNegative, playerSideCard.StaminaDisplayTextColor);
         Assert.IsTrue(playerSideCard.IsStaminaPreviewActive);
 
         // 3. 동일 1칸 비용의 다른 타일(altStep1Tile)로 이동 호버 시 배지 대상 타일이 즉시 갱신되어야 함
@@ -998,44 +1013,219 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual(1, pathCostOverlay.ActiveBadgeCount);
         Assert.AreEqual("-4", pathCostOverlay.GetBadgeText(0));
         Assert.AreSame(altStep1Tile, pathCostOverlay.GetBadgeTile(0));
-        Assert.AreEqual("12 → 8 (-4)", staminaText.text);
+        Assert.AreEqual("8", staminaText.text);
+        Assert.AreEqual(UIStyleTokens.StateNegative, staminaText.color);
 
-        // 4. 이동 비용 할인 모디파이어(-1 -> 칸당 3) 적용 시 2칸 호버가 -3, -6 및 12 -> 6 (-6)으로 반영
+        // 4. 이동 비용 할인 모디파이어(-1 -> 칸당 3) 적용 시 2칸 호버가 -3, -6 및 "6" / "6 / 12"로 반영
         playerChar.AddOrRefreshStatModifier("HoverDiscount", StatTargetRegistry.MoveStaminaCostId, StatModifierOp.Flat, -1f, StatModifierLifetime.UntilTurnEnd, 0f, true);
         controller.HandleModelessHoverTile(step2Tile, cam.WorldToScreenPoint(step2Tile.transform.position));
         Assert.AreEqual(2, pathCostOverlay.ActiveBadgeCount);
         Assert.AreEqual("-3", pathCostOverlay.GetBadgeText(0));
         Assert.AreEqual("-6", pathCostOverlay.GetBadgeText(1));
-        Assert.AreEqual("12 → 6 (-6)", staminaText.text);
-        Assert.AreEqual("12 → 6 (-6)", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual("6", staminaText.text);
+        Assert.AreEqual(UIStyleTokens.StateNegative, staminaText.color);
+        Assert.AreEqual("6 / 12", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual(UIStyleTokens.StateNegative, playerSideCard.StaminaDisplayTextColor);
         playerChar.RemoveStatModifier("HoverDiscount");
 
-        // 5. 벽 타일 호버: 칸 위 배지 숨김, 좌측·우하단 스태미나 표시 원복
+        // 5. 벽 타일 호버: 칸 위 배지 숨김, 좌측·우하단 스태미나 수치·기본 색상 원복
         controller.HandleModelessHoverTile(wallTile, cam.WorldToScreenPoint(wallTile.transform.position));
         Assert.IsTrue(hintUI.IsVisible);
         Assert.AreEqual(TileHoverHintType.UnmovableTile, hintUI.CurrentHintType);
         Assert.IsFalse(pathCostOverlay.IsVisible);
         Assert.AreEqual(0, pathCostOverlay.ActiveBadgeCount);
         Assert.AreEqual("12", staminaText.text);
+        Assert.AreEqual(Color.white, staminaText.color);
         Assert.AreEqual("12 / 12", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual(Color.white, playerSideCard.StaminaDisplayTextColor);
         Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
 
-        // 6. 다시 이동 타일 호버 후 턴 종료 -> 힌트·배지·양쪽 스태미나 프리뷰 일괄 해제
+        // 6. 다시 이동 타일 호버 후 턴 종료 -> 힌트·배지·양쪽 스태미나 수치 및 기본 색상 일괄 해제
         controller.HandleModelessHoverTile(step1Tile, cam.WorldToScreenPoint(step1Tile.transform.position));
         Assert.IsTrue(pathCostOverlay.IsVisible);
-        Assert.AreEqual("12 → 8 (-4)", staminaText.text);
+        Assert.AreEqual("8", staminaText.text);
+        Assert.AreEqual(UIStyleTokens.StateNegative, staminaText.color);
         Assert.IsTrue(playerSideCard.IsStaminaPreviewActive);
         controller.OnTurnEnd();
         Assert.IsFalse(hintUI.IsVisible);
         Assert.IsFalse(pathCostOverlay.IsVisible);
         Assert.AreEqual("12", staminaText.text);
+        Assert.AreEqual(Color.white, staminaText.color);
         Assert.AreEqual("12 / 12", playerSideCard.StaminaDisplayText);
+        Assert.AreEqual(Color.white, playerSideCard.StaminaDisplayTextColor);
         Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
 
-        // 7. 좌측 카드 Unbind 풀 반환 시 스태미나 프리뷰 상태도 깨끗이 초기화
+        // 7. 좌측 카드 Unbind 풀 반환 시 스태미나 프리뷰 상태·색상도 깨끗이 초기화
         playerSideCard.SetStaminaCostPreview(4);
         Assert.IsTrue(playerSideCard.IsStaminaPreviewActive);
+        Assert.AreEqual(UIStyleTokens.StateNegative, playerSideCard.StaminaDisplayTextColor);
         playerSideCard.Unbind();
         Assert.IsFalse(playerSideCard.IsStaminaPreviewActive);
+        Assert.IsFalse(playerSideCard.IsStaminaRegenPreviewActive);
+        Assert.AreEqual(Color.white, playerSideCard.StaminaDisplayTextColor);
+        Assert.AreEqual(string.Empty, playerSideCard.StaminaRegenDisplayText);
+        Assert.AreEqual(Color.white, playerSideCard.StaminaRegenDisplayTextColor);
+    }
+
+    [Test]
+    public void BattleSideUnitCardUI_RegenBadgeAndCompactHoverPreview_ShowsOnlyChangedValues_AndRestoresOnClearUnbindAndPoolReset()
+    {
+        LocalizationManager.Clear();
+        LocalizationManager.LoadFromModDirectory(System.IO.Path.Combine(Application.streamingAssetsPath, "Mods", "Core"));
+        LocalizationManager.CurrentLanguage = "ko";
+
+        GameMap gameMap = CreateTestGameMap(4, 4);
+        Character playerChar = CreateTestCharacter("RegenPlayer", CharacterFaction.Player, gameMap.GetTile(0, 0), moveRange: 2);
+        playerChar.InitializeStat(new CharacterStat
+        {
+            maxHealth = 100f,
+            maxStamina = 12f,
+            staminaRegenPerSecond = 2.5f,
+            moveStaminaCost = 4,
+        });
+        playerChar.curStamina = 8f;
+        var (_, controller) = CreateTestPlayerController(playerChar);
+
+        GameObject canvasGo = Track(new GameObject("RegenPreviewCanvas", typeof(RectTransform), typeof(Canvas)));
+        GameObject cardGo = Track(new GameObject("RegenCard", typeof(RectTransform)));
+        cardGo.transform.SetParent(canvasGo.transform, false);
+        BattleSideUnitCardUI card = cardGo.AddComponent<BattleSideUnitCardUI>();
+
+        GameObject stamFillGo = Track(new GameObject("StaminaFill", typeof(RectTransform), typeof(Image), typeof(GaugeUI)));
+        stamFillGo.transform.SetParent(cardGo.transform, false);
+        GaugeUI stamGauge = stamFillGo.GetComponent<GaugeUI>();
+        GameObject stamOverlayGo = Track(new GameObject("StaminaPreviewOverlay", typeof(RectTransform), typeof(Image)));
+        stamOverlayGo.transform.SetParent(stamFillGo.transform, false);
+        GameObject stamTextGo = Track(new GameObject("StaminaText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        stamTextGo.transform.SetParent(cardGo.transform, false);
+        TextMeshProUGUI stamText = stamTextGo.GetComponent<TextMeshProUGUI>();
+        stamText.color = Color.white;
+        GameObject regenTextGo = Track(new GameObject("StaminaRegenText", typeof(RectTransform), typeof(TextMeshProUGUI)));
+        regenTextGo.transform.SetParent(cardGo.transform, false);
+        TextMeshProUGUI regenText = regenTextGo.GetComponent<TextMeshProUGUI>();
+        Color defaultRegenColor = new Color(0.8f, 0.9f, 1f, 1f);
+        regenText.color = defaultRegenColor;
+
+        SetPrivateField(stamGauge, "gaugeImageFilled", stamFillGo.GetComponent<Image>());
+        SetPrivateField(stamGauge, "gaugeText", stamText);
+        SetPrivateField(stamGauge, "damagePreviewOverlayImage", stamOverlayGo.GetComponent<Image>());
+        SetPrivateField(card, "staminaGaugeUI", stamGauge);
+        SetPrivateField(card, "staminaRegenText", regenText);
+        InvokePrivateMethod(card, "Awake");
+        card.Bind(controller, isPlayerSide: true);
+
+        // 1. 기본 상시 회복 속도 배지 (+2.5/s) 및 기본 스태미나 (8 / 12)
+        Assert.AreEqual("8 / 12", card.StaminaDisplayText);
+        Assert.AreEqual(Color.white, card.StaminaDisplayTextColor);
+        Assert.AreEqual("+2.5/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaRegenPreviewActive);
+
+        // 2. 비용만 감소(회복 속도 변화 없음) -> 스태미나 단일 수치 경고색, 회복 배지는 기본 상태 유지
+        TimelinePreviewRequest costOnlyPreview = new TimelinePreviewRequest
+        {
+            hasPreview = true,
+            casterStaminaSpent = 3f,
+        };
+        card.SetStaminaPreview(in costOnlyPreview, isCaster: true);
+        Assert.AreEqual("5 / 12", card.StaminaDisplayText);
+        Assert.AreEqual(UIStyleTokens.StateNegative, card.StaminaDisplayTextColor);
+        Assert.IsTrue(card.IsStaminaPreviewActive);
+        Assert.AreEqual("+2.5/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaRegenPreviewActive);
+
+        // 3. 스태미나 증가 + 회복 속도 증가 -> 양쪽 긍정색(StatePositive), 비용 고스트 바 비활성
+        TimelinePreviewRequest boostPreview = new TimelinePreviewRequest
+        {
+            hasPreview = true,
+            casterStaminaGain = 2f,
+            casterRegenFlatDelta = 1.5f,
+        };
+        card.SetStaminaPreview(in boostPreview, isCaster: true);
+        Assert.AreEqual("10 / 12", card.StaminaDisplayText);
+        Assert.AreEqual(UIStyleTokens.StatePositive, card.StaminaDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaPreviewActive);
+        Assert.AreEqual("+4/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(UIStyleTokens.StatePositive, card.StaminaRegenDisplayTextColor);
+        Assert.IsTrue(card.IsStaminaRegenPreviewActive);
+
+        // 4. 기절 부여 호버 -> 회복 배지 "정지" + 경고색(StateNegative)
+        TimelinePreviewRequest stunPreview = new TimelinePreviewRequest
+        {
+            hasPreview = true,
+            targetCharacter = playerChar,
+            targetGrantsStun = true,
+            targetStunDuration = 2f,
+        };
+        card.SetStaminaPreview(in stunPreview, isCaster: false);
+        Assert.AreEqual("8 / 12", card.StaminaDisplayText);
+        Assert.AreEqual(Color.white, card.StaminaDisplayTextColor);
+        Assert.AreEqual("정지", card.StaminaRegenDisplayText);
+        Assert.AreEqual(UIStyleTokens.StateNegative, card.StaminaRegenDisplayTextColor);
+        Assert.IsTrue(card.IsStaminaRegenPreviewActive);
+
+        // 5. 호버 해제 -> 기본 수치·기본 색상 복원
+        card.ClearStaminaCostPreview();
+        Assert.AreEqual("8 / 12", card.StaminaDisplayText);
+        Assert.AreEqual(Color.white, card.StaminaDisplayTextColor);
+        Assert.AreEqual("+2.5/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaRegenPreviewActive);
+
+        // 6. 실제 Stun 상태이상 부여/제거 이벤트 연동 -> "정지" 즉시 전환 및 기절 중 동일 기절 호버는 무변화 기본색 유지
+        Effect stunEffect = new Effect(new EffectData { effectName = "Stun", clockType = EffectClockType.Time }, luaLogic: null);
+        playerChar.effectManager.AddEffect(playerChar, stunEffect, 1, 2f);
+        Assert.AreEqual("정지", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        card.SetStaminaPreview(in stunPreview, isCaster: false);
+        Assert.AreEqual("정지", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaRegenPreviewActive);
+        playerChar.effectManager.RemoveEffect(stunEffect);
+        Assert.AreEqual("+2.5/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+
+        // 6-1. 실제 회복 속도 스탯 모디파이어 변경/제거 이벤트 연동 -> "+4/s" -> "+2.5/s"
+        playerChar.AddOrRefreshStatModifier("TestRegenMod", StatTargetRegistry.StaminaRegenId, StatModifierOp.Flat, 1.5f, StatModifierLifetime.DurationSeconds, 5f, true);
+        Assert.AreEqual("+4/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        playerChar.RemoveStatModifier("TestRegenMod");
+        Assert.AreEqual("+2.5/s", card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+
+        // 6-2. 최대치만 증가하는 카드 호버 -> "8 / 14" 단일 수치, 현재 스태미나 동일하므로 기본 색상 유지
+        TimelinePreviewRequest maxOnlyPreview = new TimelinePreviewRequest
+        {
+            hasPreview = true,
+            casterMaxStaminaFlatDelta = 2f,
+        };
+        card.SetStaminaPreview(in maxOnlyPreview, isCaster: true);
+        Assert.AreEqual("8 / 14", card.StaminaDisplayText);
+        Assert.AreEqual(Color.white, card.StaminaDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaPreviewActive);
+
+        // 6-3. 비용·회복 순변화 0(spent=2, gain=2) -> 기본 수치·기본 색상 유지
+        TimelinePreviewRequest zeroNetPreview = new TimelinePreviewRequest
+        {
+            hasPreview = true,
+            casterStaminaSpent = 2f,
+            casterStaminaGain = 2f,
+        };
+        card.SetStaminaPreview(in zeroNetPreview, isCaster: true);
+        Assert.AreEqual("8 / 12", card.StaminaDisplayText);
+        Assert.AreEqual(Color.white, card.StaminaDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaPreviewActive);
+
+        // 7. GaugeUI.ResetForPool 및 카드 Unbind 시 미리보기 색상 잔류 차단
+        card.SetStaminaPreview(in boostPreview, isCaster: true);
+        Assert.AreEqual(UIStyleTokens.StatePositive, card.StaminaDisplayTextColor);
+        stamGauge.ResetForPool();
+        Assert.AreEqual(Color.white, stamGauge.CurrentDisplayTextColor);
+        Assert.AreEqual(string.Empty, stamGauge.CurrentDisplayText);
+        card.Unbind();
+        Assert.AreEqual(string.Empty, card.StaminaRegenDisplayText);
+        Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaRegenPreviewActive);
     }
 }

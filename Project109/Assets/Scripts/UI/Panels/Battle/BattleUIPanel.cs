@@ -21,7 +21,6 @@ public class BattleUIPanel : UIPanelBase
     [SerializeField] private UnityEngine.UI.Image staminaBadgeImage;
     [SerializeField] private TMPro.TextMeshProUGUI staminaValueText;
     [SerializeField] private Color staminaNormalColor = Color.white;
-    [SerializeField] private Color staminaPreviewColor = new Color(0.55f, 0.96f, 1f, 1f);
 
     [Header("Targeting Preview")]
     [SerializeField] private GameObject targetingPreviewContainer;
@@ -68,7 +67,6 @@ public class BattleUIPanel : UIPanelBase
     private int _tileMoveHoverRemaining = 0;
     private int _lastDisplayedStamina = int.MinValue;
     private int _lastDisplayedPreviewStamina = int.MinValue;
-    private int _lastDisplayedMoveCost = int.MinValue;
     private bool _lastDisplayedHoverState = false;
 
     /// <summary>
@@ -232,6 +230,7 @@ public class BattleUIPanel : UIPanelBase
             movePathCostOverlayUI.Hide();
         }
 
+        RefreshPlayerStaminaDisplay(force: true);
         base.OnClose();
     }
 
@@ -281,6 +280,8 @@ public class BattleUIPanel : UIPanelBase
         {
             movePathCostOverlayUI.Hide();
         }
+
+        RefreshPlayerStaminaDisplay(force: true);
     }
 
     private void OnDestroy()
@@ -496,7 +497,6 @@ public class BattleUIPanel : UIPanelBase
                 staminaValueText.color = staminaNormalColor;
                 _lastDisplayedStamina = int.MinValue;
                 _lastDisplayedPreviewStamina = int.MinValue;
-                _lastDisplayedMoveCost = int.MinValue;
                 _lastDisplayedHoverState = false;
             }
             return;
@@ -509,38 +509,36 @@ public class BattleUIPanel : UIPanelBase
         if (showEndTurnPreview || showTileMovePreview)
         {
             int previewStaminaInt;
-            int displayedMoveCost;
             if (showEndTurnPreview)
             {
                 EventStructs.TurnEndStaminaInfo turnEndInfo = _boundCharacter.CalculateTurnEndStamina();
                 float carriedStamina = Character.ComputeCarriedStamina(_boundCharacter.curStamina, _boundCharacter.overflowStamina, in turnEndInfo);
                 previewStaminaInt = Mathf.FloorToInt(Mathf.Max(0f, carriedStamina) + Character.StaminaBoundaryEpsilon);
-                displayedMoveCost = 0;
             }
             else
             {
                 previewStaminaInt = Mathf.Max(0, _tileMoveHoverRemaining);
-                displayedMoveCost = _tileMoveHoverCost;
             }
 
-            if (!force &&
-                _lastDisplayedHoverState &&
-                _lastDisplayedStamina == currentStaminaInt &&
-                _lastDisplayedPreviewStamina == previewStaminaInt &&
-                _lastDisplayedMoveCost == displayedMoveCost)
+            if (previewStaminaInt != currentStaminaInt)
             {
+                if (!force &&
+                    _lastDisplayedHoverState &&
+                    _lastDisplayedStamina == currentStaminaInt &&
+                    _lastDisplayedPreviewStamina == previewStaminaInt)
+                {
+                    return;
+                }
+
+                staminaValueText.text = previewStaminaInt.ToString();
+                staminaValueText.color = previewStaminaInt < currentStaminaInt
+                    ? UIStyleTokens.StateNegative
+                    : UIStyleTokens.StatePositive;
+                _lastDisplayedStamina = currentStaminaInt;
+                _lastDisplayedPreviewStamina = previewStaminaInt;
+                _lastDisplayedHoverState = true;
                 return;
             }
-
-            staminaValueText.text = displayedMoveCost > 0
-                ? $"{currentStaminaInt} → {previewStaminaInt} (-{displayedMoveCost})"
-                : $"{currentStaminaInt} → {previewStaminaInt}";
-            staminaValueText.color = staminaPreviewColor;
-            _lastDisplayedStamina = currentStaminaInt;
-            _lastDisplayedPreviewStamina = previewStaminaInt;
-            _lastDisplayedMoveCost = displayedMoveCost;
-            _lastDisplayedHoverState = true;
-            return;
         }
 
         if (!force && !_lastDisplayedHoverState && _lastDisplayedStamina == currentStaminaInt)
@@ -552,7 +550,6 @@ public class BattleUIPanel : UIPanelBase
         staminaValueText.color = staminaNormalColor;
         _lastDisplayedStamina = currentStaminaInt;
         _lastDisplayedPreviewStamina = int.MinValue;
-        _lastDisplayedMoveCost = int.MinValue;
         _lastDisplayedHoverState = false;
     }
 

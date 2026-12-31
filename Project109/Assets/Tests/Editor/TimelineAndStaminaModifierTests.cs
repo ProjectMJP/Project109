@@ -1121,6 +1121,15 @@ sortOrder: 20
         Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(-1f));
         Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(float.NaN));
         Assert.AreEqual("정지", StaminaDisplayFormatter.FormatRegenRateText(float.PositiveInfinity));
+        Assert.AreEqual("+4/s", StaminaDisplayFormatter.FormatCompactRegenRateText(4f));
+        Assert.AreEqual("+2.5/s", StaminaDisplayFormatter.FormatCompactRegenRateText(2.5f));
+        Assert.AreEqual("+2.5/s", StaminaDisplayFormatter.FormatCompactRegenRateText(2.50f));
+        Assert.AreEqual("+0.5/s", StaminaDisplayFormatter.FormatCompactRegenRateText(0.5f));
+        Assert.AreEqual("+4.25/s", StaminaDisplayFormatter.FormatCompactRegenRateText(4.25f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatCompactRegenRateText(0f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatCompactRegenRateText(-1f));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatCompactRegenRateText(float.NaN));
+        Assert.AreEqual("정지", StaminaDisplayFormatter.FormatCompactRegenRateText(float.PositiveInfinity));
 
         LocalizationManager.CurrentLanguage = "en";
         Assert.AreEqual("Regen Rate", StaminaDisplayFormatter.FormatRegenRateLabel());
@@ -1128,6 +1137,9 @@ sortOrder: 20
         Assert.AreEqual("+2.5/s", StaminaDisplayFormatter.FormatRegenRateText(2.5f));
         Assert.AreEqual("+0.5/s", StaminaDisplayFormatter.FormatRegenRateText(0.5f));
         Assert.AreEqual("Stopped", StaminaDisplayFormatter.FormatRegenRateText(0f));
+        Assert.AreEqual("+4/s", StaminaDisplayFormatter.FormatCompactRegenRateText(4f));
+        Assert.AreEqual("+2.5/s", StaminaDisplayFormatter.FormatCompactRegenRateText(2.5f));
+        Assert.AreEqual("Stopped", StaminaDisplayFormatter.FormatCompactRegenRateText(0f));
     }
 
     // [200] 가속 각인·과충전 CardPlayAction 시전 정산, 동일 카드 Refresh vs 타 카드 중첩, 만료 클램프 및 전투 종료 정리 검증

@@ -39,6 +39,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     [SerializeField] private TMP_Text nameText;
     [SerializeField] private GaugeUI healthGaugeUI;
     [SerializeField] private GaugeUI staminaGaugeUI;
+    [SerializeField] private TMP_Text staminaRegenText;
 
     [Header("Effect Row References")]
     [SerializeField] private Transform effectRowContainer;
@@ -71,9 +72,13 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     public IReadOnlyList<CharacterEffectItemUI> ActiveUnitTagItems => _activeUnitTagItems;
     public bool IsDamagePreviewActive => healthGaugeUI != null && healthGaugeUI.IsDamagePreviewActive;
     public bool IsStaminaPreviewActive => staminaGaugeUI != null && staminaGaugeUI.IsDamagePreviewActive;
+    public bool IsStaminaRegenPreviewActive => staminaRegenText != null && _isStaminaRegenPreviewActive;
     public bool IsBackAttackTagVisible => backAttackTagObj != null && backAttackTagObj.activeSelf;
     public string HealthDisplayText => healthGaugeUI != null ? healthGaugeUI.CurrentDisplayText : string.Empty;
     public string StaminaDisplayText => staminaGaugeUI != null ? staminaGaugeUI.CurrentDisplayText : string.Empty;
+    public Color StaminaDisplayTextColor => staminaGaugeUI != null ? staminaGaugeUI.CurrentDisplayTextColor : Color.white;
+    public string StaminaRegenDisplayText => staminaRegenText != null ? staminaRegenText.text : string.Empty;
+    public Color StaminaRegenDisplayTextColor => staminaRegenText != null ? staminaRegenText.color : _defaultStaminaRegenColor;
     public string BackAttackTagDisplayText => backAttackTagText != null ? backAttackTagText.text : string.Empty;
 
     private void Awake()
@@ -103,6 +108,13 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         {
             staminaGaugeUI.SetTextVisible(true);
             staminaGaugeUI.ClearDamagePreview();
+        }
+
+        EnsureStaminaRegenDefaultColorCaptured();
+        if (staminaRegenText != null)
+        {
+            staminaRegenText.text = string.Empty;
+            staminaRegenText.color = _defaultStaminaRegenColor;
         }
     }
 
@@ -163,8 +175,18 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         _isHighlighted = false;
         _isStaminaCostPreviewActive = false;
         _staminaPreviewCost = 0;
+        _hasCardStaminaPreview = false;
+        _cardStaminaPreview = default;
+        _isCardStaminaPreviewCaster = false;
+        _isStaminaRegenPreviewActive = false;
         _hasCachedPreviewText = false;
         _hasCachedStaminaPreviewText = false;
+        _cachedStaminaPreviewMode = 0;
+        _hasCachedRegenText = false;
+        _cachedRegenPreviewActive = false;
+        _cachedRegenRate = 0f;
+        _cachedRegenStunned = false;
+        _cachedRegenPreviewRate = 0f;
         _hasCachedIntent = false;
         _cachedIntentValid = false;
         _cachedIntentType = EnemyIntentType.None;
@@ -193,6 +215,13 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         if (staminaGaugeUI != null)
         {
             staminaGaugeUI.ClearDamagePreview();
+        }
+
+        EnsureStaminaRegenDefaultColorCaptured();
+        if (staminaRegenText != null)
+        {
+            staminaRegenText.text = string.Empty;
+            staminaRegenText.color = _defaultStaminaRegenColor;
         }
     }
 
@@ -236,24 +265,61 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
         _isStaminaCostPreviewActive = true;
         _staminaPreviewCost = staminaCost;
+        _hasCardStaminaPreview = false;
+        _cardStaminaPreview = default;
+        _isCardStaminaPreviewCaster = false;
         RefreshStamina();
     }
 
     /// <summary>
-    /// 스태미나 소모량 미리보기를 해제하고 기본 스태미나 표시로 복원합니다.
+    /// 카드·효과 호버 시 스태미나 및 회복 속도 변경 예정 미리보기를 설정합니다.
+    /// 실제 변화가 있는 항목만 단일 예정 수치와 증감 색상(StateNegative/StatePositive)으로 표시합니다.
+    /// </summary>
+    public void SetStaminaPreview(in TimelinePreviewRequest preview, bool isCaster)
+    {
+        if (!preview.hasPreview || _boundCharacter == null)
+        {
+            ClearStaminaCostPreview();
+            return;
+        }
+
+        _hasCardStaminaPreview = true;
+        _cardStaminaPreview = preview;
+        _isCardStaminaPreviewCaster = isCaster;
+        _isStaminaCostPreviewActive = false;
+        _staminaPreviewCost = 0;
+        RefreshStamina();
+    }
+
+    /// <summary>
+    /// 스태미나 소모량 및 카드·효과 회복 속도 미리보기를 해제하고 기본 표시·색상으로 복원합니다.
     /// </summary>
     public void ClearStaminaCostPreview()
     {
-        bool hadState = _isStaminaCostPreviewActive || _staminaPreviewCost != 0 || _hasCachedStaminaPreviewText;
+        bool hadState = _isStaminaCostPreviewActive ||
+                        _staminaPreviewCost != 0 ||
+                        _hasCardStaminaPreview ||
+                        _isStaminaRegenPreviewActive ||
+                        _hasCachedStaminaPreviewText;
         _isStaminaCostPreviewActive = false;
         _staminaPreviewCost = 0;
+        _hasCardStaminaPreview = false;
+        _cardStaminaPreview = default;
+        _isCardStaminaPreviewCaster = false;
+        _isStaminaRegenPreviewActive = false;
         _hasCachedStaminaPreviewText = false;
+        _cachedStaminaPreviewMode = 0;
 
         if (!hadState)
         {
             if (staminaGaugeUI != null && staminaGaugeUI.IsDamagePreviewActive)
             {
                 staminaGaugeUI.ClearDamagePreview();
+            }
+            EnsureStaminaRegenDefaultColorCaptured();
+            if (staminaRegenText != null && _hasCapturedDefaultStaminaRegenColor)
+            {
+                staminaRegenText.color = _defaultStaminaRegenColor;
             }
             return;
         }
@@ -262,9 +328,17 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         {
             RefreshStamina();
         }
-        else if (staminaGaugeUI != null)
+        else
         {
-            staminaGaugeUI.ClearDamagePreview();
+            if (staminaGaugeUI != null)
+            {
+                staminaGaugeUI.ClearDamagePreview();
+            }
+            EnsureStaminaRegenDefaultColorCaptured();
+            if (staminaRegenText != null && _hasCapturedDefaultStaminaRegenColor)
+            {
+                staminaRegenText.color = _defaultStaminaRegenColor;
+            }
         }
     }
 
@@ -359,6 +433,9 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         _boundCharacter.OnCharacterStaminaChanged -= HandleStaminaChanged;
         _boundCharacter.OnCharacterStaminaChanged += HandleStaminaChanged;
 
+        _boundCharacter.OnCharacterStatChanged -= HandleCharacterStatChanged;
+        _boundCharacter.OnCharacterStatChanged += HandleCharacterStatChanged;
+
         _boundCharacter.OnIntentChanged -= HandleIntentChanged;
         _boundCharacter.OnIntentChanged += HandleIntentChanged;
 
@@ -394,6 +471,7 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         _boundCharacter.OnCharacterHealthChanged -= HandleHealthOrShieldChanged;
         _boundCharacter.OnCharacterShieldChanged -= HandleHealthOrShieldChanged;
         _boundCharacter.OnCharacterStaminaChanged -= HandleStaminaChanged;
+        _boundCharacter.OnCharacterStatChanged -= HandleCharacterStatChanged;
         _boundCharacter.OnIntentChanged -= HandleIntentChanged;
         _boundCharacter.OnDamagePreviewChanged -= HandleDamagePreviewChanged;
 
@@ -418,6 +496,14 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         RefreshStamina();
     }
 
+    private void HandleCharacterStatChanged(Character character, int targetStatId)
+    {
+        if (targetStatId == StatTargetRegistry.MaxStaminaId || targetStatId == StatTargetRegistry.StaminaRegenId)
+        {
+            RefreshStamina();
+        }
+    }
+
     private void HandleIntentChanged(EnemyIntentInfo intent)
     {
         RefreshIntent();
@@ -431,7 +517,14 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
 
     private void HandleEffectAdded(Effect effect)
     {
-        if (effect == null || effectRowContainer == null) return;
+        if (effect == null) return;
+
+        if (IsStunEffect(effect))
+        {
+            RefreshStamina();
+        }
+
+        if (effectRowContainer == null) return;
 
         CharacterEffectItemUI existing = FindActiveEffectItem(effect);
         if (existing != null)
@@ -465,6 +558,11 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private void HandleEffectRemoved(Effect effect)
     {
         if (effect == null) return;
+
+        if (IsStunEffect(effect))
+        {
+            RefreshStamina();
+        }
 
         for (int i = _activeEffectItems.Count - 1; i >= 0; i--)
         {
@@ -572,10 +670,24 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
     private int _cachedPreviewRemainHp;
     private bool _isStaminaCostPreviewActive;
     private int _staminaPreviewCost;
+    private bool _hasCardStaminaPreview;
+    private TimelinePreviewRequest _cardStaminaPreview;
+    private bool _isCardStaminaPreviewCaster;
+    private bool _isStaminaRegenPreviewActive;
     private bool _hasCachedStaminaPreviewText;
     private int _cachedStaminaPreviewCur;
-    private int _cachedStaminaPreviewCost;
+    private int _cachedStaminaPreviewMax;
     private int _cachedStaminaPreviewRemain;
+    private int _cachedStaminaPreviewMaxRemain;
+    private int _cachedStaminaPreviewMode;
+    private Color _defaultStaminaRegenColor = Color.white;
+    private bool _hasCapturedDefaultStaminaRegenColor;
+    private bool _hasCachedRegenText;
+    private float _cachedRegenRate;
+    private bool _cachedRegenStunned;
+    private bool _cachedRegenPreviewActive;
+    private float _cachedRegenPreviewRate;
+    private int _cachedRegenColorSign;
     private bool _hasCachedIntent;
     private bool _cachedIntentValid;
     private EnemyIntentType _cachedIntentType;
@@ -596,11 +708,23 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         }
     }
 
+    private void EnsureStaminaRegenDefaultColorCaptured()
+    {
+        if (staminaRegenText != null && !_hasCapturedDefaultStaminaRegenColor)
+        {
+            _defaultStaminaRegenColor = staminaRegenText.color;
+            _hasCapturedDefaultStaminaRegenColor = true;
+        }
+    }
+
+    private static bool IsStunEffect(Effect effect)
+    {
+        return effect != null && effect.Data != null && string.Equals(effect.Data.effectName, "Stun", System.StringComparison.Ordinal);
+    }
+
     private void RefreshStamina()
     {
-        if (_boundCharacter == null || staminaGaugeUI == null) return;
-
-        staminaGaugeUI.SetTextVisible(true);
+        if (_boundCharacter == null) return;
 
         float maxStamina = (_boundCharacter.curCharacterStat != null && _boundCharacter.curCharacterStat.maxStamina > 0f)
             ? Mathf.Round(_boundCharacter.curCharacterStat.maxStamina)
@@ -610,35 +734,249 @@ public class BattleSideUnitCardUI : MonoBehaviour, IPointerEnterHandler, IPointe
         int curStam = _boundCharacter.CurStaminaInt;
         int maxStamInt = Mathf.RoundToInt(maxStamina);
 
-        staminaGaugeUI.SetGaugeColor(UIConstants.COLOR_STAMINA);
+        bool hasRegenPreview = false;
+        float previewRegenFlat = 0f;
+        float previewRegenPercent = 0f;
+        bool previewGrantsStun = false;
+
+        if (staminaGaugeUI != null)
+        {
+            staminaGaugeUI.SetTextVisible(true);
+            staminaGaugeUI.SetGaugeColor(UIConstants.COLOR_STAMINA);
+        }
+
+        if (_hasCardStaminaPreview && _cardStaminaPreview.hasPreview)
+        {
+            bool isTarget = _cardStaminaPreview.targetCharacter == _boundCharacter;
+            if (_isCardStaminaPreviewCaster || isTarget)
+            {
+                float projectedStamina = _isCardStaminaPreviewCaster
+                    ? _boundCharacter.curStamina
+                    : _boundCharacter.EffectiveChargedStamina;
+                float maxFlat = 0f;
+                float maxPct = 0f;
+
+                if (_isCardStaminaPreviewCaster)
+                {
+                    projectedStamina -= Mathf.Max(0f, _cardStaminaPreview.casterStaminaSpent);
+                    projectedStamina += Mathf.Max(0f, _cardStaminaPreview.casterStaminaGain);
+                    previewRegenFlat += _cardStaminaPreview.casterRegenFlatDelta;
+                    previewRegenPercent += _cardStaminaPreview.casterRegenPercentDelta;
+                    maxFlat = _cardStaminaPreview.casterMaxStaminaFlatDelta;
+                    maxPct = _cardStaminaPreview.casterMaxStaminaPercentDelta;
+                }
+
+                if (isTarget)
+                {
+                    projectedStamina += _cardStaminaPreview.targetStaminaDelta;
+                    previewRegenFlat += _cardStaminaPreview.targetRegenFlatDelta;
+                    previewRegenPercent += _cardStaminaPreview.targetRegenPercentDelta;
+                    previewGrantsStun = _cardStaminaPreview.targetGrantsStun;
+                }
+
+                projectedStamina = Mathf.Max(0f, projectedStamina);
+                int previewStamInt = Mathf.FloorToInt(projectedStamina + Character.StaminaBoundaryEpsilon);
+                int previewMaxStamInt = maxStamInt;
+
+                if (Mathf.Abs(maxFlat) > Character.StaminaBoundaryEpsilon || Mathf.Abs(maxPct) > Character.StaminaBoundaryEpsilon)
+                {
+                    CharacterStat baseStat = _boundCharacter.baseCharacterStat ?? _boundCharacter.curCharacterStat;
+                    float evaluatedMax = baseStat != null
+                        ? StatModifierEvaluator.EvaluateStat(
+                            baseStat.maxStamina,
+                            StatTargetRegistry.MaxStaminaId,
+                            _boundCharacter.StatModifiers,
+                            extraFlat: maxFlat,
+                            extraPercent: maxPct,
+                            minClamp: Character.MinMaxStamina)
+                        : (maxStamina + maxFlat) * Mathf.Max(0f, 1f + maxPct);
+                    previewMaxStamInt = Mathf.Max(1, Mathf.RoundToInt(Mathf.Max(Character.MinMaxStamina, evaluatedMax)));
+                }
+
+                hasRegenPreview = true;
+                ApplyStaminaGaugePreviewOrNormal(rate, maxStamina, curStam, maxStamInt, previewStamInt, previewMaxStamInt);
+                RefreshStaminaRegen(hasRegenPreview, previewRegenFlat, previewRegenPercent, previewGrantsStun);
+                return;
+            }
+        }
 
         if (_isStaminaCostPreviewActive && _staminaPreviewCost > 0)
         {
-            staminaGaugeUI.Refresh(rate);
-            staminaGaugeUI.SetStaminaCostPreview(
-                _boundCharacter.EffectiveChargedStamina,
-                maxStamina,
-                curStam,
-                _staminaPreviewCost,
-                out int remainingStamInt);
-
-            if (!_hasCachedStaminaPreviewText ||
-                _cachedStaminaPreviewCur != curStam ||
-                _cachedStaminaPreviewCost != _staminaPreviewCost ||
-                _cachedStaminaPreviewRemain != remainingStamInt)
-            {
-                _hasCachedStaminaPreviewText = true;
-                _cachedStaminaPreviewCur = curStam;
-                _cachedStaminaPreviewCost = _staminaPreviewCost;
-                _cachedStaminaPreviewRemain = remainingStamInt;
-                staminaGaugeUI.SetText($"{curStam} → {remainingStamInt} (-{_staminaPreviewCost})");
-            }
+            int remainingStamInt = Mathf.Max(0, curStam - _staminaPreviewCost);
+            ApplyStaminaGaugePreviewOrNormal(rate, maxStamina, curStam, maxStamInt, remainingStamInt, maxStamInt);
+            RefreshStaminaRegen(hasPreview: false, 0f, 0f, false);
             return;
         }
 
         _hasCachedStaminaPreviewText = false;
-        staminaGaugeUI.ClearDamagePreview();
-        staminaGaugeUI.RefreshNumeric(rate, curStam, maxStamInt);
+        _cachedStaminaPreviewMode = 0;
+        if (staminaGaugeUI != null)
+        {
+            staminaGaugeUI.ClearDamagePreview();
+            staminaGaugeUI.RefreshNumeric(rate, curStam, maxStamInt);
+        }
+        RefreshStaminaRegen(hasPreview: false, 0f, 0f, false);
+    }
+
+    private void ApplyStaminaGaugePreviewOrNormal(
+        float rate,
+        float maxStamina,
+        int curStam,
+        int maxStamInt,
+        int previewStamInt,
+        int previewMaxStamInt)
+    {
+        if (staminaGaugeUI == null) return;
+
+        bool staminaValueChanged = previewStamInt != curStam;
+        bool maxValueChanged = previewMaxStamInt != maxStamInt;
+
+        if (!staminaValueChanged && !maxValueChanged)
+        {
+            _hasCachedStaminaPreviewText = false;
+            _cachedStaminaPreviewMode = 0;
+            staminaGaugeUI.ClearDamagePreview();
+            staminaGaugeUI.RefreshNumeric(rate, curStam, maxStamInt);
+            return;
+        }
+
+        staminaGaugeUI.Refresh(rate);
+
+        // mode: 1 = 감소(StateNegative + Ghost Cost Bar), 2 = 증가(StatePositive), 3 = 최대치만 변경(기본 색상)
+        int previewMode = previewStamInt < curStam ? 1 : (previewStamInt > curStam ? 2 : 3);
+        if (previewMode == 1)
+        {
+            int deductedCost = curStam - previewStamInt;
+            staminaGaugeUI.SetStaminaCostPreview(
+                _boundCharacter.EffectiveChargedStamina,
+                maxStamina,
+                curStam,
+                deductedCost,
+                out _);
+            staminaGaugeUI.SetTextColor(UIStyleTokens.StateNegative);
+        }
+        else if (previewMode == 2)
+        {
+            staminaGaugeUI.ClearDamagePreview();
+            staminaGaugeUI.SetTextColor(UIStyleTokens.StatePositive);
+        }
+        else
+        {
+            staminaGaugeUI.ClearDamagePreview();
+        }
+
+        if (!_hasCachedStaminaPreviewText ||
+            _cachedStaminaPreviewCur != curStam ||
+            _cachedStaminaPreviewMax != maxStamInt ||
+            _cachedStaminaPreviewRemain != previewStamInt ||
+            _cachedStaminaPreviewMaxRemain != previewMaxStamInt ||
+            _cachedStaminaPreviewMode != previewMode)
+        {
+            _hasCachedStaminaPreviewText = true;
+            _cachedStaminaPreviewCur = curStam;
+            _cachedStaminaPreviewMax = maxStamInt;
+            _cachedStaminaPreviewRemain = previewStamInt;
+            _cachedStaminaPreviewMaxRemain = previewMaxStamInt;
+            _cachedStaminaPreviewMode = previewMode;
+            staminaGaugeUI.SetText($"{previewStamInt} / {previewMaxStamInt}");
+        }
+    }
+
+    private void RefreshStaminaRegen(bool hasPreview, float previewRegenFlat, float previewRegenPercent, bool previewGrantsStun)
+    {
+        EnsureStaminaRegenDefaultColorCaptured();
+
+        if (_boundCharacter == null)
+        {
+            _isStaminaRegenPreviewActive = false;
+            _hasCachedRegenText = false;
+            if (staminaRegenText != null)
+            {
+                staminaRegenText.text = string.Empty;
+                if (_hasCapturedDefaultStaminaRegenColor)
+                {
+                    staminaRegenText.color = _defaultStaminaRegenColor;
+                }
+            }
+            return;
+        }
+
+        bool isStunned = _boundCharacter.IsIncapacitated();
+        float rawBaseRegen = (_boundCharacter.curCharacterStat != null && _boundCharacter.curCharacterStat.staminaRegenPerSecond > 0f)
+            ? _boundCharacter.curCharacterStat.staminaRegenPerSecond
+            : 0f;
+        float baseRegen = isStunned ? 0f : rawBaseRegen;
+
+        bool regenPreviewActive = false;
+        float displayedRegen = baseRegen;
+        int colorSign = 0;
+
+        if (hasPreview)
+        {
+            bool willBeStunned = isStunned || previewGrantsStun;
+            bool hasRegenDelta = Mathf.Abs(previewRegenFlat) > Character.StaminaBoundaryEpsilon ||
+                                 Mathf.Abs(previewRegenPercent) > Character.StaminaBoundaryEpsilon;
+
+            if (willBeStunned)
+            {
+                float previewRegen = 0f;
+                if (Mathf.Abs(previewRegen - baseRegen) > Character.StaminaBoundaryEpsilon)
+                {
+                    regenPreviewActive = true;
+                    displayedRegen = previewRegen;
+                    colorSign = -1;
+                }
+            }
+            else if (hasRegenDelta)
+            {
+                CharacterStat baseStat = _boundCharacter.baseCharacterStat ?? _boundCharacter.curCharacterStat;
+                float previewRegen = baseStat != null
+                    ? StatModifierEvaluator.EvaluateStat(
+                        baseStat.staminaRegenPerSecond,
+                        StatTargetRegistry.StaminaRegenId,
+                        _boundCharacter.StatModifiers,
+                        extraFlat: previewRegenFlat,
+                        extraPercent: previewRegenPercent,
+                        minClamp: Character.MinStaminaRegenPerSecond)
+                    : Mathf.Max(Character.MinStaminaRegenPerSecond, (baseRegen + previewRegenFlat) * Mathf.Max(0f, 1f + previewRegenPercent));
+
+                if (Mathf.Abs(previewRegen - baseRegen) > Character.StaminaBoundaryEpsilon)
+                {
+                    regenPreviewActive = true;
+                    displayedRegen = previewRegen;
+                    colorSign = previewRegen > baseRegen ? 1 : -1;
+                }
+            }
+        }
+
+        _isStaminaRegenPreviewActive = regenPreviewActive;
+
+        if (staminaRegenText == null)
+        {
+            return;
+        }
+
+        Color targetColor = colorSign > 0
+            ? UIStyleTokens.StatePositive
+            : (colorSign < 0 ? UIStyleTokens.StateNegative : _defaultStaminaRegenColor);
+
+        if (!_hasCachedRegenText ||
+            _cachedRegenStunned != isStunned ||
+            !Mathf.Approximately(_cachedRegenRate, baseRegen) ||
+            _cachedRegenPreviewActive != regenPreviewActive ||
+            !Mathf.Approximately(_cachedRegenPreviewRate, displayedRegen) ||
+            _cachedRegenColorSign != colorSign)
+        {
+            _hasCachedRegenText = true;
+            _cachedRegenStunned = isStunned;
+            _cachedRegenRate = baseRegen;
+            _cachedRegenPreviewActive = regenPreviewActive;
+            _cachedRegenPreviewRate = displayedRegen;
+            _cachedRegenColorSign = colorSign;
+            staminaRegenText.text = StaminaDisplayFormatter.FormatCompactRegenRateText(displayedRegen);
+        }
+
+        staminaRegenText.color = targetColor;
     }
 
     private void RefreshIntent()

@@ -35,6 +35,8 @@ public class GaugeUI : MonoBehaviour
     private int _lastCurValue;
     private int _lastMaxValue;
     private int _lastShieldValue;
+    private Color _defaultTextColor = Color.white;
+    private bool _hasCapturedDefaultTextColor;
 
     private bool _isDamagePreviewActive;
     private bool _isLethalPreview;
@@ -53,6 +55,7 @@ public class GaugeUI : MonoBehaviour
     public float DamagePreviewEndRate => _previewEndRate;
     public Image DamagePreviewOverlayImage => damagePreviewOverlayImage;
     public string CurrentDisplayText => gaugeText != null ? gaugeText.text : string.Empty;
+    public Color CurrentDisplayTextColor => gaugeText != null ? gaugeText.color : _defaultTextColor;
 
     private void Awake()
     {
@@ -87,6 +90,12 @@ public class GaugeUI : MonoBehaviour
             {
                 gaugeText = transform.parent.GetComponentInChildren<TextMeshProUGUI>(true);
             }
+        }
+
+        if (gaugeText != null && !_hasCapturedDefaultTextColor)
+        {
+            _defaultTextColor = gaugeText.color;
+            _hasCapturedDefaultTextColor = true;
         }
     }
 
@@ -178,6 +187,30 @@ public class GaugeUI : MonoBehaviour
     }
 
     /// <summary>
+    /// 게이지 수치 텍스트의 색상을 변경합니다.
+    /// </summary>
+    public void SetTextColor(Color color)
+    {
+        EnsureGaugeTextResolved();
+        if (gaugeText != null)
+        {
+            gaugeText.color = color;
+        }
+    }
+
+    /// <summary>
+    /// 게이지 수치 텍스트의 색상을 프리팹 기본 색상으로 복원합니다.
+    /// </summary>
+    public void ResetTextColor()
+    {
+        EnsureGaugeTextResolved();
+        if (gaugeText != null && _hasCapturedDefaultTextColor)
+        {
+            gaugeText.color = _defaultTextColor;
+        }
+    }
+
+    /// <summary>
     /// 게이지 이미지의 색상을 지정합니다. (예: 방어막 시 파란색, 기본은 빨간색)
     /// </summary>
     public void SetGaugeColor(Color color)
@@ -219,6 +252,7 @@ public class GaugeUI : MonoBehaviour
         {
             gaugeText.text = string.Empty;
         }
+        ResetTextColor();
     }
 
     /// <summary>
@@ -379,6 +413,8 @@ public class GaugeUI : MonoBehaviour
             damagePreviewOverlayImage.color = damagePreviewColor;
             damagePreviewOverlayImage.gameObject.SetActive(false);
         }
+
+        ResetTextColor();
     }
 }
 
