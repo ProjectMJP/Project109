@@ -1,0 +1,16 @@
+upgradeId: "common_consumable_guard"
+displayName: "소모성 수호"
+description: "카드에 [소멸] 태그를 부여하고 시전 시 방어도 6을 추가로 얻습니다."
+tier: "Common"
+weight: 0.8
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Exhaust"
+  - "SingleUse"
+  - "Unplayable"
+extraShield: 6
+addTags:
+  - "Exhaust"

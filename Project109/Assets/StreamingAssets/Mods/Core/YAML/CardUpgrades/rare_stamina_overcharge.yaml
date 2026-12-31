@@ -1,6 +1,6 @@
 upgradeId: "rare_stamina_overcharge"
 displayName: "과충전"
-description: "카드 시전 시 4초간 최대 스태미나 +2, 스태미나 회복 속도 +40%를 얻습니다."
+description: "카드 시전 시 다음 턴 시작까지 최대 스태미나 +2, 스태미나 회복 속도 +25%를 얻습니다."
 tier: "Rare"
 allowedCardTypes:
   - "Attack"
@@ -14,12 +14,12 @@ extraStatModifiers:
   - statKey: "MaxStamina"
     op: "Flat"
     value: 2
-    lifetime: "DurationSeconds"
-    duration: 4.0
+    lifetime: "UntilNextTurnStart"
+    duration: 0
     isBattleScoped: true
   - statKey: "StaminaRegen"
     op: "Percent"
-    value: 0.40
-    lifetime: "DurationSeconds"
-    duration: 4.0
+    value: 0.25
+    lifetime: "UntilNextTurnStart"
+    duration: 0
     isBattleScoped: true

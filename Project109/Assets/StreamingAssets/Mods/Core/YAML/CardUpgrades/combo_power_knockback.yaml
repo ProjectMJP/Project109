@@ -1,0 +1,16 @@
+upgradeId: "combo_power_knockback"
+displayName: "파괴의 충격"
+description: "기본 피해량이 25% 증가하고 적의 넉백 거리가 1칸 증가합니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "knockback"
+excludeValueKeys:
+  - "hits"
+valuePercentBoosts:
+  damage: 0.25
+valueDeltas:
+  knockback: 1

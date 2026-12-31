@@ -1,0 +1,22 @@
+upgradeId: "combo_shield_tempo"
+displayName: "수호의 호흡"
+description: "기본 방어도가 25% 증가하고 시전 시 강철의 호흡(스태미나 회복 속도 +25%, 2초)을 얻습니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "shield"
+excludeTags:
+  - "Unplayable"
+  - "Echo"
+minCost: 1
+valuePercentBoosts:
+  shield: 0.25
+extraEffect:
+  effectId: "SteelBreath"
+  stack: 1
+  duration: 2.0

@@ -1,0 +1,15 @@
+upgradeId: "common_heavy_strike"
+displayName: "무거운 일격"
+description: "스태미나 소모량이 1 증가하고 기본 피해량이 60% 증가합니다."
+tier: "Common"
+weight: 0.5
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "damage"
+excludeValueKeys:
+  - "hits"
+maxCost: 10
+costDelta: 1
+valuePercentBoosts:
+  damage: 0.60

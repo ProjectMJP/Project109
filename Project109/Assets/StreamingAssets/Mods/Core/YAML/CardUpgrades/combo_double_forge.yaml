@@ -1,0 +1,17 @@
+upgradeId: "combo_double_forge"
+displayName: "이중 단조"
+description: "기본 방어도가 25% 증가하고 시전 시 방어도 4를 추가로 얻습니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "shield"
+excludeTags:
+  - "Unplayable"
+valuePercentBoosts:
+  shield: 0.25
+extraShield: 4

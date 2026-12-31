@@ -1,0 +1,17 @@
+upgradeId: "common_sluggish_bulwark"
+displayName: "둔중한 철벽"
+description: "기본 방어도가 60% 증가합니다. 시전 시 자신에게 약화(2초)를 부여합니다."
+tier: "Common"
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "shield"
+valuePercentBoosts:
+  shield: 0.60
+extraEffect:
+  effectId: "Weakness"
+  stack: 1
+  duration: 2.0

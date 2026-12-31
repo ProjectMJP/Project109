@@ -1,0 +1,19 @@
+upgradeId: "rare_carved_lightweight"
+displayName: "깎아낸 경량화"
+description: "스태미나 소모량이 2 감소하고 기본 피해량과 방어도가 30% 감소합니다."
+tier: "Rare"
+weight: 0.30
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "damage"
+  - "shield"
+excludeValueKeys:
+  - "hits"
+minCost: 4
+costDelta: -2
+valuePercentBoosts:
+  damage: -0.30
+  shield: -0.30

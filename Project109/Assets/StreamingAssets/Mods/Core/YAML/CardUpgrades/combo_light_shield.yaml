@@ -1,0 +1,16 @@
+upgradeId: "combo_light_shield"
+displayName: "가벼운 단조"
+description: "스태미나 소모량이 1 감소하고 기본 방어도가 25% 증가합니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+requiredValueKeys:
+  - "shield"
+minCost: 3
+costDelta: -1
+valuePercentBoosts:
+  shield: 0.25

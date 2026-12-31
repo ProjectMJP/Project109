@@ -1,0 +1,17 @@
+upgradeId: "rare_exposed_lightweight"
+displayName: "무방비 경량화"
+description: "스태미나 소모량이 2 감소합니다. 시전 시 자신에게 취약(2초)을 부여합니다."
+tier: "Rare"
+weight: 0.25
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+minCost: 4
+costDelta: -2
+extraEffect:
+  effectId: "Vulnerable"
+  stack: 1
+  duration: 2.0

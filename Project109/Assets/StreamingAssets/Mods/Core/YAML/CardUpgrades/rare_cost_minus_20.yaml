@@ -1,7 +1,7 @@
 upgradeId: "rare_cost_minus_20"
 displayName: "극한의 경량화"
 description: "스태미나 소모량이 2 감소합니다."
-tier: "Rare"
+tier: "Unique"
 allowedCardTypes:
   - "Attack"
   - "Skill"

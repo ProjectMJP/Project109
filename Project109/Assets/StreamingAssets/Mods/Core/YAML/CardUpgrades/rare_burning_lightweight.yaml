@@ -1,0 +1,17 @@
+upgradeId: "rare_burning_lightweight"
+displayName: "연소 경량화"
+description: "스태미나 소모량이 2 감소하고 카드에 [소멸] 태그를 부여합니다."
+tier: "Rare"
+weight: 0.25
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Exhaust"
+  - "SingleUse"
+  - "Unplayable"
+minCost: 4
+costDelta: -2
+addTags:
+  - "Exhaust"

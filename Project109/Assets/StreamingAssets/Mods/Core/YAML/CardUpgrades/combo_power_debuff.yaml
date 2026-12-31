@@ -1,0 +1,29 @@
+upgradeId: "combo_power_debuff"
+displayName: "잔혹한 연마"
+description: "기본 피해량과 부여하는 디버프·출혈·지속 수치가 25% 증가합니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "bleed"
+  - "shatter"
+  - "duration"
+  - "stunDuration"
+  - "vulnerable"
+  - "weak"
+  - "slow"
+  - "burn"
+excludeValueKeys:
+  - "hits"
+valuePercentBoosts:
+  damage: 0.25
+  bleed: 0.25
+  shatter: 0.25
+  duration: 0.25
+  stunDuration: 0.25
+  vulnerable: 0.25
+  weak: 0.25
+  slow: 0.25
+  burn: 0.25

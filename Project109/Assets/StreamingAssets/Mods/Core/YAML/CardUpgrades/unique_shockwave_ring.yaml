@@ -1,0 +1,17 @@
+upgradeId: "unique_shockwave_ring"
+displayName: "충격파 확산"
+description: "단일 방향 공격을 주변 6칸 충격파 광역 공격으로 확장합니다."
+tier: "Unique"
+weight: 0.7
+allowedCardTypes:
+  - "Attack"
+allowedTargetTypes:
+  - "Directional"
+minBaseMaxDistance: 1
+maxBaseMaxDistance: 1
+requireEmptyBaseEffectArea: true
+excludeDescriptionKeywords:
+  - "[keyword.Charge]"
+overrideEffectAreaList:
+  - areaType: "HexRing"
+    distance: 1

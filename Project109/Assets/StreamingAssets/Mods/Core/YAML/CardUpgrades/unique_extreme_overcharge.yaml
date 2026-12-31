@@ -1,0 +1,32 @@
+upgradeId: "unique_extreme_overcharge"
+displayName: "극한의 과충전"
+description: "카드 시전 시 다음 턴 시작까지 최대 스태미나 +3, 스태미나 회복 속도 +50%, 이동 비용 -1을 얻습니다."
+tier: "Unique"
+weight: 0.8
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+  - "Echo"
+minCost: 1
+extraStatModifiers:
+  - statKey: "MaxStamina"
+    op: "Flat"
+    value: 3
+    lifetime: "UntilNextTurnStart"
+    duration: 0
+    isBattleScoped: true
+  - statKey: "StaminaRegen"
+    op: "Percent"
+    value: 0.50
+    lifetime: "UntilNextTurnStart"
+    duration: 0
+    isBattleScoped: true
+  - statKey: "MoveStaminaCost"
+    op: "Flat"
+    value: -1
+    lifetime: "UntilNextTurnStart"
+    duration: 0
+    isBattleScoped: true

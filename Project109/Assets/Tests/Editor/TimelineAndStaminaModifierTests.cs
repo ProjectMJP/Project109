@@ -1224,44 +1224,56 @@ sortOrder: 20
             Assert.IsFalse(playerChar.effectManager.HasEffect("SteelBreath"), "2초 경과 후 SteelBreath가 만료되어야 합니다.");
             Assert.AreEqual(4.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
 
-            // 2. 과충전(rare_stamina_overcharge) 카드 A(101): MaxStamina 12->14, Regen 4->5.6, sourceId = Upgrade_rare_stamina_overcharge_101
+            // 2. 과충전(rare_stamina_overcharge, UntilNextTurnStart): MaxStamina 12->14, Regen 4->5.0, sourceId = Upgrade_rare_stamina_overcharge_101
             cardOverchargeA = new Card(atkData, playerChar, null, runtimeID: 101, bindCharacterEvents: false);
             Assert.IsTrue(cardOverchargeA.ApplyBranchUpgrade("rare_stamina_overcharge"));
             playerChar.curStamina = 12f;
             PumpCardPlay(playerChar, cardOverchargeA);
 
             Assert.AreEqual(14f, playerChar.curCharacterStat.maxStamina, 0.001f);
-            Assert.AreEqual(5.6f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(5.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
             Assert.AreEqual(2, playerChar.StatModifiers.Count);
             Assert.AreEqual("Upgrade_rare_stamina_overcharge_101", playerChar.StatModifiers[0].sourceId);
+            Assert.AreEqual(StatModifierLifetime.UntilNextTurnStart, playerChar.StatModifiers[0].lifetime);
+            Assert.AreEqual(StatModifierLifetime.UntilNextTurnStart, playerChar.StatModifiers[1].lifetime);
 
-            // 3. 2.0초 경과 후 동일 카드 A 재시전 -> 이중 중첩 없이 지속시간만 갱신(Refresh)
-            playerChar.TickStatModifiers(2.0f);
+            // 3. 동일 카드 A 재시전 -> 이중 중첩 없이 갱신(Refresh)
             playerChar.curStamina = 12f;
             PumpCardPlay(playerChar, cardOverchargeA);
 
             Assert.AreEqual(14f, playerChar.curCharacterStat.maxStamina, 0.001f, "동일 카드 재시전 시 중첩되면 안 됩니다.");
-            Assert.AreEqual(5.6f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(5.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
             Assert.AreEqual(2, playerChar.StatModifiers.Count);
-            Assert.AreEqual(4.0f, playerChar.StatModifiers[0].remainingDuration, 0.01f, "동일 카드 재시전 시 지속시간이 4초로 갱신되어야 합니다.");
 
-            // 4. 타 카드 B(102) 시전 -> 고유 sourceId로 중첩 허용(MaxStamina 16, Regen 4*(1+0.8)=7.2)
+            // 4. 타 카드 B(102) 시전 -> 고유 sourceId로 중첩 허용(MaxStamina 16, Regen 4*(1+0.5)=6.0)
             cardOverchargeB = new Card(atkData, playerChar, null, runtimeID: 102, bindCharacterEvents: false);
             Assert.IsTrue(cardOverchargeB.ApplyBranchUpgrade("rare_stamina_overcharge"));
             playerChar.curStamina = 12f;
             PumpCardPlay(playerChar, cardOverchargeB);
 
             Assert.AreEqual(16f, playerChar.curCharacterStat.maxStamina, 0.001f);
-            Assert.AreEqual(7.2f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
+            Assert.AreEqual(6.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
             Assert.AreEqual(4, playerChar.StatModifiers.Count);
 
-            // 5. 만료 시 _curStamina 클램프(공짜 overflow 미생성)
+            // 5. 다음 턴 시작(ExpireTurnStartModifiers) 시 만료 및 _curStamina 클램프(공짜 overflow 미생성)
             playerChar.curStamina = 16f;
-            playerChar.TickStatModifiers(4.5f);
+            playerChar.ExpireTurnStartModifiers();
 
             Assert.AreEqual(12f, playerChar.curCharacterStat.maxStamina, 0.001f);
             Assert.AreEqual(4.0f, playerChar.curCharacterStat.staminaRegenPerSecond, 0.001f);
             Assert.AreEqual(12f, playerChar.curStamina, 0.001f, "만료 시 curStamina가 기본 maxStamina(12)로 클램프되어야 합니다.");
+            Assert.AreEqual(0f, playerChar.overflowStamina, 0.001f);
+            Assert.AreEqual(0, playerChar.StatModifiers.Count);
+
+            // 5-B. DurationSeconds 만료/Refresh 클램프 회귀 검증 유지 (인라인 시간제 옵션)
+            playerChar.AddOrRefreshStatModifier("DurationCheck_A", StatTargetRegistry.MaxStaminaId, StatModifierOp.Flat, 2f, StatModifierLifetime.DurationSeconds, 4.0f, true);
+            playerChar.AddOrRefreshStatModifier("DurationCheck_A", StatTargetRegistry.StaminaRegenId, StatModifierOp.Percent, 0.40f, StatModifierLifetime.DurationSeconds, 4.0f, true);
+            playerChar.TickStatModifiers(2.0f);
+            playerChar.AddOrRefreshStatModifier("DurationCheck_A", StatTargetRegistry.MaxStaminaId, StatModifierOp.Flat, 2f, StatModifierLifetime.DurationSeconds, 4.0f, true);
+            Assert.AreEqual(4.0f, playerChar.StatModifiers[0].remainingDuration, 0.01f, "동일 sourceId 재적용 시 지속시간이 4초로 갱신되어야 합니다.");
+            playerChar.curStamina = 14f;
+            playerChar.TickStatModifiers(4.5f);
+            Assert.AreEqual(12f, playerChar.curStamina, 0.001f);
             Assert.AreEqual(0f, playerChar.overflowStamina, 0.001f);
             Assert.AreEqual(0, playerChar.StatModifiers.Count);
 
@@ -1380,11 +1392,11 @@ sortOrder: 20
             Assert.AreEqual(2.0f, sbTime, 0.001f);
             Assert.Less(sbTime, baseTime);
 
-            // 3. 과충전 호버: 4초간 max 14, regen 5.6/s -> (14 - 2) / 5.6 = 2.142857초
+            // 3. 과충전 호버(UntilNextTurnStart): max 14, regen 5.0/s -> (14 - 2) / 5.0 = 2.4초
             TimelinePreviewRequest ocReq = builder.BuildPreviewRequest(ocCard, playerChar, enemyChar, combatants);
             battleManager.PredictTimeline(timeline, in ocReq);
             float ocTime = FindPredictedPlayerTime(timeline);
-            Assert.AreEqual(12f / 5.6f, ocTime, 0.001f);
+            Assert.AreEqual(12f / 5.0f, ocTime, 0.001f);
             Assert.Less(ocTime, baseTime);
 
             // 4. 시전 후 실상태(curStamina=4, active StatModifier) 예측 일치 확인
@@ -1396,10 +1408,10 @@ sortOrder: 20
             playerChar.effectManager.RemoveEffect(steelBreathEff);
             // 이 픽스처는 독립 _luaEnv를 사용하여 LuaManager.IsLuaEnvValid == false이므로 Lua OnRemoved 대신 직접 모디파이어 정리
             playerChar.RemoveStatModifier("Effect_SteelBreath");
-            playerChar.AddOrRefreshStatModifier("Upgrade_rare_stamina_overcharge_202", StatTargetRegistry.MaxStaminaId, StatModifierOp.Flat, 2f, StatModifierLifetime.DurationSeconds, 4.0f, true);
-            playerChar.AddOrRefreshStatModifier("Upgrade_rare_stamina_overcharge_202", StatTargetRegistry.StaminaRegenId, StatModifierOp.Percent, 0.40f, StatModifierLifetime.DurationSeconds, 4.0f, true);
+            playerChar.AddOrRefreshStatModifier("Upgrade_rare_stamina_overcharge_202", StatTargetRegistry.MaxStaminaId, StatModifierOp.Flat, 2f, StatModifierLifetime.UntilNextTurnStart, 0f, true);
+            playerChar.AddOrRefreshStatModifier("Upgrade_rare_stamina_overcharge_202", StatTargetRegistry.StaminaRegenId, StatModifierOp.Percent, 0.25f, StatModifierLifetime.UntilNextTurnStart, 0f, true);
             battleManager.PredictTimeline(timeline);
-            Assert.AreEqual(12f / 5.6f, FindPredictedPlayerTime(timeline), 0.001f);
+            Assert.AreEqual(12f / 5.0f, FindPredictedPlayerTime(timeline), 0.001f);
         }
         finally
         {

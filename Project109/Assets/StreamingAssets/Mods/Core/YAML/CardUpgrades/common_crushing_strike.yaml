@@ -1,0 +1,15 @@
+upgradeId: "common_crushing_strike"
+displayName: "육중한 일격"
+description: "스태미나 소모량이 2 증가하고 기본 피해량이 85% 증가합니다."
+tier: "Common"
+weight: 0.5
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "damage"
+excludeValueKeys:
+  - "hits"
+maxCost: 10
+costDelta: 2
+valuePercentBoosts:
+  damage: 0.85

@@ -1,0 +1,17 @@
+upgradeId: "common_reckless_assault"
+displayName: "무모한 맹공"
+description: "기본 피해량이 55% 증가합니다. 시전 시 자신에게 취약(2초)을 부여합니다."
+tier: "Common"
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "damage"
+excludeValueKeys:
+  - "hits"
+valuePercentBoosts:
+  damage: 0.55
+extraEffect:
+  effectId: "Vulnerable"
+  stack: 1
+  duration: 2.0

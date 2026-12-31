@@ -1,0 +1,15 @@
+upgradeId: "combo_light_guard"
+displayName: "기민한 방비"
+description: "스태미나 소모량이 1 감소하고 시전 시 방어도 4를 추가로 얻습니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+minCost: 3
+costDelta: -1
+extraShield: 4

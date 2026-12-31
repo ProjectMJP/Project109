@@ -1,0 +1,19 @@
+upgradeId: "combo_light_tempo"
+displayName: "신속한 경량화"
+description: "스태미나 소모량이 1 감소하고 시전 시 강철의 호흡(스태미나 회복 속도 +25%, 2초)을 얻습니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+  - "Skill"
+  - "Power"
+excludeTags:
+  - "Unplayable"
+  - "Echo"
+minCost: 3
+costDelta: -1
+extraEffect:
+  effectId: "SteelBreath"
+  stack: 1
+  duration: 2.0

@@ -1,0 +1,22 @@
+upgradeId: "combo_power_tempo"
+displayName: "연격의 호흡"
+description: "기본 피해량이 25% 증가하고 시전 시 강철의 호흡(스태미나 회복 속도 +25%, 2초)을 얻습니다."
+tier: "Rare"
+isCombo: true
+weight: 1.0
+allowedCardTypes:
+  - "Attack"
+requiredValueKeys:
+  - "damage"
+excludeValueKeys:
+  - "hits"
+excludeTags:
+  - "Unplayable"
+  - "Echo"
+minCost: 1
+valuePercentBoosts:
+  damage: 0.25
+extraEffect:
+  effectId: "SteelBreath"
+  stack: 1
+  duration: 2.0
