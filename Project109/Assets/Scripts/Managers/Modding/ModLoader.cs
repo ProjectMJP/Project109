@@ -1016,7 +1016,7 @@ public class ModLoader
                     continue;
                 }
 
-                if (!incoming.TryResolveProbabilities(out _, out _, out _))
+                if (!incoming.TryResolveProbabilities(out _, out _, out _, out _))
                 {
                     Debug.LogWarning($"[ModLoader] 카드 강화 확률 프로필 '{rawKey}'의 가중치 합계가 0 이하이므로 무시됩니다: {filePath}");
                     continue;

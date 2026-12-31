@@ -104,6 +104,36 @@ public static class CardUpgradePreviewFormatter
             }
         }
 
+        if (option.extraShield > 0)
+        {
+            string format = LocalizationManager.GetOrDefault("upgrade.preview.extraShield", "방어도 +{0}");
+            details.Add(string.Format(format, option.extraShield));
+        }
+
+        if (option.extraStamina > 0)
+        {
+            string format = LocalizationManager.GetOrDefault("upgrade.preview.extraStamina", "스태미나 +{0}");
+            details.Add(string.Format(format, option.extraStamina));
+        }
+
+        if (option.extraDraw > 0)
+        {
+            string format = LocalizationManager.GetOrDefault("upgrade.preview.extraDraw", "카드 {0}장 드로우");
+            details.Add(string.Format(format, option.extraDraw));
+        }
+
+        if (option.addTags != null && option.addTags.Count > 0)
+        {
+            string tagFormat = LocalizationManager.GetOrDefault("upgrade.preview.addTag", "[{0}]");
+            for (int i = 0; i < option.addTags.Count; i++)
+            {
+                string tagId = option.addTags[i];
+                if (string.IsNullOrEmpty(tagId) || ContainsTagIgnoreCase(cardData.defaultTags, tagId)) continue;
+                string tagLabel = GetLocalizedTagLabel(tagId);
+                details.Add(string.Format(tagFormat, tagLabel));
+            }
+        }
+
         if (option.extraEffect != null && !string.IsNullOrEmpty(option.extraEffect.effectId))
         {
             string effectName = option.extraEffect.effectId;
@@ -188,6 +218,40 @@ public static class CardUpgradePreviewFormatter
         };
 
         return LocalizationManager.GetOrDefault($"stat.{key}", fallback);
+    }
+
+    private static string GetLocalizedTagLabel(string tagId)
+    {
+        if (string.IsNullOrEmpty(tagId)) return string.Empty;
+
+        string fallback = tagId switch
+        {
+            "Preserve" => "보존",
+            "Echo" => "메아리",
+            "Exhaust" => "소멸",
+            "Ethereal" => "휘발",
+            "SingleUse" => "일회성",
+            "Single_use" => "일회성",
+            "Destroy" => "파괴",
+            "Finale" => "피날레",
+            "Unplayable" => "사용 불가",
+            _ => tagId
+        };
+
+        return LocalizationManager.GetOrDefault($"upgrade.preview.tag.{tagId}", fallback);
+    }
+
+    private static bool ContainsTagIgnoreCase(IReadOnlyList<string> tags, string tagId)
+    {
+        if (tags == null || string.IsNullOrEmpty(tagId)) return false;
+        for (int i = 0; i < tags.Count; i++)
+        {
+            if (string.Equals(tags[i], tagId, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static string FormatSeconds(float seconds)

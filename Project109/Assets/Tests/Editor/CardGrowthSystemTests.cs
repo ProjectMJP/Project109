@@ -1241,15 +1241,17 @@ public class CardGrowthSystemTests
 
         Assert.IsTrue(ModLoader.Instance.CardUpgradeRateTable.TryGetProfile("forge", out var forge));
         Assert.AreEqual(3, forge.choiceCount);
-        Assert.IsTrue(forge.TryResolveProbabilities(out float fCom, out float fRare, out float fUniq));
+        Assert.IsTrue(forge.TryResolveProbabilities(out float fCom, out float fCombo, out float fRare, out float fUniq));
         Assert.AreEqual(0.65f, fCom, 0.0001f);
+        Assert.AreEqual(0f, fCombo, 0.0001f);
         Assert.AreEqual(0.25f, fRare, 0.0001f);
         Assert.AreEqual(0.10f, fUniq, 0.0001f);
 
         Assert.IsTrue(ModLoader.Instance.CardUpgradeRateTable.TryGetProfile("altar", out var altar));
         Assert.AreEqual(3, altar.choiceCount);
-        Assert.IsTrue(altar.TryResolveProbabilities(out float aCom, out float aRare, out float aUniq));
+        Assert.IsTrue(altar.TryResolveProbabilities(out float aCom, out float aCombo, out float aRare, out float aUniq));
         Assert.AreEqual(0.20f, aCom, 0.0001f);
+        Assert.AreEqual(0f, aCombo, 0.0001f);
         Assert.AreEqual(0.50f, aRare, 0.0001f);
         Assert.AreEqual(0.30f, aUniq, 0.0001f);
 
@@ -2126,6 +2128,279 @@ public class CardGrowthSystemTests
             $"Forge(3슬롯 최소1개): U={fUniqRate:P2}(이론 27.10%) R+={fRarePlusRate:P2}(이론 72.54%) | " +
             $"Altar(3슬롯 최소1개): U={aUniqRate:P2}(이론 65.70%) R+={aRarePlusRate:P2}(이론 99.20%) | " +
             $"공용옵션={loadedUpgrades.Count}종(미매칭: {(deadOptions.Count > 0 ? string.Join(",", deadOptions) : "없음")}) | 시그니처={signatureOptions.Count}종 전수검증OK");
+    }
+
+    // [193-1] 4버킷(Common/Combo/Rare/Unique) 기본값·독립 라우팅·빈 버킷 폴백 순서 전수 검증
+    [Test]
+    public void Card_RollBranchUpgradeChoices_FourBuckets_RoutesComboSeparatelyAndAppliesExactFallbacks()
+    {
+        CardUpgradeRateTableData defaults = CardUpgradeRateTableData.CreateDefault();
+        Assert.IsTrue(defaults.TryGetProfile("forge", out var defForge));
+        Assert.IsTrue(defForge.TryResolveProbabilities(out float dfC, out float dfM, out float dfR, out float dfU));
+        Assert.AreEqual(0.78f, dfC, 0.0001f);
+        Assert.AreEqual(0.08f, dfM, 0.0001f);
+        Assert.AreEqual(0.11f, dfR, 0.0001f);
+        Assert.AreEqual(0.03f, dfU, 0.0001f);
+
+        Assert.IsTrue(defaults.TryGetProfile("altar", out var defAltar));
+        Assert.IsTrue(defAltar.TryResolveProbabilities(out float daC, out float daM, out float daR, out float daU));
+        Assert.AreEqual(0.30f, daC, 0.0001f);
+        Assert.AreEqual(0.15f, daM, 0.0001f);
+        Assert.AreEqual(0.35f, daR, 0.0001f);
+        Assert.AreEqual(0.20f, daU, 0.0001f);
+
+        CardData data = CreateTestBranchCardData("테스트_4버킷", withSpecialBranch: false, stamina: 4);
+        Card card = new Card(data, null, null, 710, bindCharacterEvents: false);
+        _createdCards.Add(card);
+
+        CardUpgradeOptionData cOpt = new CardUpgradeOptionData { upgradeId = "c_1", displayName = "일반", tier = CardUpgradeTier.Common, extraShield = 2 };
+        CardUpgradeOptionData mOpt = new CardUpgradeOptionData { upgradeId = "m_1", displayName = "합성", tier = CardUpgradeTier.Rare, isCombo = true, extraDraw = 1 };
+        CardUpgradeOptionData rOpt = new CardUpgradeOptionData { upgradeId = "r_1", displayName = "희귀", tier = CardUpgradeTier.Rare, extraStamina = 1 };
+        CardUpgradeOptionData uOpt = new CardUpgradeOptionData { upgradeId = "u_1", displayName = "유니크", tier = CardUpgradeTier.Unique, duplicateCard = true };
+
+        // 1. Combo는 tier:Rare지만 Combo 100% 지정 시 최우선 선택되며 ★ 배지(IsRareOrUnique) 체계 유지
+        var fullPool = new Dictionary<string, CardUpgradeOptionData> { ["c_1"] = cOpt, ["m_1"] = mOpt, ["r_1"] = rOpt, ["u_1"] = uOpt };
+        var comboPick = Card.RollBranchUpgradeChoices(card, 42, choiceCount: 1, genericPoolOverride: fullPool, customRareChance: 0f, customUniqueChance: 0f, customComboChance: 1f);
+        Assert.AreEqual(1, comboPick.Count);
+        Assert.AreEqual("m_1", comboPick[0].UpgradeId);
+        Assert.AreEqual(CardUpgradeTier.Rare, comboPick[0].Tier);
+        Assert.IsTrue(comboPick[0].option.IsRareOrUnique);
+
+        // 2. Combo 빈 버킷 → Rare → Common (Unique 승격 없음)
+        var noComboPool = new Dictionary<string, CardUpgradeOptionData> { ["c_1"] = cOpt, ["r_1"] = rOpt, ["u_1"] = uOpt };
+        var comboFallback = Card.RollBranchUpgradeChoices(card, 42, choiceCount: 3, genericPoolOverride: noComboPool, customRareChance: 0f, customUniqueChance: 0f, customComboChance: 1f);
+        Assert.AreEqual(2, comboFallback.Count, "Combo 폴백은 Rare → Common 순서이며 Unique로 상향 승격되지 않아야 합니다.");
+        Assert.AreEqual("r_1", comboFallback[0].UpgradeId);
+        Assert.AreEqual("c_1", comboFallback[1].UpgradeId);
+
+        // 3. Rare 빈 버킷 → Combo → Common (Unique 승격 없음)
+        var noRarePool = new Dictionary<string, CardUpgradeOptionData> { ["c_1"] = cOpt, ["m_1"] = mOpt, ["u_1"] = uOpt };
+        var rareFallback = Card.RollBranchUpgradeChoices(card, 42, choiceCount: 3, genericPoolOverride: noRarePool, customRareChance: 1f, customUniqueChance: 0f, customComboChance: 0f);
+        Assert.AreEqual(2, rareFallback.Count, "Rare 폴백은 Combo → Common 순서이며 Unique로 상향 승격되지 않아야 합니다.");
+        Assert.AreEqual("m_1", rareFallback[0].UpgradeId);
+        Assert.AreEqual("c_1", rareFallback[1].UpgradeId);
+
+        // 4. Unique 빈 버킷 → Rare → Combo → Common
+        var noUniquePool = new Dictionary<string, CardUpgradeOptionData> { ["c_1"] = cOpt, ["m_1"] = mOpt, ["r_1"] = rOpt };
+        var uniqueFallback = Card.RollBranchUpgradeChoices(card, 42, choiceCount: 3, genericPoolOverride: noUniquePool, customRareChance: 0f, customUniqueChance: 1f, customComboChance: 0f);
+        Assert.AreEqual(3, uniqueFallback.Count);
+        Assert.AreEqual("r_1", uniqueFallback[0].UpgradeId);
+        Assert.AreEqual("m_1", uniqueFallback[1].UpgradeId);
+        Assert.AreEqual("c_1", uniqueFallback[2].UpgradeId);
+
+        // 5. Common 빈 버킷 → Combo → Rare → Unique
+        var noCommonPool = new Dictionary<string, CardUpgradeOptionData> { ["m_1"] = mOpt, ["r_1"] = rOpt, ["u_1"] = uOpt };
+        var commonFallback = Card.RollBranchUpgradeChoices(card, 42, choiceCount: 3, genericPoolOverride: noCommonPool, customRareChance: 0f, customUniqueChance: 0f, customComboChance: 0f);
+        Assert.AreEqual(3, commonFallback.Count);
+        Assert.AreEqual("m_1", commonFallback[0].UpgradeId);
+        Assert.AreEqual("r_1", commonFallback[1].UpgradeId);
+        Assert.AreEqual("u_1", commonFallback[2].UpgradeId);
+    }
+
+    // [193-1] valueDeltas 0 하한 클램핑 및 클램핑 후 무변화(0→0) 제외 검증
+    [Test]
+    public void CardUpgradeOptionData_ValueDeltas_ClampsFloorAtZeroAndFiltersZeroDelta()
+    {
+        CardUpgradeOptionData negativeDeltaOpt = new CardUpgradeOptionData
+        {
+            upgradeId = "test_neg_delta",
+            tier = CardUpgradeTier.Common,
+            valueDeltas = new Dictionary<string, float> { { "damage", -5f } }
+        };
+
+        CardData lowDmg = new CardData { cardName = "저피해", cardType = "Attack", stamina = 3, baseValues = new Dictionary<string, float> { { "damage", 2f } } };
+        CardData zeroDmg = new CardData { cardName = "무피해", cardType = "Skill", stamina = 3, baseValues = new Dictionary<string, float>() };
+        CardData highDmg = new CardData { cardName = "고피해", cardType = "Attack", stamina = 3, baseValues = new Dictionary<string, float> { { "damage", 10f } } };
+
+        Assert.AreEqual(0f, negativeDeltaOpt.ComputeEffectiveValue(lowDmg, "damage", 2f), 0.0001f);
+        Assert.IsTrue(negativeDeltaOpt.HasEffectiveChange(lowDmg));
+
+        Assert.AreEqual(0f, negativeDeltaOpt.ComputeEffectiveValue(zeroDmg, "damage", 0f), 0.0001f);
+        Assert.IsFalse(negativeDeltaOpt.HasEffectiveChange(zeroDmg), "클램핑 후 0→0 무변화 옵션은 후보에서 제외되어야 합니다.");
+
+        Assert.AreEqual(5f, negativeDeltaOpt.ComputeEffectiveValue(highDmg, "damage", 10f), 0.0001f);
+        Assert.IsTrue(negativeDeltaOpt.HasEffectiveChange(highDmg));
+    }
+
+    // [193-1] Card.GetDescription() 하단 강화 줄 일괄 '+' 제거 및 긍정/패널티 부호·색상·태그 문맥 분기 검증
+    [Test]
+    public void Card_GetDescription_FormatsPositivePenaltySignsAndTagsWithoutLeadingPlus()
+    {
+        var backupEffects = new Dictionary<string, EffectData>(ModLoader.Instance.EffectDatabase);
+        string prevLang = LocalizationManager.CurrentLanguage;
+        try
+        {
+            LocalizationManager.LoadFromModDirectory(Path.Combine(Application.streamingAssetsPath, "Mods", "Core"));
+            LocalizationManager.CurrentLanguage = "ko";
+            ModLoader.Instance.EffectDatabase["Vulnerable"] = new EffectData
+            {
+                effectName = "Vulnerable",
+                displayName = "취약",
+                effectType = EffectType.Debuff
+            };
+
+            CardData cardData = new CardData
+            {
+                cardName = "테스트_부호분기",
+                displayName = "테스트_부호분기",
+                cardType = "Attack",
+                stamina = 4,
+                description = "피해 10"
+            };
+
+            CardUpgradeOptionData penaltyOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "penalty_combo_test",
+                tier = CardUpgradeTier.Rare,
+                isCombo = true,
+                addTags = new List<string> { "Exhaust" },
+                extraEffect = new CardUpgradeExtraEffectData { effectId = "Vulnerable", stack = 1, duration = 2f },
+                extraStatModifiers = new List<CardUpgradeStatModifierData>
+                {
+                    new CardUpgradeStatModifierData { statKey = "StaminaRegen", op = "Percent", value = -0.10f, lifetime = "DurationSeconds", duration = 3f },
+                    new CardUpgradeStatModifierData { statKey = "MoveStaminaCost", op = "Flat", value = 1f, lifetime = "DurationSeconds", duration = 2f }
+                }
+            };
+            CardUpgradeOptionData bonusOpt = new CardUpgradeOptionData
+            {
+                upgradeId = "bonus_combo_test",
+                tier = CardUpgradeTier.Rare,
+                isCombo = true,
+                addTags = new List<string> { "Preserve" },
+                extraShield = 4,
+                extraStamina = 1,
+                extraDraw = 1,
+                extraStatModifiers = new List<CardUpgradeStatModifierData>
+                {
+                    new CardUpgradeStatModifierData { statKey = "MoveStaminaCost", op = "Flat", value = -1f, lifetime = "UntilNextTurnStart" }
+                }
+            };
+
+            var pool = new Dictionary<string, CardUpgradeOptionData>
+            {
+                [penaltyOpt.upgradeId] = penaltyOpt,
+                [bonusOpt.upgradeId] = bonusOpt
+            };
+
+            Card penaltyCard = new Card(cardData, null, null, 720, bindCharacterEvents: false);
+            _createdCards.Add(penaltyCard);
+            Assert.IsTrue(penaltyCard.ApplyBranchUpgrade(penaltyOpt.upgradeId, pool));
+            string penaltyDesc = penaltyCard.GetDescription();
+            StringAssert.DoesNotContain("+[cardtag.Exhaust]", penaltyDesc);
+            StringAssert.DoesNotContain("+[소멸]", penaltyDesc);
+            StringAssert.DoesNotContain("+스태미나 회복 속도 -10%", penaltyDesc);
+            StringAssert.DoesNotContain("+취약", penaltyDesc);
+            StringAssert.Contains("[cardtag.Exhaust]", penaltyDesc);
+            StringAssert.Contains("스태미나 회복 속도 -10% (3초)", penaltyDesc);
+            StringAssert.Contains("취약 (2초)", penaltyDesc);
+            StringAssert.Contains("이동 비용 +1 (2초)", penaltyDesc);
+            StringAssert.Contains("#FF8A80", penaltyDesc);
+
+            Card bonusCard = new Card(cardData, null, null, 721, bindCharacterEvents: false);
+            _createdCards.Add(bonusCard);
+            Assert.IsTrue(bonusCard.ApplyBranchUpgrade(bonusOpt.upgradeId, pool));
+            string bonusDesc = bonusCard.GetDescription();
+            StringAssert.DoesNotContain("+방어도 +4", bonusDesc);
+            StringAssert.Contains("+[cardtag.Preserve]", bonusDesc);
+            StringAssert.Contains("방어도 +4", bonusDesc);
+            StringAssert.Contains("스태미나 +1", bonusDesc);
+            StringAssert.Contains("카드 1장 드로우", bonusDesc);
+            StringAssert.Contains("이동 비용 -1", bonusDesc);
+            StringAssert.Contains("#8BE9FD", bonusDesc);
+            StringAssert.DoesNotContain("#FF8A80", bonusDesc);
+        }
+        finally
+        {
+            ModLoader.Instance.EffectDatabase.Clear();
+            foreach (var kvp in backupEffects)
+            {
+                ModLoader.Instance.EffectDatabase[kvp.Key] = kvp.Value;
+            }
+            LocalizationManager.CurrentLanguage = prevLang;
+        }
+    }
+
+    // [193-1] CardUpgradePreviewFormatter 누락 항목(addTags, extraDraw, extraShield, extraStamina) 출력 및 기본 태그 중복 생략 검증
+    [Test]
+    public void CardUpgradePreviewFormatter_FormatsAddTagsExtraDrawShieldAndStamina()
+    {
+        CardData cardData = new CardData
+        {
+            cardName = "테스트_미리보기보강",
+            cardType = "Skill",
+            stamina = 3,
+            defaultTags = new List<string> { "Preserve" }
+        };
+        CardUpgradeOptionData option = new CardUpgradeOptionData
+        {
+            upgradeId = "fmt_extra_fields",
+            displayName = "복합 보강",
+            description = "테스트 복합 강화",
+            tier = CardUpgradeTier.Rare,
+            isCombo = true,
+            extraShield = 6,
+            extraStamina = 1,
+            extraDraw = 2,
+            addTags = new List<string> { "Preserve", "Exhaust" }
+        };
+
+        string result = CardUpgradePreviewFormatter.BuildPreviewDescription(option, cardData);
+        StringAssert.Contains("방어도 +6", result);
+        StringAssert.Contains("스태미나 +1", result);
+        StringAssert.Contains("카드 2장 드로우", result);
+        StringAssert.Contains("[소멸]", result);
+        StringAssert.DoesNotContain("+[소멸]", result);
+        StringAssert.DoesNotContain("[보존]", result, "카드 기본 태그에 이미 포함된 태그는 중복 출력하지 않아야 합니다.");
+    }
+
+    // [193-1] 4필드(comboWeight 포함) YAML 역직렬화 및 Combo 버킷 실추첨 반영 검증
+    [Test]
+    public void CardUpgradeRatesYaml_FourBucketComboWeight_LoadsAndOverridesCorrectly()
+    {
+        string tempModDir = Path.Combine(Path.GetTempPath(), "p109_rates4_test_" + Guid.NewGuid().ToString("N"));
+        string tempBalanceDir = Path.Combine(tempModDir, "YAML", "Balance");
+        try
+        {
+            Directory.CreateDirectory(tempBalanceDir);
+            File.WriteAllText(
+                Path.Combine(tempBalanceDir, "card_upgrade_rates.yaml"),
+                "profiles:\n  forge:\n    choiceCount: 3\n    commonWeight: 0\n    comboWeight: 100\n    rareWeight: 0\n    uniqueWeight: 0\n  altar:\n    choiceCount: 3\n    commonWeight: 30\n    comboWeight: 15\n    rareWeight: 35\n    uniqueWeight: 20\n",
+                new System.Text.UTF8Encoding(false));
+
+            ModLoader.Instance.LoadCardUpgradeRatesFromPath(tempBalanceDir);
+
+            Assert.IsTrue(ModLoader.Instance.CardUpgradeRateTable.TryGetProfile("altar", out var altar));
+            Assert.IsTrue(altar.TryResolveProbabilities(out float aC, out float aM, out float aR, out float aU));
+            Assert.AreEqual(0.30f, aC, 0.0001f);
+            Assert.AreEqual(0.15f, aM, 0.0001f);
+            Assert.AreEqual(0.35f, aR, 0.0001f);
+            Assert.AreEqual(0.20f, aU, 0.0001f);
+
+            var pool = CreateTestGenericPool();
+            pool["combo_test"] = new CardUpgradeOptionData
+            {
+                upgradeId = "combo_test",
+                displayName = "테스트 합성",
+                tier = CardUpgradeTier.Rare,
+                isCombo = true,
+                extraDraw = 1
+            };
+            CardData cardData = CreateTestBranchCardData("테스트_콤보YAML", withSpecialBranch: false, stamina: 4);
+            Card card = new Card(cardData, null, null, 730, bindCharacterEvents: false);
+            _createdCards.Add(card);
+
+            var rolled = Card.RollBranchUpgradeChoices(card, stageSeed: 123, isHighTierAltar: false, choiceCount: 1, genericPoolOverride: pool);
+            Assert.AreEqual(1, rolled.Count);
+            Assert.AreEqual("combo_test", rolled[0].UpgradeId);
+            Assert.IsTrue(rolled[0].option.isCombo);
+        }
+        finally
+        {
+            if (Directory.Exists(tempModDir))
+            {
+                Directory.Delete(tempModDir, recursive: true);
+            }
+        }
     }
 
     private static void AssertUniformWithinRarity(

@@ -119,12 +119,12 @@ public class ModIntegrityEditTests
             Assert.IsTrue(rateTable.TryGetProfile(CardUpgradeRateTableData.ForgeProfileKey, out CardUpgradeRateProfileData forgeProfile),
                 "card_upgrade_rates.yaml에 'forge' 프로필이 필요합니다.");
             Assert.Greater(forgeProfile.choiceCount, 0, "forge 프로필 choiceCount는 1 이상이어야 합니다.");
-            Assert.IsTrue(forgeProfile.TryResolveProbabilities(out _, out _, out _), "forge 프로필 가중치 합계는 0보다 커야 합니다.");
+            Assert.IsTrue(forgeProfile.TryResolveProbabilities(out _, out _, out _, out _), "forge 프로필 가중치 합계는 0보다 커야 합니다.");
 
             Assert.IsTrue(rateTable.TryGetProfile(CardUpgradeRateTableData.AltarProfileKey, out CardUpgradeRateProfileData altarProfile),
                 "card_upgrade_rates.yaml에 'altar' 프로필이 필요합니다.");
             Assert.Greater(altarProfile.choiceCount, 0, "altar 프로필 choiceCount는 1 이상이어야 합니다.");
-            Assert.IsTrue(altarProfile.TryResolveProbabilities(out _, out _, out _), "altar 프로필 가중치 합계는 0보다 커야 합니다.");
+            Assert.IsTrue(altarProfile.TryResolveProbabilities(out _, out _, out _, out _), "altar 프로필 가중치 합계는 0보다 커야 합니다.");
         }
         catch (Exception e)
         {

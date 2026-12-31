@@ -11,6 +11,8 @@ public class CardUpgradeRateProfileData
 {
     public int choiceCount { get; set; } = 3;
     public float commonWeight { get; set; } = 65f;
+    // 기존 3필드 YAML(및 comboWeight 생략 유저 모드 오버라이드) 하위 호환을 위해 프로퍼티 기본값은 0으로 유지합니다.
+    public float comboWeight { get; set; } = 0f;
     public float rareWeight { get; set; } = 25f;
     public float uniqueWeight { get; set; } = 10f;
 
@@ -19,22 +21,25 @@ public class CardUpgradeRateProfileData
         return choiceCount > 0 ? choiceCount : fallback;
     }
 
-    public bool TryResolveProbabilities(out float pCommon, out float pRare, out float pUnique)
+    public bool TryResolveProbabilities(out float pCommon, out float pCombo, out float pRare, out float pUnique)
     {
         float wCommon = Mathf.Max(0f, commonWeight);
+        float wCombo = Mathf.Max(0f, comboWeight);
         float wRare = Mathf.Max(0f, rareWeight);
         float wUnique = Mathf.Max(0f, uniqueWeight);
-        float total = wCommon + wRare + wUnique;
+        float total = wCommon + wCombo + wRare + wUnique;
 
         if (total <= 0.0001f)
         {
             pCommon = 0f;
+            pCombo = 0f;
             pRare = 0f;
             pUnique = 0f;
             return false;
         }
 
         pCommon = wCommon / total;
+        pCombo = wCombo / total;
         pRare = wRare / total;
         pUnique = wUnique / total;
         return true;
@@ -46,6 +51,7 @@ public class CardUpgradeRateProfileData
         {
             choiceCount = choiceCount,
             commonWeight = commonWeight,
+            comboWeight = comboWeight,
             rareWeight = rareWeight,
             uniqueWeight = uniqueWeight
         };
@@ -101,16 +107,18 @@ public class CardUpgradeRateTableData
                 [ForgeProfileKey] = new CardUpgradeRateProfileData
                 {
                     choiceCount = 3,
-                    commonWeight = 65f,
-                    rareWeight = 25f,
-                    uniqueWeight = 10f
+                    commonWeight = 78f,
+                    comboWeight = 8f,
+                    rareWeight = 11f,
+                    uniqueWeight = 3f
                 },
                 [AltarProfileKey] = new CardUpgradeRateProfileData
                 {
                     choiceCount = 3,
-                    commonWeight = 20f,
-                    rareWeight = 50f,
-                    uniqueWeight = 30f
+                    commonWeight = 30f,
+                    comboWeight = 15f,
+                    rareWeight = 35f,
+                    uniqueWeight = 20f
                 }
             }
         };

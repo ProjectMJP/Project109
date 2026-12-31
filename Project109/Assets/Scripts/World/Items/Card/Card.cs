@@ -621,7 +621,8 @@ public class Card : IDescribable, ILuaOwnedResource
                 }
             }
 
-            List<string> appended = null;
+            List<string> bonusItems = null;
+            List<string> penaltyItems = null;
 
             if (upgrade.addTags != null)
             {
@@ -635,42 +636,63 @@ public class Card : IDescribable, ILuaOwnedResource
                          (!string.IsNullOrEmpty(tagLabel) && resolved.IndexOf(tagLabel, StringComparison.Ordinal) >= 0));
                     if (!string.IsNullOrEmpty(tagLabel) && !alreadyMentioned)
                     {
-                        appended ??= new List<string>();
-                        appended.Add(tagKeyword);
+                        if (IsPenaltyCardTag(tagId))
+                        {
+                            penaltyItems ??= new List<string>();
+                            penaltyItems.Add(tagKeyword);
+                        }
+                        else
+                        {
+                            bonusItems ??= new List<string>();
+                            bonusItems.Add($"+{tagKeyword}");
+                        }
                     }
                 }
             }
 
             if (upgrade.extraShield > 0)
             {
-                appended ??= new List<string>();
-                appended.Add($"방어도 +{upgrade.extraShield}");
+                bonusItems ??= new List<string>();
+                bonusItems.Add($"방어도 +{upgrade.extraShield}");
             }
             if (upgrade.extraStamina > 0)
             {
-                appended ??= new List<string>();
-                appended.Add($"스태미나 +{upgrade.extraStamina}");
+                bonusItems ??= new List<string>();
+                bonusItems.Add($"스태미나 +{upgrade.extraStamina}");
             }
             if (upgrade.extraDraw > 0)
             {
-                appended ??= new List<string>();
-                appended.Add($"카드 {upgrade.extraDraw}장 드로우");
+                bonusItems ??= new List<string>();
+                bonusItems.Add($"카드 {upgrade.extraDraw}장 드로우");
             }
             if (upgrade.extraEffect != null && !string.IsNullOrEmpty(upgrade.extraEffect.effectId))
             {
                 string effectName = upgrade.extraEffect.effectId;
+                bool isDebuff = false;
                 if (ModLoader.Instance != null &&
                     ModLoader.Instance.EffectDatabase != null &&
                     ModLoader.Instance.EffectDatabase.TryGetValue(upgrade.extraEffect.effectId, out EffectData effData) &&
-                    effData != null && !string.IsNullOrEmpty(effData.LocalizedName))
+                    effData != null)
                 {
-                    effectName = effData.LocalizedName;
+                    if (!string.IsNullOrEmpty(effData.LocalizedName))
+                    {
+                        effectName = effData.LocalizedName;
+                    }
+                    isDebuff = effData.effectType == EffectType.Debuff;
                 }
                 string effectSummary = upgrade.extraEffect.duration > 0f
                     ? $"{effectName} ({FormatUpgradeSeconds(upgrade.extraEffect.duration)})"
                     : effectName;
-                appended ??= new List<string>();
-                appended.Add(effectSummary);
+                if (isDebuff)
+                {
+                    penaltyItems ??= new List<string>();
+                    penaltyItems.Add(effectSummary);
+                }
+                else
+                {
+                    bonusItems ??= new List<string>();
+                    bonusItems.Add(effectSummary);
+                }
             }
             if (upgrade.extraStatModifiers != null && upgrade.extraStatModifiers.Count > 0)
             {
@@ -690,16 +712,41 @@ public class Card : IDescribable, ILuaOwnedResource
                     string modSummary = isDuration
                         ? $"{statLabel} {deltaText} ({FormatUpgradeSeconds(mod.duration)})"
                         : $"{statLabel} {deltaText}";
-                    appended ??= new List<string>();
-                    appended.Add(modSummary);
+                    // 이동 비용(MoveStaminaCost)은 증가가 패널티, 감소가 이득입니다.
+                    bool isPenaltyMod = string.Equals(mod.statKey, "MoveStaminaCost", StringComparison.OrdinalIgnoreCase)
+                        ? mod.value > 0f
+                        : mod.value < 0f;
+                    if (isPenaltyMod)
+                    {
+                        penaltyItems ??= new List<string>();
+                        penaltyItems.Add(modSummary);
+                    }
+                    else
+                    {
+                        bonusItems ??= new List<string>();
+                        bonusItems.Add(modSummary);
+                    }
                 }
             }
 
-            if (appended != null && appended.Count > 0)
+            List<string> segments = null;
+            if (bonusItems != null && bonusItems.Count > 0)
             {
+                segments ??= new List<string>(2);
+                segments.Add($"<color=#8BE9FD>{string.Join(" · ", bonusItems)}</color>");
+            }
+            if (penaltyItems != null && penaltyItems.Count > 0)
+            {
+                segments ??= new List<string>(2);
+                segments.Add($"<color=#FF8A80>{string.Join(" · ", penaltyItems)}</color>");
+            }
+
+            if (segments != null && segments.Count > 0)
+            {
+                string suffix = string.Join(" · ", segments);
                 resolved = string.IsNullOrEmpty(resolved)
-                    ? string.Join(", ", appended)
-                    : $"{resolved}\n<color=#8BE9FD>+{string.Join(" · ", appended)}</color>";
+                    ? suffix
+                    : $"{resolved}\n{suffix}";
             }
         }
 
@@ -713,6 +760,20 @@ public class Card : IDescribable, ILuaOwnedResource
         return string.Format(format, numText);
     }
 
+    private static bool IsPenaltyCardTag(string tagName)
+    {
+        return tagName switch
+        {
+            "Exhaust" => true,
+            "Ethereal" => true,
+            "SingleUse" => true,
+            "Single_use" => true,
+            "Destroy" => true,
+            "Unplayable" => true,
+            _ => false
+        };
+    }
+
     private static string GetKoreanTagLabel(string tagName)
     {
         return tagName switch
@@ -722,6 +783,8 @@ public class Card : IDescribable, ILuaOwnedResource
             "Exhaust" => "소멸",
             "Ethereal" => "휘발",
             "SingleUse" => "일회성",
+            "Single_use" => "일회성",
+            "Destroy" => "파괴",
             "Finale" => "피날레",
             "Unplayable" => "사용 불가",
             _ => tagName
@@ -1047,13 +1110,23 @@ public class Card : IDescribable, ILuaOwnedResource
         }
     }
 
-    public const float DefaultForgeCommonChance = 0.65f;
-    public const float DefaultForgeRareChance = 0.25f;
-    public const float DefaultForgeUniqueChance = 0.10f;
+    public const float DefaultForgeCommonChance = 0.78f;
+    public const float DefaultForgeComboChance = 0.08f;
+    public const float DefaultForgeRareChance = 0.11f;
+    public const float DefaultForgeUniqueChance = 0.03f;
 
-    public const float DefaultAltarCommonChance = 0.20f;
-    public const float DefaultAltarRareChance = 0.50f;
-    public const float DefaultAltarUniqueChance = 0.30f;
+    public const float DefaultAltarCommonChance = 0.30f;
+    public const float DefaultAltarComboChance = 0.15f;
+    public const float DefaultAltarRareChance = 0.35f;
+    public const float DefaultAltarUniqueChance = 0.20f;
+
+    private enum UpgradeRollBucket
+    {
+        Common = 0,
+        Combo = 1,
+        Rare = 2,
+        Unique = 3
+    }
 
     private readonly struct UpgradeCandidate
     {
@@ -1071,7 +1144,7 @@ public class Card : IDescribable, ILuaOwnedResource
 
     /// <summary>
     /// stageSeed 및 rerollSalt 기반으로 이 카드 인스턴스에 대한 1회 분기 강화 선택지(기본 3개)를 결정론적으로 추첨합니다.
-    /// 모든 슬롯이 개별 등급 확률(Common / Rare / Unique)을 독립적으로 굴리며,
+    /// 모든 슬롯이 개별 버킷 확률(Common / Combo / Rare / Unique)을 독립적으로 굴리며,
     /// 동적 퍼센트 배율 확정 및 버림 후 무변화(0 변화) 옵션은 자동으로 후보에서 제외됩니다.
     /// 동일 upgradeId라도 버림(floor) 적용 후 최종 표시 수치가 다르면 함께 등장할 수 있으며, 최종 수치가 동일하면 중복 차단됩니다.
     /// </summary>
@@ -1083,7 +1156,8 @@ public class Card : IDescribable, ILuaOwnedResource
         int rerollSalt = 0,
         IReadOnlyDictionary<string, CardUpgradeOptionData> genericPoolOverride = null,
         float? customRareChance = null,
-        float? customUniqueChance = null)
+        float? customUniqueChance = null,
+        float? customComboChance = null)
     {
         List<RolledUpgradeChoice> result = new List<RolledUpgradeChoice>();
         if (card == null || card.cardData == null || !card.CanUpgrade || choiceCount <= 0)
@@ -1132,37 +1206,43 @@ public class Card : IDescribable, ILuaOwnedResource
         System.Random rng = new System.Random(deterministicSeed);
 
         List<UpgradeCandidate> commonCandidates = new List<UpgradeCandidate>();
+        List<UpgradeCandidate> comboCandidates = new List<UpgradeCandidate>();
         List<UpgradeCandidate> rareCandidates = new List<UpgradeCandidate>();
         List<UpgradeCandidate> uniqueCandidates = new List<UpgradeCandidate>();
 
-        CollectEligibleCandidates(card.cardData, rawPoolOptions, commonCandidates, rareCandidates, uniqueCandidates);
-        CollectEligibleCandidates(card.cardData, rawSpecialOptions, commonCandidates, rareCandidates, uniqueCandidates);
+        CollectEligibleCandidates(card.cardData, rawPoolOptions, commonCandidates, comboCandidates, rareCandidates, uniqueCandidates);
+        CollectEligibleCandidates(card.cardData, rawSpecialOptions, commonCandidates, comboCandidates, rareCandidates, uniqueCandidates);
 
         OrderByWeightedDeterministic(commonCandidates, rng);
+        OrderByWeightedDeterministic(comboCandidates, rng);
         OrderByWeightedDeterministic(rareCandidates, rng);
         OrderByWeightedDeterministic(uniqueCandidates, rng);
 
-        ResolveSlotTierProbabilities(isHighTierAltar, customRareChance, customUniqueChance, out float pRare, out float pUnique);
+        ResolveSlotBucketProbabilities(isHighTierAltar, customRareChance, customUniqueChance, customComboChance, out float pCombo, out float pRare, out float pUnique);
 
         HashSet<string> usedKeys = new HashSet<string>(StringComparer.Ordinal);
         for (int slot = 0; slot < choiceCount; slot++)
         {
             double roll = rng.NextDouble();
-            CardUpgradeTier targetTier;
+            UpgradeRollBucket targetBucket;
             if (roll < pUnique)
             {
-                targetTier = CardUpgradeTier.Unique;
+                targetBucket = UpgradeRollBucket.Unique;
             }
             else if (roll < pUnique + pRare)
             {
-                targetTier = CardUpgradeTier.Rare;
+                targetBucket = UpgradeRollBucket.Rare;
+            }
+            else if (roll < pUnique + pRare + pCombo)
+            {
+                targetBucket = UpgradeRollBucket.Combo;
             }
             else
             {
-                targetTier = CardUpgradeTier.Common;
+                targetBucket = UpgradeRollBucket.Common;
             }
 
-            if (!TryPickFromTierWithFallback(targetTier, result, usedKeys, commonCandidates, rareCandidates, uniqueCandidates))
+            if (!TryPickFromBucketWithFallback(targetBucket, result, usedKeys, commonCandidates, comboCandidates, rareCandidates, uniqueCandidates))
             {
                 break;
             }
@@ -1175,6 +1255,7 @@ public class Card : IDescribable, ILuaOwnedResource
         CardData cardData,
         List<CardUpgradeOptionData> sourceOptions,
         List<UpgradeCandidate> commonBucket,
+        List<UpgradeCandidate> comboBucket,
         List<UpgradeCandidate> rareBucket,
         List<UpgradeCandidate> uniqueBucket)
     {
@@ -1198,12 +1279,21 @@ public class Card : IDescribable, ILuaOwnedResource
             // Efraimidis-Spirakis 순서상 원래 모듈의 1순위 선정 확률을 보존하면서 상이 수치 중복 등장을 상시 허용
             double baseWeight = Math.Max(0.05, opt.weight);
             double splitWeight = baseWeight / distinctRatios.Count;
-            List<UpgradeCandidate> targetBucket = opt.tier switch
+            // isCombo 옵션은 tier(예: Rare)와 ★ 배지 체계를 유지한 채 추첨 버킷만 Combo로 독립 분리합니다.
+            List<UpgradeCandidate> targetBucket;
+            if (opt.isCombo)
             {
-                CardUpgradeTier.Unique => uniqueBucket,
-                CardUpgradeTier.Rare => rareBucket,
-                _ => commonBucket
-            };
+                targetBucket = comboBucket;
+            }
+            else
+            {
+                targetBucket = opt.tier switch
+                {
+                    CardUpgradeTier.Unique => uniqueBucket,
+                    CardUpgradeTier.Rare => rareBucket,
+                    _ => commonBucket
+                };
+            }
 
             for (int r = 0; r < distinctRatios.Count; r++)
             {
@@ -1233,13 +1323,16 @@ public class Card : IDescribable, ILuaOwnedResource
         return 3;
     }
 
-    private static void ResolveSlotTierProbabilities(
+    private static void ResolveSlotBucketProbabilities(
         bool isHighTierAltar,
         float? customRareChance,
         float? customUniqueChance,
+        float? customComboChance,
+        out float pCombo,
         out float pRare,
         out float pUnique)
     {
+        float baseCombo = isHighTierAltar ? DefaultAltarComboChance : DefaultForgeComboChance;
         float baseRare = isHighTierAltar ? DefaultAltarRareChance : DefaultForgeRareChance;
         float baseUnique = isHighTierAltar ? DefaultAltarUniqueChance : DefaultForgeUniqueChance;
 
@@ -1249,46 +1342,58 @@ public class Card : IDescribable, ILuaOwnedResource
                 ? CardUpgradeRateTableData.AltarProfileKey
                 : CardUpgradeRateTableData.ForgeProfileKey;
             if (ModLoader.Instance.CardUpgradeRateTable.TryGetProfile(profileKey, out CardUpgradeRateProfileData profile) &&
-                profile.TryResolveProbabilities(out _, out float yamlRare, out float yamlUnique))
+                profile.TryResolveProbabilities(out _, out float yamlCombo, out float yamlRare, out float yamlUnique))
             {
+                baseCombo = yamlCombo;
                 baseRare = yamlRare;
                 baseUnique = yamlUnique;
             }
         }
 
+        bool hasCustomLegacyTier = customRareChance.HasValue || customUniqueChance.HasValue;
         pRare = UnityEngine.Mathf.Clamp01(customRareChance ?? baseRare);
         pUnique = UnityEngine.Mathf.Clamp01(customUniqueChance ?? baseUnique);
+        pCombo = UnityEngine.Mathf.Clamp01(customComboChance ?? (hasCustomLegacyTier ? 0f : baseCombo));
 
-        float sumUpper = pRare + pUnique;
+        float sumUpper = pUnique + pRare + pCombo;
         if (sumUpper > 1f)
         {
-            pRare /= sumUpper;
             pUnique /= sumUpper;
+            pRare /= sumUpper;
+            pCombo /= sumUpper;
         }
     }
 
-    private static bool TryPickFromTierWithFallback(
-        CardUpgradeTier targetTier,
+    private static bool TryPickFromBucketWithFallback(
+        UpgradeRollBucket targetBucket,
         List<RolledUpgradeChoice> result,
         HashSet<string> usedKeys,
         List<UpgradeCandidate> commonCandidates,
+        List<UpgradeCandidate> comboCandidates,
         List<UpgradeCandidate> rareCandidates,
         List<UpgradeCandidate> uniqueCandidates)
     {
-        switch (targetTier)
+        switch (targetBucket)
         {
-            case CardUpgradeTier.Unique:
+            case UpgradeRollBucket.Unique:
                 return TryAddFirstUnused(result, usedKeys, uniqueCandidates)
+                    || TryAddFirstUnused(result, usedKeys, rareCandidates)
+                    || TryAddFirstUnused(result, usedKeys, comboCandidates)
+                    || TryAddFirstUnused(result, usedKeys, commonCandidates);
+
+            case UpgradeRollBucket.Rare:
+                return TryAddFirstUnused(result, usedKeys, rareCandidates)
+                    || TryAddFirstUnused(result, usedKeys, comboCandidates)
+                    || TryAddFirstUnused(result, usedKeys, commonCandidates);
+
+            case UpgradeRollBucket.Combo:
+                return TryAddFirstUnused(result, usedKeys, comboCandidates)
                     || TryAddFirstUnused(result, usedKeys, rareCandidates)
                     || TryAddFirstUnused(result, usedKeys, commonCandidates);
 
-            case CardUpgradeTier.Rare:
-                return TryAddFirstUnused(result, usedKeys, rareCandidates)
-                    || TryAddFirstUnused(result, usedKeys, commonCandidates)
-                    || TryAddFirstUnused(result, usedKeys, uniqueCandidates);
-
             default:
                 return TryAddFirstUnused(result, usedKeys, commonCandidates)
+                    || TryAddFirstUnused(result, usedKeys, comboCandidates)
                     || TryAddFirstUnused(result, usedKeys, rareCandidates)
                     || TryAddFirstUnused(result, usedKeys, uniqueCandidates);
         }

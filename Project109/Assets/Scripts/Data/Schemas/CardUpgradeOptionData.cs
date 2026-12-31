@@ -77,6 +77,7 @@ public class CardUpgradeOptionData : IIdentifiable
     public string displayName { get; set; }
     public string description { get; set; }
     public CardUpgradeTier tier { get; set; } = CardUpgradeTier.Common;
+    public bool isCombo { get; set; } = false;
     public float weight { get; set; } = 1f;
 
     [YamlIgnore]
@@ -607,12 +608,15 @@ public class CardUpgradeOptionData : IIdentifiable
 
         if (anyPercentValueChanged || costChanged) return true;
 
-        // 3. 고정 수치 델타·오버라이드·타깃 키 델타 변화 확인
+        // 3. 고정 수치 델타·오버라이드·타깃 키 델타 변화 확인 (0 하한 클램핑 후 실제 변화량 검증)
         if (valueDeltas != null && valueDeltas.Count > 0)
         {
             foreach (var kvp in valueDeltas)
             {
-                if (Mathf.Abs(kvp.Value) > 0.0001f) return true;
+                if (Mathf.Abs(kvp.Value) <= 0.0001f) continue;
+                float beforeVal = (cardData.baseValues != null && cardData.baseValues.TryGetValue(kvp.Key, out float bv)) ? bv : 0f;
+                float afterVal = Mathf.Max(0f, beforeVal + kvp.Value);
+                if (Mathf.Abs(afterVal - beforeVal) > 0.0001f) return true;
             }
         }
 
@@ -713,7 +717,7 @@ public class CardUpgradeOptionData : IIdentifiable
 
         if (valueDeltas != null && valueDeltas.TryGetValue(valueKey, out float flatDelta))
         {
-            result += flatDelta;
+            result = Mathf.Max(0f, result + flatDelta);
         }
 
         if (UsesDynamicValuePercent && result > 0f)
