@@ -362,6 +362,7 @@ public class BattleManager : IInitializable, IDisposable
             InitCombatant(combatant);
 
         battleState = BattleState.Intro;
+        ApplyCombatGridVisibility(true, immediate: false);
 
         // UI 계층이 구독 중이면 인트로 연출 위임, 구독자가 없으면 기존 UIManager 확인 또는 즉시 전투 개시
         if (OnBattleIntroRequested != null)
@@ -1784,6 +1785,7 @@ public class BattleManager : IInitializable, IDisposable
 
         CleanupCombatants(preserveDyingEnemyVisuals: true);
         ResetBattleCameraState(preserveDeathFeedback: true);
+        ApplyCombatGridVisibility(false, immediate: false);
 
         // 상위 시스템에 전투 승리 알림 (RunManager가 맵 상태 복귀 및 보상 상자 스폰 처리)
         OnBattleWon?.Invoke();
@@ -1802,6 +1804,7 @@ public class BattleManager : IInitializable, IDisposable
 
         CleanupCombatants();
         ResetBattleCameraState(preserveDeathFeedback: true);
+        ApplyCombatGridVisibility(false, immediate: false);
 
         // 상위 시스템에 전투 패배 알림
         OnBattleLost?.Invoke();
@@ -1980,6 +1983,7 @@ public class BattleManager : IInitializable, IDisposable
         }
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
+        ApplyCombatGridVisibility(false, immediate: true);
     }
 
     /// <summary>
@@ -1998,6 +2002,10 @@ public class BattleManager : IInitializable, IDisposable
         GameMap.OnAnyTileTerrainChanged -= HandleMapTileTerrainChanged;
         CombatResolutionBarrier.UnregisterHost(this);
         ResetBattleCameraState(preserveDeathFeedback: preserveDeathFeedback);
+        if (!preserveDeathFeedback)
+        {
+            ApplyCombatGridVisibility(false, immediate: true);
+        }
         battleState = BattleState.None;
         accumulativeGoldReward = 0;
 
@@ -2093,6 +2101,15 @@ public class BattleManager : IInitializable, IDisposable
         {
             CameraController.instance.ClearShakeImmediate();
             CameraController.instance.CancelHitStopImmediate();
+        }
+    }
+
+    private static void ApplyCombatGridVisibility(bool visible, bool immediate)
+    {
+        if (GameMap.current != null)
+        {
+            GameMap.current.SetHexHoverEnabled(visible);
+            GameMap.current.SetGridVisibility(visible, immediate: immediate);
         }
     }
 

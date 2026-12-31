@@ -753,6 +753,17 @@ public class RunManager : MonoBehaviour
                 battleManager.InitBattle(players, enemies);
             }
 
+            GameMap battleMap = (currentStage != null && currentStage.currentGameMap != null)
+                ? currentStage.currentGameMap
+                : GameMap.current;
+            bool isBattleActiveAfterInit = battleManager == null ||
+                                           (battleManager.battleState != BattleState.None && battleManager.battleState != BattleState.BattleEnd);
+            if (battleMap != null && isBattleActiveAfterInit)
+            {
+                battleMap.SetHexHoverEnabled(true);
+                battleMap.SetGridVisibility(true, immediate: false);
+            }
+
             if (AudioManager.Instance != null)
             {
                 bool isBossBattle =
@@ -778,6 +789,15 @@ public class RunManager : MonoBehaviour
             {
                 UIManager.instance.ClearWorldUILayer();
             }
+            GameMap nonBattleMap = (currentStage != null && currentStage.currentGameMap != null)
+                ? currentStage.currentGameMap
+                : GameMap.current;
+            if (nonBattleMap != null)
+            {
+                nonBattleMap.SetHexHoverEnabled(false);
+                nonBattleMap.SetGridVisibility(false, immediate: false);
+            }
+
             if (battleManager != null)
             {
                 // 전투 승리/패배(BattleEnd) 직후 맵 전환 시에는 사망 모션 및 결정타 셰이크·히트스톱을 보존합니다.

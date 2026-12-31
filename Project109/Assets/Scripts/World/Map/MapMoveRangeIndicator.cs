@@ -1,9 +1,20 @@
 using UnityEngine;
+using System;
 using System.Collections.Generic;
+using LitMotion;
 
 public class MapMoveRangeIndicator : MonoBehaviour
 {
     public static readonly Vector2Int InvalidCoord = new Vector2Int(-1, -1);
+    public const float DefaultGridFadeDuration = 0.25f;
+
+    private static readonly int BaseColorPropertyId = Shader.PropertyToID("_BaseColor");
+    private static readonly int WalkableColorPropertyId = Shader.PropertyToID("_WalkableColor");
+    private static readonly int SelectedColorPropertyId = Shader.PropertyToID("_SelectedColor");
+    private static readonly int HoverColorPropertyId = Shader.PropertyToID("_HoverColor");
+    private static readonly int HoverBorderColorPropertyId = Shader.PropertyToID("_HoverBorderColor");
+    private static readonly int LineColorPropertyId = Shader.PropertyToID("_LineColor");
+    private static readonly int LineThicknessPropertyId = Shader.PropertyToID("_LineThickness");
 
     public Renderer tileRenderer;
     private Texture2D texture;
@@ -15,6 +26,36 @@ public class MapMoveRangeIndicator : MonoBehaviour
     private int gridRows;
     private Vector2Int _hoveredCoord = InvalidCoord;
     private readonly List<Vector2Int> _previewPathCoords = new List<Vector2Int>(16);
+
+    // 원본 머티리얼 기준 시각 프로퍼티 스냅샷 (페이드 보간 시 원본 에셋 무변경 보장)
+    private bool _hasBaseMaterialVisuals;
+    private bool _hasBaseColorProp;
+    private bool _hasWalkableColorProp;
+    private bool _hasSelectedColorProp;
+    private bool _hasHoverColorProp;
+    private bool _hasHoverBorderColorProp;
+    private bool _hasLineColorProp;
+    private bool _hasLineThicknessProp;
+    private Color _baseBaseColor = Color.white;
+    private Color _baseWalkableColor = Color.white;
+    private Color _baseSelectedColor = Color.white;
+    private Color _baseHoverColor = Color.white;
+    private Color _baseHoverBorderColor = Color.white;
+    private Color _baseLineColor = new Color(0f, 0f, 0f, 0.5f);
+    private float _baseLineThickness = 0.01f;
+
+    // 격자 가시성 페이드 및 비전투 육각 호버 억제 상태
+    private bool _targetGridVisible = true;
+    private float _currentGridVisibility = 1f;
+    private bool _isHexHoverEnabled = true;
+    private bool _isVisibilityFadeActive;
+    private float _fadeStartVisibility = 1f;
+    private float _fadeTargetVisibility = 1f;
+    private float _fadeDurationCurrent;
+    private float _fadeElapsedForTest;
+    private MotionHandle _visibilityFadeHandle;
+    private Action<float> _onVisibilityFadeUpdate;
+    private Action _onVisibilityFadeComplete;
 
     /// <summary>현재 커서 호버 강조가 적용된 타일 좌표입니다. 없으면 InvalidCoord(-1, -1)입니다.</summary>
     public Vector2Int CurrentHoveredCoord => _hoveredCoord;
@@ -30,11 +71,262 @@ public class MapMoveRangeIndicator : MonoBehaviour
     /// <summary>현재 이동 루트 미리보기가 표시 중인 타일 좌표 목록입니다.</summary>
     public IReadOnlyList<Vector2Int> CurrentMovePathCoords => _previewPathCoords;
 
+    /// <summary>격자 가시성 목표 상태입니다. (true: 전투 표시, false: 비전투 숨김)</summary>
+    public bool IsGridVisible => _targetGridVisible;
+
+    /// <summary>현재 격자 가시성 알파/두께 보간 계수입니다. (0: 완전 숨김, 1: 완전 표시)</summary>
+    public float CurrentGridVisibility => _currentGridVisibility;
+
+    /// <summary>격자 페이드 인·아웃 보간이 진행 중인지 여부입니다.</summary>
+    public bool IsGridFadeActive => _isVisibilityFadeActive;
+
+    /// <summary>육각 타일 호버 테두리/틴트 강조 허용 여부입니다. (비전투 시 false)</summary>
+    public bool IsHexHoverEnabled => _isHexHoverEnabled;
+
+    private void OnDisable()
+    {
+        CancelVisibilityFade(snapToTarget: false);
+    }
+
     private void OnDestroy()
     {
+        CancelVisibilityFade(snapToTarget: false);
         ReleaseTexture();
         ReleaseRuntimeMaterial();
         _sourceSharedMaterial = null;
+    }
+
+    private void CacheBaseMaterialVisuals(Material material)
+    {
+        _hasBaseMaterialVisuals = false;
+        _hasBaseColorProp = false;
+        _hasWalkableColorProp = false;
+        _hasSelectedColorProp = false;
+        _hasHoverColorProp = false;
+        _hasHoverBorderColorProp = false;
+        _hasLineColorProp = false;
+        _hasLineThicknessProp = false;
+
+        if (material == null)
+        {
+            return;
+        }
+
+        _hasBaseColorProp = material.HasProperty(BaseColorPropertyId);
+        if (_hasBaseColorProp) _baseBaseColor = material.GetColor(BaseColorPropertyId);
+
+        _hasWalkableColorProp = material.HasProperty(WalkableColorPropertyId);
+        if (_hasWalkableColorProp) _baseWalkableColor = material.GetColor(WalkableColorPropertyId);
+
+        _hasSelectedColorProp = material.HasProperty(SelectedColorPropertyId);
+        if (_hasSelectedColorProp) _baseSelectedColor = material.GetColor(SelectedColorPropertyId);
+
+        _hasHoverColorProp = material.HasProperty(HoverColorPropertyId);
+        if (_hasHoverColorProp) _baseHoverColor = material.GetColor(HoverColorPropertyId);
+
+        _hasHoverBorderColorProp = material.HasProperty(HoverBorderColorPropertyId);
+        if (_hasHoverBorderColorProp) _baseHoverBorderColor = material.GetColor(HoverBorderColorPropertyId);
+
+        _hasLineColorProp = material.HasProperty(LineColorPropertyId);
+        if (_hasLineColorProp) _baseLineColor = material.GetColor(LineColorPropertyId);
+
+        _hasLineThicknessProp = material.HasProperty(LineThicknessPropertyId);
+        if (_hasLineThicknessProp) _baseLineThickness = material.GetFloat(LineThicknessPropertyId);
+
+        _hasBaseMaterialVisuals = true;
+    }
+
+    private void CancelVisibilityFade(bool snapToTarget)
+    {
+        if (_visibilityFadeHandle.IsActive())
+        {
+            _visibilityFadeHandle.Cancel();
+        }
+        _visibilityFadeHandle = default;
+        _isVisibilityFadeActive = false;
+        _fadeElapsedForTest = 0f;
+
+        if (snapToTarget)
+        {
+            ApplyGridVisibility(_fadeTargetVisibility);
+        }
+    }
+
+    private void ApplyGridVisibility(float visibility)
+    {
+        float clamped = Mathf.Clamp01(visibility);
+        _currentGridVisibility = clamped;
+
+        if (_runtimeMaterial != null && _hasBaseMaterialVisuals)
+        {
+            if (_hasBaseColorProp)
+            {
+                Color c = _baseBaseColor;
+                c.a *= clamped;
+                _runtimeMaterial.SetColor(BaseColorPropertyId, c);
+            }
+
+            if (_hasWalkableColorProp)
+            {
+                Color c = _baseWalkableColor;
+                c.a *= clamped;
+                _runtimeMaterial.SetColor(WalkableColorPropertyId, c);
+            }
+
+            if (_hasSelectedColorProp)
+            {
+                Color c = _baseSelectedColor;
+                c.a *= clamped;
+                _runtimeMaterial.SetColor(SelectedColorPropertyId, c);
+            }
+
+            if (_hasHoverColorProp)
+            {
+                Color c = _baseHoverColor;
+                c.a *= clamped;
+                _runtimeMaterial.SetColor(HoverColorPropertyId, c);
+            }
+
+            if (_hasHoverBorderColorProp)
+            {
+                Color c = _baseHoverBorderColor;
+                c.a *= clamped;
+                _runtimeMaterial.SetColor(HoverBorderColorPropertyId, c);
+            }
+
+            if (_hasLineColorProp)
+            {
+                Color c = _baseLineColor;
+                c.a *= clamped;
+                _runtimeMaterial.SetColor(LineColorPropertyId, c);
+            }
+
+            if (_hasLineThicknessProp)
+            {
+                _runtimeMaterial.SetFloat(LineThicknessPropertyId, _baseLineThickness * clamped);
+            }
+        }
+
+        if (tileRenderer != null)
+        {
+            tileRenderer.enabled = clamped > 0.0001f;
+        }
+    }
+
+    private void OnVisibilityFadeUpdated(float normalizedTime)
+    {
+        if (!_isVisibilityFadeActive)
+        {
+            return;
+        }
+
+        float t = Mathf.Clamp01(normalizedTime);
+        float value = Mathf.Lerp(_fadeStartVisibility, _fadeTargetVisibility, t);
+        ApplyGridVisibility(value);
+    }
+
+    private void OnVisibilityFadeCompleted()
+    {
+        CancelVisibilityFade(snapToTarget: true);
+    }
+
+    /// <summary>
+    /// 격자선 및 오버레이 가시성을 즉시 전환하거나 Unscaled Time 기준으로 페이드 인·아웃합니다.
+    /// 동일 목표 상태로 이미 보간 중이거나 수렴 완료된 경우 불필요하게 트윈을 재시작하지 않습니다.
+    /// </summary>
+    public void SetGridVisibility(bool visible, bool immediate = false, float duration = DefaultGridFadeDuration)
+    {
+        float target = visible ? 1f : 0f;
+
+        if (immediate || !isActiveAndEnabled || duration <= 0.0001f)
+        {
+            _targetGridVisible = visible;
+            _fadeTargetVisibility = target;
+            CancelVisibilityFade(snapToTarget: false);
+            ApplyGridVisibility(target);
+            return;
+        }
+
+        // 이미 동일 목표로 페이드 중이거나 도달해 있다면 재시작하지 않음 (멱등 보장)
+        if (_targetGridVisible == visible)
+        {
+            if (_isVisibilityFadeActive || Mathf.Abs(_currentGridVisibility - target) <= 0.0001f)
+            {
+                return;
+            }
+        }
+
+        _targetGridVisible = visible;
+        _fadeStartVisibility = _currentGridVisibility;
+        _fadeTargetVisibility = target;
+        _fadeDurationCurrent = Mathf.Max(0.01f, duration);
+        _fadeElapsedForTest = 0f;
+
+        CancelVisibilityFade(snapToTarget: false);
+
+        if (Mathf.Abs(_fadeStartVisibility - _fadeTargetVisibility) <= 0.0001f)
+        {
+            ApplyGridVisibility(_fadeTargetVisibility);
+            return;
+        }
+
+        _isVisibilityFadeActive = true;
+
+        if (Application.isPlaying)
+        {
+            if (_onVisibilityFadeUpdate == null)
+            {
+                _onVisibilityFadeUpdate = OnVisibilityFadeUpdated;
+            }
+            if (_onVisibilityFadeComplete == null)
+            {
+                _onVisibilityFadeComplete = OnVisibilityFadeCompleted;
+            }
+
+            _visibilityFadeHandle = LMotion.Create(0f, 1f, _fadeDurationCurrent)
+                .WithEase(visible ? Ease.OutCubic : Ease.InCubic)
+                .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
+                .WithOnComplete(_onVisibilityFadeComplete)
+                .Bind(_onVisibilityFadeUpdate);
+        }
+    }
+
+    /// <summary>
+    /// 비전투(은신처·탐색) 상태에서 육각 타일 호버 테두리/틴트 강조를 억제하거나 전투 복귀 시 다시 허용합니다.
+    /// 비활성화 시 기존 호버 강조(A 채널)를 즉시 해제합니다.
+    /// </summary>
+    public void SetHexHoverEnabled(bool enabled)
+    {
+        _isHexHoverEnabled = enabled;
+        if (!enabled)
+        {
+            ClearHoveredTile();
+        }
+    }
+
+    /// <summary>
+    /// EditMode 단위 테스트에서 격자 페이드 진행을 결정론적으로 검증하기 위한 수동 시간 진행 API입니다.
+    /// </summary>
+    public void AdvanceVisibilityFadeForTest(float deltaTime)
+    {
+        if (!_isVisibilityFadeActive)
+        {
+            return;
+        }
+
+        _fadeElapsedForTest += Mathf.Max(0f, deltaTime);
+        float t = _fadeDurationCurrent > 0.0001f
+            ? Mathf.Clamp01(_fadeElapsedForTest / _fadeDurationCurrent)
+            : 1f;
+
+        if (t >= 1f)
+        {
+            OnVisibilityFadeCompleted();
+        }
+        else
+        {
+            OnVisibilityFadeUpdated(t);
+        }
     }
 
     private void ReleaseTexture()
@@ -62,7 +354,7 @@ public class MapMoveRangeIndicator : MonoBehaviour
         _trackedRenderer = null;
     }
 
-    private static void DestroyUnityObject(Object obj)
+    private static void DestroyUnityObject(UnityEngine.Object obj)
     {
         if (obj == null) return;
         if (Application.isPlaying)
@@ -117,8 +409,15 @@ public class MapMoveRangeIndicator : MonoBehaviour
             _sourceSharedMaterial = null;
         }
 
+        CancelVisibilityFade(snapToTarget: false);
         ReleaseTexture();
         ReleaseRuntimeMaterial();
+        _hasBaseMaterialVisuals = false;
+        _targetGridVisible = true;
+        _currentGridVisibility = 1f;
+        _fadeStartVisibility = 1f;
+        _fadeTargetVisibility = 1f;
+        _isHexHoverEnabled = true;
 
         // 1. dynamic Texture2D 생성
         texture = new Texture2D(gridColumns, gridRows);
@@ -138,9 +437,11 @@ public class MapMoveRangeIndicator : MonoBehaviour
                 _runtimeMaterial.SetTexture("_MaskTex", texture);
                 _runtimeMaterial.SetFloat("_GridColumns", gridColumns);
                 _runtimeMaterial.SetFloat("_GridRows", gridRows);
+                CacheBaseMaterialVisuals(_runtimeMaterial);
                 tileRenderer.sharedMaterial = _runtimeMaterial;
                 _trackedRenderer = tileRenderer;
             }
+            tileRenderer.enabled = true;
         }
 
         // 2. 오버레이 평면 스케일 및 위치 정렬 (Pointy-Top Odd-R 육각 격자 바운딩 박스)
@@ -214,6 +515,12 @@ public class MapMoveRangeIndicator : MonoBehaviour
     public void SetHoveredCoord(Vector2Int coord)
     {
         if (texture == null) return;
+
+        if (!_isHexHoverEnabled)
+        {
+            ClearHoveredTile();
+            return;
+        }
 
         if (coord.x < 0 || coord.x >= gridColumns || coord.y < 0 || coord.y >= gridRows)
         {

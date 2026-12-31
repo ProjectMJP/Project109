@@ -138,9 +138,16 @@ public class GameMap : MonoBehaviour
 
     /// <summary>
     /// 커서가 올라간 타일에 호버 강조를 적용합니다. null이거나 벽/장애물 타일이면 강조를 해제합니다.
+    /// 비전투(육각 호버 억제) 상태에서는 강조를 생략하고 기존 호버 상태를 비웁니다.
     /// </summary>
     public void SetHoveredTile(Tile tile)
     {
+        if (moveRangeIndicator != null && !moveRangeIndicator.IsHexHoverEnabled)
+        {
+            ClearHoveredTile();
+            return;
+        }
+
         if (tile == null || tile.isBlocked)
         {
             ClearHoveredTile();
@@ -163,6 +170,33 @@ public class GameMap : MonoBehaviour
         if (moveRangeIndicator != null)
         {
             moveRangeIndicator.ClearHoveredTile();
+        }
+    }
+
+    /// <summary>
+    /// 육각 격자 오버레이의 가시성을 즉시 전환하거나 페이드 인·아웃합니다.
+    /// </summary>
+    public void SetGridVisibility(bool visible, bool immediate = false, float duration = MapMoveRangeIndicator.DefaultGridFadeDuration)
+    {
+        if (moveRangeIndicator != null)
+        {
+            moveRangeIndicator.SetGridVisibility(visible, immediate, duration);
+        }
+    }
+
+    /// <summary>
+    /// 비전투(은신처·탐색) 상태에서 육각 타일 호버 강조를 억제하거나 전투 복귀 시 허용합니다.
+    /// </summary>
+    public void SetHexHoverEnabled(bool enabled)
+    {
+        if (!enabled)
+        {
+            _hoveredTile = null;
+        }
+
+        if (moveRangeIndicator != null)
+        {
+            moveRangeIndicator.SetHexHoverEnabled(enabled);
         }
     }
 
@@ -257,6 +291,12 @@ public class GameMap : MonoBehaviour
             return;
         }
 
+        if (!moveRangeIndicator.IsHexHoverEnabled)
+        {
+            ClearHoveredTile();
+            return;
+        }
+
         if (PlayerInputController.HasInstance && PlayerInputController.instance.IsPointerHoverBlocked)
         {
             ClearHoveredTile();
@@ -308,6 +348,9 @@ public class GameMap : MonoBehaviour
     /// </summary>
     private float _cellSize = 1.0f;
     private Vector3 _gridOffset = Vector3.zero;
+
+    /// <summary>현재 맵 타일 격자의 셀 크기입니다.</summary>
+    public float CellSize => _cellSize;
 
     private readonly Queue<Tile> _bfsCurrentQueue = new Queue<Tile>(32);
     private readonly Queue<Tile> _bfsNextQueue = new Queue<Tile>(32);

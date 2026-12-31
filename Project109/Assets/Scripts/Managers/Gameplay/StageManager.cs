@@ -355,6 +355,13 @@ public class StageManager : IInitializable, System.IDisposable
             currentMapState = MapState.None;
         }
 
+        // 맵 생성 직후에는 격자/호버를 즉시 숨김 상태로 두고, 전투 전환 시 RunManager/BattleManager에서 페이드 인합니다.
+        if (currentGameMap != null)
+        {
+            currentGameMap.SetHexHoverEnabled(false);
+            currentGameMap.SetGridVisibility(false, immediate: true);
+        }
+
         _stageGeneration++;
         Debug.Log($"Map Generated Done : {EncountType}");
     }
@@ -927,6 +934,8 @@ public class StageManager : IInitializable, System.IDisposable
         }
         if (currentGameMap != null)
         {
+            currentGameMap.SetHexHoverEnabled(false);
+            currentGameMap.SetGridVisibility(false, immediate: true);
             if (PlayerInputController.HasInstance)
             {
                 PlayerInputController.instance.ClearCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);

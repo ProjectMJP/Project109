@@ -660,7 +660,187 @@ public class CharacterMove
         CombatVFXServiceLocator.Play(in req);
     }
 
+    /// <summary>
+    /// 비전투 탐색 이동의 String Pulling 시각 보간 세그먼트 정보입니다.
+    /// 논리 타일 인덱스 범위([firstPathIndex..lastPathIndex])를 유지해 스텝 정산 불변식을 보존합니다.
+    /// </summary>
+    public readonly struct ExploreVisualSegment
+    {
+        public readonly Vector3 startPosXZ;
+        public readonly Vector3 endPosXZ;
+        public readonly int firstPathIndex;
+        public readonly int lastPathIndex;
+
+        public ExploreVisualSegment(Vector3 startPosXZ, Vector3 endPosXZ, int firstPathIndex, int lastPathIndex)
+        {
+            this.startPosXZ = startPosXZ;
+            this.endPosXZ = endPosXZ;
+            this.firstPathIndex = firstPathIndex;
+            this.lastPathIndex = lastPathIndex;
+        }
+    }
+
+    private readonly List<ExploreVisualSegment> _exploreSegmentsBuffer = new List<ExploreVisualSegment>(8);
+
+    /// <summary>
+    /// 시야가 트인 직선 구간에 한해 탐색 이동 경로를 String Pulling으로 직선화한 시각 보간 세그먼트를 생성합니다.
+    /// 논리 타일 경로(movePath)는 변형하지 않으며 각 세그먼트가 대응하는 논리 인덱스 범위를 보존합니다.
+    /// </summary>
+    public static void BuildExploreVisualSegments(
+        Vector3 startWorldPos,
+        IReadOnlyList<Tile> movePath,
+        GameMap gameMap,
+        CharacterMove mover,
+        List<ExploreVisualSegment> results)
+    {
+        if (results == null)
+        {
+            return;
+        }
+
+        results.Clear();
+        if (movePath == null || movePath.Count == 0)
+        {
+            return;
+        }
+
+        Vector3 anchorPosXZ = new Vector3(startWorldPos.x, 0f, startWorldPos.z);
+        int anchorIndex = 0;
+
+        while (anchorIndex < movePath.Count)
+        {
+            Tile anchorTile = movePath[anchorIndex];
+            if (anchorTile == null)
+            {
+                anchorIndex++;
+                continue;
+            }
+
+            int selectedLastIndex = anchorIndex;
+            Vector3 selectedEndPosXZ = new Vector3(anchorTile.transform.position.x, 0f, anchorTile.transform.position.z);
+
+            if (gameMap != null && anchorIndex < movePath.Count - 1)
+            {
+                for (int candidateIdx = movePath.Count - 1; candidateIdx > anchorIndex; candidateIdx--)
+                {
+                    Tile candidateTile = movePath[candidateIdx];
+                    if (candidateTile == null)
+                    {
+                        continue;
+                    }
+
+                    Vector3 candidateEndXZ = new Vector3(candidateTile.transform.position.x, 0f, candidateTile.transform.position.z);
+                    if (CanStringPullExploreSegment(anchorPosXZ, candidateEndXZ, movePath, anchorIndex, candidateIdx, gameMap, mover))
+                    {
+                        selectedLastIndex = candidateIdx;
+                        selectedEndPosXZ = candidateEndXZ;
+                        break;
+                    }
+                }
+            }
+
+            results.Add(new ExploreVisualSegment(anchorPosXZ, selectedEndPosXZ, anchorIndex, selectedLastIndex));
+            anchorPosXZ = selectedEndPosXZ;
+            anchorIndex = selectedLastIndex + 1;
+        }
+    }
+
+    private static bool CanStringPullExploreSegment(
+        Vector3 startXZ,
+        Vector3 endXZ,
+        IReadOnlyList<Tile> movePath,
+        int firstPathIndex,
+        int lastPathIndex,
+        GameMap gameMap,
+        CharacterMove mover)
+    {
+        // 중간 경로 타일 중 하나라도 통과 불가/null이면 직선 단축 금지
+        for (int i = firstPathIndex; i <= lastPathIndex; i++)
+        {
+            Tile pathTile = movePath[i];
+            if (pathTile == null || !IsExploreTilePassable(pathTile, mover))
+            {
+                return false;
+            }
+        }
+
+        Vector3 delta = endXZ - startXZ;
+        delta.y = 0f;
+        float dist = delta.magnitude;
+        if (dist <= 0.001f)
+        {
+            return true;
+        }
+
+        Vector3 dir = delta / dist;
+        Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+        float cellSize = gameMap.CellSize > 0.01f ? gameMap.CellSize : 1f;
+        float sampleStep = Mathf.Max(0.1f, cellSize * 0.25f);
+        float clearance = Mathf.Max(0.05f, cellSize * 0.22f);
+        int sampleCount = Mathf.Max(1, Mathf.CeilToInt(dist / sampleStep));
+
+        for (int i = 1; i <= sampleCount; i++)
+        {
+            float t = (float)i / sampleCount;
+            Vector3 center = Vector3.Lerp(startXZ, endXZ, t);
+
+            if (!IsExploreSamplePassable(center, gameMap, mover))
+            {
+                return false;
+            }
+
+            // 캐릭터 몸체가 벽/장애물 모서리를 스치거나 관통하지 않도록 좌우 여유 폭도 함께 검사
+            if (!IsExploreSamplePassable(center + perp * clearance, gameMap, mover) ||
+                !IsExploreSamplePassable(center - perp * clearance, gameMap, mover))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsExploreSamplePassable(Vector3 samplePos, GameMap gameMap, CharacterMove mover)
+    {
+        Tile tile = gameMap.GetTileAtWorldPosition(samplePos);
+        return IsExploreTilePassable(tile, mover);
+    }
+
+    private static bool IsExploreTilePassable(Tile tile, CharacterMove mover)
+    {
+        if (tile == null || tile.isBlocked)
+        {
+            return false;
+        }
+
+        if (tile.occupyingDestructible != null && !tile.occupyingDestructible.isDead)
+        {
+            return false;
+        }
+
+        if (mover != null)
+        {
+            return tile.CanEnter(mover);
+        }
+
+        return tile.isWalkable && (tile.occupyingCharacter == null || tile.occupyingCharacter.isDead);
+    }
+
+    /// <summary>
+    /// 비전투 탐색 이동 전용 진입점입니다.
+    /// 논리 타일 스텝·인접 상호작용 불변식은 그대로 유지하며 시야가 트인 직선 구간만 시각 보간(String Pulling)합니다.
+    /// </summary>
+    public void MoveAlongExplorePath(List<Tile> movePath, Tile destinationTile, Action onComplete = null)
+    {
+        MoveAlongPathInternal(movePath, destinationTile, onComplete, MoveFlag.Normal, 1.0f, null, false, false, smoothVisualPath: true);
+    }
+
     public void MoveAlongPath(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false)
+    {
+        MoveAlongPathInternal(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina, smoothVisualPath: false);
+    }
+
+    private void MoveAlongPathInternal(List<Tile> movePath, Tile destinationTile, Action onComplete, MoveFlag moveFlags, float speedMultiplier, Action onHalfway, bool trackCamera, bool consumeMoveStamina, bool smoothVisualPath)
     {
         if (activeMoveCoroutine != null && this.character != null)
         {
@@ -697,7 +877,7 @@ public class CharacterMove
             return;
         }
 
-        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina));
+        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina, smoothVisualPath));
     }
 
     /// <summary>
@@ -804,7 +984,7 @@ public class CharacterMove
         onComplete?.Invoke();
     }
 
-    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false)
+    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false, bool smoothVisualPath = false)
     {
         // 1. 이동 직전 이벤트 (IOnBeforeMove / IOnBeforeForcedMove)
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
@@ -918,7 +1098,132 @@ public class CharacterMove
         int lastStaminaCheckedIndex = -1;
         int moveDustPresetId = ResolveMoveDustPreset(moveFlags, speedMultiplier);
         bool interruptedMidPath = false;
-        while (currentIndex < movePath.Count)
+
+        // 비전투 탐색 이동 한정 String Pulling 시각 보간: 3D 이동 궤적만 직선화하고 논리 스텝은 movePath 순서대로 전부 정산
+        bool useExploreSmoothing = smoothVisualPath && !isForced && !isTeleport && !consumeMoveStamina && this.character != null;
+        if (useExploreSmoothing)
+        {
+            GameMap exploreMap = (currentTile != null && currentTile.ownerMap != null)
+                ? currentTile.ownerMap
+                : (destinationTile != null && destinationTile.ownerMap != null ? destinationTile.ownerMap : GameMap.current);
+            BuildExploreVisualSegments(this.character.transform.position, movePath, exploreMap, this, _exploreSegmentsBuffer);
+
+            int nextLogicalIndex = 0;
+            for (int segIdx = 0; segIdx < _exploreSegmentsBuffer.Count && !interruptedMidPath && this.character != null; segIdx++)
+            {
+                ExploreVisualSegment seg = _exploreSegmentsBuffer[segIdx];
+                Vector3 segDelta = seg.endPosXZ - seg.startPosXZ;
+                segDelta.y = 0f;
+                float segLenSq = segDelta.sqrMagnitude;
+                float prevThreshold = 0f;
+                nextLogicalIndex = Mathf.Max(nextLogicalIndex, seg.firstPathIndex);
+
+                while (this.character != null)
+                {
+                    if (this.character.isDead || this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored())
+                    {
+                        interruptedMidPath = true;
+                        break;
+                    }
+
+                    float battleSpeed = Mathf.Max(0.1f, BattleManager.GlobalBattleSpeed);
+                    float effectiveSpeed = baseEffectiveSpeed * battleSpeed;
+                    float effectiveTurnSpeed = turnSpeed * battleSpeed;
+
+                    Vector3 targetPos = new Vector3(seg.endPosXZ.x, this.character.transform.position.y, seg.endPosXZ.z);
+                    this.character.transform.position = Vector3.MoveTowards(this.character.transform.position, targetPos, effectiveSpeed * Time.deltaTime);
+
+                    Vector3 directionVector = targetPos - this.character.transform.position;
+                    directionVector.y = 0f;
+                    if (directionVector.sqrMagnitude > 0.0001f)
+                    {
+                        LookDirection newDirection = GetDirectionFromVector(directionVector);
+                        SetFacingDirection(newDirection, false);
+
+                        Quaternion targetRotation = Quaternion.LookRotation(directionVector);
+                        this.character.transform.rotation = Quaternion.RotateTowards(this.character.transform.rotation, targetRotation, effectiveTurnSpeed * Time.deltaTime);
+                    }
+
+                    Vector3 curPosXZ = new Vector3(this.character.transform.position.x, 0f, this.character.transform.position.z);
+                    bool reachedSegmentEnd = Vector3.Distance(this.character.transform.position, targetPos) < 0.05f;
+                    if (reachedSegmentEnd)
+                    {
+                        this.character.transform.position = targetPos;
+                        curPosXZ = seg.endPosXZ;
+                    }
+
+                    float segProgress = reachedSegmentEnd || segLenSq <= 0.0001f
+                        ? 1f
+                        : Mathf.Clamp01(Vector3.Dot(curPosXZ - seg.startPosXZ, segDelta) / segLenSq);
+
+                    while (nextLogicalIndex <= seg.lastPathIndex)
+                    {
+                        Tile stepTile = movePath[nextLogicalIndex];
+                        if (stepTile == null)
+                        {
+                            nextLogicalIndex++;
+                            continue;
+                        }
+
+                        float stepThreshold;
+                        if (nextLogicalIndex == seg.lastPathIndex || segLenSq <= 0.0001f)
+                        {
+                            stepThreshold = 1f;
+                        }
+                        else
+                        {
+                            Vector3 stepPosXZ = new Vector3(stepTile.transform.position.x, 0f, stepTile.transform.position.z);
+                            stepThreshold = Mathf.Clamp01(Vector3.Dot(stepPosXZ - seg.startPosXZ, segDelta) / segLenSq);
+                            if (stepThreshold < prevThreshold)
+                            {
+                                stepThreshold = prevThreshold;
+                            }
+                            prevThreshold = stepThreshold;
+                        }
+
+                        if (!reachedSegmentEnd && segProgress < stepThreshold)
+                        {
+                            break;
+                        }
+
+                        if (nextLogicalIndex != lastDustStepIndex && moveDustPresetId != CombatVFXPresetRegistry.NoneId)
+                        {
+                            lastDustStepIndex = nextLogicalIndex;
+                            EmitMoveDustVfx(moveDustPresetId, segDelta);
+                        }
+
+                        if (nextLogicalIndex != lastSidestepTriggeredIndex &&
+                            stepTile.occupyingCharacter != null &&
+                            stepTile.occupyingCharacter != this.character &&
+                            !stepTile.occupyingCharacter.isDead &&
+                            this.character.IsFriendlyTo(stepTile.occupyingCharacter) &&
+                            stepTile.occupyingCharacter.characterMove != null)
+                        {
+                            lastSidestepTriggeredIndex = nextLogicalIndex;
+                            stepTile.occupyingCharacter.characterMove.PlaySidestepOffset(segDelta);
+                        }
+
+                        bool canContinue = StepToTile(stepTile, moveFlags, triggerTileHazards: true, consumeMoveStamina: false);
+                        nextLogicalIndex++;
+                        currentIndex = nextLogicalIndex;
+
+                        if (!canContinue)
+                        {
+                            interruptedMidPath = true;
+                            break;
+                        }
+                    }
+
+                    if (interruptedMidPath || reachedSegmentEnd)
+                    {
+                        break;
+                    }
+
+                    yield return null;
+                }
+            }
+        }
+        else while (currentIndex < movePath.Count)
         {
             if (this.character == null || this.character.isDead ||
                 (!isForced && (this.character.IsIncapacitated() || this.character.IsRooted() || this.character.IsAnchored() ||

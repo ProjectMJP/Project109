@@ -137,7 +137,7 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
         if (movePath != null && movePath.Count > 0)
         {
             RequestExploreFollowStart();
-            characterMove.MoveAlongPath(movePath, targetTile, HandleExploreMoveCompleted);
+            characterMove.MoveAlongExplorePath(movePath, targetTile, HandleExploreMoveCompleted);
         }
     }
 
@@ -280,7 +280,7 @@ public class PlayerExploreController : ICharacterController, System.IDisposable
             RequestExploreFollowStart();
 
             // 이동 완료 후 NPC를 바라보고 포커싱 및 상호작용 트리거
-            characterMove.MoveAlongPath(shortestPath, bestTargetTile, () =>
+            characterMove.MoveAlongExplorePath(shortestPath, bestTargetTile, () =>
             {
                 if (characterMove != null)
                 {

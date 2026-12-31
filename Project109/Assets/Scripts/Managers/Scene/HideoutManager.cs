@@ -102,8 +102,10 @@ public class HideoutManager : MonoBehaviour
             return;
         }
 
-        // 2. 바닥 타일 생성
+        // 2. 바닥 타일 생성 (은신처는 비전투 공간이므로 육각 격자선 및 호버 강조 즉시 비표시)
         currentGameMap.TileCreateByMapData(_hideoutMapData);
+        currentGameMap.SetHexHoverEnabled(false);
+        currentGameMap.SetGridVisibility(false, immediate: true);
         if (PlayerInputController.instance != null)
         {
             PlayerInputController.instance.SetCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);
@@ -275,6 +277,8 @@ public class HideoutManager : MonoBehaviour
 
         if (currentGameMap != null)
         {
+            currentGameMap.SetHexHoverEnabled(false);
+            currentGameMap.SetGridVisibility(false, immediate: true);
             if (PlayerInputController.HasInstance)
             {
                 PlayerInputController.instance.ClearCameraPanRayValidator(currentGameMap.ValidateCameraPanRay);
