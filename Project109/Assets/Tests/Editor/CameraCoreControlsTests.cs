@@ -781,6 +781,213 @@ public class CameraCoreControlsTests
         Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
     }
 
+    [Test]
+    public void CameraWheelZoom_ChannelSplit_PreservesUserZoomAcrossOverrideResetAndCameraMovement_AndSyncsWorldUI()
+    {
+        var (mainCam, worldUiCam) = CreateTestCameras(new Vector3(0f, 12f, -12f), Quaternion.Euler(45f, 0f, 0f), orthoSize: 5f);
+        PlayerInputController input = CreateTestInputController();
+        CameraController camCtrl = CreateTestCameraController(mainCam);
+
+        Assert.AreEqual(5f, camCtrl.BaseZoomSize, 0.001f);
+        Assert.AreEqual(5f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsFalse(camCtrl.IsZoomOverridden);
+
+        // 1. Windows 원시 델타(+120 = +1노치 줌인) 정규화 및 WorldUICamera 동기화
+        Assert.IsTrue(input.ProcessCameraZoomScroll(120f));
+        Assert.AreEqual(4.4f, camCtrl.UserZoomSize, 0.001f);
+        Assert.AreEqual(4.4f, camCtrl.TargetZoomSize, 0.001f);
+        Assert.IsFalse(camCtrl.IsZoomOverridden);
+
+        for (int i = 0; i < 20; i++) camCtrl.StepCamera(0.1f);
+        Assert.AreEqual(4.4f, mainCam.orthographicSize, 0.005f);
+        Assert.AreEqual(mainCam.orthographicSize, worldUiCam.orthographicSize, 0.0001f);
+
+        // 2. 정규화 델타(-2노치 줌아웃 -> 5.6, +3노치 줌인 -> 3.8)
+        Assert.IsTrue(input.ProcessCameraZoomScroll(-2f));
+        Assert.AreEqual(5.6f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsTrue(input.ProcessCameraZoomScroll(3f));
+        Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+        for (int i = 0; i < 20; i++) camCtrl.StepCamera(0.1f);
+        Assert.AreEqual(3.8f, mainCam.orthographicSize, 0.005f);
+        Assert.AreEqual(3.8f, worldUiCam.orthographicSize, 0.005f);
+
+        // 3. 확정 스펙 A: 포커스·팔로우·우클릭 팬 이동 중 유저 휠 줌 유지 및 휠 입력 시 모드 유지
+        camCtrl.FocusOnPosition(new Vector3(6f, 0f, 4f), duration: 1.0f);
+        Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
+        Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsTrue(input.ProcessCameraZoomScroll(-1f)); // 4.4
+        Assert.AreEqual(CameraControlMode.Focusing, camCtrl.CurrentMode);
+        Assert.AreEqual(4.4f, camCtrl.UserZoomSize, 0.001f);
+        camCtrl.StepCamera(1.5f);
+
+        GameObject followTarget = Track(new GameObject("ZoomFollowTarget"));
+        followTarget.transform.position = new Vector3(-4f, 0f, 5f);
+        camCtrl.StartFollow(followTarget.transform);
+        Assert.AreEqual(CameraControlMode.Following, camCtrl.CurrentMode);
+        Assert.AreEqual(4.4f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsTrue(input.ProcessCameraZoomScroll(1f)); // 3.8
+        Assert.AreEqual(CameraControlMode.Following, camCtrl.CurrentMode);
+        Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+
+        Vector2 startScreen = mainCam.WorldToScreenPoint(mainCam.transform.position);
+        Vector2 dragScreen = mainCam.WorldToScreenPoint(mainCam.transform.position + mainCam.transform.right * 3f);
+        Assert.IsTrue(input.ProcessRightClickPress(startScreen));
+        input.ProcessCameraPanDrag(dragScreen);
+        Assert.AreEqual(CameraControlMode.ManualPan, camCtrl.CurrentMode);
+        Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+        input.ProcessCameraPanEnd();
+        Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+
+        // 4. 확정 스펙 B: SetZoomOverride -> ResetZoom 시 _baseZoomSize(5)가 아닌 _userZoomSize(3.8)로 복귀
+        camCtrl.SetZoomOverride(8f, immediate: true);
+        Assert.IsTrue(camCtrl.IsZoomOverridden);
+        Assert.AreEqual(8f, camCtrl.TargetZoomSize, 0.001f);
+        Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+        Assert.AreEqual(8f, mainCam.orthographicSize, 0.001f);
+        Assert.AreEqual(8f, worldUiCam.orthographicSize, 0.001f);
+
+        camCtrl.ResetZoom(immediate: false);
+        Assert.IsFalse(camCtrl.IsZoomOverridden);
+        Assert.AreEqual(3.8f, camCtrl.TargetZoomSize, 0.001f);
+        for (int i = 0; i < 20; i++) camCtrl.StepCamera(0.1f);
+        Assert.AreEqual(3.8f, mainCam.orthographicSize, 0.005f);
+        Assert.AreEqual(3.8f, worldUiCam.orthographicSize, 0.005f);
+
+        // 5. 유저가 더 멀리 줌아웃한 상태(8.0)에서 1.28x(6.4) 배율 요청 시 강제로 줌인되지 않음
+        for (int i = 0; i < 7; i++) input.ProcessCameraZoomScroll(-1f); // 3.8 + 4.2 = 8.0
+        Assert.AreEqual(8.0f, camCtrl.UserZoomSize, 0.001f);
+        camCtrl.SetZoomMultiplier(1.28f, immediate: true);
+        Assert.AreEqual(8.0f, camCtrl.TargetZoomSize, 0.001f);
+        camCtrl.ResetZoom(immediate: true);
+        Assert.AreEqual(8.0f, camCtrl.TargetZoomSize, 0.001f);
+
+        // 6. 임시 오버라이드 중 유저가 직접 휠을 돌리면 오버라이드 해제 후 현재 화면 줌 기준으로 이어서 조정
+        camCtrl.SetZoomOverride(7.4f, immediate: true);
+        Assert.IsTrue(camCtrl.IsZoomOverridden);
+        Assert.IsTrue(input.ProcessCameraZoomScroll(1f)); // 7.4 - 0.6 = 6.8
+        Assert.IsFalse(camCtrl.IsZoomOverridden);
+        Assert.AreEqual(6.8f, camCtrl.UserZoomSize, 0.001f);
+        camCtrl.ResetZoom(immediate: true);
+        Assert.AreEqual(6.8f, mainCam.orthographicSize, 0.001f);
+
+        // 7. 최소/최대 줌 클램핑 및 WorldUICamera 동기화
+        for (int i = 0; i < 10; i++) input.ProcessCameraZoomScroll(5f);
+        Assert.AreEqual(camCtrl.MinUserZoomSize, camCtrl.UserZoomSize, 0.001f);
+        for (int i = 0; i < 20; i++) camCtrl.StepCamera(0.1f);
+        Assert.AreEqual(camCtrl.MinUserZoomSize, mainCam.orthographicSize, 0.005f);
+        Assert.AreEqual(mainCam.orthographicSize, worldUiCam.orthographicSize, 0.0001f);
+
+        for (int i = 0; i < 10; i++) input.ProcessCameraZoomScroll(-5f);
+        Assert.AreEqual(camCtrl.MaxUserZoomSize, camCtrl.UserZoomSize, 0.001f);
+        for (int i = 0; i < 20; i++) camCtrl.StepCamera(0.1f);
+        Assert.AreEqual(camCtrl.MaxUserZoomSize, mainCam.orthographicSize, 0.005f);
+        Assert.AreEqual(mainCam.orthographicSize, worldUiCam.orthographicSize, 0.0001f);
+    }
+
+    [Test]
+    public void CameraWheelZoom_GuardsBlockScrollOverUIWorldBlockAndDragGuard_AndReduceCameraMotionAllowsManualOnly()
+    {
+        var (mainCam, worldUiCam) = CreateTestCameras(new Vector3(0f, 12f, -12f), Quaternion.Euler(45f, 0f, 0f), orthoSize: 5f);
+        PlayerInputController input = CreateTestInputController();
+        CameraController camCtrl = CreateTestCameraController(mainCam);
+
+        bool prevReduceMotion = GameFeelAccessibilitySettings.ReduceCameraMotion;
+        try
+        {
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(false, savePrefs: false);
+
+            // 1. 입력 가드: 0 델타, UI/스크롤뷰 호버, 월드 입력 차단, UI 드래그 가드
+            Assert.IsFalse(input.ProcessCameraZoomScroll(0f));
+
+            input.PointerOverUIOverrideForTest = () => true;
+            Assert.IsFalse(input.ProcessCameraZoomScroll(120f), "UI/스크롤뷰 위 호버 시 휠 줌이 차단되어야 합니다.");
+            Assert.AreEqual(5f, camCtrl.UserZoomSize, 0.001f);
+            input.PointerOverUIOverrideForTest = () => false;
+
+            input.IsWorldInputBlocked = true;
+            Assert.IsFalse(input.ProcessCameraZoomScroll(-120f), "IsWorldInputBlocked 상태에서는 휠 줌이 차단되어야 합니다.");
+            Assert.AreEqual(5f, camCtrl.UserZoomSize, 0.001f);
+            input.IsWorldInputBlocked = false;
+
+            object dragOwner = new object();
+            UIDragInputGuard.BeginDrag(dragOwner);
+            Assert.IsFalse(input.ProcessCameraZoomScroll(120f), "UIDragInputGuard 활성 중에는 휠 줌이 차단되어야 합니다.");
+            Assert.AreEqual(5f, camCtrl.UserZoomSize, 0.001f);
+            UIDragInputGuard.EndDrag(dragOwner);
+
+            // 2. 확정 스펙 C: ReduceCameraMotion ON 시 자동 줌만 억제하고 유저 수동 휠 줌은 즉시 허용
+            Assert.IsTrue(input.ProcessCameraZoomScroll(2f)); // 5.0 - 1.2 = 3.8
+            camCtrl.SetZoomOverride(8f, immediate: true);
+            Assert.IsTrue(camCtrl.IsZoomOverridden);
+
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(true, savePrefs: false);
+            Assert.IsFalse(camCtrl.IsZoomOverridden, "모션 감소 활성 시 임시 자동 줌 오버라이드는 즉시 해제되어야 합니다.");
+            Assert.AreEqual(3.8f, camCtrl.UserZoomSize, 0.001f);
+            Assert.AreEqual(3.8f, mainCam.orthographicSize, 0.001f, "모션 감소 전환 시 _baseZoomSize가 아닌 _userZoomSize로 복귀해야 합니다.");
+            Assert.AreEqual(3.8f, worldUiCam.orthographicSize, 0.001f);
+
+            camCtrl.SetZoomMultiplier(1.5f, immediate: true);
+            Assert.IsFalse(camCtrl.IsZoomOverridden, "모션 감소 활성 시 자동 줌 배율 요청은 억제되어야 합니다.");
+            Assert.AreEqual(3.8f, mainCam.orthographicSize, 0.001f);
+
+            Assert.IsTrue(input.ProcessCameraZoomScroll(-1f), "모션 감소 활성 시에도 유저 수동 마우스 휠 줌은 허용되어야 합니다.");
+            Assert.AreEqual(4.4f, camCtrl.UserZoomSize, 0.001f);
+            Assert.AreEqual(4.4f, mainCam.orthographicSize, 0.001f, "모션 감소 활성 시 수동 휠 줌은 보간 없이 즉시 적용되어야 합니다.");
+            Assert.AreEqual(4.4f, worldUiCam.orthographicSize, 0.001f);
+
+            // 3. OnDisable 시 임시 오버라이드 정리 및 유저 줌 유지
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(false, savePrefs: false);
+            camCtrl.SetZoomOverride(8.5f, immediate: true);
+            Assert.IsTrue(camCtrl.IsZoomOverridden);
+            InvokePrivateMethod(camCtrl, "OnDisable");
+            Assert.IsFalse(camCtrl.IsZoomOverridden);
+            Assert.AreEqual(4.4f, camCtrl.UserZoomSize, 0.001f);
+            Assert.AreEqual(4.4f, mainCam.orthographicSize, 0.001f);
+            Assert.AreEqual(4.4f, worldUiCam.orthographicSize, 0.001f);
+        }
+        finally
+        {
+            UIDragInputGuard.ClearAll();
+            GameFeelAccessibilitySettings.SetReduceCameraMotion(prevReduceMotion, savePrefs: false);
+        }
+    }
+
+    [Test]
+    public void CameraWheelZoom_SceneTransition_ResetsUserZoomAndOverrideToBaseZoom_AndRecapturesReplacedCamera()
+    {
+        var (mainCam, worldUiCam) = CreateTestCameras(new Vector3(0f, 12f, -12f), Quaternion.Euler(45f, 0f, 0f), orthoSize: 5f);
+        PlayerInputController input = CreateTestInputController();
+        CameraController camCtrl = CreateTestCameraController(mainCam);
+
+        // 1. 은신처 등에서 유저가 휠 줌아웃(8.0) 후 임시 오버라이드(9.2)를 적용한 상태에서 씬 전환(상주 카메라 유지)
+        Assert.IsTrue(input.ProcessCameraZoomScroll(-5f)); // 5.0 + 3.0 = 8.0
+        camCtrl.SetZoomOverride(9.2f, immediate: true);
+        Assert.AreEqual(8.0f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsTrue(camCtrl.IsZoomOverridden);
+        Assert.AreEqual(9.2f, mainCam.orthographicSize, 0.001f);
+
+        // 확정 스펙 D: 씬 전환 시 상주 카메라의 유저 줌(8.0)을 기본 줌으로 오캡처하지 않고 _baseZoomSize(5.0)로 모두 리셋
+        camCtrl.ResetZoomForSceneTransition(recaptureBaseZoom: false, immediate: true);
+        Assert.AreEqual(5f, camCtrl.BaseZoomSize, 0.001f);
+        Assert.AreEqual(5f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsFalse(camCtrl.IsZoomOverridden);
+        Assert.AreEqual(5f, camCtrl.TargetZoomSize, 0.001f);
+        Assert.AreEqual(5f, mainCam.orthographicSize, 0.001f);
+        Assert.AreEqual(5f, worldUiCam.orthographicSize, 0.001f);
+
+        // 2. 새 씬에서 카메라 자체가 교체된 경우 새 카메라의 기본 줌을 재캡처하고 자식 카메라와 동기화
+        var (newMainCam, newWorldUiCam) = CreateTestCameras(new Vector3(0f, 12f, -12f), Quaternion.Euler(45f, 0f, 0f), orthoSize: 7f);
+        newWorldUiCam.orthographicSize = 5f;
+        SetPrivateField(camCtrl, "mainCamera", newMainCam);
+
+        camCtrl.ResetZoomForSceneTransition(recaptureBaseZoom: false, immediate: true);
+        Assert.AreEqual(7f, camCtrl.BaseZoomSize, 0.001f);
+        Assert.AreEqual(7f, camCtrl.UserZoomSize, 0.001f);
+        Assert.IsFalse(camCtrl.IsZoomOverridden);
+        Assert.AreEqual(7f, newMainCam.orthographicSize, 0.001f);
+        Assert.AreEqual(7f, newWorldUiCam.orthographicSize, 0.001f);
+    }
+
     private static void InvokePrivateMethod(object target, string methodName, params object[] args)
     {
         MethodInfo method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);

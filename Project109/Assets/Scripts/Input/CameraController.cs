@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// 카메라의 현재 제어 상태를 나타냅니다.
@@ -33,6 +34,9 @@ public class CameraController : MonoBehaviour
     [SerializeField, Min(0.5f)] private float zoomSmoothSpeed = 8f;
     [SerializeField, Min(1f)] private float minZoomSize = 2.5f;
     [SerializeField, Min(2f)] private float maxZoomSize = 40f;
+    [SerializeField, Range(0.25f, 1f)] private float minUserZoomMultiplier = 0.6f;
+    [SerializeField, Range(1.1f, 4f)] private float maxUserZoomMultiplier = 2.0f;
+    [SerializeField, Min(0.05f)] private float wheelZoomStepRatio = 0.12f;
 
     [Header("Screen Shake & HitStop")]
     [SerializeField, Min(0.1f)] private float maxShakeIntensity = 0.6f;
@@ -48,8 +52,9 @@ public class CameraController : MonoBehaviour
 
     private bool _hasCapturedBaseZoom;
     private float _baseZoomSize = 5f;
+    private float _userZoomSize = 5f;
     private bool _hasZoomOverride;
-    private float _zoomOverrideSize = 5f;
+    private float _transientZoomOverride = 5f;
 
     private Transform _followTarget;
     private bool _hasBounds;
@@ -97,7 +102,10 @@ public class CameraController : MonoBehaviour
     public bool IsManualPanning => _isPanPressing && _hasExceededPanThreshold;
     public bool IsZoomOverridden => _hasZoomOverride;
     public float BaseZoomSize => _baseZoomSize;
-    public float TargetZoomSize => _hasZoomOverride ? _zoomOverrideSize : _baseZoomSize;
+    public float UserZoomSize => _userZoomSize;
+    public float MinUserZoomSize => GetUserZoomMin();
+    public float MaxUserZoomSize => GetUserZoomMax();
+    public float TargetZoomSize => _hasZoomOverride ? _transientZoomOverride : _userZoomSize;
     public float CurrentTrauma => _trauma;
     public float ShakeSeed => _shakeSeed;
     public bool IsShaking => _trauma > 0.0001f;
@@ -145,6 +153,7 @@ public class CameraController : MonoBehaviour
         EnsureCameraBound();
         SubscribeInputEvents();
         SubscribeAccessibilityEvents();
+        SubscribeSceneEvents();
     }
 
     private void OnDisable()
@@ -152,8 +161,10 @@ public class CameraController : MonoBehaviour
         CancelPanState();
         ClearShakeImmediate();
         CancelHitStopImmediate();
+        ClearTransientZoomOverride(applyImmediate: true);
         UnsubscribeInputEvents();
         UnsubscribeAccessibilityEvents();
+        UnsubscribeSceneEvents();
     }
 
     private void OnDestroy()
@@ -161,14 +172,40 @@ public class CameraController : MonoBehaviour
         CancelPanState();
         ClearShakeImmediate();
         CancelHitStopImmediate();
+        ClearTransientZoomOverride(applyImmediate: true);
         UnsubscribeInputEvents();
         UnsubscribeAccessibilityEvents();
+        UnsubscribeSceneEvents();
         OnManualPanStarted = null;
 
         if (instance == this)
         {
             instance = null;
         }
+    }
+
+    private void SubscribeSceneEvents()
+    {
+        SceneManager.activeSceneChanged -= HandleActiveSceneChanged;
+        SceneManager.activeSceneChanged += HandleActiveSceneChanged;
+    }
+
+    private void UnsubscribeSceneEvents()
+    {
+        SceneManager.activeSceneChanged -= HandleActiveSceneChanged;
+    }
+
+    private void HandleActiveSceneChanged(Scene previousScene, Scene newScene)
+    {
+        if (!newScene.IsValid() || previousScene == newScene)
+        {
+            return;
+        }
+
+        // GameScene 상주 카메라(동일 인스턴스)는 기존 _baseZoomSize를 유지한 채 유저/임시 줌만 리셋하고,
+        // 카메라 참조가 유실/교체된 경우에만 새 씬 카메라 기준 기본 줌을 재캡처합니다.
+        bool cameraLost = mainCamera == null;
+        ResetZoomForSceneTransition(recaptureBaseZoom: cameraLost, immediate: true);
     }
 
     private void SubscribeAccessibilityEvents()
@@ -244,6 +281,9 @@ public class CameraController : MonoBehaviour
 
             PlayerInputController.instance.OnCameraZoomResetRequested -= HandleZoomResetRequested;
             PlayerInputController.instance.OnCameraZoomResetRequested += HandleZoomResetRequested;
+
+            PlayerInputController.instance.OnCameraZoomScrollEvent -= HandleCameraZoomScroll;
+            PlayerInputController.instance.OnCameraZoomScrollEvent += HandleCameraZoomScroll;
         }
     }
 
@@ -260,6 +300,7 @@ public class CameraController : MonoBehaviour
             PlayerInputController.instance.OnCameraStopFollowRequested -= HandleStopFollowRequested;
             PlayerInputController.instance.OnCameraZoomMultiplierRequested -= HandleZoomMultiplierRequested;
             PlayerInputController.instance.OnCameraZoomResetRequested -= HandleZoomResetRequested;
+            PlayerInputController.instance.OnCameraZoomScrollEvent -= HandleCameraZoomScroll;
         }
     }
 
@@ -281,12 +322,16 @@ public class CameraController : MonoBehaviour
 
         if (_boundCamera != mainCamera)
         {
+            bool shouldCaptureBaseZoom = _boundCamera != null || !_hasCapturedBaseZoom;
             _boundCamera = mainCamera;
             _childCameras = mainCamera.GetComponentsInChildren<Camera>(true);
 
-            if (!_hasCapturedBaseZoom)
+            if (shouldCaptureBaseZoom)
             {
                 _baseZoomSize = mainCamera.orthographic ? mainCamera.orthographicSize : mainCamera.fieldOfView;
+                _userZoomSize = _baseZoomSize;
+                _transientZoomOverride = _baseZoomSize;
+                _hasZoomOverride = false;
                 _hasCapturedBaseZoom = true;
             }
         }
@@ -317,6 +362,11 @@ public class CameraController : MonoBehaviour
     private void HandleZoomResetRequested()
     {
         ResetZoom();
+    }
+
+    private void HandleCameraZoomScroll(float scrollNotches)
+    {
+        AdjustUserZoom(scrollNotches);
     }
 
     /// <summary>
@@ -444,7 +494,35 @@ public class CameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// 타깃팅 시야 확보 등을 위해 기본 줌에서 임시 줌 크기(OrthographicSize / FOV)로 보간합니다.
+    /// 유저 마우스 휠 입력(노치 단위, 양수=줌인/음수=줌아웃)으로 유저 줌 채널(_userZoomSize)을 조정합니다.
+    /// ReduceCameraMotion 활성 시에도 수동 휠 줌은 허용되며 스무스 보간 대신 즉시 적용됩니다.
+    /// 포커스·팔로우·우클릭 팬 이동 상태(CurrentMode)는 유지됩니다.
+    /// </summary>
+    public void AdjustUserZoom(float scrollNotches, bool immediate = false)
+    {
+        if (Mathf.Abs(scrollNotches) <= 0.0001f || !EnsureCameraBound())
+        {
+            return;
+        }
+
+        // 임시 자동 줌 오버라이드 중 유저가 직접 휠을 돌리면 오버라이드를 해제하고 현재 화면 줌 기준으로 이어서 조정합니다.
+        float currentTarget = _hasZoomOverride ? _transientZoomOverride : _userZoomSize;
+        float step = _baseZoomSize * Mathf.Max(0.05f, wheelZoomStepRatio);
+        float nextUserZoom = ClampUserZoomSize(currentTarget - scrollNotches * step);
+
+        _hasZoomOverride = false;
+        _userZoomSize = nextUserZoom;
+        _transientZoomOverride = nextUserZoom;
+
+        if (immediate || GameFeelAccessibilitySettings.ReduceCameraMotion)
+        {
+            ApplyZoomToCameras(_userZoomSize);
+        }
+    }
+
+    /// <summary>
+    /// 타깃팅 시야 확보 등을 위해 임시 줌 오버라이드 채널(_transientZoomOverride)로 보간합니다.
+    /// 유저 휠 줌 채널(_userZoomSize)은 보존되며 ResetZoom() 호출 시 _userZoomSize로 복귀합니다.
     /// </summary>
     public void SetZoomOverride(float targetSize, bool immediate = false)
     {
@@ -453,27 +531,33 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        // 카메라 모션 감소 접근성 옵션 활성 시 자동 줌 오버라이드/줌 펀치를 억제합니다.
+        // 카메라 모션 감소 접근성 옵션 활성 시 자동 줌 오버라이드/줌 펀치만 억제하고 유저 줌은 유지합니다.
         if (GameFeelAccessibilitySettings.ReduceCameraMotion)
         {
             _hasZoomOverride = false;
-            ApplyZoomToCameras(_baseZoomSize);
+            _transientZoomOverride = _userZoomSize;
+            ApplyZoomToCameras(_userZoomSize);
             return;
         }
 
         float upperBound = Mathf.Max(maxZoomSize, _baseZoomSize * 2f);
+        if (!mainCamera.orthographic)
+        {
+            upperBound = Mathf.Min(upperBound, 110f);
+        }
         float clamped = Mathf.Clamp(targetSize, minZoomSize, upperBound);
         _hasZoomOverride = true;
-        _zoomOverrideSize = clamped;
+        _transientZoomOverride = clamped;
 
         if (immediate)
         {
-            ApplyZoomToCameras(_zoomOverrideSize);
+            ApplyZoomToCameras(_transientZoomOverride);
         }
     }
 
     /// <summary>
     /// 기본 줌 크기에 배율을 적용한 임시 줌 오버라이드를 설정합니다.
+    /// 줌아웃 배율(&gt; 1x) 요청 시 유저가 이미 더 멀리 줌아웃한 상태라면 강제로 줌인시키지 않습니다.
     /// </summary>
     public void SetZoomMultiplier(float multiplier, bool immediate = false)
     {
@@ -482,19 +566,89 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        SetZoomOverride(_baseZoomSize * Mathf.Max(0.1f, multiplier), immediate);
+        float safeMultiplier = Mathf.Max(0.1f, multiplier);
+        float desiredSize = _baseZoomSize * safeMultiplier;
+        if (safeMultiplier > 1f)
+        {
+            desiredSize = Mathf.Max(_userZoomSize, desiredSize);
+        }
+
+        SetZoomOverride(desiredSize, immediate);
     }
 
     /// <summary>
-    /// 임시 줌 오버라이드를 해제하고 기본 줌 크기로 복귀합니다.
+    /// 임시 줌 오버라이드를 해제하고 유저 줌 크기(_userZoomSize)로 복귀합니다.
     /// </summary>
     public void ResetZoom(bool immediate = false)
     {
         _hasZoomOverride = false;
+        _transientZoomOverride = _userZoomSize;
         if (immediate && EnsureCameraBound())
         {
-            ApplyZoomToCameras(_baseZoomSize);
+            ApplyZoomToCameras(_userZoomSize);
         }
+    }
+
+    /// <summary>
+    /// 씬 전환 시 유저 줌(_userZoomSize)과 임시 오버라이드(_transientZoomOverride)를 모두 기본 줌(_baseZoomSize)으로 리셋합니다.
+    /// recaptureBaseZoom이 true이면 현재 바인딩된 카메라 크기를 기본 줌으로 재캡처합니다.
+    /// </summary>
+    public void ResetZoomForSceneTransition(bool recaptureBaseZoom = false, bool immediate = true)
+    {
+        if (recaptureBaseZoom)
+        {
+            _hasCapturedBaseZoom = false;
+            _boundCamera = null;
+        }
+
+        if (EnsureCameraBound())
+        {
+            _userZoomSize = _baseZoomSize;
+            _hasZoomOverride = false;
+            _transientZoomOverride = _baseZoomSize;
+            if (immediate)
+            {
+                ApplyZoomToCameras(_baseZoomSize);
+            }
+            return;
+        }
+
+        _userZoomSize = _baseZoomSize;
+        _hasZoomOverride = false;
+        _transientZoomOverride = _baseZoomSize;
+    }
+
+    private void ClearTransientZoomOverride(bool applyImmediate)
+    {
+        _hasZoomOverride = false;
+        _transientZoomOverride = _userZoomSize;
+        if (applyImmediate && mainCamera != null)
+        {
+            ApplyZoomToCameras(_userZoomSize);
+        }
+    }
+
+    private float GetUserZoomMin()
+    {
+        float minByBase = _baseZoomSize * Mathf.Clamp(minUserZoomMultiplier, 0.2f, 1f);
+        return Mathf.Max(minZoomSize, minByBase);
+    }
+
+    private float GetUserZoomMax()
+    {
+        float minBound = GetUserZoomMin();
+        float maxByBase = _baseZoomSize * Mathf.Max(1f, maxUserZoomMultiplier);
+        float upperCap = Mathf.Max(maxZoomSize, _baseZoomSize * 2f);
+        if (mainCamera != null && !mainCamera.orthographic)
+        {
+            upperCap = Mathf.Min(upperCap, 110f);
+        }
+        return Mathf.Max(minBound, Mathf.Min(upperCap, maxByBase));
+    }
+
+    private float ClampUserZoomSize(float targetSize)
+    {
+        return Mathf.Clamp(targetSize, GetUserZoomMin(), GetUserZoomMax());
     }
 
     /// <summary>

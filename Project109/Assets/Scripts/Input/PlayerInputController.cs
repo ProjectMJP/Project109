@@ -67,6 +67,7 @@ public class PlayerInputController : MonoBehaviour
     public event Action<Transform> OnCameraStopFollowRequested; // 카메라 대상 추적 해제 요청 이벤트
     public event Action<float> OnCameraZoomMultiplierRequested; // 카메라 줌 배율 오버라이드 요청 이벤트
     public event Action OnCameraZoomResetRequested; // 카메라 줌 원복 요청 이벤트
+    public event Action<float> OnCameraZoomScrollEvent; // 마우스 휠 카메라 줌 입력 이벤트 (노치 단위 정규화, 양수=줌인/음수=줌아웃)
 
     private Func<Ray, bool> _cameraPanRayValidator;
 
@@ -108,6 +109,18 @@ public class PlayerInputController : MonoBehaviour
     /// 우클릭 드래그(카메라 패닝)와 단발 우클릭(취소/제자리 회전)을 구분하는 이동 거리 임계치(픽셀)입니다.
     /// </summary>
     public const float RightClickDragThresholdPixels = 8f;
+
+    /// <summary>
+    /// Windows 기준 Input System 마우스 휠 1노치 원시 델타값입니다.
+    /// </summary>
+    public const float ScrollWheelUnitsPerNotch = 120f;
+
+    /// <summary>
+    /// 원시 마우스 휠 델타가 플랫폼 픽셀 단위(±120)인지 정규화 단위(±1)인지 판별하는 기준 임계치입니다.
+    /// </summary>
+    public const float ScrollWheelNormalizeThreshold = 20f;
+
+    private const float MaxScrollNotchesPerEvent = 5f;
 
     /// <summary>
     /// 현재 마우스 우클릭 드래그 카메라 팬 세션이 활성화되어 있는지 여부입니다.
@@ -214,6 +227,15 @@ public class PlayerInputController : MonoBehaviour
         {
             // 전투·카메라 단축키 입력 감지 (텍스트 입력 필드 포커스 및 드래그 가드 중 차단)
             PollBattleHotkeys();
+        }
+
+        if (mouse != null)
+        {
+            float scrollY = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scrollY) > 0.0001f)
+            {
+                ProcessCameraZoomScroll(scrollY);
+            }
         }
     }
 
@@ -549,6 +571,43 @@ public class PlayerInputController : MonoBehaviour
     }
 
     /// <summary>
+    /// 현재 마우스 휠 카메라 줌 입력이 월드 입력 차단, UI 드래그 가드 또는 UI/스크롤뷰 호버에 의해 차단되어야 하는지 반환합니다.
+    /// </summary>
+    public bool IsCameraZoomScrollBlocked =>
+        IsWorldInputBlocked ||
+        UIDragInputGuard.IsAnyUIDragging ||
+        IsPointerCurrentlyOverUI();
+
+    /// <summary>
+    /// 마우스 휠 세로 스크롤 입력을 검증·정규화하여 OnCameraZoomScrollEvent(양수=줌인, 음수=줌아웃)로 발행합니다.
+    /// UI/스크롤뷰 위 호버, 월드 입력 차단, UI 드래그 가드 활성 중에는 차단됩니다.
+    /// </summary>
+    public bool ProcessCameraZoomScroll(float scrollDeltaY)
+    {
+        if (Mathf.Abs(scrollDeltaY) <= 0.0001f || IsCameraZoomScrollBlocked)
+        {
+            return false;
+        }
+
+        float normalizedNotches = NormalizeScrollNotches(scrollDeltaY);
+        if (Mathf.Abs(normalizedNotches) <= 0.0001f)
+        {
+            return false;
+        }
+
+        OnCameraZoomScrollEvent?.Invoke(normalizedNotches);
+        return true;
+    }
+
+    private static float NormalizeScrollNotches(float rawScrollY)
+    {
+        float notches = Mathf.Abs(rawScrollY) >= ScrollWheelNormalizeThreshold
+            ? rawScrollY / ScrollWheelUnitsPerNotch
+            : rawScrollY;
+        return Mathf.Clamp(notches, -MaxScrollNotchesPerEvent, MaxScrollNotchesPerEvent);
+    }
+
+    /// <summary>
     /// 현재 활성 스테이지/맵의 카메라 팬 허용 경계 검증기를 등록합니다.
     /// </summary>
     public void SetCameraPanRayValidator(Func<Ray, bool> validator)
@@ -644,6 +703,7 @@ public class PlayerInputController : MonoBehaviour
             OnCameraStopFollowRequested = null;
             OnCameraZoomMultiplierRequested = null;
             OnCameraZoomResetRequested = null;
+            OnCameraZoomScrollEvent = null;
             OnCameraPanStartEvent = null;
             OnCameraPanDragEvent = null;
             OnCameraPanEndEvent = null;
