@@ -1183,8 +1183,13 @@ public class ModelessMoveContinuousTests
         Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
         Assert.IsFalse(card.IsStaminaRegenPreviewActive);
         playerChar.effectManager.RemoveEffect(stunEffect);
+        Assert.AreEqual("정지", card.StaminaRegenDisplayText);
+        Assert.AreEqual(UIStyleTokens.StateNegative, card.StaminaRegenDisplayTextColor);
+        Assert.IsTrue(card.IsStaminaRegenPreviewActive);
+        card.ClearStaminaCostPreview();
         Assert.AreEqual("+2.5/s", card.StaminaRegenDisplayText);
         Assert.AreEqual(defaultRegenColor, card.StaminaRegenDisplayTextColor);
+        Assert.IsFalse(card.IsStaminaRegenPreviewActive);
 
         // 6-1. 실제 회복 속도 스탯 모디파이어 변경/제거 이벤트 연동 -> "+4/s" -> "+2.5/s"
         playerChar.AddOrRefreshStatModifier("TestRegenMod", StatTargetRegistry.StaminaRegenId, StatModifierOp.Flat, 1.5f, StatModifierLifetime.DurationSeconds, 5f, true);

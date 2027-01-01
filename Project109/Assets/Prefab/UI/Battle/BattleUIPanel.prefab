@@ -4667,7 +4667,6 @@ MonoBehaviour:
   staminaBadgeImage: {fileID: 6742608172164938632}
   staminaValueText: {fileID: 5744997100573682953}
   staminaNormalColor: {r: 1, g: 1, b: 1, a: 1}
-  staminaPreviewColor: {r: 0.55, g: 0.96, b: 1, a: 1}
   targetingPreviewContainer: {fileID: 1686328036961881712}
   targetingPreviewCardUI: {fileID: 4368274481386964654}
   cancelTargetingButton: {fileID: 3517145978372594384}
