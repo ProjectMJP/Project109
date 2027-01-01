@@ -877,7 +877,7 @@ public class CharacterMove
             return;
         }
 
-        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutine(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina, smoothVisualPath));
+        activeMoveCoroutine = this.character.StartCoroutine(StartMoveCoroutineInternal(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina, smoothVisualPath));
     }
 
     /// <summary>
@@ -984,7 +984,12 @@ public class CharacterMove
         onComplete?.Invoke();
     }
 
-    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false, bool smoothVisualPath = false)
+    private IEnumerator StartMoveCoroutine(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false)
+    {
+        return StartMoveCoroutineInternal(movePath, destinationTile, onComplete, moveFlags, speedMultiplier, onHalfway, trackCamera, consumeMoveStamina, smoothVisualPath: false);
+    }
+
+    private IEnumerator StartMoveCoroutineInternal(List<Tile> movePath, Tile destinationTile, Action onComplete = null, MoveFlag moveFlags = MoveFlag.Normal, float speedMultiplier = 1.0f, Action onHalfway = null, bool trackCamera = false, bool consumeMoveStamina = false, bool smoothVisualPath = false)
     {
         // 1. 이동 직전 이벤트 (IOnBeforeMove / IOnBeforeForcedMove)
         Vector2Int fromCoord = currentTile != null ? currentTile.GetCoord() : Vector2Int.zero;
