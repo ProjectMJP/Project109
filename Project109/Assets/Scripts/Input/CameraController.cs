@@ -35,7 +35,7 @@ public class CameraController : MonoBehaviour
     [SerializeField, Min(1f)] private float minZoomSize = 2.5f;
     [SerializeField, Min(2f)] private float maxZoomSize = 40f;
     [SerializeField, Range(0.25f, 1f)] private float minUserZoomMultiplier = 0.6f;
-    [SerializeField, Range(1.1f, 4f)] private float maxUserZoomMultiplier = 2.0f;
+    [SerializeField, Range(1.1f, 4f)] private float maxUserZoomMultiplier = 1.5f;
     [SerializeField, Min(0.05f)] private float wheelZoomStepRatio = 0.12f;
 
     [Header("Screen Shake & HitStop")]

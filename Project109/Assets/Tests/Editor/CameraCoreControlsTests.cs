@@ -853,13 +853,13 @@ public class CameraCoreControlsTests
         Assert.AreEqual(3.8f, mainCam.orthographicSize, 0.005f);
         Assert.AreEqual(3.8f, worldUiCam.orthographicSize, 0.005f);
 
-        // 5. 유저가 더 멀리 줌아웃한 상태(8.0)에서 1.28x(6.4) 배율 요청 시 강제로 줌인되지 않음
-        for (int i = 0; i < 7; i++) input.ProcessCameraZoomScroll(-1f); // 3.8 + 4.2 = 8.0
-        Assert.AreEqual(8.0f, camCtrl.UserZoomSize, 0.001f);
+        // 5. 유저가 더 멀리 줌아웃한 상태(최대 7.5)에서 1.28x(6.4) 배율 요청 시 강제로 줌인되지 않음
+        for (int i = 0; i < 7; i++) input.ProcessCameraZoomScroll(-1f); // 3.8 + 4.2 -> max 7.5 클램핑
+        Assert.AreEqual(7.5f, camCtrl.UserZoomSize, 0.001f);
         camCtrl.SetZoomMultiplier(1.28f, immediate: true);
-        Assert.AreEqual(8.0f, camCtrl.TargetZoomSize, 0.001f);
+        Assert.AreEqual(7.5f, camCtrl.TargetZoomSize, 0.001f);
         camCtrl.ResetZoom(immediate: true);
-        Assert.AreEqual(8.0f, camCtrl.TargetZoomSize, 0.001f);
+        Assert.AreEqual(7.5f, camCtrl.TargetZoomSize, 0.001f);
 
         // 6. 임시 오버라이드 중 유저가 직접 휠을 돌리면 오버라이드 해제 후 현재 화면 줌 기준으로 이어서 조정
         camCtrl.SetZoomOverride(7.4f, immediate: true);
@@ -959,14 +959,14 @@ public class CameraCoreControlsTests
         PlayerInputController input = CreateTestInputController();
         CameraController camCtrl = CreateTestCameraController(mainCam);
 
-        // 1. 은신처 등에서 유저가 휠 줌아웃(8.0) 후 임시 오버라이드(9.2)를 적용한 상태에서 씬 전환(상주 카메라 유지)
-        Assert.IsTrue(input.ProcessCameraZoomScroll(-5f)); // 5.0 + 3.0 = 8.0
+        // 1. 은신처 등에서 유저가 휠 줌아웃(최대 7.5) 후 임시 오버라이드(9.2)를 적용한 상태에서 씬 전환(상주 카메라 유지)
+        Assert.IsTrue(input.ProcessCameraZoomScroll(-5f)); // 5.0 + 3.0 -> max 7.5 클램핑
         camCtrl.SetZoomOverride(9.2f, immediate: true);
-        Assert.AreEqual(8.0f, camCtrl.UserZoomSize, 0.001f);
+        Assert.AreEqual(7.5f, camCtrl.UserZoomSize, 0.001f);
         Assert.IsTrue(camCtrl.IsZoomOverridden);
         Assert.AreEqual(9.2f, mainCam.orthographicSize, 0.001f);
 
-        // 확정 스펙 D: 씬 전환 시 상주 카메라의 유저 줌(8.0)을 기본 줌으로 오캡처하지 않고 _baseZoomSize(5.0)로 모두 리셋
+        // 확정 스펙 D: 씬 전환 시 상주 카메라의 유저 줌(7.5)을 기본 줌으로 오캡처하지 않고 _baseZoomSize(5.0)로 모두 리셋
         camCtrl.ResetZoomForSceneTransition(recaptureBaseZoom: false, immediate: true);
         Assert.AreEqual(5f, camCtrl.BaseZoomSize, 0.001f);
         Assert.AreEqual(5f, camCtrl.UserZoomSize, 0.001f);
